@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Outdoor Patient Department</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --menu-bg: #e0e0e0;
+            --menu-hover: #d0d0d0;
+            --status-bg: #228B22; 
+            --border-dark: #888;
+            --form-bg: #e6f0fa; /* Soft light blue from new screenshot */
+            --header-text: #1a4980;
+            --label-color: #1a4980;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Top Menu Bar */
+        .top-menu {
+            background-color: var(--menu-bg);
+            border-bottom: 2px solid var(--border-dark);
+            display: flex;
+            padding: 5px 10px;
+            font-size: 13px;
+        }
+
+        .menu-item {
+            padding: 5px 15px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #000;
+            font-weight: 500;
+            border: 1px solid transparent;
+            position: relative; /* For dropdown */
+        }
+
+        .menu-item:hover {
+            background-color: var(--menu-hover);
+            border: 1px solid #aaa;
+        }
+        .menu-item i { color: #004080; }
+        .menu-item .fa-xmark { color: red; }
+
+        /* Dropdown Styles */
+        .dropdown {
+            position: relative;
+            display: inline-block;
+        }
+        .dropdown-content {
+            display: none;
+            position: absolute;
+            background-color: #ffffff;
+            min-width: 200px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+            z-index: 1000;
+            top: 100%;
+            left: 0;
+            border: 1px solid #ccc;
+        }
+        .dropdown-content a {
+            color: black;
+            padding: 8px 16px;
+            text-decoration: none;
+            display: block;
+            font-size: 13px;
+        }
+        .dropdown-content a:hover {
+            background-color: #f1f1f1;
+            color: #004080;
+        }
+        .menu-item:hover .dropdown-content {
+            display: block;
+        }
+
+        /* Main Workspace */
+        .workspace {
+            flex: 1;
+            background-image: url('images/desktop-bg.jpg');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            position: relative;
+        }
+
+        /* Status Bar */
+        .status-bar {
+            background-color: var(--status-bg);
+            color: white;
+            font-size: 12px;
+            padding: 4px 10px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            font-family: 'Consolas', monospace;
+            border-top: 2px solid #005000;
+        }
+        .status-bar div { border-right: 1px solid rgba(255,255,255,0.3); padding-right: 20px; }
+        .status-bar div:last-child { border-right: none; }
+
+        /* Window Overlay */
+        .modal-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: none;
+            z-index: 100;
+            /* Removed flex centering so absolute positioning on window works for dragging */
+        }
+
+        /* Modern Registration Window */
+        .modern-window {
+            background: var(--form-bg);
+            border-radius: 8px;
+            width: 1100px;
+            max-width: 98%;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            border: 1px solid #c0d8f0;
+            position: absolute; /* Changed to absolute for dragging */
+            top: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .window-header-modern {
+            background-color: white;
+            color: #004080;
+            padding: 8px 15px;
+            font-size: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #ddd;
+            border-radius: 8px 8px 0 0;
+            cursor: move;
+            font-weight: normal;
+        }
+        .window-header-modern .title {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .form-container {
+            padding: 20px 30px;
+            display: flex;
+            gap: 40px;
+        }
+
+        .form-col {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .form-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .form-row label {
+            width: 140px;
+            text-align: right;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--label-color);
+        }
+
+        .form-row input[type="text"], 
+        .form-row input[type="number"], 
+        .form-row select {
+            flex: 1;
+            padding: 6px 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+            color: #333;
+            background: #fff;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .form-row input:focus, .form-row select:focus {
+            border-color: #4a8deb;
+        }
+
+        .form-row input[readonly] {
+            background-color: #f8f9fa;
+        }
+
+        .form-row .btn-small {
+            padding: 5px 12px;
+            font-size: 13px;
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .form-row .checkbox-label {
+            color: #d9534f;
+            font-weight: 600;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            width: auto;
+        }
+
+        .yellow-bg { background-color: #fff9c4 !important; }
+
+        .btn-bottom-bar {
+            background: #f1f5f9;
+            padding: 15px 30px;
+            text-align: right;
+            display: flex;
+            justify-content: flex-end;
+            gap: 15px;
+        }
+        
+        .btn-modern-action {
+            padding: 8px 20px;
+            font-size: 14px;
+            font-weight: 600;
+            background: #e2e8f0;
+            color: #334155;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.2s;
+        }
+        .btn-modern-action:hover { background: #cbd5e1; }
+        .btn-modern-action i.fa-floppy-disk { color: #2563eb; }
+        .btn-modern-action i.fa-rotate-left { color: #2563eb; }
+        .btn-modern-action i.fa-xmark { color: #ef4444; }
+
+    </style>
+</head>
+<body>
+
+    <!-- Top Menu -->
+    <div class="top-menu">
+        <div class="menu-item dropdown">
+            <i class="fa-solid fa-users"></i> Patient Registration <i class="fa-solid fa-caret-down" style="font-size:10px; margin-left:4px;"></i>
+            <div class="dropdown-content">
+                <a href="#" onclick="openWindow('registrationWindow', 'Out Patient Registration')">New Registration</a>
+                <a href="#" onclick="alert('Edit Registration coming soon!')">Edit Registration</a>
+                <a href="#" onclick="alert('Death Registration coming soon!')">Death Registration</a>
+            </div>
+        </div>
+        <div class="menu-item" onclick="openWindow('registrationWindow', 'Out Patient Revisit')">
+            <i class="fa-solid fa-file-medical"></i> Revisit
+        </div>
+        <div class="menu-item dropdown">
+            <i class="fa-solid fa-file-invoice"></i> Out Patient Report <i class="fa-solid fa-caret-down" style="font-size:10px; margin-left:4px;"></i>
+            <div class="dropdown-content">
+                <a href="#" onclick="alert('Patient Detail Report coming soon!')">Patient Detail Report</a>
+                <a href="#" onclick="alert('Department Wise Report coming soon!')">Department Wise Report</a>
+                <a href="#" onclick="openWindow('statisticsWindow', 'Outdoor Statistics Report')">Statistics Report</a>
+            </div>
+        </div>
+        <div class="menu-item" onclick="openWindow('searchWindow', 'Outdoor Patient Search')">
+            <i class="fa-solid fa-magnifying-glass"></i> Out Patient Search
+        </div>
+        <div class="menu-item" onclick="alert('Utility tools coming soon!')">
+            <i class="fa-solid fa-wrench"></i> Utility
+        </div>
+        <div class="menu-item" onclick="window.location.href='dashboard.html'">
+            <i class="fa-solid fa-xmark"></i> Exit
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+        
+        <!-- Outdoor Statistics Report Window -->
+        <div id="statisticsWindow" class="modal-overlay" style="display:none; background: #eef5fb; padding: 0;">
+            <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
+                <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 15px; background: #c5d8ed; border-bottom: 2px solid #8ba8cd; border-radius: 0; border-left: none; border-right: none; border-top: none;">
+                    <div class="window-title" style="font-weight: bold; color: #333;"><i class="fa-solid fa-chart-bar"></i> Outdoor Statistics Report</div>
+                    <button class="win-btn" onclick="closeWindow('statisticsWindow')"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                
+                <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <label>From date :</label>
+                        <input type="date" id="stat_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 5px;">
+                        <label>To Date :</label>
+                        <input type="date" id="stat_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                    </div>
+                    <button onclick="loadStatisticsReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
+                    <div style="flex:1;"></div>
+                    <button onclick="closeWindow('statisticsWindow')" style="padding: 4px 15px; background: none; border: none; color: red; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-xmark"></i> Close</button>
+                </div>
+
+                <div style="flex: 1; overflow: auto; padding: 10px; background: white; margin: 10px; border: 1px solid #ccc;">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;" id="stat_table">
+                        <thead style="background: #e6e6e6;">
+                            <tr>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">S.No.</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">New</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Old</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Male</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Female</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Total</th>
+                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Avg. per day</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stat_tbody">
+                            <!-- Rows will be injected here -->
+                        </tbody>
+                        <tfoot id="stat_tfoot" style="background: #a3d95d; font-weight: bold;">
+                            <!-- Footer will be injected here -->
+                        </tfoot>
+                    </table>
+                </div>
+                
+                <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
+                    <button style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold;"><i class="fa-solid fa-print"></i> Print</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Combined Registration & Visit Modal -->
+        <div class="modal-overlay" id="registrationWindow">
+            <form id="regForm" class="modern-window">
+                <div class="window-header-modern">
+                    <span id="regWindowTitle">Out Patient Registration</span>
+                </div>
+                
+                <div class="form-container">
+                    <!-- Left Column -->
+                    <div class="form-col">
+                        <div class="form-row" id="row_patient_type">
+                            <label>Patient Type*:</label>
+                            <select name="patient_type">
+                                <option value="General">General</option>
+                                <option value="Staff">Staff</option>
+                            </select>
+                        </div>
+                        <div class="form-row" id="row_source">
+                            <label>Source*:</label>
+                            <select name="source">
+                                <option value="General">General</option>
+                                <option value="Emergency">Emergency</option>
+                            </select>
+                        </div>
+                        <div class="form-row" id="row_uhid">
+                            <label>UHID/OPD No*:</label>
+                            <input type="text" id="reg_uhid" name="uhid" placeholder="Auto-generated if empty">
+                            <button type="button" class="btn-small" id="btn_search_uhid" style="display:none; background:#e0f2fe; border-color:#bae6fd; color:#0369a1;"><i class="fa-solid fa-magnifying-glass"></i></button>
+                        </div>
+                        <div class="form-row">
+                            <label>Name*:</label>
+                            <select name="name_title" style="width: 80px; flex: none;">
+                                <option value="MR.">MR.</option>
+                                <option value="MRS.">MRS.</option>
+                                <option value="MS.">MS.</option>
+                                <option value="B/O">B/O</option>
+                            </select>
+                            <input type="text" name="patient_name" required>
+                        </div>
+                        <div class="form-row">
+                            <label>Gender*:</label>
+                            <select name="gender" required>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>City*:</label>
+                            <select name="city">
+                                <option value="Bhopal">Bhopal</option>
+                                <option value="Indore">Indore</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Address:</label>
+                            <input type="text" name="address">
+                        </div>
+                        <div class="form-row">
+                            <label>State*:</label>
+                            <select name="state">
+                                <option value="MADHYA PRADESH">MADHYA PRADESH</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Right Column -->
+                    <div class="form-col">
+                        <div class="form-row">
+                            <label>Age*:</label>
+                            <input type="number" name="age" style="flex: 0.6;" required>
+                            <select name="age_unit" style="flex: 0.4;">
+                                <option value="Years">Years</option>
+                                <option value="Months">Months</option>
+                                <option value="Days">Days</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Phone:</label>
+                            <input type="text" name="phone">
+                            <label class="checkbox-label"><input type="checkbox" name="sms_alert"> SMS</label>
+                        </div>
+                        <div class="form-row">
+                            <label>Identification Proof:</label>
+                            <select name="id_proof_type" style="flex: 0.7;">
+                                <option value="Aadhar">Aadhar</option>
+                                <option value="Voter ID">Voter ID</option>
+                            </select>
+                            <button type="button" class="btn-small">Create</button>
+                        </div>
+                        <div class="form-row">
+                            <label>Identification No:</label>
+                            <input type="text" name="id_proof_no">
+                        </div>
+                        <div class="form-row">
+                            <label>Date* :</label>
+                            <input type="text" id="displayDate" readonly class="yellow-bg" style="flex: 0.5; font-weight: 600;">
+                            <input type="text" id="displayDay" readonly style="flex: 0.5;">
+                        </div>
+                        <div class="form-row">
+                            <label>Department:</label>
+                            <select id="v_department" name="department_id" onchange="loadDoctors()" required></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Unit:</label>
+                            <select name="unit">
+                                <option value="Unit-1">Unit-1</option>
+                                <option value="Unit-2">Unit-2</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Consultant Name :</label>
+                            <select id="v_doctor" name="doctor_id" required></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Registration fee:</label>
+                            <input type="text" name="registration_fee" value="500" style="flex: 0.5;" required>
+                            <select name="payment_mode" style="flex: 0.5;">
+                                <option value="Cash">Cash</option>
+                                <option value="Card">Card</option>
+                                <option value="UPI">UPI</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="btn-bottom-bar">
+                    <button type="submit" class="btn-modern-action"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                    <button type="reset" class="btn-modern-action"><i class="fa-solid fa-rotate-left"></i> Clear</button>
+                    <button type="button" class="btn-modern-action" onclick="closeWindow('registrationWindow')"><i class="fa-solid fa-xmark"></i> Close</button>
+                </div>
+            </form>
+        </div>
+<!-- Out Patient Search Window -->
+    <div id="searchWindow" class="modal-overlay" style="display:none; background: #eef5fb; padding: 0;">
+        <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
+            <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
+                <div class="title"><span id="searchWindowTitle">Outdoor Patient Search</span></div>
+                <div class="controls">
+                    <button class="win-btn" onclick="closeWindow('searchWindow')"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            </div>
+            <div class="window-content-modern" style="background: #eef5fb; padding: 20px;">
+                <!-- Filter Section -->
+                <div class="search-filters" style="background: white; border-radius: 8px; padding: 10px; margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                    <div style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 15px;">
+                        <div style="width: 130px; margin-right: 40px;"><label style="font-size: 11px; color: #555;">From date</label><br><input type="date" id="search_from_date" style="width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                        <div style="width: 130px;"><label style="font-size: 11px; color: #555;">In Date</label><br><input type="date" id="search_to_date" style="width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                        
+                        <div style="display: flex; gap: 10px; margin-left: 20px; margin-bottom: 2px;">
+                            <button type="button" id="btn_execute_search" style="padding: 5px 15px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #004080;"><i class="fa-solid fa-arrow-down"></i> Show</button>
+                            <button type="button" style="padding: 5px 15px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #004080;"><i class="fa-solid fa-file-export"></i> Export</button>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <div style="flex:1;"><input type="text" id="search_uhid_filter" placeholder="Search by Patient Id" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                        <div style="flex:1;"><input type="text" id="search_name_filter" placeholder="Search by Name" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                        <div style="flex:1;"><input type="text" id="search_aadhaar_filter" placeholder="Search by Aadhaar No." style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                        <div style="flex:1;"><input type="text" id="search_mobile_filter" placeholder="Mobile No." style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                    </div>
+                </div>
+
+                <!-- Main Content Area (Table + Summary) -->
+                <div style="display: flex; gap: 10px;">
+                    <!-- Table -->
+                    <div style="flex: 3; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.05); display: flex; flex-direction: column;">
+                        <div style="overflow-y: auto; max-height: 350px;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+                                <thead style="background: #2563eb; color: white; position: sticky; top: 0;">
+                                    <tr>
+                                        <th style="padding: 8px; text-align: left;">Visit Date</th>
+                                        <th style="padding: 8px; text-align: left;">Time</th>
+                                        <th style="padding: 8px; text-align: left;">UHID/C.R.</th>
+                                        <th style="padding: 8px; text-align: left;">Patient Name</th>
+                                        <th style="padding: 8px; text-align: left;">Address</th>
+                                        <th style="padding: 8px; text-align: left;">City/Village</th>
+                                        <th style="padding: 8px; text-align: left;">State</th>
+                                        <th style="padding: 8px; text-align: left;">Age/Sex</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="search_results_body">
+                                    <!-- Rows will go here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Summary Sidebar -->
+                    <div style="flex: 1; display: flex; flex-direction: column; gap: 10px;">
+                        <div style="background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); overflow: hidden;">
+                            <div style="background: #4ade80; color: white; padding: 10px; font-weight: bold; font-size: 13px;">Today's Summary</div>
+                            
+                            <!-- Total Reg -->
+                            <div style="padding: 15px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center;">
+                                <div>
+                                    <div style="font-size: 11px; color: #004080; display: flex; align-items: center; gap: 5px;"><i class="fa-solid fa-file-invoice" style="font-size: 20px; color: #93c5fd;"></i> Total Registrations</div>
+                                </div>
+                                <div id="summary_total_reg" style="font-size: 20px; font-weight: bold; color: #1e3a8a;">0</div>
+                            </div>
+                            
+                            <!-- Total Fees -->
+                            <div style="padding: 15px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; align-items: center;">
+                                <div>
+                                    <div style="font-size: 11px; color: #004080; display: flex; align-items: center; gap: 5px;"><i class="fa-solid fa-indian-rupee-sign" style="font-size: 20px; color: #fcd34d;"></i> Total Fees Collected</div>
+                                    <div id="summary_total_fees" style="font-size: 16px; font-weight: bold; color: #1e3a8a; margin-top: 5px;">₹ 0</div>
+                                </div>
+                                <div style="color: #93c5fd;"><i class="fa-solid fa-list-ul"></i></div>
+                            </div>
+
+                            <!-- New vs Revisit -->
+                            <div style="padding: 10px;">
+                                <div style="font-size: 12px; font-weight: bold; color: #004080; margin-bottom: 10px;">New vs Revisit</div>
+                                <div style="display: flex; align-items: center; gap: 10px;">
+                                    <div style="flex: 1;">
+                                        <div style="margin-bottom: 10px;">
+                                            <span id="summary_new_count" style="font-size: 16px; font-weight: bold;">0</span> <span style="font-size: 11px;">New</span>
+                                            <div style="height: 4px; background: #4ade80; margin-top: 2px;"></div>
+                                        </div>
+                                        <div>
+                                            <span id="summary_revisit_count" style="font-size: 16px; font-weight: bold;">0</span> <span style="font-size: 11px;">Revisit</span>
+                                            <div style="height: 4px; background: #3b82f6; margin-top: 2px;"></div>
+                                        </div>
+                                    </div>
+                                    <div style="flex: 1; height: 100px;">
+                                        <canvas id="newRevisitChart"></canvas>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    
+    <!-- End of Workspace -->
+    </div>
+
+    <!-- Bottom Status Bar -->
+    <div class="status-bar">
+        <div>| Press F1 - New Registration, F2 - Revisit |</div>
+        <div>User :- <span id="displayUser">Admin</span> |</div>
+        <div id="statusDateTime">Date/Time :- Loading... |</div>
+    </div>
+
+    
+
+    <script src="js/opd.js"></script>
+</body>
+</html>

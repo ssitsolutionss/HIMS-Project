@@ -1,0 +1,568 @@
+// Initialize Desktop-style OPD module
+document.addEventListener('DOMContentLoaded', () => {
+    
+    // Status Bar Clock & Form Date
+    function updateClock() {
+        const now = new Date();
+        const options = { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+        const dayStr = now.toLocaleDateString('en-US', { weekday: 'long' });
+        
+        // Status Bar
+        const statusEl = document.getElementById('statusDateTime');
+        if(statusEl) {
+            statusEl.innerText = `Date/Time :- ${now.toLocaleString('en-IN', options)} | Day :- ${dayStr} |`;
+        }
+        
+        // Form specific yellow boxes
+        const displayDate = document.getElementById('displayDate');
+        if(displayDate && !displayDate.value) {
+            displayDate.value = now.toLocaleDateString('en-IN').replace(/\//g, '-');
+        }
+        const displayDay = document.getElementById('displayDay');
+        if(displayDay && !displayDay.value) {
+            displayDay.value = dayStr;
+        }
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // User display from localStorage
+    const userDataStr = localStorage.getItem('himsUser');
+    if (userDataStr) {
+        try {
+            const user = JSON.parse(userDataStr);
+            document.getElementById('displayUser').innerText = user.username;
+        } catch(e){}
+    }
+
+    // Keyboard Shortcuts (F1, F2)
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'F1') {
+            e.preventDefault();
+            openWindow('registrationWindow', 'Out Patient Registration');
+        } else if (e.key === 'F2') {
+            e.preventDefault();
+            openWindow('registrationWindow', 'Out Patient Revisit');
+        } else if (e.key === 'Escape') {
+            // Close topmost window
+            const openWindows = document.querySelectorAll('.modal-overlay[style*="display: flex"]');
+            if(openWindows.length > 0) {
+                openWindows[openWindows.length-1].style.display = 'none';
+            }
+        }
+    });
+
+    // Load static data
+    loadDepartments();
+
+    // Unified Registration & Visit Form Submit
+    const regForm = document.getElementById('regForm');
+    if (regForm) {
+        regForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const data = Object.fromEntries(formData.entries());
+
+            // Handle checkboxes
+            data.is_mlc = formData.get('is_mlc') ? 'on' : 'off';
+            data.sms_alert = formData.get('sms_alert') ? 'on' : 'off';
+
+            try {
+                const res = await fetch('/api/register_visit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                
+                if (result.success) {
+                    alert(`Saved Successfully!\n\nUHID: ${result.uhid}\nOPD No: ${result.opd_number}\nToken: ${result.token_number}`);
+                    e.target.reset();
+                    updateClock(); // reset dates
+                    // Keep window open as per classic software for continuous entry, or close if preferred.
+                    // closeWindow('registrationWindow');
+                } else {
+                    alert('Error: ' + result.message);
+                }
+            } catch (err) {
+                alert('Failed to connect to server.');
+            }
+        });
+    }
+});
+
+// Window Management
+function openWindow(id, title) {
+    document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
+    document.getElementById(id).style.display = 'block'; // Changed to block from flex
+    
+    if (title && document.getElementById('regWindowTitle')) {
+        document.getElementById('regWindowTitle').innerText = title;
+    }
+
+    // Dynamic UI switching for Registration vs Revisit
+    if (id === 'registrationWindow') {
+        const rowUhid = document.getElementById('row_uhid');
+        const formCol = rowUhid.parentElement;
+        const uhidInput = document.getElementById('reg_uhid');
+        const searchBtn = document.getElementById('btn_search_uhid');
+        const rowSource = document.getElementById('row_source');
+
+        if (title === 'Out Patient Revisit') {
+            formCol.prepend(rowUhid); // Move to top
+            uhidInput.placeholder = "Enter old UHID here...";
+            uhidInput.style.fontWeight = "bold";
+            uhidInput.style.color = "blue";
+            uhidInput.style.backgroundColor = '';
+            uhidInput.readOnly = false;
+            uhidInput.value = '';
+            searchBtn.style.display = "inline-block";
+        } else {
+            // New Registration - Move below source
+            rowSource.after(rowUhid);
+            uhidInput.style.fontWeight = "bold";
+            uhidInput.style.color = "#333";
+            uhidInput.style.backgroundColor = '#e2e8f0';
+            uhidInput.readOnly = true;
+            searchBtn.style.display = "none";
+            // Clear form just in case
+            document.getElementById('regForm').reset();
+            
+            // Fetch next UHID
+            fetch('/api/next_uhid')
+                .then(r => r.json())
+                .then(data => {
+                    if(data.success) {
+                        uhidInput.value = data.next_uhid;
+                    }
+                })
+                .catch(e => console.error("Failed to fetch next UHID", e));
+        }
+    }
+
+    // Reset window position
+    const win = document.querySelector(`#${id} .modern-window`);
+    if (win) {
+        win.style.top = '50px';
+        win.style.left = '50%';
+        win.style.transform = 'translateX(-50%)';
+    }
+}
+
+function closeWindow(id) {
+    document.getElementById(id).style.display = 'none';
+}
+
+// API Calls
+async function loadDepartments() {
+    try {
+        const res = await fetch('/api/departments');
+        const result = await res.json();
+        if (result.success) {
+            const select = document.getElementById('v_department');
+            if (select) {
+                select.innerHTML = '<option value="">Select Department</option>';
+                result.data.forEach(d => {
+                    select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+                });
+            }
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+async function loadDoctors() {
+    const deptId = document.getElementById('v_department').value;
+    const select = document.getElementById('v_doctor');
+    if (!select) return;
+
+    select.innerHTML = '<option value="">Select Doctor</option>';
+    if (!deptId) return;
+
+    try {
+        const res = await fetch(`/api/doctors?department_id=${deptId}`);
+        const result = await res.json();
+        if (result.success) {
+            result.data.forEach(d => {
+                select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+            });
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+// UHID Lookup feature (for Revisit)
+const uhidInput = document.getElementById('reg_uhid');
+if (uhidInput) {
+    const fetchPatientData = async (e) => {
+        const q = e.target.value.trim();
+        if (!q) return;
+
+        try {
+            const res = await fetch(`/api/patients/search?q=${encodeURIComponent(q)}`);
+            const result = await res.json();
+            
+            if (result.success && result.data.length > 0) {
+                const p = result.data[0]; 
+                
+                // Auto-fill form
+                const form = document.getElementById('regForm');
+                
+                // Set values if the elements exist
+                const setVal = (name, val) => {
+                    if (form.elements[name] && val != null) {
+                        form.elements[name].value = val;
+                        form.elements[name].disabled = true; // Lock field
+                        form.elements[name].style.backgroundColor = '#e2e8f0'; // Gray out
+                    }
+                };
+
+                // Helper to lock checkboxes specifically
+                const setCheck = (name, val) => {
+                    if (form.elements[name]) {
+                        form.elements[name].checked = val;
+                        form.elements[name].disabled = true;
+                    }
+                }
+
+                setVal('patient_type', p.patient_type);
+                setVal('source', p.source);
+                setVal('name_title', p.name_title);
+                setVal('patient_name', p.patient_name);
+                setVal('gender', p.gender);
+                setVal('city', p.city);
+                setVal('address', p.address);
+                setVal('state', p.state);
+                setVal('age', p.age);
+                setVal('age_unit', p.age_unit);
+                setVal('phone', p.phone);
+                setCheck('sms_alert', p.sms_alert === 1);
+                setVal('id_proof_type', p.id_proof_type);
+                setVal('id_proof_no', p.id_proof_no);
+                
+                // Focus on department selection to speed up workflow
+                const deptSelect = document.getElementById('v_department');
+                if (deptSelect) deptSelect.focus();
+
+                // Show brief success toast instead of blocking alert
+                const alertBox = document.createElement('div');
+                alertBox.innerText = `Patient ${p.patient_name} loaded for Revisit!`;
+                alertBox.style.cssText = 'position:fixed; top:20px; right:20px; background:#4CAF50; color:white; padding:10px 20px; border-radius:4px; z-index:9999;';
+                document.body.appendChild(alertBox);
+                setTimeout(() => alertBox.remove(), 3000);
+            }
+        } catch (e) {
+            console.error(e);
+        }
+    };
+
+    uhidInput.addEventListener('blur', fetchPatientData);
+    uhidInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault(); // Prevent form submission
+            fetchPatientData({ target: uhidInput });
+        }
+    });
+
+    const searchBtn = document.getElementById('btn_search_uhid');
+    if (searchBtn) {
+        searchBtn.addEventListener('click', () => {
+            fetchPatientData({ target: uhidInput });
+        });
+    }
+}
+
+// Dragging Logic for Windows
+document.querySelectorAll('.window-header-modern').forEach(header => {
+    let isDragging = false;
+    let offsetX, offsetY;
+    let windowEl = header.closest('.modern-window');
+
+    header.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        header.style.cursor = 'grabbing';
+        
+        const rect = windowEl.getBoundingClientRect();
+        offsetX = e.clientX - rect.left;
+        offsetY = e.clientY - rect.top;
+        
+        // Remove centering transform to allow absolute drag
+        windowEl.style.transform = 'none';
+        windowEl.style.left = rect.left + 'px';
+        windowEl.style.top = rect.top + 'px';
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        windowEl.style.left = (e.clientX - offsetX) + 'px';
+        windowEl.style.top = (e.clientY - offsetY) + 'px';
+    });
+
+    document.addEventListener('mouseup', () => {
+        isDragging = false;
+        header.style.cursor = 'grab';
+    });
+});
+
+// Unlock fields when the form is cleared
+const rForm = document.getElementById('regForm');
+if (rForm) {
+    rForm.addEventListener('reset', () => {
+        const fields = ['patient_type', 'source', 'name_title', 'patient_name', 'gender', 'city', 'address', 'state', 'age', 'age_unit', 'phone', 'sms_alert', 'id_proof_type', 'id_proof_no'];
+        fields.forEach(f => {
+            if (rForm.elements[f]) {
+                rForm.elements[f].disabled = false;
+                rForm.elements[f].style.backgroundColor = '';
+            }
+        });
+
+        // Ensure UHID stays locked and populated if it's New Registration
+        setTimeout(() => {
+            const title = document.getElementById('regWindowTitle').innerText;
+            if (title === 'Out Patient Registration') {
+                const uhidInput = document.getElementById('reg_uhid');
+                uhidInput.readOnly = true;
+                uhidInput.style.backgroundColor = '#e2e8f0';
+                fetch('/api/next_uhid').then(r=>r.json()).then(data => {
+                    if(data.success) uhidInput.value = data.next_uhid;
+                });
+            }
+        }, 10);
+    });
+}
+
+// ----------------------------------------------------
+// Outdoor Patient Search Module Logic
+// ----------------------------------------------------
+
+let searchChartInstance = null;
+
+async function loadSearchSummary() {
+    try {
+        const res = await fetch('/api/daily_summary');
+        const data = await res.json();
+        
+        if (data.success) {
+            document.getElementById('summary_total_reg').innerText = data.data.totalRegistrations;
+            document.getElementById('summary_total_fees').innerText = '₹ ' + data.data.totalFees;
+            document.getElementById('summary_new_count').innerText = data.data.newPatients;
+            document.getElementById('summary_revisit_count').innerText = data.data.revisitPatients;
+            
+            // Render Chart
+            const ctx = document.getElementById('newRevisitChart');
+            if (ctx) {
+                if (searchChartInstance) searchChartInstance.destroy();
+                searchChartInstance = new Chart(ctx, {
+                    type: 'pie',
+                    data: {
+                        labels: ['New', 'Revisit'],
+                        datasets: [{
+                            data: [data.data.newPatients, data.data.revisitPatients],
+                            backgroundColor: ['#4ade80', '#3b82f6'],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false }
+                        }
+                    }
+                });
+            }
+        }
+    } catch (e) {
+        console.error("Error loading summary:", e);
+    }
+}
+
+async function performPatientSearch() {
+    try {
+        const fromDate = document.getElementById('search_from_date').value;
+        const toDate = document.getElementById('search_to_date').value;
+        const uhid = document.getElementById('search_uhid_filter').value;
+        const name = document.getElementById('search_name_filter').value;
+        const aadhaar = document.getElementById('search_aadhaar_filter').value;
+        const mobile = document.getElementById('search_mobile_filter').value;
+        
+        let url = '/api/search_visits?';
+        if (fromDate) url += `from_date=${fromDate}&`;
+        if (toDate) url += `to_date=${toDate}&`;
+        if (uhid) url += `uhid=${encodeURIComponent(uhid)}&`;
+        if (name) url += `name=${encodeURIComponent(name)}&`;
+        if (aadhaar) url += `aadhaar=${encodeURIComponent(aadhaar)}&`;
+        if (mobile) url += `mobile=${encodeURIComponent(mobile)}&`;
+        
+        const res = await fetch(url);
+        const data = await res.json();
+        
+        if (data.success) {
+            const tbody = document.getElementById('search_results_body');
+            tbody.innerHTML = '';
+            
+            data.data.forEach(v => {
+                const dateObj = new Date(v.visit_date);
+                const dateStr = dateObj.toLocaleDateString('en-IN').replace(/\//g, '-');
+                const timeStr = dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+                
+                const tr = document.createElement('tr');
+                tr.style.borderBottom = '1px solid #f0f0f0';
+                tr.innerHTML = `
+                    <td style="padding: 8px;">${dateStr}</td>
+                    <td style="padding: 8px;">${timeStr}</td>
+                    <td style="padding: 8px;">${v.uhid}</td>
+                    <td style="padding: 8px;">${v.patient_name || ''}</td>
+                    <td style="padding: 8px;">${v.address || ''}</td>
+                    <td style="padding: 8px;">${v.city || ''}</td>
+                    <td style="padding: 8px;">${v.state || ''}</td>
+                    <td style="padding: 8px;">${v.age} ${v.age_unit} / ${v.gender}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+            
+            if (data.data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="padding: 15px; text-align: center; color: #888;">No records found</td></tr>';
+            }
+        }
+    } catch (e) {
+        console.error("Error searching visits:", e);
+    }
+}
+
+// Bind search window events
+const btnExecuteSearch = document.getElementById('btn_execute_search');
+if (btnExecuteSearch) {
+    btnExecuteSearch.addEventListener('click', performPatientSearch);
+}
+
+// Trigger search on Enter key press
+['search_uhid_filter', 'search_name_filter', 'search_aadhaar_filter', 'search_mobile_filter', 'search_from_date', 'search_to_date'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+        el.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                performPatientSearch();
+            }
+        });
+    }
+});
+
+// Hook into openWindow to load summary when searchWindow is opened
+const originalOpenWindow = window.openWindow;
+window.openWindow = function(id, title) {
+    if (originalOpenWindow) originalOpenWindow(id, title);
+    if (id === 'searchWindow') {
+        // Set dates to today by default
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('search_from_date').value = today;
+        document.getElementById('search_to_date').value = today;
+        
+        loadSearchSummary();
+        performPatientSearch();
+    }
+    if (id === 'statisticsWindow') {
+        const today = new Date().toISOString().split('T')[0];
+        document.getElementById('stat_from_date').value = today;
+        document.getElementById('stat_to_date').value = today;
+        
+        loadStatisticsReport();
+    }
+};
+
+async function loadStatisticsReport() {
+    const fromDate = document.getElementById('stat_from_date').value;
+    const toDate = document.getElementById('stat_to_date').value;
+    
+    try {
+        const res = await fetch(`/api/statistics_report?from_date=${fromDate}&to_date=${toDate}`);
+        const data = await res.json();
+        if (data.success) {
+            renderStatisticsTable(data.data);
+        } else {
+            console.error("Failed to load statistics report", data.error);
+        }
+    } catch (e) {
+        console.error("Error loading statistics report:", e);
+    }
+}
+
+function renderStatisticsTable(rows) {
+    const tbody = document.getElementById('stat_tbody');
+    const tfoot = document.getElementById('stat_tfoot');
+    tbody.innerHTML = '';
+    
+    let totalNew = 0, totalOld = 0, totalMale = 0, totalFemale = 0, grandTotal = 0, totalAvg = 0;
+    
+    // Calculate difference in days for avg calculation
+    const fromDateStr = document.getElementById('stat_from_date').value;
+    const toDateStr = document.getElementById('stat_to_date').value;
+    const fromDate = new Date(fromDateStr);
+    const toDate = new Date(toDateStr);
+    let days = Math.floor((toDate - fromDate) / (1000 * 60 * 60 * 24)) + 1;
+    if (days < 1 || isNaN(days)) days = 1;
+
+    rows.forEach((row, index) => {
+        totalNew += row.new_visits;
+        totalOld += row.old_visits;
+        totalMale += row.male_count;
+        totalFemale += row.female_count;
+        grandTotal += row.total_visits;
+        
+        const avg = Math.round(row.total_visits / days);
+        totalAvg += avg;
+
+        const tr = document.createElement('tr');
+        // highlight every other row for table striping slightly? No, mockup shows white with specific selections
+        
+        tr.innerHTML = `
+            <td style="border: 1px solid #ccc; padding: 5px;">${index + 1}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${row.department}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${row.new_visits}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${row.old_visits}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${row.male_count}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${row.female_count}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${row.total_visits}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${avg}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    // We do total without emergency (assuming emergency department name is "Emergency Medicine")
+    let emergencyNew = 0, emergencyOld = 0, emergencyMale = 0, emergencyFemale = 0, emergencyTotal = 0, emergencyAvg = 0;
+    const emergencyRow = rows.find(r => r.department.toLowerCase().includes('emergency'));
+    if (emergencyRow) {
+        emergencyNew = emergencyRow.new_visits;
+        emergencyOld = emergencyRow.old_visits;
+        emergencyMale = emergencyRow.male_count;
+        emergencyFemale = emergencyRow.female_count;
+        emergencyTotal = emergencyRow.total_visits;
+        emergencyAvg = Math.round(emergencyRow.total_visits / days);
+    }
+
+    tfoot.innerHTML = `
+        <tr style="background: #a3d95d;">
+            <td style="border: 1px solid #ccc; padding: 5px;">-</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">Total(Without Emergency)</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalNew - emergencyNew}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalOld - emergencyOld}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalMale - emergencyMale}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalFemale - emergencyFemale}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${grandTotal - emergencyTotal}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalAvg - emergencyAvg}</td>
+        </tr>
+        <tr style="background: #a3d95d;">
+            <td style="border: 1px solid #ccc; padding: 5px;"></td>
+            <td style="border: 1px solid #ccc; padding: 5px;">Grand Total :</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalNew}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalOld}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalMale}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalFemale}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${grandTotal}</td>
+            <td style="border: 1px solid #ccc; padding: 5px;">${totalAvg}</td>
+        </tr>
+    `;
+}

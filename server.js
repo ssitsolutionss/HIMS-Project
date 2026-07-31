@@ -2,34 +2,306 @@ const express = require('express');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const path = require('path');
+const { initDB } = require('./database');
+
+let db;
+initDB().then(database => {
+    db = database;
+}).catch(err => {
+    console.error("Failed to initialize DB:", err);
+});
 
 const app = express();
-const PORT = 3000;
+const PORT = 8080;
 
 // Middleware
 app.use(cors());
 app.use(bodyParser.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Dummy user permission mapping by user ID.
+const users = {
+    USER: {
+        username: 'user',
+        name: 'USER',
+        role: 'doctor',
+        permissions: ['opd', 'ipd', 'emr', 'billing']
+    },
+    ADMIN: {
+        username: 'admin',
+        name: 'ADMIN',
+        role: 'admin',
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports']
+    }
+};
+
 // Routes
-// Serve Login Page as the default route
+// Serve Dashboard directly for testing without login
 app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'login.html'));
+    res.sendFile('dashboard.html', { root: path.join(__dirname, 'public') });
 });
 
-// Dummy Login API
+// Dummy Login API (Bypassed for Development)
 app.post('/api/login', (req, res) => {
-    const { username, role } = req.body;
+    const { username, password } = req.body;
     
-    // For demonstration, accept any username and password
-    // In a real application, you would query the database here.
+    // Accept any username/password during development
+    const loginUser = username ? String(username).trim() : 'Developer';
     
-    console.log(`[AUTH] User '${username}' logged in as '${role}'`);
-    
-    // Simulate a slight network delay
+    const user = {
+        username: loginUser,
+        name: loginUser.toUpperCase(),
+        role: 'admin',
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports']
+    };
+
+    console.log(`[AUTH-DEV] Any-login bypass used by: '${user.username}'`);
+
     setTimeout(() => {
-        res.json({ success: true, redirect: '/dashboard.html' });
-    }, 1000);
+        res.json({ success: true, redirect: '/dashboard.html', user });
+    }, 500);
+});
+
+// ==========================================
+// Phase 1 OPD API Routes
+// ==========================================
+
+// Get all departments
+app.get('/api/departments', async (req, res) => {
+    try {
+        const departments = await db.all('SELECT * FROM departments');
+        res.json({ success: true, data: departments });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Get doctors (optionally filtered by department)
+app.get('/api/doctors', async (req, res) => {
+    try {
+        const { department_id } = req.query;
+        let query = 'SELECT * FROM doctors';
+        let params = [];
+        if (department_id) {
+            query += ' WHERE department_id = ?';
+            params.push(department_id);
+        }
+        const doctors = await db.all(query, params);
+        res.json({ success: true, data: doctors });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Search patients
+app.get('/api/patients/search', async (req, res) => {
+    try {
+        const { q } = req.query;
+        if (!q) return res.json({ success: true, data: [] });
+
+        const searchStr = `%${q}%`;
+        const patients = await db.all(`
+            SELECT * FROM patients 
+            WHERE uhid LIKE ? OR phone LIKE ? OR patient_name LIKE ?
+            LIMIT 10
+        `, [searchStr, searchStr, searchStr]);
+
+        res.json({ success: true, data: patients });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Advanced Visit Search
+app.get('/api/search_visits', async (req, res) => {
+    try {
+        let { from_date, to_date, uhid, name, aadhaar, abha, mobile } = req.query;
+        let query = `
+            SELECT v.created_at as visit_date, v.opd_number, v.registration_fee,
+                   p.uhid, p.patient_name, p.address, p.city, p.state, p.age, p.age_unit, p.gender, p.phone, p.id_proof_no
+            FROM opd_visits v
+            JOIN patients p ON v.uhid = p.uhid
+            WHERE 1=1
+        `;
+        let params = [];
+        
+        if (from_date) {
+            query += ` AND date(v.created_at) >= date(?)`;
+            params.push(from_date);
+        }
+        if (to_date) {
+            query += ` AND date(v.created_at) <= date(?)`;
+            params.push(to_date);
+        }
+        if (uhid && uhid.trim() !== '') {
+            query += ` AND p.uhid LIKE ?`;
+            params.push(`%${uhid.trim()}%`);
+        }
+        if (name && name.trim() !== '') {
+            query += ` AND p.patient_name LIKE ?`;
+            params.push(`%${name.trim()}%`);
+        }
+        if (aadhaar && aadhaar.trim() !== '') {
+            query += ` AND p.id_proof_no LIKE ? AND p.id_proof_type = 'Aadhar'`;
+            params.push(`%${aadhaar.trim()}%`);
+        }
+        if (mobile && mobile.trim() !== '') {
+            query += ` AND p.phone LIKE ?`;
+            params.push(`%${mobile.trim()}%`);
+        }
+        
+        query += ` ORDER BY v.created_at DESC LIMIT 50`;
+        const visits = await db.all(query, params);
+        res.json({ success: true, data: visits });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+// Statistics Report
+app.get('/api/statistics_report', async (req, res) => {
+    try {
+        let { from_date, to_date } = req.query;
+        if (!from_date) from_date = new Date().toISOString().split('T')[0];
+        if (!to_date) to_date = new Date().toISOString().split('T')[0];
+        
+        let query = `
+            SELECT 
+                d.name as department,
+                SUM(CASE WHEN date(p.created_at) >= date(?) AND date(p.created_at) <= date(?) THEN 1 ELSE 0 END) as new_visits,
+                SUM(CASE WHEN date(p.created_at) < date(?) THEN 1 ELSE 0 END) as old_visits,
+                SUM(CASE WHEN p.gender = 'Male' THEN 1 ELSE 0 END) as male_count,
+                SUM(CASE WHEN p.gender = 'Female' THEN 1 ELSE 0 END) as female_count,
+                COUNT(v.opd_number) as total_visits
+            FROM opd_visits v
+            JOIN patients p ON v.uhid = p.uhid
+            JOIN departments d ON v.department_id = d.id
+            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            GROUP BY d.id
+            ORDER BY d.id ASC
+        `;
+        
+        const rows = await db.all(query, [from_date, to_date, from_date, from_date, to_date]);
+        res.json({ success: true, data: rows });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+
+// Daily Summary
+app.get('/api/daily_summary', async (req, res) => {
+    try {
+        let { date } = req.query;
+        if (!date) date = new Date().toISOString().split('T')[0];
+
+        // Total Registrations and Fees
+        const totalVisitsRes = await db.get(`SELECT COUNT(*) as count, SUM(registration_fee) as total_fee FROM opd_visits WHERE date(created_at) = date(?)`, [date]);
+        
+        // Total New Patients today
+        const newPatientsRes = await db.get(`SELECT COUNT(*) as count FROM patients WHERE date(created_at) = date(?)`, [date]);
+        
+        const totalRegistrations = totalVisitsRes.count || 0;
+        const totalFees = totalVisitsRes.total_fee || 0;
+        const newPatients = newPatientsRes.count || 0;
+        // Revisit is total visits minus new patients (approximation for today's data)
+        let revisitPatients = totalRegistrations - newPatients;
+        if (revisitPatients < 0) revisitPatients = 0;
+
+        res.json({
+            success: true,
+            data: {
+                totalRegistrations,
+                totalFees,
+                newPatients,
+                revisitPatients
+            }
+        });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Get next UHID
+app.get('/api/next_uhid', async (req, res) => {
+    try {
+        const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
+        const uhid = (countRes.count + 1).toString().padStart(6, '0');
+        res.json({ success: true, next_uhid: uhid });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Unified Patient Registration & Visit Generation
+app.post('/api/register_visit', async (req, res) => {
+    try {
+        const p = req.body;
+        
+        let uhid = p.uhid;
+        let isNewPatient = false;
+
+        let existingPatient = null;
+        if (uhid && uhid.trim() !== '') {
+            existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
+        }
+
+        // If patient does not exist in DB, treat as New Registration
+        if (!existingPatient) {
+            isNewPatient = true;
+            
+            if (!uhid || uhid.trim() === '') {
+                const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
+                uhid = (countRes.count + 1).toString().padStart(6, '0');
+            }
+
+            await db.run(`
+                INSERT INTO patients (
+                    uhid, patient_category, patient_type, panel, source, name_title, patient_name,
+                    gender, guardian_relation, guardian_name, city, area_village, address, state,
+                    age, age_unit, phone, sms_alert, id_proof_type, id_proof_no, abha_no
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            `, [
+                uhid, p.patient_category, p.patient_type, p.panel, p.source, p.name_title, p.patient_name,
+                p.gender, p.guardian_relation, p.guardian_name, p.city, p.area_village, p.address, p.state,
+                p.age, p.age_unit, p.phone, p.sms_alert === 'on' ? 1 : 0, p.id_proof_type, p.id_proof_no, p.abha_no
+            ]);
+        }
+
+        // Generate OPD Number (Terminal Digit Filing Format: XXXXXX)
+        const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
+        const opdNumber = (countRes.count + 1).toString().padStart(6, '0');
+
+        // Get token number
+        const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND doctor_id = ?', [p.department_id, p.doctor_id]);
+        const tokenNumber = (tokenRes.max_token || 0) + 1;
+
+        await db.exec('BEGIN TRANSACTION');
+
+        await db.run(`
+            INSERT INTO opd_visits (
+                opd_number, uhid, is_mlc, department_id, unit, doctor_id, specialties,
+                registration_fee, payment_mode, visit_date, visit_time
+            ) VALUES (?,?,?,?,?,?,?,?,?,date('now'),time('now','localtime'))
+        `, [
+            opdNumber, uhid, p.is_mlc === 'on' ? 1 : 0, p.department_id, p.unit, p.doctor_id, p.specialties,
+            p.registration_fee, p.payment_mode
+        ]);
+
+        await db.run(`
+            INSERT INTO opd_tokens (
+                opd_number, uhid, department_id, doctor_id, token_number
+            ) VALUES (?,?,?,?,?)
+        `, [
+            opdNumber, uhid, p.department_id, p.doctor_id, tokenNumber
+        ]);
+
+        await db.exec('COMMIT');
+
+        res.json({ success: true, uhid, opd_number: opdNumber, token_number: tokenNumber, message: 'Registration & Visit successful' });
+    } catch (err) {
+        await db.exec('ROLLBACK');
+        res.status(500).json({ success: false, message: err.message });
+    }
 });
 
 // Start Server

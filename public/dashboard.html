@@ -23,7 +23,11 @@
             height: 100%;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: var(--primary-bg);
-            background-image: linear-gradient(120deg, #e0c3fc 0%, #8ec5fc 100%);
+            background-image: url('images/dashboard-bg.png');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
             display: flex;
             flex-direction: column;
         }
@@ -32,7 +36,7 @@
         header {
             background-color: var(--primary-color);
             color: white;
-            padding: 15px 30px;
+            padding: 5px 20px;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -41,12 +45,12 @@
 
         header h1 {
             margin: 0;
-            font-size: 24px;
+            font-size: 18px;
             letter-spacing: 1px;
         }
 
         header .hospital-name {
-            font-size: 14px;
+            font-size: 12px;
             opacity: 0.8;
         }
 
@@ -106,7 +110,7 @@
         }
 
         .module-icon {
-            font-size: 40px;
+            font-size: 24px;
             margin-bottom: 15px;
             color: var(--accent-color);
             transition: transform 0.3s ease;
@@ -198,57 +202,53 @@
     <header>
         <div>
             <h1>HIMS Modules</h1>
-            <div class="hospital-name">MGU Hospital Network</div>
         </div>
-        <div class="date-time" id="datetime"></div>
+        <div style="display: flex; align-items: center; gap: 20px;">
+            <div class="date-time" id="datetime"></div>
+            <a href="login.html" id="logoutLink" style="color: white; text-decoration: none; font-size: 13px; font-weight: 600; padding: 4px 10px; background: var(--logout-color); border-radius: 4px; transition: opacity 0.3s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
+                <i class="fa-solid fa-right-from-bracket"></i> Log Out
+            </a>
+        </div>
     </header>
 
     <main>
         <div class="dashboard-grid">
             <!-- OPD Module -->
-            <a href="#" class="module-card" onclick="alert('OPD Module - Coming Soon!')">
+            <a href="opd.html" class="module-card" data-permission="opd">
                 <div class="module-icon"><i class="fa-solid fa-stethoscope"></i></div>
                 <h3 class="module-title">Out Patient (OPD)</h3>
             </a>
 
             <!-- IPD Module -->
-            <a href="#" class="module-card" onclick="alert('IPD Module - Coming Soon!')">
+            <a href="#" class="module-card" data-permission="ipd" onclick="alert('IPD Module - Coming Soon!')">
                 <div class="module-icon"><i class="fa-solid fa-bed-pulse"></i></div>
                 <h3 class="module-title">In Patient (IPD)</h3>
             </a>
 
             <!-- Patient Billing -->
-            <a href="#" class="module-card" onclick="alert('Patient Billing - Coming Soon!')">
+            <a href="#" class="module-card" data-permission="billing" onclick="alert('Patient Billing - Coming Soon!')">
                 <div class="module-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div>
                 <h3 class="module-title">Patient Billing</h3>
             </a>
 
             <!-- EMR Module (Discharge Summary) -->
-            <a href="emr.html" class="module-card">
+            <a href="emr.html" class="module-card" data-permission="emr">
                 <div class="module-icon"><i class="fa-solid fa-notes-medical"></i></div>
                 <h3 class="module-title">E.M.R</h3>
             </a>
 
             <!-- Pharmacy Module -->
-            <a href="#" class="module-card" onclick="alert('Pharmacy Module - Coming Soon!')">
+            <a href="#" class="module-card" data-permission="pharmacy" onclick="alert('Pharmacy Module - Coming Soon!')">
                 <div class="module-icon"><i class="fa-solid fa-pills"></i></div>
                 <h3 class="module-title">Pharmacy</h3>
             </a>
 
             <!-- Admin Module -->
-            <a href="#" class="module-card" onclick="alert('Admin Module - Coming Soon!')">
+            <a href="#" class="module-card" data-permission="admin" onclick="alert('Admin Module - Coming Soon!')">
                 <div class="module-icon"><i class="fa-solid fa-user-shield"></i></div>
                 <h3 class="module-title">Admin</h3>
             </a>
 
-            <!-- Additional filler for layout balance if needed, or put logout here -->
-            <div style="grid-column: span 2;"></div> <!-- Blank space -->
-
-            <!-- Log Out -->
-            <a href="login.html" class="module-card logout-card">
-                <div class="module-icon"><i class="fa-solid fa-right-from-bracket"></i></div>
-                <h3 class="module-title">Log Out</h3>
-            </a>
         </div>
     </main>
 
@@ -256,10 +256,6 @@
         <div class="user-info">
             User Name : <span id="display-user">Dr. Sharma</span>
             <a href="#">Change Password</a>
-        </div>
-        <div class="support-info">
-            <div>Whatsapp Support : <span>7534039004</span></div>
-            <div>Others : <span>9999073190</span></div>
         </div>
     </footer>
 
@@ -271,6 +267,45 @@
         }
         setInterval(updateDateTime, 1000);
         updateDateTime();
+
+        function authorizeDashboard() {
+            let userData = localStorage.getItem('himsUser');
+            if (!userData) {
+                const defaultUser = {
+                    username: 'user',
+                    name: 'USER',
+                    role: 'doctor',
+                    permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'admin']
+                };
+                localStorage.setItem('himsUser', JSON.stringify(defaultUser));
+                userData = JSON.stringify(defaultUser);
+            }
+
+            const user = JSON.parse(userData);
+            document.getElementById('display-user').innerText = user.name;
+
+            document.querySelectorAll('[data-permission]').forEach(card => {
+                if (!user.permissions.includes(card.dataset.permission)) {
+                    card.remove();
+                }
+            });
+
+            const logoutLink = document.getElementById('logoutLink');
+            if (logoutLink) {
+                logoutLink.addEventListener('click', (event) => {
+                    // event.preventDefault();
+                    localStorage.removeItem('himsUser');
+                    // window.location.href = 'login.html';
+                });
+            }
+
+            if (!document.querySelector('[data-permission]')) {
+                const grid = document.querySelector('.dashboard-grid');
+                grid.innerHTML = '<div class="module-card" style="grid-column: 1 / -1;"><p>No modules are available for your account.</p></div>';
+            }
+        }
+
+        authorizeDashboard();
     </script>
 </body>
 </html>
