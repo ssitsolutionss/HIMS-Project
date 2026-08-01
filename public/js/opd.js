@@ -566,3 +566,117 @@ function renderStatisticsTable(rows) {
         </tr>
     `;
 }
+
+
+// Edit Registration Methods
+function openEditRegistrationWindow() {
+    document.getElementById('editRegForm').reset();
+    document.getElementById('edit_uhid').value = '';
+    document.getElementById('edit_opd_number').value = '';
+    
+    // Set current date
+    const now = new Date();
+    const displayDate = document.getElementById('editRegistrationWindow').querySelector('#displayDate');
+    const displayDay = document.getElementById('editRegistrationWindow').querySelector('#displayDay');
+    if (displayDate) displayDate.value = now.toLocaleDateString('en-IN').replace(/\//g, '-');
+    if (displayDay) displayDay.value = now.toLocaleDateString('en-US', { weekday: 'long' });
+
+    document.getElementById('editRegistrationWindow').style.display = 'flex';
+}
+
+async function fetchEditDetails() {
+    const searchOpd = document.getElementById('edit_search_opd').value.trim();
+    if (!searchOpd) {
+        alert('Please enter an OPD number to search.');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/opd_edit/' + searchOpd);
+        const data = await res.json();
+        
+        if (data.success && data.data) {
+            const p = data.data;
+            
+            // Populate form fields
+            const form = document.getElementById('editRegForm');
+            
+            form.elements['uhid'].value = p.uhid || '';
+            form.elements['opd_number'].value = p.opd_number || '';
+            
+            form.elements['patient_type'].value = p.patient_type || 'General';
+            form.elements['source'].value = p.source || 'General';
+            
+            form.elements['name_title'].value = p.name_title || 'MR.';
+            form.elements['patient_name'].value = p.patient_name || '';
+            form.elements['guardian_relation'].value = p.guardian_relation || 'S/O';
+            form.elements['guardian_name'].value = p.guardian_name || '';
+            form.elements['gender'].value = p.gender || 'Male';
+            form.elements['city'].value = p.city || 'Bhopal';
+            form.elements['address'].value = p.address || '';
+            form.elements['state'].value = p.state || 'MADHYA PRADESH';
+            
+            form.elements['age'].value = p.age || '';
+            form.elements['age_unit'].value = p.age_unit || 'Years';
+            form.elements['phone'].value = p.phone || '';
+            form.elements['sms_alert'].checked = (p.sms_alert === 1 || p.sms_alert === true);
+            form.elements['id_proof_type'].value = p.id_proof_type || 'Aadhar';
+            form.elements['id_proof_no'].value = p.id_proof_no || '';
+            
+            // Trigger department change to load doctors, then set doctor
+            form.elements['department_id'].value = p.department_id || '';
+            await loadDoctors('edit_');
+            form.elements['doctor_id'].value = p.doctor_id || '';
+            
+            form.elements['unit'].value = p.unit || 'Unit-1';
+            form.elements['registration_fee'].value = p.registration_fee || '500';
+            form.elements['payment_mode'].value = p.payment_mode || 'Cash';
+            
+        } else {
+            alert(data.message || 'OPD record not found.');
+        }
+    } catch (e) {
+        console.error('Failed to fetch edit details', e);
+        alert('Failed to connect to the server.');
+    }
+}
+
+async function updateRegistration() {
+    const opdNumber = document.getElementById('edit_opd_number').value;
+    if (!opdNumber) {
+        alert('No patient record loaded. Please search an OPD number first.');
+        return;
+    }
+
+    const form = document.getElementById('editRegForm');
+    if (!form.checkValidity()) {
+        form.reportValidity();
+        return;
+    }
+
+    const formData = new FormData(form);
+    const data = Object.fromEntries(formData.entries());
+
+    // Fix checkbox
+    data.sms_alert = form.querySelector('[name="sms_alert"]').checked ? 'on' : 'off';
+
+    try {
+        const res = await fetch('/api/opd_edit/' + opdNumber, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+
+        const result = await res.json();
+        if (result.success) {
+            alert('Registration updated successfully!');
+            closeWindow('editRegistrationWindow');
+            loadSummary(); // Refresh summary if available
+        } else {
+            alert('Failed to update: ' + result.error);
+        }
+    } catch (e) {
+        console.error('Error updating registration', e);
+        alert('An error occurred while updating the registration.');
+    }
+}

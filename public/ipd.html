@@ -229,7 +229,7 @@
             position: absolute;
             top: 50%; left: 50%;
             transform: translate(-50%, -50%);
-            width: 950px; height: 500px;
+            width: 980px; height: 600px;
             max-width: 98%; max-height: 98%;
             display: flex;
             flex-direction: column;
@@ -252,7 +252,7 @@
         }
         /* Column 1 */
         .col-form {
-            flex: 1.1;
+            flex: 1.6;
             min-width: 320px;
             background: rgba(255, 255, 255, 0.4);
             border-radius: 8px;
@@ -271,7 +271,13 @@
             flex: 1;
             padding: 4px;
             border: 1px solid #ccc;
+            border: 1px solid #ccc;
             border-radius: 3px;
+        }
+        .f-row input[readonly] {
+            background-color: #f0f0f0;
+            color: #0d47a1;
+            font-weight: bold;
         }
         .f-btn {
             background: #26a69a; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px;
@@ -282,26 +288,29 @@
         .f-btn.light { background: #e0e0e0; color: black; }
         /* Column 2 */
         .col-dept {
-            flex: 1.4;
-            min-width: 200px;
+            flex: 0.5;
+            min-width: 120px;
             background: linear-gradient(to bottom, #1976d2, #42a5f5, #64b5f6);
             border-radius: 8px;
             display: flex; flex-direction: column;
-            padding: 10px; gap: 8px;
+            padding: 10px; gap: 4px;
             overflow-y: auto;
         }
         .col-dept h4 { margin: 0 0 5px 0; color: white; font-weight: normal; font-size: 14px;}
         .dept-item {
-            background: white; padding: 6px 10px; border-radius: 4px; font-size: 13px; cursor: pointer; color: #333;
+            background: white; padding: 3px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; color: #333;
             border: 1px solid #ccc;
         }
         /* Column 3 */
         .col-bed {
-            flex: 1;
+            flex: 1.5;
+            min-width: 350px;
             display: flex; flex-direction: column; gap: 10px;
+            overflow-y: auto;
+            overflow-x: hidden;
         }
         .bed-table {
-            background: white; border-radius: 8px; flex: 1; padding: 10px; border: 1px solid #ccc; overflow-y: auto;
+            background: white; border-radius: 8px; flex: 1; padding: 10px; border: 1px solid #ccc; overflow-y: auto; min-height: 0;
         }
         .bed-table table { border: none; width: 100%; }
         .bed-table th { background: transparent; font-weight: normal; border: 1px solid #ccc; font-size: 12px;}
@@ -322,7 +331,7 @@
         <div class="menu-item dropdown">
             <div><i class="fa-solid fa-user-plus" style="color: #2e7d32;"></i> Patient Registration</div>
             <div class="dropdown-content">
-                <div onclick="openWindow('admissionWindow')">New Registration</div>
+                <div onclick="openWindow('admissionWindow'); loadNextIPDNumber();">New Registration</div>
                 <div onclick="alert('Edit Registration - Coming Soon!')">Edit Registration</div>
                 <div onclick="alert('Ward Transfer - Coming Soon!')">Ward Transfer</div>
                 <div onclick="alert('Discharge - Coming Soon!')">Discharge</div>
@@ -354,6 +363,7 @@
             <div id="regModal" class="reg-modal">
                 <div id="regHeader" class="reg-header">
                     <span>New Registration</span>
+
                 </div>
                 <div class="reg-body">
                     <!-- Column 1: Form Fields -->
@@ -365,7 +375,7 @@
                             </div>
                             <div class="f-row">
                                 <label>UHID/OPD :</label>
-                                <input type="text" id="uhid" name="uhid" onblur="fetchPatientDetails()" style="width: 100px; flex: none;">
+                                <input type="text" id="uhid" name="uhid" placeholder="Enter" onblur="fetchPatientDetails()" onkeydown="if(event.key === 'Enter'){ event.preventDefault(); fetchPatientDetails(); }" style="width: 100px; flex: none;">
                                 <button type="button" class="f-btn">Search</button>
                                 <button type="button" class="f-btn red">Refer List</button>
                             </div>
@@ -375,7 +385,7 @@
                             </div>
                             <div class="f-row">
                                 <label>Patient ID:</label>
-                                <input type="text" value="IP26-080128" readonly>
+                                <input type="text" id="ipd_number" readonly>
                             </div>
                             <div class="f-row">
                                 <label>Name* :</label>
@@ -383,22 +393,24 @@
                             </div>
                             <div class="f-row">
                                 <label>Guardian Name* :</label>
-                                <input type="text">
+                                <input type="text" id="guardianName" readonly>
                             </div>
                             <div class="f-row">
                                 <label>Address* :</label>
-                                <select><option></option></select>
+                                <input type="text" id="address" readonly>
                             </div>
 
                             <div class="f-row">
                                 <label>State* :</label>
-                                <select><option></option></select>
+                                <input type="text" id="state" readonly>
                             </div>
                             <div class="f-row">
                                 <label>Phone* :</label>
-                                <input type="text" style="width: 70px; flex: none;">
+                                <input type="text" id="phone" readonly style="width: 70px; flex: none;">
                                 <label style="width: auto;">Sex:</label>
                                 <input type="text" id="gender" readonly style="width: 60px; flex: none;">
+                                <label style="width: auto;">Age:</label>
+                                <input type="text" id="age" readonly style="width: 60px; flex: none;">
                             </div>
                             <div class="f-row">
                                 <label>Phase* :</label>
@@ -452,23 +464,22 @@
                         <div class="bed-details">
                             <h4>Bed Details</h4>
                             <div class="b-row">
-                                <span style="width:40px;">Select</span>
-                                <select><option>Floor</option></select>
-                                <input type="text" placeholder="Ward">
+                                <input type="text" placeholder="Ward" style="width: 120px; flex: none;">
                             </div>
                             <div class="b-row">
                                 <span style="width:40px;">Bed No</span>
-                                <input type="text">
-                                <input type="text">
+                                <input type="text" style="width: 80px; flex: none;">
+                                <input type="text" style="width: 80px; flex: none;">
                             </div>
                             <div class="b-row" style="margin-top: 15px; justify-content: flex-start;">
                                 <button type="button" class="f-btn yellow">Advance/Cash Payment</button>
                             </div>
                             <div class="b-row" style="margin-top: 5px;">
-                                <button type="button" class="f-btn green">Comments</button>
+                                <button type="button" class="f-btn green">Remark</button>
                                 <input type="text">
                             </div>
-                            <div class="b-row" style="margin-top: 10px; justify-content: flex-end; gap: 10px;">
+                            <div class="b-row" style="margin-top: 15px; justify-content: flex-end; gap: 10px;">
+                                <button type="button" class="f-btn light" onclick="document.getElementById('ipdAdmissionForm').reset()"><i class="fa-solid fa-eraser"></i> Clear</button>
                                 <button type="button" class="f-btn light" onclick="document.getElementById('ipdAdmissionForm').dispatchEvent(new Event('submit'))"><i class="fa-solid fa-save"></i> Save</button>
                                 <button type="button" class="f-btn light" onclick="closeWindow('admissionWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
                             </div>

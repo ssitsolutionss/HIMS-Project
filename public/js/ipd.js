@@ -15,6 +15,7 @@ updateClock();
 document.addEventListener('DOMContentLoaded', () => {
     loadDepartments();
     loadDoctors();
+    loadNextIPDNumber();
 });
 
 async function loadDepartments() {
@@ -59,11 +60,19 @@ async function fetchPatientDetails() {
         if (data.success && data.data) {
             const p = data.data;
             document.getElementById('patientName').value = p.patient_name || '';
+            document.getElementById('guardianName').value = p.guardian_name || '';
+            document.getElementById('address').value = p.address || '';
+            document.getElementById('state').value = p.state || '';
+            document.getElementById('phone').value = p.phone || '';
             document.getElementById('gender').value = p.gender || '';
             document.getElementById('age').value = p.age ? `${p.age} ${p.age_unit}` : '';
         } else {
             alert('Patient not found. Please register the patient in OPD first.');
             document.getElementById('patientName').value = '';
+            document.getElementById('guardianName').value = '';
+            document.getElementById('address').value = '';
+            document.getElementById('state').value = '';
+            document.getElementById('phone').value = '';
             document.getElementById('gender').value = '';
             document.getElementById('age').value = '';
         }
@@ -131,6 +140,20 @@ async function loadIPDPatients() {
         }
     } catch (e) {
         console.error("Failed to load IPD patients", e);
+    }
+}
+
+// Load Next IPD Number for Registration Form
+async function loadNextIPDNumber() {
+    try {
+        const res = await fetch('/api/ipd/next-id');
+        const data = await res.json();
+        if (data.success && data.ipd_number) {
+            const ipdInput = document.getElementById('ipd_number');
+            ipdInput.value = data.ipd_number;
+        }
+    } catch (e) {
+        console.error("Failed to fetch next IPD Number", e);
     }
 }
 

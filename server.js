@@ -303,11 +303,148 @@ app.post('/api/register_visit', async (req, res) => {
     }
 });
 
+// Fetch Patient by UHID or OPD Number
+app.get('/api/patients/:id', async (req, res) => {
+    try {
+        const id = req.params.id.trim();
+        
+        // Check if the id provided is an OPD Number
+        const opdVisit = await db.get(`SELECT uhid FROM opd_visits WHERE opd_number = ?`, [id]);
+        const targetUhid = opdVisit ? opdVisit.uhid : id;
+        
+        // Fetch Patient details
+        const patient = await db.get(`SELECT * FROM patients WHERE uhid = ?`, [targetUhid]);
+        
+        if (patient) {
+            res.json({ success: true, data: patient });
+        } else {
+            res.json({ success: false, message: 'Patient not found' });
+        }
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Edit Patient Registration: Search API
+app.get('/api/edit_patient/search', async (req, res) => {
+    try {
+        const { uhid, opd, mobile, aadhaar } = req.query;
+        let query = `
+            SELECT p.*, v.opd_number, v.department_id, v.unit, v.doctor_id, 
+                   v.registration_fee, v.payment_mode, v.visit_date
+            FROM patients p
+            LEFT JOIN opd_visits v ON p.uhid = v.uhid
+            WHERE 1=1
+        `;
+        const params = [];
+
+        if (opd) {
+            query += ` AND v.opd_number = ?`;
+            params.push(opd.trim());
+        } else if (uhid) {
+            query += ` AND p.uhid = ?`;
+            params.push(uhid.trim());
+        } else if (mobile) {
+            query += ` AND p.phone = ?`;
+            params.push(mobile.trim());
+        } else if (aadhaar) {
+            query += ` AND p.id_proof_no = ? AND p.id_proof_type = 'Aadhar'`;
+            params.push(aadhaar.trim());
+        }
+
+        // Get the most recent visit matching criteria
+        query += ` ORDER BY v.created_at DESC LIMIT 1`;
+
+        const data = await db.get(query, params);
+        if (data) {
+            res.json({ success: true, data: data });
+        } else {
+            res.json({ success: false, message: 'No patient found' });
+        }
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Edit Patient Registration: Update API
+app.put('/api/edit_patient/update', async (req, res) => {
+    const data = req.body;
+    try {
+        await db.exec('BEGIN TRANSACTION');
+
+        // Update patients table
+        await db.run(`
+            UPDATE patients SET 
+                name_title = ?, patient_name = ?, guardian_name = ?, gender = ?,
+                city = ?, address = ?, state = ?, age = ?, age_unit = ?, 
+                phone = ?, sms_alert = ?, id_proof_type = ?, id_proof_no = ?,
+                patient_type = ?, source = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE uhid = ?
+        `, [
+            data.name_title, data.patient_name, data.guardian_name, data.gender,
+            data.city, data.address, data.state, data.age, data.age_unit,
+            data.phone, data.sms_alert === 'on' ? 1 : 0, data.id_proof_type, data.id_proof_no,
+            data.patient_type, data.source,
+            data.uhid
+        ]);
+
+        // Update opd_visits table
+        if (data.opd_number) {
+            await db.run(`
+                UPDATE opd_visits SET 
+                    department_id = ?, unit = ?, doctor_id = ?, 
+                    registration_fee = ?, payment_mode = ?
+                WHERE opd_number = ?
+            `, [
+                data.department_id, data.unit, data.doctor_id,
+                data.registration_fee, data.payment_mode,
+                data.opd_number
+            ]);
+        }
+
+        await db.exec('COMMIT');
+        res.json({ success: true, message: 'Patient updated successfully' });
+    } catch (e) {
+        await db.exec('ROLLBACK');
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // ================= IPD API =====================
+// Helper for IPD Number
+async function getNextIPDNumber() {
+    const today = new Date();
+    const yy = String(today.getFullYear()).slice(-2);
+    const dd = String(today.getDate()).padStart(2, '0');
+    const mm = String(today.getMonth() + 1).padStart(2, '0');
+    const prefix = `IP${yy}-${dd}${mm}`;
+    
+    const result = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE ipd_number LIKE ? ORDER BY ipd_number DESC LIMIT 1`, [`${prefix}%`]);
+    
+    let nextSerial = 1;
+    if (result && result.ipd_number) {
+        const currentSerialStr = result.ipd_number.replace(prefix, '');
+        const currentSerial = parseInt(currentSerialStr, 10);
+        if (!isNaN(currentSerial)) {
+            nextSerial = currentSerial + 1;
+        }
+    }
+    return `${prefix}${String(nextSerial).padStart(2, '0')}`;
+}
+
+app.get('/api/ipd/next-id', async (req, res) => {
+    try {
+        const nextId = await getNextIPDNumber();
+        res.json({ success: true, ipd_number: nextId });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 app.post('/api/ipd/admit', async (req, res) => {
     try {
         const { uhid, department_id, doctor_id, ward, bed_number } = req.body;
-        const ipd_number = 'IPD-' + Date.now();
+        const ipd_number = await getNextIPDNumber();
         
         await db.run(`
             INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number)
