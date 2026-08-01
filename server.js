@@ -172,12 +172,11 @@ app.get('/api/statistics_report', async (req, res) => {
                 SUM(CASE WHEN p.gender = 'Male' THEN 1 ELSE 0 END) as male_count,
                 SUM(CASE WHEN p.gender = 'Female' THEN 1 ELSE 0 END) as female_count,
                 COUNT(v.opd_number) as total_visits
-            FROM opd_visits v
-            JOIN patients p ON v.uhid = p.uhid
-            JOIN departments d ON v.department_id = d.id
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            FROM departments d
+            LEFT JOIN opd_visits v ON d.id = v.department_id AND date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            LEFT JOIN patients p ON v.uhid = p.uhid
             GROUP BY d.id
-            ORDER BY d.id ASC
+            ORDER BY CASE WHEN d.name = 'Emergency' THEN 0 ELSE 1 END, d.id ASC
         `;
         
         const rows = await db.all(query, [from_date, to_date, from_date, from_date, to_date]);
@@ -301,6 +300,48 @@ app.post('/api/register_visit', async (req, res) => {
     } catch (err) {
         await db.exec('ROLLBACK');
         res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// ================= IPD API =====================
+app.post('/api/ipd/admit', async (req, res) => {
+    try {
+        const { uhid, department_id, doctor_id, ward, bed_number } = req.body;
+        const ipd_number = 'IPD-' + Date.now();
+        
+        await db.run(`
+            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number]);
+        
+        res.json({ success: true, ipd_number });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/ipd/patients', async (req, res) => {
+    try {
+        const rows = await db.all(`
+            SELECT 
+                i.ipd_number,
+                i.uhid,
+                p.patient_name,
+                d.name as department,
+                doc.name as doctor,
+                i.ward,
+                i.bed_number,
+                i.admission_date,
+                i.status
+            FROM ipd_admissions i
+            JOIN patients p ON i.uhid = p.uhid
+            LEFT JOIN departments d ON i.department_id = d.id
+            LEFT JOIN doctors doc ON i.doctor_id = doc.id
+            ORDER BY i.admission_date DESC
+        `);
+        res.json({ success: true, data: rows });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
     }
 });
 

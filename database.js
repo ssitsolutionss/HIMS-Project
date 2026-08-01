@@ -93,6 +93,22 @@ async function initDB() {
             FOREIGN KEY(department_id) REFERENCES departments(id),
             FOREIGN KEY(doctor_id) REFERENCES doctors(id)
         );
+
+        CREATE TABLE IF NOT EXISTS ipd_admissions (
+            ipd_number TEXT PRIMARY KEY,
+            uhid TEXT NOT NULL,
+            department_id INTEGER,
+            doctor_id INTEGER,
+            ward TEXT,
+            bed_number TEXT,
+            admission_date DATETIME DEFAULT CURRENT_TIMESTAMP,
+            status TEXT DEFAULT 'Admitted',
+            discharge_date DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(uhid) REFERENCES patients(uhid),
+            FOREIGN KEY(department_id) REFERENCES departments(id),
+            FOREIGN KEY(doctor_id) REFERENCES doctors(id)
+        );
     `);
 
     // Seed Demo Data
