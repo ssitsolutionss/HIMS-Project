@@ -298,63 +298,6 @@ async function loadDoctors() {
     }
 }
 
-                    }
-                };
-
-                // Helper to lock checkboxes specifically
-                const setCheck = (name, val) => {
-                    if (form.elements[name]) {
-                        form.elements[name].checked = val;
-                        form.elements[name].disabled = true;
-                    }
-                }
-
-                setVal('patient_type', p.patient_type);
-                setVal('source', p.source);
-                setVal('name_title', p.name_title);
-                setVal('patient_name', p.patient_name);
-                setVal('gender', p.gender);
-                setVal('city', p.city);
-                setVal('address', p.address);
-                setVal('state', p.state);
-                setVal('age', p.age);
-                setVal('age_unit', p.age_unit);
-                setVal('phone', p.phone);
-                setCheck('sms_alert', p.sms_alert === 1);
-                setVal('id_proof_type', p.id_proof_type);
-                setVal('id_proof_no', p.id_proof_no);
-                
-                // Focus on department selection to speed up workflow
-                const deptSelect = document.getElementById('v_department');
-                if (deptSelect) deptSelect.focus();
-
-                // Show brief success toast instead of blocking alert
-                const alertBox = document.createElement('div');
-                alertBox.innerText = `Patient ${p.patient_name} loaded for Revisit!`;
-                alertBox.style.cssText = 'position:fixed; top:20px; right:20px; background:#4CAF50; color:white; padding:10px 20px; border-radius:4px; z-index:9999;';
-                document.body.appendChild(alertBox);
-                setTimeout(() => alertBox.remove(), 3000);
-            }
-        } catch (e) {
-            console.error(e);
-        }
-    };
-
-    uhidInput.addEventListener('blur', fetchPatientData);
-    uhidInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault(); // Prevent form submission
-            fetchPatientData({ target: uhidInput });
-        }
-    });
-
-    const searchBtn = document.getElementById('btn_search_uhid');
-    if (searchBtn) {
-        searchBtn.addEventListener('click', () => {
-            fetchPatientData({ target: uhidInput });
-        });
-    }
-}
 
 // Dragging Logic for Windows
 document.querySelectorAll('.window-header-modern').forEach(header => {

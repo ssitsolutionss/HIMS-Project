@@ -12,6 +12,656 @@ function updateClock() {
 setInterval(updateClock, 1000);
 updateClock();
 
+// Edit Registration Logic
+
+async function searchEditPatient(type) {
+    const ipd_number = document.getElementById('search_ipd_number').value;
+    const uhid = document.getElementById('search_edit_uhid').value;
+    
+    let queryParams = '';
+    if (type === 'ipd' && ipd_number) {
+        queryParams = `ipd_number=${encodeURIComponent(ipd_number)}`;
+    } else if (type === 'uhid' && uhid) {
+        queryParams = `uhid=${encodeURIComponent(uhid)}`;
+    } else {
+        alert("Please enter a valid Patient ID or UHID.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/ipd/patient/search?${queryParams}`);
+        const result = await res.json();
+        
+        if (result.success && result.data) {
+            const p = result.data;
+            document.getElementById('edit_ipd_number').value = p.ipd_number || '';
+            document.getElementById('edit_uhid').value = p.uhid || '';
+            document.getElementById('edit_patientName').value = p.patient_name || '';
+            document.getElementById('edit_guardianName').value = p.guardian_name || '';
+            document.getElementById('edit_address').value = p.address || '';
+            document.getElementById('edit_city').value = p.city || '';
+            document.getElementById('edit_state').value = p.state || '';
+            document.getElementById('edit_phone').value = p.phone || '';
+            document.getElementById('edit_gender').value = p.gender || 'M';
+            document.getElementById('edit_age').value = p.age || '';
+            document.getElementById('edit_age_unit').value = p.age_unit || 'Year';
+            document.getElementById('edit_date_of_visit').value = p.admission_date || '';
+            document.getElementById('edit_department_id').value = p.department_id || '';
+            document.getElementById('edit_doctor_id').value = p.doctor_id || '';
+            document.getElementById('edit_ward').value = p.ward || '';
+            document.getElementById('edit_bed_number').value = p.bed_number || '';
+            
+            // Update Grid
+            const deptSelect = document.getElementById('edit_department_id');
+            const deptText = deptSelect.options[deptSelect.selectedIndex]?.text || '';
+            document.getElementById('edit_dept_text').value = deptText;
+            document.getElementById('e_grid_dept').innerText = deptText;
+            document.getElementById('e_grid_ward').innerText = p.ward || '';
+            document.getElementById('e_grid_bed').innerText = p.bed_number || '';
+            document.getElementById('e_grid_charge').innerText = '0.00';
+            document.getElementById('e_grid_alloc').innerText = 'Allocated';
+            
+            // Highlight department list
+            document.querySelectorAll('#edit_dept_list .dept-item').forEach(el => {
+                el.style.background = 'white';
+                el.style.color = '#333';
+            });
+            const selectedItem = document.getElementById(`dept_item_${p.department_id}`);
+            if (selectedItem) {
+                selectedItem.style.background = '#2563eb';
+                selectedItem.style.color = 'white';
+            }
+
+        } else {
+            alert('Patient not found.');
+            document.getElementById('ipdEditForm').reset();
+            document.querySelectorAll('#edit_dept_list .dept-item').forEach(el => {
+                el.style.background = 'white';
+                el.style.color = '#333';
+            });
+            document.getElementById('e_grid_dept').innerText = '';
+            document.getElementById('e_grid_ward').innerText = '';
+            document.getElementById('e_grid_bed').innerText = '';
+            document.getElementById('e_grid_charge').innerText = '';
+            document.getElementById('e_grid_alloc').innerText = '';
+        }
+    } catch (e) {
+        console.error("Failed to search patient", e);
+        alert('Failed to connect to server.');
+    }
+}
+
+document.getElementById('ipdEditForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ipd_number = document.getElementById('edit_ipd_number').value;
+    if (!ipd_number) {
+        alert("Please load a patient first.");
+        return;
+    }
+    
+    const formData = new FormData(e.target);
+    const payload = Object.fromEntries(formData.entries());
+
+    try {
+        const res = await fetch(`/api/ipd/admit/${ipd_number}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        
+        if (data.success) {
+            alert(data.message || 'Patient details updated successfully.');
+            closeWindow('editAdmissionWindow');
+        } else {
+            alert('Error updating patient: ' + data.error);
+        }
+    } catch (err) {
+        console.error("Failed to update patient", err);
+        alert('Failed to connect to server.');
+    }
+});
+
+// Dept Transfer Logic
+
+async function searchTransferPatient() {
+    const ipd_number = document.getElementById('t_search_ipd_number').value;
+    if (!ipd_number) {
+        alert("Please enter a valid Patient ID.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/ipd/patient/search?ipd_number=${encodeURIComponent(ipd_number)}`);
+        const result = await res.json();
+        
+        if (result.success && result.data) {
+            const p = result.data;
+            if (p.status !== 'Admitted') {
+                alert("Discharged patients cannot be transferred.");
+                return;
+            }
+            
+            document.getElementById('t_ipd_number').value = p.ipd_number || '';
+            document.getElementById('t_uhid').value = p.uhid || '';
+            document.getElementById('t_patientName').value = p.patient_name || '';
+            document.getElementById('t_guardianName').value = p.guardian_name || '';
+            document.getElementById('t_address').value = p.address || '';
+            document.getElementById('t_city').value = p.city || '';
+            document.getElementById('t_state').value = p.state || '';
+            document.getElementById('t_phone').value = p.phone || '';
+            document.getElementById('t_gender').value = p.gender || 'M';
+            document.getElementById('t_age').value = p.age ? `${p.age} ${p.age_unit}` : '';
+            
+            document.getElementById('t_source').value = 'Normal';
+            document.getElementById('t_patient_type').value = p.patient_type || 'General';
+            
+            const now = new Date();
+            document.getElementById('t_date_of_transfer').value = now.toLocaleString();
+            
+            // Set current dept text
+            const deptSelect = document.getElementById('t_new_department_id');
+            let currentDeptName = '';
+            for (let i = 0; i < deptSelect.options.length; i++) {
+                if (deptSelect.options[i].value == p.department_id) {
+                    currentDeptName = deptSelect.options[i].text;
+                    break;
+                }
+            }
+            document.getElementById('t_current_dept').value = currentDeptName;
+            document.getElementById('t_current_dept_id').value = p.department_id || '';
+            
+            // Highlight current dept in list
+            document.querySelectorAll('#t_dept_list .dept-item').forEach(el => {
+                el.style.background = 'white';
+                el.style.color = '#333';
+            });
+            const selectedItem = document.getElementById(`t_dept_item_${p.department_id}`);
+            if (selectedItem) {
+                selectedItem.style.background = '#e57373';
+                selectedItem.style.color = 'white';
+            }
+            
+            // Load transfer history
+            loadTransferHistory(p.ipd_number);
+
+        } else {
+            alert('IPD Patient not found.');
+            document.getElementById('ipdTransferForm').reset();
+            document.getElementById('t_history_table').getElementsByTagName('tbody')[0].innerHTML = '';
+        }
+    } catch (e) {
+        console.error("Failed to search transfer patient", e);
+        alert('Failed to connect to server.');
+    }
+}
+
+async function loadTransferHistory(ipd_number) {
+    try {
+        const res = await fetch(`/api/ipd/transfer_history/${encodeURIComponent(ipd_number)}`);
+        const result = await res.json();
+        
+        const tbody = document.getElementById('t_history_table').getElementsByTagName('tbody')[0];
+        tbody.innerHTML = '';
+        
+        if (result.success && result.data) {
+            result.data.forEach(h => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>-</td>
+                    <td>${h.new_dept_name || ''}</td>
+                    <td>${h.new_ward || ''}</td>
+                    <td>${h.new_bed_number || ''}</td>
+                    <td>Transferred</td>
+                    <td>${h.comment || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch (e) {
+        console.error("Failed to load transfer history", e);
+    }
+}
+
+// Department dropdown listener to simulate bed availability (simplified for frontend)
+document.getElementById('t_new_department_id').addEventListener('change', (e) => {
+    const selectedDeptId = e.target.value;
+    const selectedDeptText = e.target.options[e.target.selectedIndex]?.text || '';
+    document.getElementById('t_grid_dept').innerText = selectedDeptText;
+    
+    // Highlight list
+    document.querySelectorAll('#t_dept_list .dept-item').forEach(el => {
+        if(el.style.background === 'rgb(229, 115, 115)') return; // keep current red
+        el.style.background = 'white';
+        el.style.color = '#333';
+    });
+    const selectedItem = document.getElementById(`t_dept_item_${selectedDeptId}`);
+    if (selectedItem && selectedItem.style.background !== 'rgb(229, 115, 115)') {
+        selectedItem.style.background = '#2563eb';
+        selectedItem.style.color = 'white';
+    }
+});
+
+document.getElementById('ipdTransferForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ipd_number = document.getElementById('t_ipd_number').value;
+    if (!ipd_number) {
+        alert("Please search and load an IPD patient first.");
+        return;
+    }
+    
+    const formData = new FormData(e.target);
+    const payload = Object.fromEntries(formData.entries());
+    
+    // Add ipd_number just in case disabled/readonly fields aren't caught
+    payload.ipd_number = ipd_number;
+
+    try {
+        const res = await fetch(`/api/ipd/transfer`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        
+        if (data.success) {
+            alert('Patient transferred successfully.');
+            // Reload patient details to show updated data
+            searchTransferPatient();
+        } else {
+            alert(data.error);
+        }
+    } catch (err) {
+        console.error("Failed to transfer patient", err);
+        alert('Failed to connect to server.');
+    }
+});
+
+function printTransferCasePaper() {
+    const ipd_number = document.getElementById('t_ipd_number').value;
+    if (!ipd_number) {
+        alert("Please search and load an IPD patient first.");
+        return;
+    }
+    
+    const printWindow = window.open('', '_blank', 'width=800,height=600');
+    
+    const html = `
+        <html>
+        <head>
+            <title>Patient Transfer Case Paper</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; }
+                h1 { text-align: center; }
+                table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                th, td { border: 1px solid #000; padding: 8px; text-align: left; }
+                th { background-color: #f2f2f2; }
+            </style>
+        </head>
+        <body>
+            <h1>Hospital Name</h1>
+            <h2 style="text-align:center;">Patient Transfer Case Paper</h2>
+            
+            <table>
+                <tr>
+                    <th>IPD No</th>
+                    <td>${ipd_number}</td>
+                    <th>UHID</th>
+                    <td>${document.getElementById('t_uhid').value}</td>
+                </tr>
+                <tr>
+                    <th>Patient Name</th>
+                    <td>${document.getElementById('t_patientName').value}</td>
+                    <th>Age / Sex</th>
+                    <td>${document.getElementById('t_age').value} / ${document.getElementById('t_gender').value}</td>
+                </tr>
+                <tr>
+                    <th>Guardian</th>
+                    <td colspan="3">${document.getElementById('t_guardianName').value}</td>
+                </tr>
+            </table>
+
+            <h3>Transfer Details</h3>
+            <table>
+                <tr>
+                    <th>From Department</th>
+                    <td>${document.getElementById('t_current_dept').value}</td>
+                    <th>To Department</th>
+                    <td>${document.getElementById('t_new_department_id').options[document.getElementById('t_new_department_id').selectedIndex]?.text || ''}</td>
+                </tr>
+                <tr>
+                    <th>From Ward/Bed</th>
+                    <td>-</td>
+                    <th>To Ward/Bed</th>
+                    <td>${document.getElementById('t_new_ward').value} / ${document.getElementById('t_new_bed_number').value}</td>
+                </tr>
+                <tr>
+                    <th>Date of Transfer</th>
+                    <td colspan="3">${document.getElementById('t_date_of_transfer').value}</td>
+                </tr>
+            </table>
+            
+            <br><br><br>
+            <div style="display:flex; justify-content:space-between;">
+                <div><strong>Signature of Authorized Signatory</strong></div>
+                <div><strong>Transferred By</strong></div>
+            </div>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    printWindow.document.write(html);
+    printWindow.document.close();
+}
+
+// Discharge Logic
+
+async function searchDischargePatient(mode) {
+    const ipd_number = mode === 'discharge' 
+        ? document.getElementById('d_search_ipd_number').value 
+        : document.getElementById('cd_search_ipd_number').value;
+
+    if (!ipd_number) {
+        alert("Please enter a valid Patient IPD No.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/ipd/discharge/search/${encodeURIComponent(ipd_number)}`);
+        const result = await res.json();
+        
+        if (result.success && result.data) {
+            const p = result.data;
+            
+            if (mode === 'discharge') {
+                if (p.status === 'Discharged') {
+                    alert('Patient is already discharged.');
+                    return;
+                }
+                
+                document.getElementById('d_ipd_number').value = p.ipd_number || '';
+                document.getElementById('d_uhid').value = p.uhid || '';
+                document.getElementById('d_adm_date').value = (p.admission_date || '').split(' ')[0] || '';
+                document.getElementById('d_adm_time').value = (p.admission_date || '').split(' ')[1] || '';
+                document.getElementById('d_patientName').value = p.patient_name || '';
+                document.getElementById('d_guardianName').value = p.guardian_name || '';
+                document.getElementById('d_age_sex').value = `${p.age || ''} ${p.age_unit || ''} / ${p.gender || ''}`;
+                document.getElementById('d_address').value = p.address || '';
+                document.getElementById('d_city').value = p.city || '';
+                document.getElementById('d_state').value = p.state || '';
+                document.getElementById('d_department').value = p.department || '';
+                document.getElementById('d_bed_detail').value = `${p.ward || ''} / ${p.bed_number || ''}`;
+                
+                // Set default discharge date/time
+                const now = new Date();
+                document.getElementById('d_discharge_date').value = now.toISOString().split('T')[0];
+                document.getElementById('d_discharge_time').value = now.toTimeString().substring(0, 5);
+                
+                // If existing discharge info exists (for update mode)
+                if (p.discharge_date) document.getElementById('d_discharge_date').value = p.discharge_date;
+                if (p.discharge_time) document.getElementById('d_discharge_time').value = p.discharge_time;
+                if (p.discharge_status) document.getElementById('d_discharge_status').value = p.discharge_status;
+                if (p.icd_code) document.getElementById('d_icd_code').value = p.icd_code;
+                if (p.final_diagnosis) document.getElementById('d_final_diagnosis').value = p.final_diagnosis;
+                if (p.remark) document.getElementById('d_remark').value = p.remark;
+                
+                // Load history grid
+                const tbody = document.getElementById('d_history_table').getElementsByTagName('tbody')[0];
+                tbody.innerHTML = `<tr>
+                    <td>${p.department || ''}</td>
+                    <td>${p.ward || ''}</td>
+                    <td>${(p.admission_date || '').split(' ')[0] || ''}</td>
+                    <td>${p.bed_number || ''}</td>
+                    <td>${p.status || ''}</td>
+                </tr>`;
+                
+            } else if (mode === 'cancel') {
+                if (p.status !== 'Discharged') {
+                    alert('Patient is not discharged. Discharge cancellation is not required.');
+                    return;
+                }
+                
+                document.getElementById('cd_ipd_number').value = p.ipd_number || '';
+                document.getElementById('cd_uhid').value = p.uhid || '';
+                document.getElementById('cd_patientName').value = p.patient_name || '';
+                document.getElementById('cd_guardianName').value = p.guardian_name || '';
+                document.getElementById('cd_adm_date').value = p.admission_date || '';
+                document.getElementById('cd_department').value = p.department || '';
+                document.getElementById('cd_bed_detail').value = `${p.ward || ''} / ${p.bed_number || ''}`;
+                document.getElementById('cd_discharge_date').value = p.discharge_date || '';
+                document.getElementById('cd_discharge_time').value = p.discharge_time || '';
+                document.getElementById('cd_discharge_status').value = p.discharge_status || '';
+                document.getElementById('cd_final_diagnosis').value = p.final_diagnosis || '';
+                document.getElementById('cd_remark').value = p.remark || '';
+            }
+
+        } else {
+            alert('IPD Patient not found.');
+        }
+    } catch (e) {
+        console.error("Failed to search patient", e);
+        alert('Failed to connect to server.');
+    }
+}
+
+async function submitDischarge(method) {
+    const ipd_number = document.getElementById('d_ipd_number').value;
+    if (!ipd_number) {
+        alert("Please load a patient first.");
+        return;
+    }
+    
+    const formData = new FormData(document.getElementById('ipdDischargeForm'));
+    const payload = Object.fromEntries(formData.entries());
+    payload.ipd_number = ipd_number;
+
+    try {
+        const url = method === 'POST' ? '/api/ipd/discharge' : `/api/ipd/discharge/${encodeURIComponent(ipd_number)}`;
+        const res = await fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        
+        if (data.success) {
+            alert(data.message || 'Action completed successfully.');
+            closeWindow('dischargeWindow');
+        } else {
+            alert('Error: ' + data.error);
+        }
+    } catch (err) {
+        console.error("Failed to process discharge", err);
+        alert('Failed to connect to server.');
+    }
+}
+
+async function submitCancelDischarge() {
+    const ipd_number = document.getElementById('cd_ipd_number').value;
+    const reason = document.getElementById('cd_cancellation_reason').value;
+    
+    if (!ipd_number) {
+        alert("Please load a discharged patient first.");
+        return;
+    }
+    if (!reason.trim()) {
+        alert("Cancellation reason is mandatory.");
+        return;
+    }
+    
+    if (!confirm("Are you sure you want to cancel this discharge?")) {
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/ipd/discharge/cancel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ipd_number, cancellation_reason: reason })
+        });
+        const data = await res.json();
+        
+        if (data.success) {
+            alert(data.message || 'Discharge cancelled successfully.');
+            closeWindow('cancelDischargeWindow');
+        } else {
+            alert('Error: ' + data.error);
+        }
+    } catch (err) {
+        console.error("Failed to cancel discharge", err);
+        alert('Failed to connect to server.');
+    }
+}
+
+function printDischargeSummary() {
+    const ipd_number = document.getElementById('d_ipd_number').value;
+    if (!ipd_number) {
+        alert("Please load a patient first.");
+        return;
+    }
+    
+    const printWindow = window.open('', '_blank', 'width=800,height=800');
+    
+    const html = `
+        <html>
+        <head>
+            <title>Discharge Summary</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; }
+                h1 { text-align: center; }
+                table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+                th, td { border: 1px solid #000; padding: 8px; text-align: left; }
+                th { background-color: #f2f2f2; width:200px; }
+            </style>
+        </head>
+        <body>
+            <h1>Hospital Name</h1>
+            <h2 style="text-align:center;">DISCHARGE SUMMARY</h2>
+            
+            <h3>Patient Information</h3>
+            <table>
+                <tr><th>IPD No.</th><td>${ipd_number}</td><th>UHID/C.R.No.</th><td>${document.getElementById('d_uhid').value}</td></tr>
+                <tr><th>Patient Name</th><td>${document.getElementById('d_patientName').value}</td><th>Age / Sex</th><td>${document.getElementById('d_age_sex').value}</td></tr>
+                <tr><th>Guardian</th><td colspan="3">${document.getElementById('d_guardianName').value}</td></tr>
+                <tr><th>Address</th><td colspan="3">${document.getElementById('d_address').value}, ${document.getElementById('d_city').value}, ${document.getElementById('d_state').value}</td></tr>
+                <tr><th>Admission Date/Time</th><td colspan="3">${document.getElementById('d_adm_date').value} ${document.getElementById('d_adm_time').value}</td></tr>
+                <tr><th>Department / Bed</th><td colspan="3">${document.getElementById('d_department').value} - ${document.getElementById('d_bed_detail').value}</td></tr>
+            </table>
+
+            <h3>Discharge Details</h3>
+            <table>
+                <tr><th>Discharge Date / Time</th><td colspan="3">${document.getElementById('d_discharge_date').value} ${document.getElementById('d_discharge_time').value}</td></tr>
+                <tr><th>Discharge Status</th><td colspan="3">${document.getElementById('d_discharge_status').value}</td></tr>
+                <tr><th>ICD-X</th><td colspan="3">${document.getElementById('d_icd_code').value}</td></tr>
+                <tr><th>Final Diagnosis</th><td colspan="3">${document.getElementById('d_final_diagnosis').value}</td></tr>
+                <tr><th>Remark</th><td colspan="3">${document.getElementById('d_remark').value}</td></tr>
+            </table>
+            
+            <br><br><br>
+            <div style="display:flex; justify-content:space-between;">
+                <div><strong>Consulting Doctor Signature</strong></div>
+                <div><strong>Authorized Signatory</strong></div>
+            </div>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    printWindow.document.write(html);
+    printWindow.document.close();
+}
+
+// In Patient Search Logic
+async function executeInPatientSearch() {
+    const uhid = document.getElementById('ips_uhid').value;
+    if (!uhid) {
+        alert("Please enter UHID/C.R.No.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/ipd/patient_search/${encodeURIComponent(uhid)}`);
+        const result = await res.json();
+        
+        const bedTbody = document.getElementById('ips_bed_history').getElementsByTagName('tbody')[0];
+        const serviceTbody = document.getElementById('ips_service_history').getElementsByTagName('tbody')[0];
+        
+        // Clear previous data
+        bedTbody.innerHTML = '';
+        serviceTbody.innerHTML = '';
+        document.getElementById('ips_ipd_number').value = '';
+        document.getElementById('ips_patient_name').value = '';
+        document.getElementById('ips_guardian').value = '';
+        document.getElementById('ips_age').value = '';
+        document.getElementById('ips_sex').value = '';
+        document.getElementById('ips_city').value = '';
+        document.getElementById('ips_state').value = '';
+        document.getElementById('ips_address').value = '';
+        document.getElementById('ips_source').value = '';
+
+        if (result.success && result.data && result.data.patient) {
+            const p = result.data.patient;
+            const beds = result.data.bed_history || [];
+            const services = result.data.service_history || [];
+            
+            // Set basic details
+            document.getElementById('ips_ipd_number').value = p.ipd_number || '';
+            document.getElementById('ips_patient_name').value = p.patient_name || '';
+            document.getElementById('ips_guardian').value = p.guardian_name || '';
+            document.getElementById('ips_age').value = `${p.age || ''} ${p.age_unit || ''}`;
+            document.getElementById('ips_sex').value = p.gender || '';
+            document.getElementById('ips_city').value = p.city || '';
+            document.getElementById('ips_state').value = p.state || '';
+            document.getElementById('ips_address').value = p.address || '';
+            document.getElementById('ips_source').value = p.source || 'Normal';
+            
+            // Set Bed History
+            if (beds.length > 0) {
+                beds.forEach(b => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td style="text-align:center;">-</td>
+                        <td style="text-align:left;">${b.dept || ''}</td>
+                        <td style="text-align:left;">${b.ward || ''}</td>
+                        <td style="text-align:center;">${(b.date || '').split(' ')[0] || ''}</td>
+                        <td style="text-align:center;">${b.bed_no || ''}</td>
+                        <td style="text-align:center;">${b.status || ''}</td>
+                    `;
+                    bedTbody.appendChild(tr);
+                });
+            } else {
+                bedTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#888;">No bed history found</td></tr>`;
+            }
+            
+            // Set Service History
+            if (services.length > 0) {
+                services.forEach(s => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td style="text-align:left;">${s.service_name || ''}</td>
+                        <td style="text-align:center;">${s.service_date || ''}</td>
+                        <td style="text-align:left;">${s.service_type || ''}</td>
+                    `;
+                    serviceTbody.appendChild(tr);
+                });
+            } else {
+                serviceTbody.innerHTML = `<tr><td colspan="3" style="text-align:center; color:#888;">No service history found</td></tr>`;
+            }
+            
+        } else {
+            alert('Patient not found.');
+        }
+    } catch (e) {
+        console.error("Failed to execute patient search", e);
+        alert('Failed to connect to server.');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     loadDepartments();
     loadDoctors();
@@ -23,10 +673,26 @@ async function loadDepartments() {
         const res = await fetch('/api/departments');
         const data = await res.json();
         if (data.success) {
-            const select = document.getElementById('department_id');
-            select.innerHTML = '<option value="">Select Department</option>';
+            const selects = [document.getElementById('department_id'), document.getElementById('edit_department_id'), document.getElementById('t_new_department_id')];
+            const deptList = document.getElementById('edit_dept_list');
+            const tDeptList = document.getElementById('t_dept_list');
+            if (deptList) deptList.innerHTML = '';
+            if (tDeptList) tDeptList.innerHTML = '';
+            
+            selects.forEach(select => {
+                if (select) select.innerHTML = '<option value="">Select Department</option>';
+            });
+
             data.data.forEach(d => {
-                select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+                selects.forEach(select => {
+                    if (select) select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+                });
+                if (deptList) {
+                    deptList.innerHTML += `<div class="dept-item" id="dept_item_${d.id}">${d.name}</div>`;
+                }
+                if (tDeptList) {
+                    tDeptList.innerHTML += `<div class="dept-item" id="t_dept_item_${d.id}">${d.name}</div>`;
+                }
             });
         }
     } catch (e) {
@@ -39,10 +705,14 @@ async function loadDoctors() {
         const res = await fetch('/api/doctors');
         const data = await res.json();
         if (data.success) {
-            const select = document.getElementById('doctor_id');
-            select.innerHTML = '<option value="">Select Doctor</option>';
+            const selects = [document.getElementById('doctor_id'), document.getElementById('edit_doctor_id'), document.getElementById('t_new_doctor_id')];
+            selects.forEach(select => {
+                if(select) select.innerHTML = '<option value="">Select Doctor</option>';
+            });
             data.data.forEach(d => {
-                select.innerHTML += `<option value="${d.id}">${d.name} (${d.department})</option>`;
+                selects.forEach(select => {
+                    if(select) select.innerHTML += `<option value="${d.id}">${d.name} (${d.department})</option>`;
+                });
             });
         }
     } catch (e) {
@@ -203,6 +873,2596 @@ function makeDraggable(modalId, headerId) {
     });
 }
 
+// Date Wise Admission Logic
+let dwaDataCache = [];
+
+function openDateWiseAdmissionReport() {
+    openWindow('dateWiseAdmissionReportWindow');
+    // Set default dates to current date
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('dwa_from_date').value = today;
+    document.getElementById('dwa_to_date').value = today;
+    document.getElementById('dwa_search_id').value = '';
+    document.getElementById('dwa_search_name').value = '';
+    document.getElementById('dwa_sort_dept').value = '';
+    document.getElementById('dwa_sort_ward').value = '';
+    
+    // Clear grid
+    const tbody = document.getElementById('dwa_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    document.getElementById('dwa_total_count').innerText = '0';
+}
+
+async function fetchDateWiseAdmissions() {
+    const from_date = document.getElementById('dwa_from_date').value;
+    const to_date = document.getElementById('dwa_to_date').value;
+    const patient_id = document.getElementById('dwa_search_id').value;
+    const patient_name = document.getElementById('dwa_search_name').value;
+    const sortDept = document.getElementById('dwa_sort_dept').value;
+    const sortWard = document.getElementById('dwa_sort_ward').value;
+
+    if (from_date && to_date && from_date > to_date) {
+        alert("From date cannot be greater than To date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/date-wise-admission?`;
+        if (from_date) url += `from_date=${encodeURIComponent(from_date)}&`;
+        if (to_date) url += `to_date=${encodeURIComponent(to_date)}&`;
+        if (patient_id) url += `patient_id=${encodeURIComponent(patient_id)}&`;
+        if (patient_name) url += `patient_name=${encodeURIComponent(patient_name)}&`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            let data = result.data || [];
+            
+            // Client-side sorting based on dropdowns
+            if (sortDept) {
+                data.sort((a, b) => {
+                    if (a.dept < b.dept) return sortDept === 'ASC' ? -1 : 1;
+                    if (a.dept > b.dept) return sortDept === 'ASC' ? 1 : -1;
+                    return 0;
+                });
+            }
+            // Sort by ward if selected (using bed_no as proxy for ward info, assuming bed_no contains ward info or ward could be added to schema later)
+            // But we can sort by bed_no field directly since it often contains Ward ID like "E. Medicine-W1..."
+            if (sortWard) {
+                data.sort((a, b) => {
+                    if (a.bed_no < b.bed_no) return sortWard === 'ASC' ? -1 : 1;
+                    if (a.bed_no > b.bed_no) return sortWard === 'ASC' ? 1 : -1;
+                    return 0;
+                });
+            }
+
+            // Renumber S.No after sorting
+            data.forEach((r, i) => r.s_no = i + 1);
+            
+            dwaDataCache = data;
+            renderDateWiseAdmissions(data);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch records.");
+        }
+    } catch (e) {
+        console.error("Error fetching date wise admissions", e);
+    }
+}
+
+function renderDateWiseAdmissions(data) {
+    const tbody = document.getElementById('dwa_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding: 20px;">No admission records found for the selected criteria.</td></tr>`;
+        document.getElementById('dwa_total_count').innerText = '0';
+        return;
+    }
+
+    data.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="text-align:center;">${r.s_no}</td>
+            <td style="text-align:center;">${r.uhid || ''}</td>
+            <td style="text-align:center;">${r.ipd_no || ''}</td>
+            <td>${r.pt_name || ''}</td>
+            <td style="text-align:center;">${r.age_sex || ''}</td>
+            <td>${r.guardian || ''}</td>
+            <td>${r.address || ''}</td>
+            <td style="text-align:center;">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+            <td style="text-align:center;">${r.bed_no || ''}</td>
+            <td>${r.unit || ''}</td>
+            <td>${r.consultant || ''}</td>
+            <td>${r.pro_diag || ''}</td>
+            <td style="text-align:center;">${r.type || ''}</td>
+            <td>${r.dept || ''}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('dwa_total_count').innerText = data.length;
+}
+
+function printDateWiseAdmissions() {
+    if (dwaDataCache.length === 0) {
+        alert("No data to print.");
+        return;
+    }
+    const from_date = document.getElementById('dwa_from_date').value;
+    const to_date = document.getElementById('dwa_to_date').value;
+    
+    let html = `
+        <html>
+        <head>
+            <title>Date Wise Admission</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                h2 { text-align: center; margin-bottom: 5px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #000; padding: 5px; text-align: left; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Date Wise Admission</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} <span style="margin-left: 20px;">To Date: ${to_date}</span></div>
+                <div>Total Patients: ${dwaDataCache.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center">S.No</th>
+                        <th class="center">UHID/C.R.No</th>
+                        <th class="center">I.P. No</th>
+                        <th>Pt.Name</th>
+                        <th class="center">Age/Sex</th>
+                        <th>Guardian</th>
+                        <th>Address</th>
+                        <th class="center">Adm. date/Time</th>
+                        <th class="center">Bed no</th>
+                        <th>Unit</th>
+                        <th>Consultant</th>
+                        <th>Pro. Diag.</th>
+                        <th class="center">Type</th>
+                        <th>Dept</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+    
+    dwaDataCache.forEach(r => {
+        html += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td class="center">${r.uhid || ''}</td>
+                <td class="center">${r.ipd_no || ''}</td>
+                <td>${r.pt_name || ''}</td>
+                <td class="center">${r.age_sex || ''}</td>
+                <td>${r.guardian || ''}</td>
+                <td>${r.address || ''}</td>
+                <td class="center">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+                <td class="center">${r.bed_no || ''}</td>
+                <td>${r.unit || ''}</td>
+                <td>${r.consultant || ''}</td>
+                <td>${r.pro_diag || ''}</td>
+                <td class="center">${r.type || ''}</td>
+                <td>${r.dept || ''}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Department Wise Admission Logic
+let deptReportDataCache = [];
+
+async function openDepartmentWiseAdmissionReport() {
+    openWindow('departmentWiseAdmissionReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('dept_from_date').value = today;
+    document.getElementById('dept_to_date').value = today;
+    
+    // Clear grid
+    document.getElementById('dept_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    document.getElementById('dept_total_count').innerText = '0';
+    
+    // Populate departments and wards
+    try {
+        const dRes = await fetch('/api/departments');
+        const dData = await dRes.json();
+        const dSelect = document.getElementById('dept_sort_dept');
+        dSelect.innerHTML = '<option value="">All Departments</option>';
+        if(dData.success) {
+            dData.data.forEach(d => {
+                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
+            });
+        }
+
+        // To populate wards, ideally we hit an endpoint. Since we don't have a /api/wards, we will hit /api/beds to extract unique wards.
+        const bRes = await fetch('/api/beds');
+        const bData = await bRes.json();
+        const wSelect = document.getElementById('dept_sort_ward');
+        wSelect.innerHTML = '<option value="">All Wards</option>';
+        if(bData.success) {
+            const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
+            uniqueWards.forEach(w => {
+                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
+            });
+        }
+    } catch(e) {
+        console.error("Error populating dropdowns", e);
+    }
+}
+
+async function fetchDepartmentWiseAdmissions() {
+    const from_date = document.getElementById('dept_from_date').value;
+    const to_date = document.getElementById('dept_to_date').value;
+    const department = document.getElementById('dept_sort_dept').value;
+    const ward = document.getElementById('dept_sort_ward').value;
+
+    if (from_date && to_date && from_date > to_date) {
+        alert("From date cannot be greater than To date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/department-wise-admission?`;
+        if (from_date) url += `from_date=${encodeURIComponent(from_date)}&`;
+        if (to_date) url += `to_date=${encodeURIComponent(to_date)}&`;
+        if (department) url += `department=${encodeURIComponent(department)}&`;
+        if (ward) url += `ward=${encodeURIComponent(ward)}&`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            deptReportDataCache = result.data || [];
+            renderDepartmentWiseAdmissions(deptReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch records.");
+        }
+    } catch (e) {
+        console.error("Error fetching department wise admissions", e);
+    }
+}
+
+function renderDepartmentWiseAdmissions(data) {
+    const tbody = document.getElementById('dept_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding: 20px;">No admission records found for the selected criteria.</td></tr>`;
+        document.getElementById('dept_total_count').innerText = '0';
+        return;
+    }
+
+    data.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="text-align:center;">${r.s_no}</td>
+            <td style="text-align:center;">${r.uhid || ''}</td>
+            <td style="text-align:center;">${r.ipd_no || ''}</td>
+            <td>${r.pt_name || ''}</td>
+            <td style="text-align:center;">${r.age_sex || ''}</td>
+            <td>${r.address || ''}</td>
+            <td style="text-align:center;">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+            <td style="text-align:center;">${r.dis_date_time || '--'}</td>
+            <td style="text-align:center;">${r.ward || ''}</td>
+            <td style="text-align:center;">${r.bed_no || ''}</td>
+            <td>${r.unit || ''}</td>
+            <td>${r.consultant || ''}</td>
+            <td>${r.final_diag || '-'}</td>
+            <td style="text-align:center;">${r.type || ''}</td>
+            <td style="text-align:center;">${r.panel || '-'}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('dept_total_count').innerText = data.length;
+}
+
+function printDepartmentWiseAdmissions() {
+    if (deptReportDataCache.length === 0) {
+        alert("No data to print.");
+        return;
+    }
+    const from_date = document.getElementById('dept_from_date').value;
+    const to_date = document.getElementById('dept_to_date').value;
+    const dept = document.getElementById('dept_sort_dept').value || 'All Departments';
+    const ward = document.getElementById('dept_sort_ward').value || 'All Wards';
+    
+    let html = `
+        <html>
+        <head>
+            <title>Department Wise Admission</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                h2 { text-align: center; margin-bottom: 5px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #000; padding: 5px; text-align: left; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Department Wise Admission</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} <span style="margin-left: 20px;">To Date: ${to_date}</span></div>
+                <div>Department: ${dept} <span style="margin-left: 20px;">Ward: ${ward}</span></div>
+                <div>Total Patients: ${deptReportDataCache.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center">S.No</th>
+                        <th class="center">UHID/C.R.No</th>
+                        <th class="center">I.P. No</th>
+                        <th>Pt.Name</th>
+                        <th class="center">Age/Sex</th>
+                        <th>Address</th>
+                        <th class="center">Adm. date/Time</th>
+                        <th class="center">Dis. date/Time</th>
+                        <th class="center">Ward</th>
+                        <th class="center">Bed no</th>
+                        <th>Unit</th>
+                        <th>Consultant</th>
+                        <th>Final Diag</th>
+                        <th class="center">Type</th>
+                        <th class="center">Panel</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+    
+    deptReportDataCache.forEach(r => {
+        html += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td class="center">${r.uhid || ''}</td>
+                <td class="center">${r.ipd_no || ''}</td>
+                <td>${r.pt_name || ''}</td>
+                <td class="center">${r.age_sex || ''}</td>
+                <td>${r.address || ''}</td>
+                <td class="center">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+                <td class="center">${r.dis_date_time || '--'}</td>
+                <td class="center">${r.ward || ''}</td>
+                <td class="center">${r.bed_no || ''}</td>
+                <td>${r.unit || ''}</td>
+                <td>${r.consultant || ''}</td>
+                <td>${r.final_diag || '-'}</td>
+                <td class="center">${r.type || ''}</td>
+                <td class="center">${r.panel || '-'}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+function exportDepartmentWiseAdmissions() {
+    if (deptReportDataCache.length === 0) {
+        alert("No data to export.");
+        return;
+    }
+    
+    let csvContent = "data:text/csv;charset=utf-8,";
+    csvContent += "S.No,UHID/C.R.No,I.P. No,Pt.Name,Age/Sex,Address,Adm. date/Time,Dis. date/Time,Ward,Bed no,Unit,Consultant,Final Diag,Type,Panel\n";
+    
+    deptReportDataCache.forEach(r => {
+        // Escape quotes and wrap fields with commas in quotes
+        const row = [
+            r.s_no,
+            r.uhid,
+            r.ipd_no,
+            `"${(r.pt_name || '').replace(/"/g, '""')}"`,
+            `"${(r.age_sex || '').replace(/"/g, '""')}"`,
+            `"${(r.address || '').replace(/"/g, '""')}"`,
+            `"${(r.adm_date_time || '').replace(/"/g, '""')}"`,
+            `"${(r.dis_date_time || '').replace(/"/g, '""')}"`,
+            `"${(r.ward || '').replace(/"/g, '""')}"`,
+            `"${(r.bed_no || '').replace(/"/g, '""')}"`,
+            `"${(r.unit || '').replace(/"/g, '""')}"`,
+            `"${(r.consultant || '').replace(/"/g, '""')}"`,
+            `"${(r.final_diag || '').replace(/"/g, '""')}"`,
+            `"${(r.type || '').replace(/"/g, '""')}"`,
+            `"${(r.panel || '').replace(/"/g, '""')}"`
+        ];
+        csvContent += row.join(",") + "\n";
+    });
+    
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "Department_Wise_Admission.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+// Male/Female Admission Logic
+let mfReportDataCache = [];
+
+function openMaleFemaleAdmissionReport() {
+    openWindow('maleFemaleAdmissionReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('mf_from_date').value = today;
+    document.getElementById('mf_to_date').value = today;
+    document.getElementById('mf_gender').value = 'ALL';
+    
+    // Clear grid
+    document.getElementById('mf_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    document.getElementById('mf_total_count').innerText = '0';
+}
+
+async function fetchMaleFemaleAdmissions() {
+    const from_date = document.getElementById('mf_from_date').value;
+    const to_date = document.getElementById('mf_to_date').value;
+    const gender = document.getElementById('mf_gender').value;
+
+    if (from_date && to_date && from_date > to_date) {
+        alert("From date cannot be greater than To date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/male-female-admission?`;
+        if (from_date) url += `from_date=${encodeURIComponent(from_date)}&`;
+        if (to_date) url += `to_date=${encodeURIComponent(to_date)}&`;
+        if (gender) url += `gender=${encodeURIComponent(gender)}&`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            mfReportDataCache = result.data || [];
+            renderMaleFemaleAdmissions(mfReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch records.");
+        }
+    } catch (e) {
+        console.error("Error fetching male/female admissions", e);
+    }
+}
+
+function renderMaleFemaleAdmissions(data) {
+    const tbody = document.getElementById('mf_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 20px;">No admission records found for the selected criteria.</td></tr>`;
+        document.getElementById('mf_total_count').innerText = '0';
+        return;
+    }
+
+    data.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="text-align:center;">${r.s_no}</td>
+            <td style="text-align:center;">${r.uhid || ''}</td>
+            <td style="text-align:center;">${r.ipd_no || ''}</td>
+            <td>${r.pt_name || ''}</td>
+            <td>${r.guardian || ''}</td>
+            <td>${r.address || ''}</td>
+            <td style="text-align:center;">${r.age_sex || ''}</td>
+            <td style="text-align:center;">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+            <td style="text-align:center;">${r.dis_date_time || '--'}</td>
+            <td style="text-align:center;">${r.bed_no || ''}</td>
+            <td>${r.department || ''}</td>
+            <td style="text-align:center;">${r.source || 'Normal'}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('mf_total_count').innerText = data.length;
+}
+
+function printMaleFemaleAdmissions() {
+    if (mfReportDataCache.length === 0) {
+        alert("No data to print.");
+        return;
+    }
+    const from_date = document.getElementById('mf_from_date').value;
+    const to_date = document.getElementById('mf_to_date').value;
+    const gender = document.getElementById('mf_gender').value;
+    
+    let html = `
+        <html>
+        <head>
+            <title>Male/Female Admission</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                h2 { text-align: center; margin-bottom: 5px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #000; padding: 5px; text-align: left; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Male/Female Admission</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} <span style="margin-left: 20px;">To Date: ${to_date}</span></div>
+                <div>Gender: ${gender}</div>
+                <div>No. of Patient: ${mfReportDataCache.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center">S.No</th>
+                        <th class="center">UHID/C.R.N.</th>
+                        <th class="center">I.P. No</th>
+                        <th>Pt.Name</th>
+                        <th>Guardian</th>
+                        <th>Address</th>
+                        <th class="center">Age/Sex</th>
+                        <th class="center">Adm. date</th>
+                        <th class="center">Dis. date</th>
+                        <th class="center">Bed no</th>
+                        <th>Department</th>
+                        <th class="center">Source</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+    
+    mfReportDataCache.forEach(r => {
+        html += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td class="center">${r.uhid || ''}</td>
+                <td class="center">${r.ipd_no || ''}</td>
+                <td>${r.pt_name || ''}</td>
+                <td>${r.guardian || ''}</td>
+                <td>${r.address || ''}</td>
+                <td class="center">${r.age_sex || ''}</td>
+                <td class="center">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+                <td class="center">${r.dis_date_time || '--'}</td>
+                <td class="center">${r.bed_no || ''}</td>
+                <td>${r.department || ''}</td>
+                <td class="center">${r.source || 'Normal'}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Patient Admit Report Logic
+let paReportDataCache = [];
+
+async function openPatientAdmitReport() {
+    openWindow('patientAdmitReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('pa_selected_date').value = today;
+    
+    document.getElementById('pa_search_id').value = '';
+    document.getElementById('pa_search_name').value = '';
+    document.getElementById('pa_search_id_check').checked = false;
+    document.getElementById('pa_search_name_check').checked = false;
+    togglePaSearch();
+    
+    // Clear grid
+    document.getElementById('pa_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    document.getElementById('pa_total_count').innerText = '0';
+    
+    // Populate departments and wards
+    try {
+        const dRes = await fetch('/api/departments');
+        const dData = await dRes.json();
+        const dSelect = document.getElementById('pa_department');
+        dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
+        if(dData.success) {
+            dData.data.forEach(d => {
+                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
+            });
+        }
+
+        const bRes = await fetch('/api/beds');
+        const bData = await bRes.json();
+        const wSelect = document.getElementById('pa_ward');
+        wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
+        if(bData.success) {
+            const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
+            uniqueWards.forEach(w => {
+                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
+            });
+        }
+    } catch(e) {
+        console.error("Error populating dropdowns", e);
+    }
+}
+
+function togglePaSearch() {
+    document.getElementById('pa_search_id').disabled = !document.getElementById('pa_search_id_check').checked;
+    document.getElementById('pa_search_name').disabled = !document.getElementById('pa_search_name_check').checked;
+    if(!document.getElementById('pa_search_id_check').checked) document.getElementById('pa_search_id').value = '';
+    if(!document.getElementById('pa_search_name_check').checked) document.getElementById('pa_search_name').value = '';
+}
+
+async function fetchPatientAdmitReport() {
+    const selected_date = document.getElementById('pa_selected_date').value;
+    const department = document.getElementById('pa_department').value;
+    const ward = document.getElementById('pa_ward').value;
+    
+    let patient_id = '';
+    if(document.getElementById('pa_search_id_check').checked) {
+        patient_id = document.getElementById('pa_search_id').value.trim();
+    }
+    let patient_name = '';
+    if(document.getElementById('pa_search_name_check').checked) {
+        patient_name = document.getElementById('pa_search_name').value.trim();
+    }
+
+    if (!selected_date) {
+        alert("Please select a date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/patient-admit-report?selected_date=${encodeURIComponent(selected_date)}`;
+        if (department) url += `&department=${encodeURIComponent(department)}`;
+        if (ward) url += `&ward=${encodeURIComponent(ward)}`;
+        if (patient_id) url += `&patient_id=${encodeURIComponent(patient_id)}`;
+        if (patient_name) url += `&patient_name=${encodeURIComponent(patient_name)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            paReportDataCache = result.data || [];
+            renderPatientAdmitReport(paReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch records.");
+        }
+    } catch (e) {
+        console.error("Error fetching patient admit report", e);
+    }
+}
+
+function renderPatientAdmitReport(data) {
+    const tbody = document.getElementById('pa_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding: 20px;">No currently admitted patients found.</td></tr>`;
+        document.getElementById('pa_total_count').innerText = '0';
+        return;
+    }
+
+    data.forEach((r, i) => {
+        // Fix newline replacing for UI display
+        const addressBlock = r.name_co_address.replace(/\n/g, '<br>');
+        
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="text-align:center;">${i + 1}</td>
+            <td style="text-align:center;">${r.cr_no || ''}</td>
+            <td style="text-align:center;">${r.patient_id || ''}</td>
+            <td>${addressBlock}</td>
+            <td style="text-align:center;">${r.age || ''}</td>
+            <td style="text-align:center;">${r.sex || ''}</td>
+            <td style="text-align:center;">${r.admit_date || ''}</td>
+            <td>${r.dept || ''}</td>
+            <td>${r.unit || '-'}</td>
+            <td>${r.ward || ''}</td>
+            <td style="text-align:center;">${r.bed_no || ''}</td>
+            <td>${r.pro_diag || '-'}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('pa_total_count').innerText = data.length;
+}
+
+function printPatientAdmitReport(mode) {
+    if (paReportDataCache.length === 0) {
+        alert("No active patients to print.");
+        return;
+    }
+    const selected_date = document.getElementById('pa_selected_date').value;
+    
+    let reportData = paReportDataCache;
+    let title = "Patient Admit Report - All Departments";
+    
+    if (mode === 'DEPT') {
+        const dept = document.getElementById('pa_department').value;
+        if(dept && dept !== 'All Departments') {
+            title = `Patient Admit Report - Department: ${dept}`;
+        } else {
+            title = `Patient Admit Report - Dept Wise`;
+        }
+    } else if (mode === 'WARD') {
+        const ward = document.getElementById('pa_ward').value;
+        if(ward && ward !== 'All Wards') {
+            title = `Patient Admit Report - Ward: ${ward}`;
+        } else {
+            title = `Patient Admit Report - Ward Wise`;
+        }
+    }
+    
+    let html = `
+        <html>
+        <head>
+            <title>${title}</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                h2 { text-align: center; margin-bottom: 5px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #000; padding: 5px; text-align: left; vertical-align: top; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>${title}</h3>
+            
+            <div class="meta">
+                <div>Selected Date: ${selected_date}</div>
+                <div>Total Patients: ${reportData.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center">S.No</th>
+                        <th class="center">CR_No</th>
+                        <th class="center">Patient_id</th>
+                        <th>Name, c/o, address</th>
+                        <th class="center">Age</th>
+                        <th class="center">Sex</th>
+                        <th class="center">Admit_Date</th>
+                        <th>Dept</th>
+                        <th>Unit</th>
+                        <th>Ward</th>
+                        <th class="center">Bed No</th>
+                        <th>Pro_Diag</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+    
+    reportData.forEach((r, i) => {
+        const addressBlock = r.name_co_address.replace(/\n/g, '<br>');
+        html += `
+            <tr>
+                <td class="center">${i + 1}</td>
+                <td class="center">${r.cr_no || ''}</td>
+                <td class="center">${r.patient_id || ''}</td>
+                <td>${addressBlock}</td>
+                <td class="center">${r.age || ''}</td>
+                <td class="center">${r.sex || ''}</td>
+                <td class="center">${r.admit_date || ''}</td>
+                <td>${r.dept || ''}</td>
+                <td>${r.unit || '-'}</td>
+                <td>${r.ward || ''}</td>
+                <td class="center">${r.bed_no || ''}</td>
+                <td>${r.pro_diag || '-'}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Patient Transfer Report Logic
+let ptrReportDataCache = [];
+
+async function openPatientTransferReport() {
+    openWindow('patientTransferReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('ptr_start_date').value = today;
+    
+    // Clear grid
+    document.getElementById('ptr_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    document.getElementById('ptr_total_count').innerText = '0';
+    
+    // Populate departments and wards
+    try {
+        const dRes = await fetch('/api/departments');
+        const dData = await dRes.json();
+        const dSelect = document.getElementById('ptr_department');
+        dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
+        if(dData.success) {
+            dData.data.forEach(d => {
+                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
+            });
+        }
+
+        const bRes = await fetch('/api/beds');
+        const bData = await bRes.json();
+        const wSelect = document.getElementById('ptr_ward');
+        wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
+        if(bData.success) {
+            const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
+            uniqueWards.forEach(w => {
+                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
+            });
+        }
+    } catch(e) {
+        console.error("Error populating dropdowns", e);
+    }
+}
+
+async function fetchPatientTransferReport() {
+    const start_date = document.getElementById('ptr_start_date').value;
+    const department = document.getElementById('ptr_department').value;
+    const ward = document.getElementById('ptr_ward').value;
+    
+    if (!start_date) {
+        alert("Please select a start date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/patient-transfer-report?start_date=${encodeURIComponent(start_date)}`;
+        if (department) url += `&department=${encodeURIComponent(department)}`;
+        if (ward) url += `&ward=${encodeURIComponent(ward)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            ptrReportDataCache = result.data || [];
+            renderPatientTransferReport(ptrReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch records.");
+        }
+    } catch (e) {
+        console.error("Error fetching patient transfer report", e);
+    }
+}
+
+function renderPatientTransferReport(data) {
+    const tbody = document.getElementById('ptr_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding: 20px;">No transfer records found.</td></tr>`;
+        document.getElementById('ptr_total_count').innerText = '0';
+        return;
+    }
+
+    data.forEach((patient, i) => {
+        // Parent Admission Row
+        const tr = document.createElement('tr');
+        tr.style.backgroundColor = "#fdfdfd";
+        tr.innerHTML = `
+            <td style="text-align:center; font-weight:bold;">${patient.s_no}</td>
+            <td style="text-align:center;">${patient.cr_no || ''}</td>
+            <td style="text-align:center;">${patient.ipd_no || ''}</td>
+            <td style="font-weight:bold;">${patient.pt_name || ''}</td>
+            <td style="text-align:center;">${patient.age_sex || ''}</td>
+            <td style="text-align:center;">${patient.adm_date || ''}</td>
+            <td style="text-align:center;">${patient.adm_time || ''}</td>
+            <td>${patient.orig_dept || ''}</td>
+            <td>${patient.orig_unit || '-'}</td>
+            <td style="text-align:center;">${patient.orig_bed || ''}</td>
+            <td>${patient.orig_ward || ''}</td>
+            <td style="text-align:center;">-</td>
+            <td style="text-align:center;">${patient.status || ''}</td>
+        `;
+        tbody.appendChild(tr);
+        
+        // Child Transfer Rows
+        if (patient.transfers && patient.transfers.length > 0) {
+            patient.transfers.forEach(t => {
+                const trChild = document.createElement('tr');
+                trChild.style.backgroundColor = "#fff";
+                trChild.innerHTML = `
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td style="padding-left: 20px; font-style: italic; color: #555;">↳ Transfer-to</td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td>${t.dept || ''}</td>
+                    <td>${t.unit || '-'}</td>
+                    <td style="text-align:center;">${t.bed_no || ''}</td>
+                    <td>${t.ward || ''}</td>
+                    <td style="text-align:center;">${t.transfer_date} ${t.transfer_time}</td>
+                    <td style="text-align:center; color: #d32f2f; font-weight: bold;">${t.status || 'T'}</td>
+                `;
+                tbody.appendChild(trChild);
+            });
+        }
+    });
+
+    document.getElementById('ptr_total_count').innerText = data.length;
+}
+
+function printPatientTransferReport() {
+    if (ptrReportDataCache.length === 0) {
+        alert("No transfer records to print.");
+        return;
+    }
+    const start_date = document.getElementById('ptr_start_date').value;
+    const dept = document.getElementById('ptr_department').value;
+    const ward = document.getElementById('ptr_ward').value;
+    
+    let html = `
+        <html>
+        <head>
+            <title>Patient Transfer Report</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #000; padding: 4px; text-align: left; vertical-align: middle; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+                .transfer-row { background-color: #f9f9f9; }
+                .transfer-label { padding-left: 15px; font-style: italic; color: #555; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Patient Transfer Report</h3>
+            
+            <div class="meta">
+                <div>Start Date: ${start_date} | Dept: ${dept} | Ward: ${ward}</div>
+                <div>Total Patients: ${ptrReportDataCache.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center" style="width: 30px;">S.No</th>
+                        <th class="center">C.R.No</th>
+                        <th class="center">I.P. No</th>
+                        <th>Pt.Name</th>
+                        <th class="center">Age/Sex</th>
+                        <th class="center">Adm. date</th>
+                        <th class="center">Adm.In/T Time</th>
+                        <th>Dept</th>
+                        <th>Unit</th>
+                        <th class="center">Bed No</th>
+                        <th>Ward</th>
+                        <th class="center">T/D/d-Time</th>
+                        <th class="center">Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+    
+    ptrReportDataCache.forEach((patient) => {
+        html += `
+            <tr>
+                <td class="center"><b>${patient.s_no}</b></td>
+                <td class="center">${patient.cr_no || ''}</td>
+                <td class="center">${patient.ipd_no || ''}</td>
+                <td><b>${patient.pt_name || ''}</b></td>
+                <td class="center">${patient.age_sex || ''}</td>
+                <td class="center">${patient.adm_date || ''}</td>
+                <td class="center">${patient.adm_time || ''}</td>
+                <td>${patient.orig_dept || ''}</td>
+                <td>${patient.orig_unit || '-'}</td>
+                <td class="center">${patient.orig_bed || ''}</td>
+                <td>${patient.orig_ward || ''}</td>
+                <td class="center">-</td>
+                <td class="center">${patient.status || ''}</td>
+            </tr>
+        `;
+        
+        if (patient.transfers && patient.transfers.length > 0) {
+            patient.transfers.forEach(t => {
+                html += `
+                    <tr class="transfer-row">
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td class="transfer-label">↳ Transfer-to</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>${t.dept || ''}</td>
+                        <td>${t.unit || '-'}</td>
+                        <td class="center">${t.bed_no || ''}</td>
+                        <td>${t.ward || ''}</td>
+                        <td class="center">${t.transfer_date} ${t.transfer_time}</td>
+                        <td class="center" style="font-weight:bold;">${t.status || 'T'}</td>
+                    </tr>
+                `;
+            });
+        }
+    });
+    
+    html += `
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Patient Discharge Report Logic
+let pdrReportDataCache = [];
+
+async function openPatientDischargeReport() {
+    openWindow('patientDischargeReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('pdr_from_date').value = today;
+    document.getElementById('pdr_to_date').value = today;
+    
+    // Clear grid
+    document.getElementById('pdr_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    document.getElementById('pdr_total_count').innerText = '0';
+    
+    // Populate departments and wards
+    try {
+        const dRes = await fetch('/api/departments');
+        const dData = await dRes.json();
+        const dSelect = document.getElementById('pdr_department');
+        dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
+        if(dData.success) {
+            dData.data.forEach(d => {
+                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
+            });
+        }
+
+        const bRes = await fetch('/api/beds');
+        const bData = await bRes.json();
+        const wSelect = document.getElementById('pdr_ward');
+        wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
+        if(bData.success) {
+            const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
+            uniqueWards.forEach(w => {
+                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
+            });
+        }
+    } catch(e) {
+        console.error("Error populating dropdowns", e);
+    }
+}
+
+async function fetchPatientDischargeReport() {
+    const from_date = document.getElementById('pdr_from_date').value;
+    const to_date = document.getElementById('pdr_to_date').value;
+    const department = document.getElementById('pdr_department').value;
+    const ward = document.getElementById('pdr_ward').value;
+    
+    if (!from_date || !to_date) {
+        alert("Please select both From and To dates.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/patient-discharge-report?from_date=${encodeURIComponent(from_date)}&to_date=${encodeURIComponent(to_date)}`;
+        if (department) url += `&department=${encodeURIComponent(department)}`;
+        if (ward) url += `&ward=${encodeURIComponent(ward)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            pdrReportDataCache = result.data || [];
+            renderPatientDischargeReport(pdrReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch discharge records.");
+        }
+    } catch (e) {
+        console.error("Error fetching patient discharge report", e);
+    }
+}
+
+function renderPatientDischargeReport(data) {
+    const tbody = document.getElementById('pdr_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="18" style="text-align:center; padding: 20px;">No discharge records found.</td></tr>`;
+        document.getElementById('pdr_total_count').innerText = '0';
+        return;
+    }
+
+    data.forEach((r) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="text-align:center;">${r.s_no}</td>
+            <td style="text-align:center;">${r.cr_no || ''}</td>
+            <td style="text-align:center;">${r.ipd_no || ''}</td>
+            <td>${r.pt_name || ''}</td>
+            <td>${r.guardian || ''}</td>
+            <td style="text-align:center;">${r.age_sex || ''}</td>
+            <td style="text-align:center;">${r.adm_date || ''}</td>
+            <td style="text-align:center;">${r.dis_date || ''}</td>
+            <td style="text-align:center;">${r.d_time || ''}</td>
+            <td>${r.bed_no || ''}</td>
+            <td>${r.ward || ''}</td>
+            <td>${r.department || ''}</td>
+            <td>${r.unit || '-'}</td>
+            <td>${r.diag || '-'}</td>
+            <td style="text-align:center;">${r.status || ''}</td>
+            <td style="text-align:center;">${r.type || ''}</td>
+            <td>${r.consultant || '-'}</td>
+            <td>${r.user || '-'}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('pdr_total_count').innerText = data.length;
+}
+
+function printPatientDischargeReport() {
+    if (pdrReportDataCache.length === 0) {
+        alert("No discharge records to print.");
+        return;
+    }
+    const from_date = document.getElementById('pdr_from_date').value;
+    const to_date = document.getElementById('pdr_to_date').value;
+    const dept = document.getElementById('pdr_department').value;
+    const ward = document.getElementById('pdr_ward').value;
+    
+    let html = `
+        <html>
+        <head>
+            <title>Patient Discharge Report</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 10px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { border: 1px solid #000; padding: 4px; text-align: left; vertical-align: middle; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Patient Discharge Report</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} &nbsp;&nbsp;&nbsp; To Date: ${to_date} &nbsp;&nbsp;&nbsp; Dept: ${dept} &nbsp;&nbsp;&nbsp; Ward: ${ward}</div>
+                <div>Total Patients: ${pdrReportDataCache.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center">S.No.</th>
+                        <th class="center">C.R.No</th>
+                        <th class="center">I.P.No</th>
+                        <th>Pt.Name</th>
+                        <th>Guardian</th>
+                        <th class="center">Age/Sex</th>
+                        <th class="center">Adm. date</th>
+                        <th class="center">Dis. date</th>
+                        <th class="center">D.Time</th>
+                        <th>Bed no</th>
+                        <th>Ward</th>
+                        <th>Department</th>
+                        <th>Unit</th>
+                        <th>Diag.</th>
+                        <th class="center">Status</th>
+                        <th class="center">Type</th>
+                        <th>Consultant</th>
+                        <th>User</th>
+                    </tr>
+                </thead>
+                <tbody>
+    `;
+    
+    pdrReportDataCache.forEach((r) => {
+        html += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td class="center">${r.cr_no || ''}</td>
+                <td class="center">${r.ipd_no || ''}</td>
+                <td>${r.pt_name || ''}</td>
+                <td>${r.guardian || ''}</td>
+                <td class="center">${r.age_sex || ''}</td>
+                <td class="center">${r.adm_date || ''}</td>
+                <td class="center">${r.dis_date || ''}</td>
+                <td class="center">${r.d_time || ''}</td>
+                <td>${r.bed_no || ''}</td>
+                <td>${r.ward || ''}</td>
+                <td>${r.department || ''}</td>
+                <td>${r.unit || '-'}</td>
+                <td>${r.diag || '-'}</td>
+                <td class="center">${r.status || ''}</td>
+                <td class="center">${r.type || ''}</td>
+                <td>${r.consultant || '-'}</td>
+                <td>${r.user || '-'}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Department Occupancy Report Logic
+let dorReportDataCache = [];
+
+function openDepartmentOccupancyReport() {
+    openWindow('departmentOccupancyReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('dor_from_date').value = today;
+    document.getElementById('dor_to_date').value = today;
+    
+    // Clear grid
+    document.getElementById('dor_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    
+    // Clear totals
+    document.getElementById('dor_total_available').innerText = '0';
+    document.getElementById('dor_total_male').innerText = '0';
+    document.getElementById('dor_total_female').innerText = '0';
+    document.getElementById('dor_total_occupied').innerText = '0';
+    document.getElementById('dor_total_percent').innerText = '0';
+}
+
+async function fetchDepartmentOccupancyReport() {
+    // Only using to_date for snapshot calculation as per requirements
+    const to_date = document.getElementById('dor_to_date').value;
+    
+    if (!to_date) {
+        alert("Please select a To Date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/department-occupancy-rate?to_date=${encodeURIComponent(to_date)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            dorReportDataCache = result.data || [];
+            renderDepartmentOccupancyReport(dorReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch occupancy records.");
+        }
+    } catch (e) {
+        console.error("Error fetching department occupancy report", e);
+    }
+}
+
+function renderDepartmentOccupancyReport(data) {
+    const tbody = document.getElementById('dor_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    let totalAvail = 0;
+    let totalMale = 0;
+    let totalFemale = 0;
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 20px;">No occupancy records found.</td></tr>`;
+    } else {
+        data.forEach((r) => {
+            totalAvail += r.available_beds;
+            totalMale += r.male_occupied;
+            totalFemale += r.female_occupied;
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td style="text-align:center;">${r.s_no}</td>
+                <td>${r.service}</td>
+                <td style="text-align:center;">${r.available_beds}</td>
+                <td style="text-align:center;">${r.male_occupied}</td>
+                <td style="text-align:center;">${r.female_occupied}</td>
+                <td style="text-align:center;">${r.occupied_beds}</td>
+                <td style="text-align:center;">${r.occupancy}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    const totalOccupied = totalMale + totalFemale;
+    let totalPercent = 0;
+    if (totalAvail > 0) {
+        totalPercent = Math.round((totalOccupied / totalAvail) * 100);
+    }
+    
+    document.getElementById('dor_total_available').innerText = totalAvail;
+    document.getElementById('dor_total_male').innerText = totalMale;
+    document.getElementById('dor_total_female').innerText = totalFemale;
+    document.getElementById('dor_total_occupied').innerText = totalOccupied;
+    document.getElementById('dor_total_percent').innerText = totalPercent;
+}
+
+function printDepartmentOccupancyReport() {
+    if (dorReportDataCache.length === 0) {
+        alert("No occupancy records to print.");
+        return;
+    }
+    const from_date = document.getElementById('dor_from_date').value;
+    const to_date = document.getElementById('dor_to_date').value;
+    
+    let totalAvail = 0;
+    let totalMale = 0;
+    let totalFemale = 0;
+    
+    let rowsHtml = '';
+    dorReportDataCache.forEach((r) => {
+        totalAvail += r.available_beds;
+        totalMale += r.male_occupied;
+        totalFemale += r.female_occupied;
+        rowsHtml += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td>${r.service}</td>
+                <td class="center">${r.available_beds}</td>
+                <td class="center">${r.male_occupied}</td>
+                <td class="center">${r.female_occupied}</td>
+                <td class="center">${r.occupied_beds}</td>
+                <td class="center">${r.occupancy}</td>
+            </tr>
+        `;
+    });
+    
+    const totalOccupied = totalMale + totalFemale;
+    let totalPercent = 0;
+    if (totalAvail > 0) {
+        totalPercent = Math.round((totalOccupied / totalAvail) * 100);
+    }
+    
+    let html = `
+        <html>
+        <head>
+            <title>Department Occupancy Rate</title>
+            <style>
+                @page { size: portrait; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                th, td { border: 1px solid #000; padding: 6px; text-align: left; vertical-align: middle; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+                .grand-total { background-color: #e8f5e9; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Department Occupancy Rate</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} &nbsp;&nbsp;&nbsp; To Date: ${to_date}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center" style="width: 50px;">S.No.</th>
+                        <th>Service</th>
+                        <th class="center">Available beds</th>
+                        <th class="center">Male Occupied</th>
+                        <th class="center">Female Occupied</th>
+                        <th class="center">Occupied beds</th>
+                        <th class="center">Bed Occupancy (%)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                </tbody>
+                <tfoot>
+                    <tr class="grand-total">
+                        <td colspan="2" style="text-align: right; padding-right: 15px;">GRAND TOTAL</td>
+                        <td class="center">${totalAvail}</td>
+                        <td class="center">${totalMale}</td>
+                        <td class="center">${totalFemale}</td>
+                        <td class="center">${totalOccupied}</td>
+                        <td class="center">${totalPercent}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Ward Occupancy Report Logic
+let worReportDataCache = [];
+
+function openWardOccupancyReport() {
+    openWindow('wardOccupancyReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('wor_from_date').value = today;
+    document.getElementById('wor_to_date').value = today;
+    
+    // Clear grid
+    document.getElementById('wor_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    
+    // Clear totals
+    document.getElementById('wor_total_available').innerText = '0';
+    document.getElementById('wor_total_occupied').innerText = '0';
+    document.getElementById('wor_total_percent').innerText = '0';
+}
+
+async function fetchWardOccupancyReport() {
+    // Only using to_date for snapshot calculation as per requirements
+    const to_date = document.getElementById('wor_to_date').value;
+    
+    if (!to_date) {
+        alert("Please select a To Date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/ward-occupancy-rate?to_date=${encodeURIComponent(to_date)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            worReportDataCache = result.data || [];
+            renderWardOccupancyReport(worReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch occupancy records.");
+        }
+    } catch (e) {
+        console.error("Error fetching ward occupancy report", e);
+    }
+}
+
+function renderWardOccupancyReport(data) {
+    const tbody = document.getElementById('wor_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    let totalAvail = 0;
+    let totalOccupied = 0;
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 20px;">No ward/bed data available.</td></tr>`;
+    } else {
+        data.forEach((r) => {
+            totalAvail += r.available_beds;
+            totalOccupied += r.occupied_beds;
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td style="text-align:center;">${r.s_no}</td>
+                <td>${r.department}</td>
+                <td>${r.ward}</td>
+                <td style="text-align:center;">${r.available_beds}</td>
+                <td style="text-align:center;">${r.occupied_beds}</td>
+                <td style="text-align:center;">${r.occupancy}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    let totalPercent = 0;
+    if (totalAvail > 0) {
+        totalPercent = Math.round((totalOccupied / totalAvail) * 100);
+    }
+    
+    document.getElementById('wor_total_available').innerText = totalAvail;
+    document.getElementById('wor_total_occupied').innerText = totalOccupied;
+    document.getElementById('wor_total_percent').innerText = totalPercent;
+}
+
+function printWardOccupancyReport() {
+    if (worReportDataCache.length === 0) {
+        alert("No occupancy records to print.");
+        return;
+    }
+    const from_date = document.getElementById('wor_from_date').value;
+    const to_date = document.getElementById('wor_to_date').value;
+    
+    let totalAvail = 0;
+    let totalOccupied = 0;
+    
+    let rowsHtml = '';
+    worReportDataCache.forEach((r) => {
+        totalAvail += r.available_beds;
+        totalOccupied += r.occupied_beds;
+        rowsHtml += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td>${r.department}</td>
+                <td>${r.ward}</td>
+                <td class="center">${r.available_beds}</td>
+                <td class="center">${r.occupied_beds}</td>
+                <td class="center">${r.occupancy}</td>
+            </tr>
+        `;
+    });
+    
+    let totalPercent = 0;
+    if (totalAvail > 0) {
+        totalPercent = Math.round((totalOccupied / totalAvail) * 100);
+    }
+    
+    let html = `
+        <html>
+        <head>
+            <title>Ward/Bed Occupancy Rate</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                th, td { border: 1px solid #000; padding: 6px; text-align: left; vertical-align: middle; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+                .grand-total { background-color: #e8f5e9; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Ward/Bed Occupancy Rate</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} &nbsp;&nbsp;&nbsp; To Date: ${to_date}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center" style="width: 50px;">S.No.</th>
+                        <th>Department</th>
+                        <th>Ward</th>
+                        <th class="center">Available beds</th>
+                        <th class="center">Occupied beds</th>
+                        <th class="center">Bed Occupancy (%)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                </tbody>
+                <tfoot>
+                    <tr class="grand-total">
+                        <td colspan="3" style="text-align: right; padding-right: 15px;">GRAND TOTAL</td>
+                        <td class="center">${totalAvail}</td>
+                        <td class="center">${totalOccupied}</td>
+                        <td class="center">${totalPercent}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Patient Avg Rate Report Logic
+let parReportDataCache = [];
+let parSelectedDays = 1;
+
+function openPatientAvgRateReport() {
+    openWindow('patientAvgRateReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('par_from_date').value = today;
+    document.getElementById('par_to_date').value = today;
+    
+    // Clear grid
+    document.getElementById('par_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    
+    // Clear totals
+    document.getElementById('par_total_adm').innerText = '0';
+    document.getElementById('par_avg_adm').innerText = '0';
+    document.getElementById('par_total_dis').innerText = '0';
+    document.getElementById('par_avg_dis').innerText = '0';
+}
+
+async function fetchPatientAvgRateReport() {
+    const from_date = document.getElementById('par_from_date').value;
+    const to_date = document.getElementById('par_to_date').value;
+    
+    if (!from_date || !to_date) {
+        alert("Please select both From Date and To Date.");
+        return;
+    }
+    
+    if (from_date > to_date) {
+        alert("From Date cannot be greater than To Date.");
+        return;
+    }
+    
+    const d1 = new Date(from_date);
+    const d2 = new Date(to_date);
+    const diffTime = Math.abs(d2 - d1);
+    parSelectedDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1; // Inclusive
+
+    try {
+        let url = `/api/ipd/reports/patient-avg-rate?from_date=${encodeURIComponent(from_date)}&to_date=${encodeURIComponent(to_date)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            parReportDataCache = result.data || [];
+            renderPatientAvgRateReport(parReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch avg rate records.");
+        }
+    } catch (e) {
+        console.error("Error fetching patient avg rate report", e);
+    }
+}
+
+function renderPatientAvgRateReport(data) {
+    const tbody = document.getElementById('par_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    let totalAdm = 0;
+    let totalDis = 0;
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 20px;">No records found.</td></tr>`;
+    } else {
+        data.forEach((r) => {
+            totalAdm += r.admission;
+            totalDis += r.discharge;
+            
+            const avgAdm = (r.admission / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+            const avgDis = (r.discharge / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td style="text-align:center;">${r.s_no}</td>
+                <td>${r.department}</td>
+                <td style="text-align:center;">${r.admission}</td>
+                <td style="text-align:center;">${avgAdm}</td>
+                <td style="text-align:center;">${r.discharge}</td>
+                <td style="text-align:center;">${avgDis}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    const totalAvgAdm = (totalAdm / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+    const totalAvgDis = (totalDis / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+    
+    document.getElementById('par_total_adm').innerText = totalAdm;
+    document.getElementById('par_avg_adm').innerText = totalAvgAdm;
+    document.getElementById('par_total_dis').innerText = totalDis;
+    document.getElementById('par_avg_dis').innerText = totalAvgDis;
+}
+
+function printPatientAvgRateReport() {
+    if (parReportDataCache.length === 0) {
+        alert("No records to print.");
+        return;
+    }
+    const from_date = document.getElementById('par_from_date').value;
+    const to_date = document.getElementById('par_to_date').value;
+    
+    let totalAdm = 0;
+    let totalDis = 0;
+    
+    let rowsHtml = '';
+    parReportDataCache.forEach((r) => {
+        totalAdm += r.admission;
+        totalDis += r.discharge;
+        
+        const avgAdm = (r.admission / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+        const avgDis = (r.discharge / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+            
+        rowsHtml += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td>${r.department}</td>
+                <td class="center">${r.admission}</td>
+                <td class="center">${avgAdm}</td>
+                <td class="center">${r.discharge}</td>
+                <td class="center">${avgDis}</td>
+            </tr>
+        `;
+    });
+    
+    const totalAvgAdm = (totalAdm / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+    const totalAvgDis = (totalDis / parSelectedDays).toFixed(2).replace(/\.00$/, '');
+    
+    let html = `
+        <html>
+        <head>
+            <title>Patient Avg. Rate</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                th, td { border: 1px solid #000; padding: 6px; text-align: left; vertical-align: middle; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+                .grand-total { background-color: #e8f5e9; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Patient Avg. Rate</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} &nbsp;&nbsp;&nbsp; To Date: ${to_date}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center" style="width: 50px;">S.No.</th>
+                        <th>Department</th>
+                        <th class="center">Admission</th>
+                        <th class="center">Avg/Day(Admission)</th>
+                        <th class="center">Discharge</th>
+                        <th class="center">Avg/Day(Discharge)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                </tbody>
+                <tfoot>
+                    <tr class="grand-total">
+                        <td colspan="2" style="text-align: right; padding-right: 15px;">GRAND TOTAL</td>
+                        <td class="center">${totalAdm}</td>
+                        <td class="center">${totalAvgAdm}</td>
+                        <td class="center">${totalDis}</td>
+                        <td class="center">${totalAvgDis}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Patient Avg Rate - Ward Report Logic
+let parwReportDataCache = [];
+let parwSelectedDays = 1;
+
+function openPatientAvgRateWardReport() {
+    openWindow('patientAvgRateWardReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('parw_from_date').value = today;
+    document.getElementById('parw_to_date').value = today;
+    
+    // Clear grid
+    document.getElementById('parw_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    
+    // Clear totals
+    document.getElementById('parw_total_adm').innerText = '0';
+    document.getElementById('parw_avg_adm').innerText = '0';
+    document.getElementById('parw_total_dis').innerText = '0';
+    document.getElementById('parw_avg_dis').innerText = '0';
+}
+
+async function fetchPatientAvgRateWardReport() {
+    const from_date = document.getElementById('parw_from_date').value;
+    const to_date = document.getElementById('parw_to_date').value;
+    
+    if (!from_date || !to_date) {
+        alert("Please select both From Date and To Date.");
+        return;
+    }
+    
+    if (from_date > to_date) {
+        alert("From Date cannot be greater than To Date.");
+        return;
+    }
+    
+    const d1 = new Date(from_date);
+    const d2 = new Date(to_date);
+    const diffTime = Math.abs(d2 - d1);
+    parwSelectedDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1; // Inclusive
+
+    try {
+        let url = `/api/ipd/reports/patient-avg-rate-ward?from_date=${encodeURIComponent(from_date)}&to_date=${encodeURIComponent(to_date)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            parwReportDataCache = result.data || [];
+            renderPatientAvgRateWardReport(parwReportDataCache);
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch avg rate ward records.");
+        }
+    } catch (e) {
+        console.error("Error fetching patient avg rate ward report", e);
+    }
+}
+
+function renderPatientAvgRateWardReport(data) {
+    const tbody = document.getElementById('parw_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    let totalAdm = 0;
+    let totalDis = 0;
+    
+    if (data.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding: 20px;">No records found.</td></tr>`;
+    } else {
+        data.forEach((r) => {
+            totalAdm += r.admission;
+            totalDis += r.discharge;
+            
+            const avgAdm = (r.admission / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+            const avgDis = (r.discharge / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td style="text-align:center;">${r.s_no}</td>
+                <td>${r.department}</td>
+                <td>${r.ward}</td>
+                <td style="text-align:center;">${r.admission}</td>
+                <td style="text-align:center;">${avgAdm}</td>
+                <td style="text-align:center;">${r.discharge}</td>
+                <td style="text-align:center;">${avgDis}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    const totalAvgAdm = (totalAdm / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+    const totalAvgDis = (totalDis / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+    
+    document.getElementById('parw_total_adm').innerText = totalAdm;
+    document.getElementById('parw_avg_adm').innerText = totalAvgAdm;
+    document.getElementById('parw_total_dis').innerText = totalDis;
+    document.getElementById('parw_avg_dis').innerText = totalAvgDis;
+}
+
+function printPatientAvgRateWardReport() {
+    if (parwReportDataCache.length === 0) {
+        alert("No records to print.");
+        return;
+    }
+    const from_date = document.getElementById('parw_from_date').value;
+    const to_date = document.getElementById('parw_to_date').value;
+    
+    let totalAdm = 0;
+    let totalDis = 0;
+    
+    let rowsHtml = '';
+    parwReportDataCache.forEach((r) => {
+        totalAdm += r.admission;
+        totalDis += r.discharge;
+        
+        const avgAdm = (r.admission / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+        const avgDis = (r.discharge / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+            
+        rowsHtml += `
+            <tr>
+                <td class="center">${r.s_no}</td>
+                <td>${r.department}</td>
+                <td>${r.ward}</td>
+                <td class="center">${r.admission}</td>
+                <td class="center">${avgAdm}</td>
+                <td class="center">${r.discharge}</td>
+                <td class="center">${avgDis}</td>
+            </tr>
+        `;
+    });
+    
+    const totalAvgAdm = (totalAdm / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+    const totalAvgDis = (totalDis / parwSelectedDays).toFixed(2).replace(/\.00$/, '');
+    
+    let html = `
+        <html>
+        <head>
+            <title>Patient Avg Rate-Ward</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+                th, td { border: 1px solid #000; padding: 6px; text-align: left; vertical-align: middle; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+                .grand-total { background-color: #e8f5e9; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Patient Avg Rate-Ward</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} &nbsp;&nbsp;&nbsp; To Date: ${to_date}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center" style="width: 50px;">S.No.</th>
+                        <th>Department</th>
+                        <th>Wards</th>
+                        <th class="center">Admission</th>
+                        <th class="center">Avg/Day(Admission)</th>
+                        <th class="center">Discharge</th>
+                        <th class="center">Avg/Day(Discharge)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                </tbody>
+                <tfoot>
+                    <tr class="grand-total">
+                        <td colspan="3" style="text-align: right; padding-right: 15px;">GRAND TOTAL</td>
+                        <td class="center">${totalAdm}</td>
+                        <td class="center">${totalAvgAdm}</td>
+                        <td class="center">${totalDis}</td>
+                        <td class="center">${totalAvgDis}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
+// Patient Death Report Logic
+let deathReportDataCache = [];
+
+function openPatientDeathReport() {
+    openWindow('patientDeathReportWindow');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('pdr_from_date').value = today;
+    document.getElementById('pdr_to_date').value = today;
+    document.getElementById('pdr_sort_by').value = 'date';
+    
+    // Clear grid
+    document.getElementById('pdr_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    
+    // Clear totals
+    document.getElementById('pdr_total_count').innerText = '0';
+}
+
+async function fetchPatientDeathReport() {
+    const from_date = document.getElementById('pdr_from_date').value;
+    const to_date = document.getElementById('pdr_to_date').value;
+    
+    if (!from_date || !to_date) {
+        alert("Please select both From Date and To Date.");
+        return;
+    }
+    
+    if (from_date > to_date) {
+        alert("From Date cannot be greater than To Date.");
+        return;
+    }
+
+    try {
+        let url = `/api/ipd/reports/patient-death?from_date=${encodeURIComponent(from_date)}&to_date=${encodeURIComponent(to_date)}`;
+
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.success) {
+            deathReportDataCache = result.data || [];
+            renderPatientDeathReport();
+        } else {
+            console.error(result.error);
+            alert("Failed to fetch patient death records.");
+        }
+    } catch (e) {
+        console.error("Error fetching patient death report", e);
+    }
+}
+
+function renderPatientDeathReport() {
+    const sortBy = document.getElementById('pdr_sort_by').value;
+    let dataToRender = [...deathReportDataCache];
+    
+    if (sortBy === 'dept') {
+        dataToRender.sort((a, b) => {
+            const deptComp = a.department_name.localeCompare(b.department_name);
+            if (deptComp !== 0) return deptComp;
+            
+            // secondary sort by S.No (which correlates to death date descending)
+            return a.s_no - b.s_no; 
+        });
+    } else {
+        // default sort by date descending (already comes sorted from backend S.No)
+        dataToRender.sort((a, b) => a.s_no - b.s_no);
+    }
+
+    const tbody = document.getElementById('pdr_table').getElementsByTagName('tbody')[0];
+    tbody.innerHTML = '';
+    
+    if (dataToRender.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding: 20px;">No death records found for the selected date range.</td></tr>`;
+    } else {
+        dataToRender.forEach((r, idx) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td style="text-align:center;">${idx + 1}</td>
+                <td>${r.uhid}</td>
+                <td>${r.ipd_number}</td>
+                <td>${r.patient_name}</td>
+                <td style="text-align:center;">${r.age_sex}</td>
+                <td>${r.guardian}</td>
+                <td>${r.address}</td>
+                <td style="text-align:center;">${r.admit_date}</td>
+                <td style="text-align:center;">${r.death_date}</td>
+                <td>${r.ward}</td>
+                <td>${r.unit}</td>
+                <td>${r.doctor_name}</td>
+                <td>${r.diagnosis}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+    
+    document.getElementById('pdr_total_count').innerText = dataToRender.length;
+}
+
+function printPatientDeathReport() {
+    if (deathReportDataCache.length === 0) {
+        alert("No records to print.");
+        return;
+    }
+    const from_date = document.getElementById('pdr_from_date').value;
+    const to_date = document.getElementById('pdr_to_date').value;
+    
+    const sortBy = document.getElementById('pdr_sort_by').value;
+    let dataToRender = [...deathReportDataCache];
+    
+    if (sortBy === 'dept') {
+        dataToRender.sort((a, b) => {
+            const deptComp = a.department_name.localeCompare(b.department_name);
+            if (deptComp !== 0) return deptComp;
+            return a.s_no - b.s_no; 
+        });
+    } else {
+        dataToRender.sort((a, b) => a.s_no - b.s_no);
+    }
+    
+    let rowsHtml = '';
+    dataToRender.forEach((r, idx) => {
+        rowsHtml += `
+            <tr>
+                <td class="center">${idx + 1}</td>
+                <td>${r.uhid}</td>
+                <td>${r.ipd_number}</td>
+                <td>${r.patient_name}</td>
+                <td class="center">${r.age_sex}</td>
+                <td>${r.guardian}</td>
+                <td>${r.address}</td>
+                <td class="center">${r.admit_date}</td>
+                <td class="center">${r.death_date}</td>
+                <td>${r.ward}</td>
+                <td>${r.unit}</td>
+                <td>${r.doctor_name}</td>
+                <td>${r.diagnosis}</td>
+            </tr>
+        `;
+    });
+    
+    let html = `
+        <html>
+        <head>
+            <title>Patient Death Report</title>
+            <style>
+                @page { size: landscape; margin: 10mm; }
+                body { font-family: Arial, sans-serif; font-size: 10px; margin: 0; }
+                h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
+                h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
+                .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; font-size: 12px; }
+                table { width: 100%; border-collapse: collapse; margin-bottom: 20px; table-layout: auto; }
+                th, td { border: 1px solid #000; padding: 4px; text-align: left; vertical-align: middle; word-wrap: break-word; }
+                th { background-color: #f0f0f0; }
+                .center { text-align: center; }
+            </style>
+        </head>
+        <body>
+            <h2>Hospital Name</h2>
+            <h3>Patient Death Report</h3>
+            
+            <div class="meta">
+                <div>From Date: ${from_date} &nbsp;&nbsp;&nbsp; To Date: ${to_date}</div>
+                <div>Total Deaths: ${dataToRender.length}</div>
+            </div>
+            
+            <table>
+                <thead>
+                    <tr>
+                        <th class="center" style="width: 30px;">S.No.</th>
+                        <th>UHID/C.R.No</th>
+                        <th>I.P. No</th>
+                        <th>Pt.Name</th>
+                        <th class="center">Age/Sex</th>
+                        <th>Guardian</th>
+                        <th>Address</th>
+                        <th class="center">Admit date/time</th>
+                        <th class="center">Death date/time</th>
+                        <th>Ward</th>
+                        <th>Unit</th>
+                        <th>Dr. Name</th>
+                        <th>Diagnose</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                </tbody>
+            </table>
+            
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            </script>
+        </body>
+        </html>
+    `;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(html);
+    printWin.document.close();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     makeDraggable('regModal', 'regHeader');
 });
+
+// ==========================================
+// NEW IPD REPORT FUNCTIONS
+// ==========================================
+
+function openTimeWiseAdmissionReport() {
+    openWindow('timeWiseAdmissionReportWindow');
+    document.getElementById('twa_from_date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('twa_to_date').value = new Date().toISOString().split('T')[0];
+    loadDepartments('twa_department');
+    fetchTimeWiseAdmissions();
+}
+
+async function fetchTimeWiseAdmissions() {
+    const from = document.getElementById('twa_from_date').value;
+    const to = document.getElementById('twa_to_date').value;
+    const dept = document.getElementById('twa_department').value;
+    
+    try {
+        const res = await fetch(`/api/ipd/reports/time-wise-admission?from_date=${from}&to_date=${to}&department_id=${dept}`);
+        const result = await res.json();
+        
+        const tbody = document.querySelector('#twa_table tbody');
+        tbody.innerHTML = '';
+        
+        if(result.success && result.data.length > 0) {
+            document.getElementById('twa_total_count').textContent = result.data.length;
+            result.data.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                const d = new Date(r.admission_date);
+                tr.innerHTML = `
+                    <td>${i+1}</td>
+                    <td>${d.toLocaleDateString()}</td>
+                    <td>${d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>
+                    <td>${r.uhid || ''}</td>
+                    <td>${r.ipd_number || ''}</td>
+                    <td>${r.patient_name || ''}</td>
+                    <td>${r.age || ''}/${r.gender || ''}</td>
+                    <td>${r.guardian_name || ''}</td>
+                    <td>${r.department_name || ''}</td>
+                    <td>${r.consultant_name || ''}</td>
+                    <td>${r.ward || ''}</td>
+                    <td>${r.bed_number || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            document.getElementById('twa_total_count').textContent = '0';
+            tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;">No records found</td></tr>';
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+function openPatientMonthRateReport() {
+    openWindow('patientMonthRateWindow');
+    document.getElementById('pmr_year').value = new Date().getFullYear();
+    loadDepartments('pmr_department');
+    fetchPatientMonthRate();
+}
+
+async function fetchPatientMonthRate() {
+    const year = document.getElementById('pmr_year').value;
+    const dept = document.getElementById('pmr_department').value;
+    
+    try {
+        const res = await fetch(`/api/ipd/reports/patient-month-rate?year=${year}&department_id=${dept}`);
+        const result = await res.json();
+        
+        const tbody = document.querySelector('#pmr_table tbody');
+        tbody.innerHTML = '';
+        
+        if(result.success && result.data.length > 0) {
+            result.data.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${i+1}</td>
+                    <td>${r.month || ''}</td>
+                    <td>${r.department_name || ''}</td>
+                    <td style="text-align:right;">${r.admissions || 0}</td>
+                    <td style="text-align:right;">${r.discharges || 0}</td>
+                    <td style="text-align:right;">${r.deaths || 0}</td>
+                    <td style="text-align:right;">${r.total_days || 0}</td>
+                    <td style="text-align:right;">${r.avg_daily || 0}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;">No records found</td></tr>';
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+function openDepartmentCensusReport() {
+    openWindow('departmentCensusReportWindow');
+    document.getElementById('dcr_from_date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('dcr_to_date').value = new Date().toISOString().split('T')[0];
+    fetchDepartmentCensus();
+}
+
+async function fetchDepartmentCensus() {
+    const from = document.getElementById('dcr_from_date').value;
+    const to = document.getElementById('dcr_to_date').value;
+    
+    try {
+        const res = await fetch(`/api/ipd/reports/department-census?from_date=${from}&to_date=${to}`);
+        const result = await res.json();
+        
+        const tbody = document.querySelector('#dcr_table tbody');
+        tbody.innerHTML = '';
+        
+        if(result.success && result.data.length > 0) {
+            result.data.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${i+1}</td>
+                    <td>${r.department_name || ''}</td>
+                    <td style="text-align:right;">${r.opening || 0}</td>
+                    <td style="text-align:right;">${r.admission || 0}</td>
+                    <td style="text-align:right;">${r.transfer_in || 0}</td>
+                    <td style="text-align:right;">${r.transfer_out || 0}</td>
+                    <td style="text-align:right;">${r.discharge || 0}</td>
+                    <td style="text-align:right;">${r.death || 0}</td>
+                    <td style="text-align:right; font-weight:bold;">${r.closing || 0}</td>
+                    <td style="text-align:right;">${r.total || 0}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;">No records found</td></tr>';
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+function openIcdReport() {
+    openWindow('icdReportWindow');
+    document.getElementById('icdr_from_date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('icdr_to_date').value = new Date().toISOString().split('T')[0];
+    loadDepartments('icdr_department');
+    fetchIcdReport();
+}
+
+async function fetchIcdReport() {
+    const from = document.getElementById('icdr_from_date').value;
+    const to = document.getElementById('icdr_to_date').value;
+    const dept = document.getElementById('icdr_department').value;
+    const code = document.getElementById('icdr_code').value;
+    
+    try {
+        const res = await fetch(`/api/ipd/reports/icd-report?from_date=${from}&to_date=${to}&department_id=${dept}&icd_code=${encodeURIComponent(code)}`);
+        const result = await res.json();
+        
+        const tbody = document.querySelector('#icdr_table tbody');
+        tbody.innerHTML = '';
+        
+        if(result.success && result.data.length > 0) {
+            document.getElementById('icdr_total_count').textContent = result.data.length;
+            result.data.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                const ad = r.admission_date ? new Date(r.admission_date).toLocaleDateString() : '';
+                const dd = r.discharge_date ? new Date(r.discharge_date).toLocaleDateString() : '';
+                tr.innerHTML = `
+                    <td>${i+1}</td>
+                    <td>${r.uhid || ''}</td>
+                    <td>${r.ipd_number || ''}</td>
+                    <td>${r.patient_name || ''}</td>
+                    <td>${ad}</td>
+                    <td>${dd}</td>
+                    <td>${r.department_name || ''}</td>
+                    <td>${r.final_diagnosis || ''}</td>
+                    <td>${r.icd_code || ''}</td>
+                    <td>${r.consultant_name || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            document.getElementById('icdr_total_count').textContent = '0';
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;">No records found</td></tr>';
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+function openIcdCensusReport() {
+    openWindow('icdCensusReportWindow');
+    document.getElementById('icdc_from_date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('icdc_to_date').value = new Date().toISOString().split('T')[0];
+    loadDepartments('icdc_department');
+    fetchIcdCensusReport();
+}
+
+async function fetchIcdCensusReport() {
+    const from = document.getElementById('icdc_from_date').value;
+    const to = document.getElementById('icdc_to_date').value;
+    const dept = document.getElementById('icdc_department').value;
+    const code = document.getElementById('icdc_code').value;
+    
+    try {
+        const res = await fetch(`/api/ipd/reports/icd-census?from_date=${from}&to_date=${to}&department_id=${dept}&icd_code=${encodeURIComponent(code)}`);
+        const result = await res.json();
+        
+        const tbody = document.querySelector('#icdc_table tbody');
+        tbody.innerHTML = '';
+        
+        if(result.success && result.data.length > 0) {
+            result.data.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${i+1}</td>
+                    <td>${r.icd_code || ''}</td>
+                    <td>${r.final_diagnosis || ''}</td>
+                    <td>${r.department_name || ''}</td>
+                    <td style="text-align:right;">${r.male || 0}</td>
+                    <td style="text-align:right;">${r.female || 0}</td>
+                    <td style="text-align:right; font-weight:bold;">${r.total || 0}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">No records found</td></tr>';
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+function openDiagnosisWiseReport() {
+    openWindow('diagnosisWiseReportWindow');
+    document.getElementById('dwr_from_date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('dwr_to_date').value = new Date().toISOString().split('T')[0];
+    loadDepartments('dwr_department');
+    fetchDiagnosisWiseReport();
+}
+
+async function fetchDiagnosisWiseReport() {
+    const from = document.getElementById('dwr_from_date').value;
+    const to = document.getElementById('dwr_to_date').value;
+    const dept = document.getElementById('dwr_department').value;
+    const diag = document.getElementById('dwr_diagnosis').value;
+    
+    try {
+        const res = await fetch(`/api/ipd/reports/diagnosis-wise?from_date=${from}&to_date=${to}&department_id=${dept}&diagnosis=${encodeURIComponent(diag)}`);
+        const result = await res.json();
+        
+        const tbody = document.querySelector('#dwr_table tbody');
+        tbody.innerHTML = '';
+        
+        if(result.success && result.data.length > 0) {
+            document.getElementById('dwr_total_count').textContent = result.data.length;
+            result.data.forEach((r, i) => {
+                const tr = document.createElement('tr');
+                const ad = r.admission_date ? new Date(r.admission_date).toLocaleDateString() : '';
+                const dd = r.discharge_date ? new Date(r.discharge_date).toLocaleDateString() : '';
+                tr.innerHTML = `
+                    <td>${i+1}</td>
+                    <td>${r.uhid || ''}</td>
+                    <td>${r.ipd_number || ''}</td>
+                    <td>${r.patient_name || ''}</td>
+                    <td>${r.age || ''}/${r.gender || ''}</td>
+                    <td>${ad}</td>
+                    <td>${dd}</td>
+                    <td>${r.department_name || ''}</td>
+                    <td>${r.final_diagnosis || ''}</td>
+                    <td>${r.icd_code || ''}</td>
+                    <td>${r.consultant_name || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            document.getElementById('dwr_total_count').textContent = '0';
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">No records found</td></tr>';
+        }
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+// Ensure printReport exists for printing capability
+function printReport(elementId) {
+    const prtContent = document.getElementById(elementId);
+    if (!prtContent) return;
+    
+    const WinPrint = window.open('', '', 'left=0,top=0,width=800,height=900,toolbar=0,scrollbars=0,status=0');
+    WinPrint.document.write(`
+        <html>
+        <head>
+            <title>Report Print</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                th, td { border: 1px solid #000; padding: 5px; text-align: left; }
+                th { background-color: #f2f2f2; }
+                @media print {
+                    @page { size: landscape; margin: 10mm; }
+                }
+            </style>
+        </head>
+        <body>
+            <h2 style="text-align:center;">HIMS REPORT</h2>
+            ${prtContent.innerHTML}
+        </body>
+        </html>
+    `);
+    WinPrint.document.close();
+    WinPrint.focus();
+    WinPrint.print();
+    // WinPrint.close(); // optional
+}
+const urlParams = new URLSearchParams(window.location.search);
+const openReport = urlParams.get('open');
+if (openReport) {
+    setTimeout(() => {
+        switch(openReport) {
+            case 'dateWiseAdmission': openDateWiseAdmissionReport(); break;
+            case 'departmentWiseAdmission': openDepartmentWiseAdmissionReport(); break;
+            case 'timeWiseAdmission': openTimeWiseAdmissionReport(); break;
+            case 'maleFemaleAdmission': openMaleFemaleAdmissionReport(); break;
+            case 'patientAdmit': openPatientAdmitReport(); break;
+            case 'patientDischarge': openPatientDischargeReport(); break;
+            case 'departmentCensus': openDepartmentCensusReport(); break;
+            case 'departmentOccupancy': openDepartmentOccupancyReport(); break;
+            case 'wardOccupancy': openWardOccupancyReport(); break;
+            case 'patientAvgRate': openPatientAvgRateReport(); break;
+            case 'patientMonthRate': openPatientMonthRateReport(); break;
+            case 'patientDeath': openPatientDeathReport(); break;
+            case 'icdReport': openIcdReport(); break;
+            case 'icdCensus': openIcdCensusReport(); break;
+            case 'diagnosisWise': openDiagnosisWiseReport(); break;
+        }
+    }, 500);
+}

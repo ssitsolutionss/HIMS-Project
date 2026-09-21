@@ -226,7 +226,7 @@
             </a>
 
             <!-- Patient Billing -->
-            <a href="#" class="module-card" data-permission="billing" onclick="alert('Patient Billing - Coming Soon!')">
+            <a href="billing.html" class="module-card" data-permission="billing">
                 <div class="module-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div>
                 <h3 class="module-title">Patient Billing</h3>
             </a>
@@ -237,6 +237,12 @@
                 <h3 class="module-title">E.M.R</h3>
             </a>
 
+            <!-- O.T Department -->
+            <a href="ot.html" class="module-card" data-permission="ot">
+                <div class="module-icon"><i class="fa-solid fa-syringe"></i></div>
+                <h3 class="module-title">O.T Department</h3>
+            </a>
+
             <!-- Pharmacy Module -->
             <a href="#" class="module-card" data-permission="pharmacy" onclick="alert('Pharmacy Module - Coming Soon!')">
                 <div class="module-icon"><i class="fa-solid fa-pills"></i></div>
@@ -244,9 +250,21 @@
             </a>
 
             <!-- Admin Module -->
-            <a href="#" class="module-card" data-permission="admin" onclick="alert('Admin Module - Coming Soon!')">
+            <a href="admin.html" class="module-card" data-permission="admin">
                 <div class="module-icon"><i class="fa-solid fa-user-shield"></i></div>
                 <h3 class="module-title">Admin</h3>
+            </a>
+
+            <!-- LIS Module -->
+            <a href="lis.html" class="module-card" data-permission="lis">
+                <div class="module-icon"><i class="fa-solid fa-flask"></i></div>
+                <h3 class="module-title">LIS</h3>
+            </a>
+
+            <!-- RIS Module -->
+            <a href="ris.html" class="module-card" data-permission="ris">
+                <div class="module-icon"><i class="fa-solid fa-x-ray"></i></div>
+                <h3 class="module-title">RIS</h3>
             </a>
 
         </div>
@@ -275,10 +293,20 @@
                     username: 'user',
                     name: 'USER',
                     role: 'doctor',
-                    permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'admin']
+                    permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'admin', 'lis', 'ris']
                 };
                 localStorage.setItem('himsUser', JSON.stringify(defaultUser));
                 userData = JSON.stringify(defaultUser);
+            } else {
+                // Ensure existing user sessions get the new LIS/RIS modules without having to re-login
+                let parsedUser = JSON.parse(userData);
+                let updated = false;
+                if (!parsedUser.permissions.includes('lis')) { parsedUser.permissions.push('lis'); updated = true; }
+                if (!parsedUser.permissions.includes('ris')) { parsedUser.permissions.push('ris'); updated = true; }
+                if (updated) {
+                    localStorage.setItem('himsUser', JSON.stringify(parsedUser));
+                    userData = JSON.stringify(parsedUser);
+                }
             }
 
             const user = JSON.parse(userData);
