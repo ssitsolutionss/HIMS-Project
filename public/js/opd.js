@@ -1,4 +1,4 @@
-﻿// Initialize Desktop-style OPD module
+// Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
     
     // Status Bar Clock & Form Date
@@ -969,7 +969,7 @@ async function populateBulkSummaryTables(departments) {
 
 function fetchExistingOPDData() {
     const tbodyRight = document.getElementById('bulkExistingDataBody');
-    tbodyRight.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 10px;">Loading...</td></tr>';
+    tbodyRight.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 10px;">Loading...</td></tr>';
     
     const today = new Date().toISOString().split('T')[0];
     
@@ -980,22 +980,42 @@ function fetchExistingOPDData() {
                 tbodyRight.innerHTML = '';
                 let gNewMale = 0, gNewFemale = 0, gRevisitMale = 0, gRevisitFemale = 0, gTotal = 0;
                 
+                const grouped = {};
                 res.data.forEach((row) => {
-                    gNewMale += row.new_male || 0;
-                    gNewFemale += row.new_female || 0;
-                    gRevisitMale += row.revisit_male || 0;
-                    gRevisitFemale += row.revisit_female || 0;
-                    gTotal += row.total || 0;
+                    const dept = row.department_name || 'N/A';
+                    if (!grouped[dept]) {
+                        grouped[dept] = {
+                            department_name: dept,
+                            new_male: 0, new_female: 0,
+                            revisit_male: 0, revisit_female: 0,
+                            total: 0
+                        };
+                    }
+                    grouped[dept].new_male += row.new_male || 0;
+                    grouped[dept].new_female += row.new_female || 0;
+                    grouped[dept].revisit_male += row.revisit_male || 0;
+                    grouped[dept].revisit_female += row.revisit_female || 0;
+                    grouped[dept].total += row.total || 0;
+                });
+
+                const groupedData = Object.values(grouped);
+                groupedData.sort((a, b) => a.department_name.localeCompare(b.department_name));
+
+                groupedData.forEach((row) => {
+                    gNewMale += row.new_male;
+                    gNewFemale += row.new_female;
+                    gRevisitMale += row.revisit_male;
+                    gRevisitFemale += row.revisit_female;
+                    gTotal += row.total;
                     
                     tbodyRight.innerHTML += `
                         <tr style="background: #eaeaea; color: #333;">
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: left;">${row.department_name || 'N/A'}</td>
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.unit || 'N/A'}</td>
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.new_male || 0}</td>
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.new_female || 0}</td>
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.revisit_male || 0}</td>
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.revisit_female || 0}</td>
-                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center; font-weight: bold;">${row.total || 0}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: left;">${row.department_name}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.new_male}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.new_female}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.revisit_male}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.revisit_female}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center; font-weight: bold;">${row.total}</td>
                         </tr>
                     `;
                 });
@@ -1003,7 +1023,7 @@ function fetchExistingOPDData() {
                 // Add Grand Total Row
                 tbodyRight.innerHTML += `
                     <tr style="background: #d0d0d0; color: #000; font-weight: bold;">
-                        <td colspan="2" style="padding: 5px; border: 1px solid #bbb; text-align: right;">GRAND TOTAL:</td>
+                        <td style="padding: 5px; border: 1px solid #bbb; text-align: right;">GRAND TOTAL:</td>
                         <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gNewMale}</td>
                         <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gNewFemale}</td>
                         <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gRevisitMale}</td>
@@ -1012,10 +1032,10 @@ function fetchExistingOPDData() {
                     </tr>
                 `;
             } else {
-                tbodyRight.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 10px;">No records found today.</td></tr>';
+                tbodyRight.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 10px;">No records found today.</td></tr>';
             }
         }).catch(e => {
-            tbodyRight.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 10px;">Ready. (Data fetch error)</td></tr>';
+            tbodyRight.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 10px;">Ready. (Data fetch error)</td></tr>';
         });
 }
 
@@ -1126,10 +1146,6 @@ async function generateBulkDataRows() {
                     <span style="color: #555;">${unit}</span>
                     <input type="hidden" class="q-unit" value="${unit}">
                 </td>
-                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-size: 10px;" class="q-diag-text">${diagText}</td>
-                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
-                    <input type="checkbox" class="q-diag-cb" ${diagText !== '-' ? 'checked' : ''} style="cursor: pointer;">
-                </td>
                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-size: 10px; color: #555;" class="q-inv-text">${invText}</td>
                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
                     <span class="q-status-badge" style="font-weight: bold; color: #2563eb;">Pending</span>
@@ -1214,9 +1230,7 @@ async function persistQueueToBackend() {
     const items = [];
     let sno = 1;
     rows.forEach(row => {
-        const diagText = row.querySelector('.q-diag-text')?.innerText || '';
         const invText = row.querySelector('.q-inv-text')?.innerText || '';
-        const diagEnabled = row.querySelector('.q-diag-cb')?.checked ? true : false;
         const selected = row.querySelector('.bp-select')?.checked ? true : false;
         items.push({
             sno: sno++,
@@ -1236,11 +1250,9 @@ async function persistQueueToBackend() {
             real_uhid: row.dataset.realUhid || null,
             excel_id: row.dataset.excelId || null,
             excel_sno: row.dataset.excelSno || null,
-            diagnosis: diagText,
             investigation: invText,
             inv_test_code: row.dataset.invTestCode || 'LAB-001',
             inv_amount: parseFloat(row.dataset.invAmount) || 300,
-            diag_enabled: diagEnabled,
             selected: selected
         });
     });
@@ -1408,7 +1420,7 @@ function startPolling() {
                 const statusText = item.status;
                 row.dataset.status = statusText;
                 if (badge) {
-                    badge.innerText = statusText;
+                    badge.innerText = statusText === 'Failed' && item.error_message ? `Failed: ${item.error_message}` : statusText;
                     badge.style.color = statusText === 'Completed' ? 'green' :
                                         statusText === 'Failed' ? 'red' :
                                         statusText === 'Processing' ? 'orange' : '#2563eb';
@@ -1439,8 +1451,34 @@ function startPolling() {
             if (job.status === 'Completed' || job.status === 'Stopped') {
                 stopPolling();
                 unlockUI();
+                
                 if (job.status === 'Completed') {
-                    alert('Automation Completed.');
+                    if (stats.completed === stats.total && stats.failed === 0 && stats.pending === 0 && stats.total > 0) {
+                        // Archive job in backend to prevent reload
+                        fetch('/api/opd/bulk_job/archive', { method: 'POST' }).catch(console.error);
+                        
+                        // Clear the UI Queue
+                        document.getElementById('bulkPatientBody').innerHTML = '';
+                        
+                        // Update UI statuses
+                        const progressEl = document.getElementById('bulkProgressText');
+                        if (progressEl) {
+                            progressEl.innerText = `Automation Completed | Processed: ${stats.total} / ${stats.total} | Remaining: 0`;
+                        }
+                        
+                        const cpEl = document.getElementById('bulkCurrentPatientText');
+                        if (cpEl) {
+                            cpEl.innerText = 'Next Registration ID: --';
+                        }
+                        
+                        const selectAllCb = document.getElementById('bulkBottomSelectAll');
+                        if (selectAllCb) {
+                            selectAllCb.checked = false;
+                            selectAllCb.disabled = true;
+                        }
+                    } else {
+                        alert('Automation Completed (some items failed). Please review the queue.');
+                    }
                 } else {
                     alert('Automation Stopped.');
                 }
@@ -1497,6 +1535,7 @@ async function restoreActiveJobIfAny() {
             const diagText = item.diagnosis || '-';
             const invText = item.investigation || '-';
             const isCompleted = item.status === 'Completed' || item.status === 'Failed';
+            const displayStatus = item.status === 'Failed' && item.error_message ? `Failed: ${item.error_message}` : item.status;
             tr.innerHTML = `
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;">${item.sno}</td>
                 <td style="padding:5px;text-align:left;border:1px solid #ccc;">
@@ -1511,13 +1550,9 @@ async function restoreActiveJobIfAny() {
                     <span style="font-weight:bold;">${item.dept_name}</span> - <span style="color:#555;">${item.unit}</span>
                     <input type="hidden" class="q-unit" value="${item.unit}">
                 </td>
-                <td style="padding:5px;text-align:center;border:1px solid #ccc;font-size:10px;" class="q-diag-text">${diagText}</td>
-                <td style="padding:5px;text-align:center;border:1px solid #ccc;">
-                    <input type="checkbox" class="q-diag-cb" ${item.diag_enabled ? 'checked' : ''} ${isCompleted ? 'disabled' : ''} style="cursor:pointer;">
-                </td>
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;font-size:10px;color:#555;" class="q-inv-text">${invText}</td>
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;">
-                    <span class="q-status-badge" style="font-weight:bold;color:${statusColor};">${item.status}</span>
+                    <span class="q-status-badge" style="font-weight:bold;color:${statusColor};">${displayStatus}</span>
                 </td>
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;">
                     <input type="checkbox" class="bp-select" ${item.selected ? 'checked' : ''} ${isCompleted ? 'disabled' : ''} onchange="checkIndeterminate()">

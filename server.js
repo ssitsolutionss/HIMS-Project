@@ -3257,6 +3257,11 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
             return res.status(400).json({ success: false, message: 'No items provided' });
         }
 
+        const activeJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        if (activeJob) {
+            return res.status(400).json({ success: false, message: 'A bulk job is currently running. Please stop it before creating a new queue.' });
+        }
+
         // Cancel any existing non-completed job first
         await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status IN ('Pending', 'Running')`);
 
@@ -3282,9 +3287,9 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
                 item.mobile || '', item.dept_id, item.dept_name, item.unit,
                 item.visit_type || 'NEW', item.real_uhid || null,
                 item.excel_id || null, item.excel_sno || null,
-                item.diagnosis || '', item.investigation || '',
+                '', item.investigation || '',
                 item.inv_test_code || 'LAB-001', item.inv_amount || 300,
-                item.diag_enabled !== false ? 1 : 0,
+                0,
                 item.selected !== false ? 1 : 0
             ]);
         }
@@ -3326,7 +3331,12 @@ app.post('/api/opd/bulk_job/stop', async (req, res) => {
 // POST /api/opd/bulk_job/reset — Delete all items and the job
 app.post('/api/opd/bulk_job/reset', async (req, res) => {
     try {
-        // Stop any running job first
+        const activeJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        if (activeJob) {
+            return res.status(400).json({ success: false, message: 'A bulk job is currently running. Please stop it first.' });
+        }
+        
+        // Stop any running job first (safety fallback)
         await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
         // Delete all queue items and jobs
         await db.run(`DELETE FROM opd_bulk_queue_items`);
@@ -3337,10 +3347,20 @@ app.post('/api/opd/bulk_job/reset', async (req, res) => {
     }
 });
 
+// POST /api/opd/bulk_job/archive — Mark job as archived to clear UI
+app.post('/api/opd/bulk_job/archive', async (req, res) => {
+    try {
+        await db.run(`UPDATE opd_bulk_jobs SET status = 'Archived', updated_at = datetime('now') WHERE status = 'Completed'`);
+        res.json({ success: true, message: 'Queue archived' });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // GET /api/opd/bulk_job/status — Get current job status + all items
 app.get('/api/opd/bulk_job/status', async (req, res) => {
     try {
-        const job = await db.get(`SELECT * FROM opd_bulk_jobs ORDER BY id DESC LIMIT 1`);
+        const job = await db.get(`SELECT * FROM opd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
         if (!job) {
             return res.json({ success: true, job: null, items: [] });
         }
@@ -3439,6 +3459,8 @@ setInterval(async () => {
                 existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
             }
 
+            await db.run(`BEGIN TRANSACTION`);
+
             if (!existingPatient) {
                 // New patient registration
                 const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
@@ -3461,14 +3483,11 @@ setInterval(async () => {
             }
 
             // --- Generate OPD Number ---
-            const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
+            const opdCountRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
             const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
-            const nextOpdNum = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
+            const nextOpdNum = Math.max(opdCountRes.count || 0, maxOpdRes.max_opd || 0) + 1;
             const opdNumber = nextOpdNum.toString().padStart(6, '0');
 
-            const diagnosisVal = (claimed.diag_enabled && claimed.diagnosis && claimed.diagnosis !== '-') ? claimed.diagnosis : '';
-
-            await db.run(`BEGIN TRANSACTION`);
             await db.run(`
                 INSERT INTO opd_visits (
                     opd_number, uhid, is_mlc, department_id, unit, doctor_id,
@@ -3478,7 +3497,7 @@ setInterval(async () => {
             `, [
                 opdNumber, uhid, claimed.dept_id, claimed.unit,
                 isRevisit ? '0' : '500', 'Cash',
-                diagnosisVal, claimed.investigation || ''
+                '', claimed.investigation || ''
             ]);
 
             // Token number
@@ -3486,11 +3505,6 @@ setInterval(async () => {
             const tokenNumber = (tokenRes.max_token || 0) + 1;
             await db.run(`INSERT INTO opd_tokens (opd_number, uhid, department_id, doctor_id, token_number) VALUES (?,?,?,NULL,?)`,
                 [opdNumber, uhid, claimed.dept_id, tokenNumber]);
-
-            // If diagnosis set, also save to EMR
-            if (diagnosisVal) {
-                try { await db.run(`INSERT INTO emr_icd_diagnosis (uhid, final_diagnosis) VALUES (?, ?)`, [uhid, diagnosisVal]); } catch(e) {}
-            }
 
             // Mark Excel patient as Registered
             if (claimed.excel_id || claimed.excel_sno) {
