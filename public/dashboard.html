@@ -240,7 +240,7 @@
             <!-- O.T Department -->
             <a href="ot.html" class="module-card" data-permission="ot">
                 <div class="module-icon"><i class="fa-solid fa-syringe"></i></div>
-                <h3 class="module-title">O.T Department</h3>
+                <h3 class="module-title">O.T. Department</h3>
             </a>
 
             <!-- Pharmacy Module -->
@@ -293,7 +293,7 @@
                     username: 'user',
                     name: 'USER',
                     role: 'doctor',
-                    permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'admin', 'lis', 'ris']
+                    permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'admin', 'lis', 'ris', 'ot']
                 };
                 localStorage.setItem('himsUser', JSON.stringify(defaultUser));
                 userData = JSON.stringify(defaultUser);
@@ -303,6 +303,7 @@
                 let updated = false;
                 if (!parsedUser.permissions.includes('lis')) { parsedUser.permissions.push('lis'); updated = true; }
                 if (!parsedUser.permissions.includes('ris')) { parsedUser.permissions.push('ris'); updated = true; }
+                if (!parsedUser.permissions.includes('ot')) { parsedUser.permissions.push('ot'); updated = true; }
                 if (updated) {
                     localStorage.setItem('himsUser', JSON.stringify(parsedUser));
                     userData = JSON.stringify(parsedUser);

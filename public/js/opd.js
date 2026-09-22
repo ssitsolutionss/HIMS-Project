@@ -1,4 +1,4 @@
-// Initialize Desktop-style OPD module
+﻿// Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
     
     // Status Bar Clock & Form Date
@@ -67,6 +67,16 @@ document.addEventListener('DOMContentLoaded', () => {
             data.is_mlc = formData.get('is_mlc') ? 'on' : 'off';
             data.sms_alert = formData.get('sms_alert') ? 'on' : 'off';
 
+            // Frontend validation for Pediatrics age restriction (< 18 years)
+            const deptSelect = document.getElementById('v_department');
+            const selectedDeptText = deptSelect ? (deptSelect.options[deptSelect.selectedIndex]?.text || '').toLowerCase() : '';
+            const ageVal = parseInt(data.age) || 0;
+            const ageUnitVal = (data.age_unit || 'Years').toLowerCase();
+            if ((selectedDeptText.includes('paediatric') || selectedDeptText.includes('pediatric') || String(data.department_id) === '3') && ageUnitVal === 'years' && ageVal >= 18) {
+                alert("Pediatrics patients must be below 18 years of age.");
+                return;
+            }
+
             try {
                 const res = await fetch('/api/register_visit', {
                     method: 'POST',
@@ -89,6 +99,18 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // Auto-open OPD Bulk Entry if a backend job is actively Running.
+    // This ensures live progress is visible when navigating back to this page.
+    (async () => {
+        try {
+            const r = await fetch('/api/opd/bulk_job/active');
+            const d = await r.json();
+            if (d.success && d.active && d.job && d.job.status === 'Running') {
+                openBulkEntryWindow();
+            }
+        } catch (e) { /* ignore */ }
+    })();
 });
 
 // Window Management
@@ -98,6 +120,31 @@ function openWindow(id, title) {
     
     if (title && document.getElementById('regWindowTitle')) {
         document.getElementById('regWindowTitle').innerText = title;
+    }
+
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const todayLocal = `${year}-${month}-${day}`;
+
+    const reportDateFields = {
+        'patientDetailReportWindow': ['pdr_from_date', 'pdr_to_date'],
+        'departmentWiseReportWindow': ['dwr_from_date', 'dwr_to_date'],
+        'newOldWiseReportWindow': ['nowr_from_date', 'nowr_to_date'],
+        'maleFemaleWiseReportWindow': ['mfwr_from_date', 'mfwr_to_date'],
+        'areaWiseReportWindow': ['awr_from_date', 'awr_to_date'],
+        'timeWiseReportWindow': ['twr_from_date', 'twr_to_date'],
+        'mlcReportWindow': ['mlcw_from_date', 'mlcw_to_date'],
+        'patientDeathReportWindow': ['pdw_from_date', 'pdw_to_date']
+    };
+
+    if (reportDateFields[id]) {
+        const [fromId, toId] = reportDateFields[id];
+        const fromEl = document.getElementById(fromId);
+        const toEl = document.getElementById(toId);
+        if (fromEl && !fromEl.value) fromEl.value = todayLocal;
+        if (toEl && !toEl.value) toEl.value = todayLocal;
     }
 
     // Dynamic UI switching for Registration vs Revisit
@@ -567,7 +614,6 @@ function renderStatisticsTable(rows) {
     `;
 }
 
-
 // Edit Registration Methods
 function openEditRegistrationWindow() {
     document.getElementById('editRegForm').reset();
@@ -590,48 +636,36 @@ async function fetchEditDetails() {
         alert('Please enter an OPD number to search.');
         return;
     }
-
     try {
         const res = await fetch('/api/opd_edit/' + searchOpd);
         const data = await res.json();
-        
         if (data.success && data.data) {
             const p = data.data;
-            
-            // Populate form fields
             const form = document.getElementById('editRegForm');
-            
             form.elements['uhid'].value = p.uhid || '';
             form.elements['opd_number'].value = p.opd_number || '';
-            
             form.elements['patient_type'].value = p.patient_type || 'General';
             form.elements['source'].value = p.source || 'General';
-            
             form.elements['name_title'].value = p.name_title || 'MR.';
             form.elements['patient_name'].value = p.patient_name || '';
-            form.elements['guardian_relation'].value = p.guardian_relation || 'S/O';
+            form.elements['guardian_relation'].value = p.guardian_relation || 'W/o';
             form.elements['guardian_name'].value = p.guardian_name || '';
             form.elements['gender'].value = p.gender || 'Male';
             form.elements['city'].value = p.city || 'Bhopal';
             form.elements['address'].value = p.address || '';
             form.elements['state'].value = p.state || 'MADHYA PRADESH';
-            
             form.elements['age'].value = p.age || '';
             form.elements['age_unit'].value = p.age_unit || 'Years';
             form.elements['phone'].value = p.phone || '';
             form.elements['sms_alert'].checked = (p.sms_alert === 1 || p.sms_alert === true);
             form.elements['id_proof_type'].value = p.id_proof_type || 'Aadhar';
             form.elements['id_proof_no'].value = p.id_proof_no || '';
-            
-            // Trigger department change to load doctors, then set doctor
             form.elements['department_id'].value = p.department_id || '';
             await loadDoctors('edit_');
             form.elements['doctor_id'].value = p.doctor_id || '';
-            
             form.elements['unit'].value = p.unit || 'Unit-1';
             form.elements['registration_fee'].value = p.registration_fee || '500';
             form.elements['payment_mode'].value = p.payment_mode || 'Cash';
-            
         } else {
             alert(data.message || 'OPD record not found.');
         }
@@ -647,31 +681,22 @@ async function updateRegistration() {
         alert('No patient record loaded. Please search an OPD number first.');
         return;
     }
-
     const form = document.getElementById('editRegForm');
-    if (!form.checkValidity()) {
-        form.reportValidity();
-        return;
-    }
-
+    if (!form.checkValidity()) { form.reportValidity(); return; }
     const formData = new FormData(form);
     const data = Object.fromEntries(formData.entries());
-
-    // Fix checkbox
     data.sms_alert = form.querySelector('[name="sms_alert"]').checked ? 'on' : 'off';
-
     try {
         const res = await fetch('/api/opd_edit/' + opdNumber, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
         });
-
         const result = await res.json();
         if (result.success) {
             alert('Registration updated successfully!');
             closeWindow('editRegistrationWindow');
-            loadSummary(); // Refresh summary if available
+            loadSummary();
         } else {
             alert('Failed to update: ' + result.error);
         }
@@ -679,308 +704,6 @@ async function updateRegistration() {
         console.error('Error updating registration', e);
         alert('An error occurred while updating the registration.');
     }
-}
-
-// ==========================================
-// RECONSTRUCTED OPD REPORTS
-// ==========================================
-
-// New/Old Wise Report Logic
-async function loadNewOldWiseReport() {
-    const fromDate = document.getElementById('nowr_from_date').value;
-    const toDate = document.getElementById('nowr_to_date').value;
-    const patientType = document.getElementById('nowr_type').value;
-    
-    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
-    
-    try {
-        const res = await fetch(`/api/reports/opd/new-old-wise?from_date=${fromDate}&to_date=${toDate}&patient_type=${patientType}`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('nowr_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('nowr_total_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            data.forEach((row, index) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}/${row.gender || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.uhid || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.doctor_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_type || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.opd_number || ''}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-    } catch (e) { console.error(e); }
-}
-
-// Male/Female Wise Report Logic
-async function loadMaleFemaleWiseReport() {
-    const fromDate = document.getElementById('mfwr_from_date').value;
-    const toDate = document.getElementById('mfwr_to_date').value;
-    const gender = document.getElementById('mfwr_gender').value;
-    
-    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
-    
-    try {
-        const res = await fetch(`/api/reports/opd/male-female-wise?from_date=${fromDate}&to_date=${toDate}&gender=${gender}`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('mfwr_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('mfwr_total_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            data.forEach((row, index) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.gender || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.uhid || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.doctor_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.opd_number || ''}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-    } catch (e) { console.error(e); }
-}
-
-// Area Wise Report Logic
-async function loadAreaWiseReport() {
-    const fromDate = document.getElementById('awr_from_date').value;
-    const toDate = document.getElementById('awr_to_date').value;
-    const area = document.getElementById('awr_area').value;
-    
-    if (!fromDate || !toDate) { alert("Please select both dates."); return; }
-    
-    try {
-        const res = await fetch(`/api/reports/opd/area-wise?from_date=${fromDate}&to_date=${toDate}&area=${encodeURIComponent(area)}`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('awr_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('awr_total_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            data.forEach((row, index) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.uhid || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}/${row.gender || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.phone || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.area_village || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.department_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.opd_number || ''}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-    } catch (e) { console.error(e); }
-}
-
-// Time Wise Report Logic
-async function loadTimeWiseReport() {
-    const fromDate = document.getElementById('twr_from_date').value;
-    const toDate = document.getElementById('twr_to_date').value;
-    const departmentId = document.getElementById('twr_department').value;
-    
-    if (!fromDate || !toDate) { alert("Please select both dates."); return; }
-    
-    try {
-        const res = await fetch(`/api/reports/opd/time-wise?from_date=${fromDate}&to_date=${toDate}&department_id=${departmentId}`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('twr_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('twr_total_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            data.forEach((row, index) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_time || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.uhid || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}/${row.gender || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.phone || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.opd_number || ''}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-    } catch (e) { console.error(e); }
-}
-
-// MLC Report Logic
-async function loadMlcReport() {
-    const fromDate = document.getElementById('mlcw_from_date').value;
-    const toDate = document.getElementById('mlcw_to_date').value;
-    
-    if (!fromDate || !toDate) { alert("Please select both dates."); return; }
-    
-    try {
-        const res = await fetch(`/api/reports/opd/mlc?from_date=${fromDate}&to_date=${toDate}`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('mlcw_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('mlcw_total_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            data.forEach((row, index) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.mlc_date || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.mlc_time || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}/${row.gender || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.police_station || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.brought_by || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.remarks || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.uhid || ''}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-    } catch (e) { console.error(e); }
-}
-
-// Patient Death Report Logic
-
-async function loadOPDPatientDeathReport() {
-    const fromDate = document.getElementById('opd_death_from').value;
-    const toDate = document.getElementById('opd_death_to').value;
-    
-    if (!fromDate || !toDate) { alert("Please select both dates."); return; }
-    if (fromDate > toDate) { alert("From Date cannot be greater than To Date."); return; }
-    
-    try {
-        const res = await fetch(`/api/reports/opd/patient-death?from_date=${fromDate}&to_date=${toDate}`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('opd_death_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('opd_death_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            let html = '';
-            data.forEach((row, index) => {
-                const ageSex = (row.age || '') + '/' + (row.gender || '');
-                const deathDt = (row.death_date || '') + ' ' + (row.death_time || '');
-                
-                html += '<tr>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px; text-align:center;">' + (index + 1) + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.uhid || '') + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.patient_name || '') + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + ageSex + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.guardian_name || '') + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.address || '') + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.department_name || '') + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.doctor_name || '') + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + deathDt.trim() + '</td>' +
-                    '<td style="border: 1px solid #ccc; padding: 5px;">' + (row.type_of_death || '') + '</td>' +
-                '</tr>';
-            });
-            tbody.innerHTML = html;
-        } else {
-            alert('Error loading death report data');
-        }
-    } catch(e) {
-        console.error(e);
-        alert('Failed to fetch data');
-    }
-}
-`);
-        const result = await res.json();
-        
-        if (result.success) {
-            const tbody = document.getElementById('pdw_tbody');
-            tbody.innerHTML = '';
-            const data = result.data;
-            document.getElementById('pdw_total_count').innerText = data.length;
-            
-            if (data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding: 10px;">No records found.</td></tr>';
-                return;
-            }
-            
-            data.forEach((row, index) => {
-                const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.death_date || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.death_time || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}/${row.gender || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.uhid || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.doctor_name || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.cause_of_death || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.remarks || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.informant_name || ''}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-        }
-    } catch (e) { console.error(e); }
 }
 
 // Generic Print Report Function
@@ -1037,7 +760,6 @@ function printReport(areaId) {
     printWindow.document.close();
 }
 
-// Hook into openWindow to initialize dates for new reports
 const openWindowOpdReportHooks = window.openWindow;
 window.openWindow = function(id, title) {
     if (openWindowOpdReportHooks) openWindowOpdReportHooks(id, title);
@@ -1084,3 +806,1068 @@ async function loadDepartmentsForDropdown(elementId) {
     }
 }
 
+
+
+// ==========================================
+// OPD BULK ENTRY AUTOMATION LOGIC
+// ==========================================
+
+document.addEventListener('keydown', function(e) {
+    if (e.shiftKey && e.key.toLowerCase() === 'a') {
+        const activeNode = document.activeElement ? document.activeElement.nodeName.toLowerCase() : '';
+        if (['input', 'textarea', 'select'].includes(activeNode)) {
+            return; // Ignore if typing
+        }
+        e.preventDefault();
+        openBulkEntryWindow();
+    }
+});
+
+let bulkDepartmentsData = [];
+let automationRunning = false;
+let automationStopRequested = false;
+
+function openBulkEntryWindow() {
+    // Hide other modal windows
+    document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
+    document.getElementById('bulkEntryWindow').style.display = 'block';
+
+    // Fetch and load departments for bulk entry
+    fetch('/api/departments')
+        .then(r => r.json())
+        .then(res => {
+            if (res.success) {
+                bulkDepartmentsData = res.data;
+                populateBulkSummaryTables(bulkDepartmentsData);
+            }
+        }).catch(e => console.error("Error loading departments for bulk entry", e));
+        
+    fetchExistingOPDData();
+    updateExcelStatusBadge();
+    updateOpdNextRegistrationId();
+
+    // Restore any active/running job from backend (persists across browser close/refresh)
+    restoreActiveJobIfAny();
+}
+
+let lastKnownNextUhid = '--';
+async function updateOpdNextRegistrationId() {
+    try {
+        const res = await fetch('/api/next_uhid');
+        const data = await res.json();
+        if (data.success && data.next_uhid) {
+            lastKnownNextUhid = data.next_uhid;
+            const el = document.getElementById('bulkNextTimerText');
+            if (el && !automationRunning) {
+                el.innerText = `Next Registration ID: ${data.next_uhid}`;
+            }
+        }
+    } catch (e) {}
+}
+
+async function updateExcelStatusBadge() {
+    try {
+        const res = await fetch('/api/bulk/excel_status');
+        const data = await res.json();
+        if (data.success) {
+            const badge = document.getElementById('excelAvailableBadge');
+            if (badge) {
+                badge.innerText = `${data.unassigned} Avail (${data.total} Total)`;
+                badge.title = `Unassigned: ${data.unassigned} (Male: ${data.unassigned_male}, Female: ${data.unassigned_female}) | Total: ${data.total}`;
+            }
+        }
+    } catch (e) {
+        console.error("Failed to fetch excel status", e);
+    }
+}
+
+async function triggerExcelImportPrompt() {
+    const confirmImport = confirm("Load patient data from 'OPD bulk entry data.xlsx' into the database Excel Pool?\n\nThis will validate records, map all demographics, and assign a unique import batch ID.");
+    if (!confirmImport) return;
+    try {
+        const res = await fetch('/api/bulk/import_excel', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filePath: 'public/js/OPD bulk entry data.xlsx', limit: 5000 })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert(`Excel Import Succeeded!\n\nBatch ID: ${data.batch_id}\nTotal Imported in Batch: ${data.imported}\nTotal Pool Records: ${data.total_in_pool}\nAvailable: ${data.available_pool}`);
+            updateExcelStatusBadge();
+        } else {
+            alert(`Import Failed: ${data.message || data.error}`);
+        }
+    } catch (e) {
+        alert("Failed to connect to backend for Excel import: " + e.message);
+    }
+}
+
+function closeBulkEntryWindow() {
+    // Backend job continues running even after window is closed.
+    // Stop frontend polling to save resources, but do NOT stop the backend job.
+    stopPolling();
+    automationRunning = false;
+    document.getElementById('bulkEntryWindow').style.display = 'none';
+}
+
+async function populateBulkSummaryTables(departments) {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    const today = `${year}-${month}-${day}`;
+    
+    const tbodyLeft = document.getElementById('bulkSummaryBodyLeft');
+    tbodyLeft.innerHTML = '';
+    
+    // Department-wise Unit Mapping based on user request
+    const deptUnitMapping = {
+        'General Medicine': 8,
+        'Dermatology': 1,
+        'Psychiatry': 1,
+        'Paediatrics': 5,
+        'General Surgery': 7,
+        'Orthopaedics': 4,
+        'Orthopedics': 4,
+        'Ophthalmology': 1,
+        'ENT': 1,
+        'Obstetrics & Gynaecology': 5,
+        'Dentistry': 1,
+        'Respiratory Medicine': 1
+    };
+    
+    const seen = new Set();
+    const uniqueDepts = (departments || []).filter(dept => {
+        if (!dept || !dept.name || seen.has(dept.name.trim())) return false;
+        seen.add(dept.name.trim());
+        return true;
+    });
+
+    for (const dept of uniqueDepts) {
+        let maxUnits = deptUnitMapping[dept.name] || 1; // Default to 1 if unknown
+        let unitOptions = '<option value="">Select Unit</option>';
+        for (let i = 1; i <= maxUnits; i++) {
+            unitOptions += `<option value="Unit-${i}">Unit-${i}</option>`;
+        }
+
+        tbodyLeft.innerHTML += `
+            <tr data-dept-id="${dept.id}" data-dept-name="${dept.name}">
+                <td style="padding: 3px 5px; border: 1px solid #ccc; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${dept.name}">${dept.name}</td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;">
+                    <select class="b-unit" style="width: 100%; box-sizing: border-box; font-size: 11px;">${unitOptions}</select>
+                </td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="number" class="b-new-m" min="0" value="0" style="width: 100%; text-align: center; box-sizing: border-box; font-size: 11px;"></td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="number" class="b-new-f" min="0" value="0" style="width: 100%; text-align: center; box-sizing: border-box; font-size: 11px;"></td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="number" class="b-rev-m" min="0" value="0" style="width: 100%; text-align: center; box-sizing: border-box; font-size: 11px;"></td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="number" class="b-rev-f" min="0" value="0" style="width: 100%; text-align: center; box-sizing: border-box; font-size: 11px;"></td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="date" class="b-date-from" value="${today}" style="width: 100%; border: 1px solid #ddd; box-sizing: border-box; font-size: 10px;"></td>
+                <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="date" class="b-date-to" value="${today}" style="width: 100%; border: 1px solid #ddd; box-sizing: border-box; font-size: 10px;"></td>
+            </tr>
+        `;
+    }
+}
+
+function fetchExistingOPDData() {
+    const tbodyRight = document.getElementById('bulkExistingDataBody');
+    tbodyRight.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 10px;">Loading...</td></tr>';
+    
+    const today = new Date().toISOString().split('T')[0];
+    
+    fetch(`/api/bulk_entry_summary?from_date=${today}&to_date=${today}`)
+        .then(r => r.json())
+        .then(res => {
+            if (res.success && res.data.length > 0) {
+                tbodyRight.innerHTML = '';
+                let gNewMale = 0, gNewFemale = 0, gRevisitMale = 0, gRevisitFemale = 0, gTotal = 0;
+                
+                res.data.forEach((row) => {
+                    gNewMale += row.new_male || 0;
+                    gNewFemale += row.new_female || 0;
+                    gRevisitMale += row.revisit_male || 0;
+                    gRevisitFemale += row.revisit_female || 0;
+                    gTotal += row.total || 0;
+                    
+                    tbodyRight.innerHTML += `
+                        <tr style="background: #eaeaea; color: #333;">
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: left;">${row.department_name || 'N/A'}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.unit || 'N/A'}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.new_male || 0}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.new_female || 0}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.revisit_male || 0}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center;">${row.revisit_female || 0}</td>
+                            <td style="padding: 3px 5px; border: 1px solid #bbb; text-align: center; font-weight: bold;">${row.total || 0}</td>
+                        </tr>
+                    `;
+                });
+                
+                // Add Grand Total Row
+                tbodyRight.innerHTML += `
+                    <tr style="background: #d0d0d0; color: #000; font-weight: bold;">
+                        <td colspan="2" style="padding: 5px; border: 1px solid #bbb; text-align: right;">GRAND TOTAL:</td>
+                        <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gNewMale}</td>
+                        <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gNewFemale}</td>
+                        <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gRevisitMale}</td>
+                        <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gRevisitFemale}</td>
+                        <td style="padding: 5px; border: 1px solid #bbb; text-align: center;">${gTotal}</td>
+                    </tr>
+                `;
+            } else {
+                tbodyRight.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 10px;">No records found today.</td></tr>';
+            }
+        }).catch(e => {
+            tbodyRight.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 10px;">Ready. (Data fetch error)</td></tr>';
+        });
+}
+
+async function generateBulkDataRows() {
+    if (automationRunning) {
+        alert("Automation is currently running.");
+        return;
+    }
+    const bulkBody = document.getElementById('bulkPatientBody');
+    bulkBody.innerHTML = ''; 
+    let sno = 1;
+    let hasValidationErrors = false;
+
+    const rows = document.getElementById('bulkSummaryBodyLeft').querySelectorAll('tr');
+    
+    for (const row of rows) {
+        const deptId = row.dataset.deptId;
+        const deptName = row.dataset.deptName;
+        const unit = row.querySelector('.b-unit').value;
+        
+        const newM = parseInt(row.querySelector('.b-new-m').value) || 0;
+        const newF = parseInt(row.querySelector('.b-new-f').value) || 0;
+        const revM = parseInt(row.querySelector('.b-rev-m').value) || 0;
+        const revF = parseInt(row.querySelector('.b-rev-f').value) || 0;
+        const dateFrom = row.querySelector('.b-date-from').value;
+        const dateTo = row.querySelector('.b-date-to').value;
+        
+        if (newM > 0 || newF > 0 || revM > 0 || revF > 0) {
+            if (!unit) {
+                alert(`Please select Unit for ${deptName}.`);
+                hasValidationErrors = true;
+                break;
+            }
+        }
+
+        if (newM < 0 || newF < 0 || revM < 0 || revF < 0) {
+            alert(`Quantities cannot be negative for ${deptName}.`);
+            hasValidationErrors = true;
+            break;
+        }
+
+        if ((revM > 0 || revF > 0)) {
+            if (!dateFrom || !dateTo) {
+                alert(`Please select Date From and Date To for Revisit patients in ${deptName}.`);
+                hasValidationErrors = true;
+                break;
+            }
+            if (dateFrom > dateTo) {
+                alert(`Date From cannot be greater than Date To in ${deptName}.`);
+                hasValidationErrors = true;
+                break;
+            }
+        }
+
+        // Fetch department/unit clinical configuration (Diagnosis & Investigation)
+        let config = { diagnosis: 'General Health Checkup', investigation_name: 'Routine Blood Examination', inv_test_code: 'LAB-001', inv_amount: 300 };
+        if (newM > 0 || newF > 0 || revM > 0 || revF > 0) {
+            try {
+                const confRes = await fetch(`/api/opd/bulk/config?department_id=${deptId}&unit=${unit}`);
+                const confData = await confRes.json();
+                if (confData.success && confData.data) {
+                    config = confData.data;
+                }
+            } catch (err) {
+                console.warn("Could not fetch clinical config for dept/unit", err);
+            }
+        }
+
+        // Helper to append a patient row to the queue
+        const appendQueueRow = (p, visitType) => {
+            const tr = document.createElement('tr');
+            tr.className = 'queue-row';
+            tr.dataset.deptId = deptId;
+            tr.dataset.deptName = deptName;
+            tr.dataset.unit = unit;
+            tr.dataset.visitType = visitType;
+            tr.dataset.status = 'Pending';
+            tr.dataset.excelId = p.id || '';
+            tr.dataset.excelSno = p.source_excel_sno || '';
+            tr.dataset.address = p.address || '';
+            tr.dataset.city = p.city || 'Bhopal';
+            tr.dataset.state = p.state || 'MADHYA PRADESH';
+            tr.dataset.mobile = p.mobile || '';
+            tr.dataset.guardianRelation = p.guardian_relation || '';
+            tr.dataset.guardianName = p.guardian_name || '';
+            tr.dataset.invTestCode = config.inv_test_code || 'LAB-001';
+            tr.dataset.invAmount = config.default_amount || config.inv_amount || 300;
+            tr.dataset.realUhid = p.uhid || '';
+
+            const gPrefix = p.guardian_relation ? p.guardian_relation + " " : "";
+            const gName = p.guardian_name || "";
+            const guardianDisplay = (gPrefix + gName).trim() || "N/A";
+            const diagText = config.diagnosis || '-';
+            const invText = config.investigation_name || config.investigation || '-';
+
+            tr.innerHTML = `
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${sno++}</td>
+                <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">
+                    <span class="q-name q-name-text">${p.patient_name || p.name}</span>
+                    <span class="q-status" style="display:none;">Pending</span>
+                    <span class="q-uhid" style="display:none;">Pending</span>
+                </td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;" class="q-age">${p.age}</td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;" class="q-sex">${p.gender || p.sex}</td>
+                <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${guardianDisplay}</td>
+                <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">
+                    <span style="font-weight: bold;">${deptName}</span> - 
+                    <span style="color: #555;">${unit}</span>
+                    <input type="hidden" class="q-unit" value="${unit}">
+                </td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-size: 10px;" class="q-diag-text">${diagText}</td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
+                    <input type="checkbox" class="q-diag-cb" ${diagText !== '-' ? 'checked' : ''} style="cursor: pointer;">
+                </td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-size: 10px; color: #555;" class="q-inv-text">${invText}</td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
+                    <span class="q-status-badge" style="font-weight: bold; color: #2563eb;">Pending</span>
+                </td>
+                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
+                    <input type="checkbox" class="bp-select" checked onchange="checkIndeterminate()">
+                </td>
+            `;
+            bulkBody.appendChild(tr);
+        };
+
+        // Fetch real NEW patients from Excel pool
+        const isPediatrics = (deptName && (deptName.toLowerCase().includes('paediatric') || deptName.toLowerCase().includes('pediatric'))) || String(deptId) === '3';
+
+        const fetchNewExcelPatients = async (count, gender) => {
+            if (count === 0) return;
+            try {
+                let url = `/api/bulk/available_excel_patients?gender=${gender}&limit=${count}`;
+                if (isPediatrics) {
+                    url += `&max_age=17`;
+                }
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data.success && data.data) {
+                    if (data.data.length < count) {
+                        if (isPediatrics) {
+                            alert(`Notice: Only ${data.data.length} unassigned ${gender} patients below 18 years of age are available in Excel pool for Pediatrics (Requested: ${count}). Please import more pediatric records if needed.`);
+                        } else {
+                            alert(`Notice: Only ${data.data.length} unassigned ${gender} patients available in Excel pool (Requested: ${count}). Please click 'Excel Pool' to import more if needed.`);
+                        }
+                    }
+                    data.data.forEach(p => appendQueueRow(p, 'NEW'));
+                }
+            } catch (e) {
+                console.error(`Failed to fetch Excel patients for ${gender}`, e);
+            }
+        };
+
+        await fetchNewExcelPatients(newM, 'Male');
+        await fetchNewExcelPatients(newF, 'Female');
+
+        // Fetch REVISIT patients
+        const fetchRevisit = async (count, gender) => {
+            if (count === 0) return;
+            try {
+                const res = await fetch(`/api/bulk/eligible_revisits?department_id=${deptId}&unit=${unit}&from_date=${dateFrom}&to_date=${dateTo}&gender=${gender}&limit=${count}`);
+                const data = await res.json();
+                if (data.success && data.data) {
+                    if (data.data.length < count) {
+                        alert(`Only ${data.data.length} eligible ${gender} revisit patients are available for ${deptName} / ${unit} in the selected date range. Required: ${count}. Processing available ones...`);
+                    }
+                    data.data.forEach(p => appendQueueRow(p, 'REVISIT'));
+                }
+            } catch (e) {
+                console.error('Failed to fetch revisits', e);
+            }
+        };
+
+        await fetchRevisit(revM, 'Male');
+        await fetchRevisit(revF, 'Female');
+    }
+
+    if (hasValidationErrors) {
+        bulkBody.innerHTML = '';
+        return;
+    }
+
+    if (sno === 1) {
+        alert('Please enter at least one patient count in the summary table before creating data.');
+    } else {
+        document.getElementById('bulkSelectAll').checked = true;
+        updateProgress();
+        // Persist queue to backend DB
+        await persistQueueToBackend();
+    }
+}
+
+// Persist current UI queue rows to backend as a new bulk job
+async function persistQueueToBackend() {
+    const rows = document.querySelectorAll('.queue-row');
+    if (rows.length === 0) return;
+    const items = [];
+    let sno = 1;
+    rows.forEach(row => {
+        const diagText = row.querySelector('.q-diag-text')?.innerText || '';
+        const invText = row.querySelector('.q-inv-text')?.innerText || '';
+        const diagEnabled = row.querySelector('.q-diag-cb')?.checked ? true : false;
+        const selected = row.querySelector('.bp-select')?.checked ? true : false;
+        items.push({
+            sno: sno++,
+            patient_name: row.querySelector('.q-name-text')?.innerText || '',
+            age: parseInt(row.querySelector('.q-age')?.innerText) || 0,
+            gender: row.querySelector('.q-sex')?.innerText || '',
+            guardian_name: row.dataset.guardianName || '',
+            guardian_relation: row.dataset.guardianRelation || '',
+            address: row.dataset.address || '',
+            city: row.dataset.city || 'Bhopal',
+            state: row.dataset.state || 'MADHYA PRADESH',
+            mobile: row.dataset.mobile || '',
+            dept_id: row.dataset.deptId,
+            dept_name: row.dataset.deptName,
+            unit: row.dataset.unit,
+            visit_type: row.dataset.visitType || 'NEW',
+            real_uhid: row.dataset.realUhid || null,
+            excel_id: row.dataset.excelId || null,
+            excel_sno: row.dataset.excelSno || null,
+            diagnosis: diagText,
+            investigation: invText,
+            inv_test_code: row.dataset.invTestCode || 'LAB-001',
+            inv_amount: parseFloat(row.dataset.invAmount) || 300,
+            diag_enabled: diagEnabled,
+            selected: selected
+        });
+    });
+    try {
+        const res = await fetch('/api/opd/bulk_job/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items })
+        });
+        const data = await res.json();
+        if (data.success) {
+            console.log(`[BulkJob] Queue persisted to backend. Job ID: ${data.job_id}, Items: ${data.total_items}`);
+        } else {
+            console.warn('[BulkJob] Failed to persist queue:', data.message || data.error);
+        }
+    } catch (e) {
+        console.error('[BulkJob] Failed to persist queue to backend:', e);
+    }
+}
+
+function toggleBulkSelectAll(checkbox) {
+    if (automationRunning) return;
+    const rowCheckboxes = document.querySelectorAll('.bp-select');
+    rowCheckboxes.forEach(cb => {
+        const row = cb.closest('tr');
+        if(row.dataset.status === 'Pending') cb.checked = checkbox.checked;
+    });
+}
+
+function checkIndeterminate() {
+    const all = document.querySelectorAll('.bp-select').length;
+    const checked = document.querySelectorAll('.bp-select:checked').length;
+    const selectAll = document.getElementById('bulkSelectAll');
+    if (checked === 0) {
+        selectAll.checked = false;
+        selectAll.indeterminate = false;
+    } else if (checked === all) {
+        selectAll.checked = true;
+        selectAll.indeterminate = false;
+    } else {
+        selectAll.checked = false;
+        selectAll.indeterminate = true;
+    }
+}
+
+function updateProgress() {
+    const rows = document.querySelectorAll('.queue-row');
+    const totalSelected = Array.from(rows).filter(r => r.querySelector('.bp-select').checked).length;
+    const completed = Array.from(rows).filter(r => r.dataset.status === 'Completed').length;
+    const remaining = Math.max(0, totalSelected - completed);
+    
+    const el = document.getElementById('bulkProgressText');
+    if (el) {
+        el.innerText = `Automation ${automationRunning ? 'Running' : 'Ready'} | Processed: ${completed} / ${totalSelected} | Remaining: ${remaining}`;
+    }
+}
+
+// ==============================================
+// BACKEND-DRIVEN AUTOMATION (Persistent Queue)
+// ==============================================
+
+let bulkPollInterval = null;
+
+async function startAutomation() {
+    if (automationRunning) return;
+
+    const hasPending = Array.from(document.querySelectorAll('.queue-row')).some(
+        r => r.querySelector('.bp-select')?.checked && r.dataset.status === 'Pending'
+    );
+    if (!hasPending) {
+        alert('No pending selected records in the queue.');
+        return;
+    }
+
+    try {
+        // Update diag_enabled for each row based on current checkbox state before running
+        // (re-persist to backend to capture user's checkbox choices)
+        await persistQueueToBackend();
+
+        const res = await fetch('/api/opd/bulk_job/run', { method: 'POST' });
+        const data = await res.json();
+        if (!data.success) {
+            alert('Could not start job: ' + (data.message || data.error));
+            return;
+        }
+        automationRunning = true;
+        automationStopRequested = false;
+        document.getElementById('btnRunBulk').disabled = true;
+        document.getElementById('btnStopBulk').disabled = false;
+        document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = true);
+        document.querySelectorAll('.bp-select').forEach(el => el.disabled = true);
+        document.getElementById('bulkSelectAll').disabled = true;
+        updateProgress();
+        startPolling();
+    } catch (e) {
+        alert('Failed to start automation: ' + e.message);
+    }
+}
+
+async function stopAutomation() {
+    if (!automationRunning) return;
+    try {
+        document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> Stopping...';
+        await fetch('/api/opd/bulk_job/stop', { method: 'POST' });
+        // UI will unlock when polling sees 'Stopped' status
+    } catch (e) {
+        console.error('Failed to stop job:', e);
+    }
+}
+
+async function resetQueue() {
+    if (automationRunning) {
+        alert('Cannot reset while automation is running. Please click STOP first.');
+        return;
+    }
+    if (confirm('Are you sure you want to clear the generated OPD queue?')) {
+        try {
+            await fetch('/api/opd/bulk_job/reset', { method: 'POST' });
+        } catch (e) {
+            console.warn('Could not reset backend job:', e);
+        }
+        document.getElementById('bulkPatientBody').innerHTML = '';
+        updateProgress();
+        document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = false);
+        document.querySelectorAll('.bp-select').forEach(el => el.disabled = false);
+        document.getElementById('bulkSelectAll').disabled = false;
+        const el = document.getElementById('bulkProgressText');
+        if (el) el.innerText = 'Automation Ready | Processed: 0 / 0 | Remaining: 0';
+    }
+}
+
+function unlockUI() {
+    automationRunning = false;
+    document.getElementById('btnRunBulk').disabled = false;
+    document.getElementById('btnStopBulk').disabled = true;
+    document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+    document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = false);
+    document.querySelectorAll('.bp-select').forEach(el => el.disabled = false);
+    document.getElementById('bulkSelectAll').disabled = false;
+    updateProgress();
+    updateOpdNextRegistrationId();
+    fetchExistingOPDData();
+    updateExcelStatusBadge();
+}
+
+// Poll backend for job status and update UI rows
+function startPolling() {
+    stopPolling(); // clear any existing interval
+    bulkPollInterval = setInterval(async () => {
+        try {
+            const res = await fetch('/api/opd/bulk_job/status');
+            const data = await res.json();
+            if (!data.success || !data.job) { stopPolling(); unlockUI(); return; }
+
+            const job = data.job;
+            const items = data.items || [];
+            const stats = data.stats || {};
+
+            // Update row statuses in UI
+            const uiRows = document.querySelectorAll('.queue-row');
+            uiRows.forEach((row, idx) => {
+                const item = items[idx];
+                if (!item) return;
+                const badge = row.querySelector('.q-status-badge');
+                const statusText = item.status;
+                row.dataset.status = statusText;
+                if (badge) {
+                    badge.innerText = statusText;
+                    badge.style.color = statusText === 'Completed' ? 'green' :
+                                        statusText === 'Failed' ? 'red' :
+                                        statusText === 'Processing' ? 'orange' : '#2563eb';
+                }
+                if (item.result_opd_number) {
+                    const uhidSpan = row.querySelector('.q-uhid');
+                    if (uhidSpan) uhidSpan.innerText = item.result_uhid || 'Done';
+                }
+            });
+
+            // Update progress bar
+            const total = stats.total || 0;
+            const completed = stats.completed || 0;
+            const failed = stats.failed || 0;
+            const done = completed + failed;
+            const remaining = Math.max(0, total - done);
+            const progressEl = document.getElementById('bulkProgressText');
+            if (progressEl) {
+                const label = job.status === 'Running' ? 'Running' :
+                              job.status === 'Stopped' ? 'Stopped' :
+                              job.status === 'Completed' ? 'Completed' : 'Ready';
+                progressEl.innerText = `Automation ${label} | Processed: ${done} / ${total} | Remaining: ${remaining}`;
+            }
+
+            updateOpdNextRegistrationId();
+
+            // Stop polling when job finishes
+            if (job.status === 'Completed' || job.status === 'Stopped') {
+                stopPolling();
+                unlockUI();
+                if (job.status === 'Completed') {
+                    alert('Automation Completed.');
+                } else {
+                    alert('Automation Stopped.');
+                }
+            }
+        } catch (e) {
+            console.error('[Polling] Error fetching job status:', e);
+        }
+    }, 3000); // Poll every 3 seconds
+}
+
+function stopPolling() {
+    if (bulkPollInterval) {
+        clearInterval(bulkPollInterval);
+        bulkPollInterval = null;
+    }
+}
+
+// Restore active job into UI when window is opened
+async function restoreActiveJobIfAny() {
+    try {
+        const res = await fetch('/api/opd/bulk_job/status');
+        const data = await res.json();
+        if (!data.success || !data.job) return;
+        const job = data.job;
+        const items = data.items || [];
+        if (items.length === 0) return;
+
+        // Rebuild table from backend state
+        const bulkBody = document.getElementById('bulkPatientBody');
+        bulkBody.innerHTML = '';
+        items.forEach(item => {
+            const gDisplay = ((item.guardian_relation ? item.guardian_relation + ' ' : '') + (item.guardian_name || '')).trim() || 'N/A';
+            const statusColor = item.status === 'Completed' ? 'green' :
+                                item.status === 'Failed' ? 'red' :
+                                item.status === 'Processing' ? 'orange' : '#2563eb';
+            const tr = document.createElement('tr');
+            tr.className = 'queue-row';
+            tr.dataset.deptId = item.dept_id;
+            tr.dataset.deptName = item.dept_name;
+            tr.dataset.unit = item.unit;
+            tr.dataset.visitType = item.visit_type;
+            tr.dataset.status = item.status;
+            tr.dataset.excelId = item.excel_id || '';
+            tr.dataset.excelSno = item.excel_sno || '';
+            tr.dataset.address = item.address || '';
+            tr.dataset.city = item.city || 'Bhopal';
+            tr.dataset.state = item.state || 'MADHYA PRADESH';
+            tr.dataset.mobile = item.mobile || '';
+            tr.dataset.guardianRelation = item.guardian_relation || '';
+            tr.dataset.guardianName = item.guardian_name || '';
+            tr.dataset.invTestCode = item.inv_test_code || 'LAB-001';
+            tr.dataset.invAmount = item.inv_amount || 300;
+            tr.dataset.realUhid = item.real_uhid || '';
+            const diagText = item.diagnosis || '-';
+            const invText = item.investigation || '-';
+            const isCompleted = item.status === 'Completed' || item.status === 'Failed';
+            tr.innerHTML = `
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;">${item.sno}</td>
+                <td style="padding:5px;text-align:left;border:1px solid #ccc;">
+                    <span class="q-name q-name-text">${item.patient_name}</span>
+                    <span class="q-status" style="display:none;">${item.status}</span>
+                    <span class="q-uhid" style="display:none;">${item.result_uhid || 'Pending'}</span>
+                </td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;" class="q-age">${item.age}</td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;" class="q-sex">${item.gender}</td>
+                <td style="padding:5px;text-align:left;border:1px solid #ccc;">${gDisplay}</td>
+                <td style="padding:5px;text-align:left;border:1px solid #ccc;">
+                    <span style="font-weight:bold;">${item.dept_name}</span> - <span style="color:#555;">${item.unit}</span>
+                    <input type="hidden" class="q-unit" value="${item.unit}">
+                </td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;font-size:10px;" class="q-diag-text">${diagText}</td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;">
+                    <input type="checkbox" class="q-diag-cb" ${item.diag_enabled ? 'checked' : ''} ${isCompleted ? 'disabled' : ''} style="cursor:pointer;">
+                </td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;font-size:10px;color:#555;" class="q-inv-text">${invText}</td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;">
+                    <span class="q-status-badge" style="font-weight:bold;color:${statusColor};">${item.status}</span>
+                </td>
+                <td style="padding:5px;text-align:center;border:1px solid #ccc;">
+                    <input type="checkbox" class="bp-select" ${item.selected ? 'checked' : ''} ${isCompleted ? 'disabled' : ''} onchange="checkIndeterminate()">
+                </td>
+            `;
+            bulkBody.appendChild(tr);
+        });
+
+        document.getElementById('bulkSelectAll').checked = true;
+        checkIndeterminate();
+
+        // Show REAL progress immediately (don't wait for first poll)
+        const stats = data.stats || {};
+        const total = stats.total || 0;
+        const completed = stats.completed || 0;
+        const failed = stats.failed || 0;
+        const done = completed + failed;
+        const remaining = Math.max(0, total - done);
+        const progressEl = document.getElementById('bulkProgressText');
+        if (progressEl) {
+            const label = job.status === 'Running' ? 'Running (Resumed)' :
+                          job.status === 'Stopped' ? 'Stopped' :
+                          job.status === 'Completed' ? 'Completed' : 'Ready';
+            progressEl.innerText = `Automation ${label} | Processed: ${done} / ${total} | Remaining: ${remaining}`;
+        }
+        updateOpdNextRegistrationId();
+
+        // If job is still Running, lock UI and resume polling immediately
+        if (job.status === 'Running') {
+            automationRunning = true;
+            document.getElementById('btnRunBulk').disabled = true;
+            document.getElementById('btnStopBulk').disabled = false;
+            document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = true);
+            document.querySelectorAll('.bp-select').forEach(el => el.disabled = true);
+            document.getElementById('bulkSelectAll').disabled = true;
+            startPolling();
+        } else if (job.status === 'Completed' || job.status === 'Stopped') {
+            // Already done — just show final state, no polling needed
+            automationRunning = false;
+        }
+    } catch (e) {
+        console.warn('[BulkJob] Could not restore active job:', e);
+    }
+}
+
+
+// --- BEGIN NEW REPORT FUNCTIONS ---
+
+async function loadPatientDetailReport() {
+    const fromDate = document.getElementById('pdr_from_date').value;
+    const toDate = document.getElementById('pdr_to_date').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    if (fromDate > toDate) { alert("From Date cannot be greater than To Date"); return; }
+    try {
+        const res = await fetch(`/api/patient_detail_report?from_date=${fromDate}&to_date=${toDate}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('pdr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('pdr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                const age = row.age ? row.age + (row.age_unit ? ' ' + row.age_unit : '') : '';
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${age}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.unit || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.mobile_no || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadDepartmentWiseReport() {
+    const fromDate = document.getElementById('dwr_from_date').value;
+    const toDate = document.getElementById('dwr_to_date').value;
+    const deptId = document.getElementById('dwr_department').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    if (fromDate > toDate) { alert("From Date cannot be greater than To Date"); return; }
+    try {
+        const res = await fetch(`/api/department_wise_report?from_date=${fromDate}&to_date=${toDate}&department_id=${deptId}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('dwr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('dwr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                const age = row.age ? row.age + (row.age_unit ? ' ' + row.age_unit : '') : '';
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${age}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.unit || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadNewOldWiseReport() {
+    const fromDate = document.getElementById('nowr_from_date').value;
+    const toDate = document.getElementById('nowr_to_date').value;
+    const patientType = document.getElementById('nowr_type').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    try {
+        const res = await fetch(`/api/reports/opd/new-old-wise?from_date=${fromDate}&to_date=${toDate}&patient_type=${patientType}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('nowr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('nowr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadMaleFemaleWiseReport() {
+    const fromDate = document.getElementById('mfwr_from_date').value;
+    const toDate = document.getElementById('mfwr_to_date').value;
+    const gender = document.getElementById('mfwr_gender').value;
+    const deptId = document.getElementById('mfwr_department').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    try {
+        const res = await fetch(`/api/reports/opd/male-female-wise?from_date=${fromDate}&to_date=${toDate}&gender=${gender}&department_id=${deptId}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('mfwr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('mfwr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.unit || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadAreaWiseReport() {
+    const fromDate = document.getElementById('awr_from_date').value;
+    const toDate = document.getElementById('awr_to_date').value;
+    const area = document.getElementById('awr_area').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    try {
+        const res = await fetch(`/api/reports/opd/area-wise?from_date=${fromDate}&to_date=${toDate}&area=${area}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('awr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('awr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const areaCityVillage = [row.area_village, row.city].filter(Boolean).join(', ');
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${areaCityVillage || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.unit || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadTimeWiseReport() {
+    const fromDate = document.getElementById('twr_from_date').value;
+    const toDate = document.getElementById('twr_to_date').value;
+    const deptId = document.getElementById('twr_department').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    try {
+        const res = await fetch(`/api/reports/opd/time-wise?from_date=${fromDate}&to_date=${toDate}&department_id=${deptId}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('twr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('twr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_time || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.specialty || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadMlcReport() {
+    const fromDate = document.getElementById('mlcw_from_date').value;
+    const toDate = document.getElementById('mlcw_to_date').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    try {
+        const res = await fetch(`/api/reports/opd/mlc?from_date=${fromDate}&to_date=${toDate}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('mlcw_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('mlcw_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.mlc_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.mlc_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.pi_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.doctor_name || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function loadPatientDeathReport() {
+    const fromDate = document.getElementById('pdw_from_date').value;
+    const toDate = document.getElementById('pdw_to_date').value;
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    try {
+        const res = await fetch(`/api/reports/opd/patient-death?from_date=${fromDate}&to_date=${toDate}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('pdw_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('pdw_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.doctor_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.death_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.death_time || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.type_of_death || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+// --- END NEW REPORT FUNCTIONS ---

@@ -14,15 +14,15 @@ document.addEventListener('DOMContentLoaded', () => {
         modulesList.forEach((mod, index) => {
             uuSelectedPermissions[mod] = false; // default NO
             
-            const html = \`
+            const html = `
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; padding-bottom: 2px;">
-                    <span style="font-weight: bold;">\${mod}</span>
+                    <span style="font-weight: bold;">${mod}</span>
                     <div style="display: flex; gap: 10px;">
-                        <label style="cursor:pointer;"><input type="radio" name="uu_perm_\${index}" value="YES" onchange="updatePermUU('\${mod}', true)"> Yes</label>
-                        <label style="cursor:pointer;"><input type="radio" name="uu_perm_\${index}" value="NO" checked onchange="updatePermUU('\${mod}', false)"> No</label>
+                        <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="YES" onchange="updatePermUU('${mod}', true)"> Yes</label>
+                        <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="NO" checked onchange="updatePermUU('${mod}', false)"> No</label>
                     </div>
                 </div>
-            \`;
+            `;
             
             if (index < mid) leftHtml += html;
             else rightHtml += html;
@@ -236,7 +236,7 @@ async function resetUserPassword() {
     
     const username = document.getElementById('uu_username').value;
     
-    if (confirm('Are you sure you want to reset ' + username + '\\'s password?')) {
+    if (confirm('Are you sure you want to reset ' + username + '\'s password?')) {
         const newPassword = prompt('Enter new password for ' + username + ':');
         if (!newPassword) return; // cancelled or empty
         

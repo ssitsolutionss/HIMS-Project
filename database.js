@@ -274,7 +274,220 @@ async function initDB() {
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(uhid) REFERENCES patients(uhid)
         );
+
+        CREATE TABLE IF NOT EXISTS ot_rooms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_name TEXT NOT NULL UNIQUE,
+            location TEXT,
+            status TEXT DEFAULT 'Active'
+        );
+
+        CREATE TABLE IF NOT EXISTS ot_operations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            operation_name TEXT NOT NULL,
+            category TEXT,
+            type TEXT,
+            estimated_duration INTEGER,
+            status TEXT DEFAULT 'Active'
+        );
+
+        CREATE TABLE IF NOT EXISTS ot_surgeons (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doctor_id INTEGER NOT NULL,
+            specialization TEXT,
+            mobile TEXT,
+            status TEXT DEFAULT 'Active',
+            FOREIGN KEY(doctor_id) REFERENCES doctors(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS ot_anaesthetists (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doctor_id INTEGER NOT NULL,
+            specialization TEXT,
+            mobile TEXT,
+            status TEXT DEFAULT 'Active',
+            FOREIGN KEY(doctor_id) REFERENCES doctors(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS ot_registrations (
+            ot_no TEXT PRIMARY KEY,
+            uhid TEXT NOT NULL,
+            ipd_number TEXT,
+            department_id INTEGER,
+            unit TEXT,
+            diagnosis TEXT,
+            ot_date DATE,
+            ot_time TIME,
+            room_id INTEGER,
+            operation_id INTEGER,
+            operation_type TEXT,
+            planned_emergency TEXT,
+            anaesthesia_type TEXT,
+            surgeon_id INTEGER,
+            assistant_surgeon_id INTEGER,
+            anaesthetist_id INTEGER,
+            status TEXT DEFAULT 'Scheduled',
+            start_time TIME,
+            end_time TIME,
+            special_instructions TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(uhid) REFERENCES patients(uhid),
+            FOREIGN KEY(ipd_number) REFERENCES ipd_admissions(ipd_number),
+            FOREIGN KEY(department_id) REFERENCES departments(id),
+            FOREIGN KEY(room_id) REFERENCES ot_rooms(id),
+            FOREIGN KEY(operation_id) REFERENCES ot_operations(id),
+            FOREIGN KEY(surgeon_id) REFERENCES ot_surgeons(id),
+            FOREIGN KEY(assistant_surgeon_id) REFERENCES ot_surgeons(id),
+            FOREIGN KEY(anaesthetist_id) REFERENCES ot_anaesthetists(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS ipd_bulk_config (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            department_id INTEGER NOT NULL,
+            unit TEXT NOT NULL,
+            diagnosis TEXT NOT NULL,
+            investigation_name TEXT NOT NULL,
+            default_amount REAL DEFAULT 500,
+            FOREIGN KEY(department_id) REFERENCES departments(id),
+            UNIQUE(department_id, unit)
+        );
+
+        CREATE TABLE IF NOT EXISTS ipd_scheduled_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_type TEXT NOT NULL,
+            ipd_number TEXT NOT NULL,
+            uhid TEXT NOT NULL,
+            investigation_name TEXT NOT NULL,
+            scheduled_time DATETIME NOT NULL,
+            status TEXT DEFAULT 'Pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- Excel Source Patient Pool
+        CREATE TABLE IF NOT EXISTS excel_patients (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_excel_sno INTEGER,
+            name_title TEXT,
+            patient_name TEXT NOT NULL,
+            age INTEGER,
+            age_unit TEXT DEFAULT 'Years',
+            gender TEXT,
+            guardian_relation TEXT,
+            guardian_name TEXT,
+            address TEXT,
+            city TEXT,
+            state TEXT DEFAULT 'MADHYA PRADESH',
+            phone TEXT,
+            import_batch_id TEXT,
+            status TEXT DEFAULT 'Unassigned', -- 'Unassigned', 'Assigned', 'Registered'
+            uhid TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_excel_patients_status ON excel_patients(status, gender);
+
+        -- OPD Bulk Configuration (Department & Unit -> Diagnosis, Investigation)
+        CREATE TABLE IF NOT EXISTS opd_bulk_config (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            department_id INTEGER NOT NULL,
+            unit TEXT NOT NULL,
+            diagnosis TEXT NOT NULL,
+            investigation_name TEXT NOT NULL,
+            default_amount REAL DEFAULT 500,
+            FOREIGN KEY(department_id) REFERENCES departments(id),
+            UNIQUE(department_id, unit)
+        );
+
+        -- OPD Scheduled Delayed Billing Tasks (30-90 min window)
+        CREATE TABLE IF NOT EXISTS opd_scheduled_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_type TEXT NOT NULL,
+            opd_number TEXT NOT NULL,
+            uhid TEXT NOT NULL,
+            investigation_name TEXT NOT NULL,
+            scheduled_time DATETIME NOT NULL,
+            status TEXT DEFAULT 'Pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- OPD Billed Patient Services
+        CREATE TABLE IF NOT EXISTS opd_patient_services (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            opd_number TEXT NOT NULL,
+            uhid TEXT NOT NULL,
+            service_name TEXT NOT NULL,
+            service_date DATE NOT NULL,
+            service_type TEXT DEFAULT 'Investigation',
+            amount REAL DEFAULT 500,
+            paid_amount REAL DEFAULT 0,
+            status TEXT DEFAULT 'Unpaid',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- OPD Bulk Jobs (Persistent Automation Sessions)
+        CREATE TABLE IF NOT EXISTS opd_bulk_jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            status TEXT DEFAULT 'Pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- OPD Bulk Queue Items (Per-patient rows for persistent processing)
+        CREATE TABLE IF NOT EXISTS opd_bulk_queue_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id INTEGER NOT NULL,
+            sno INTEGER NOT NULL,
+            patient_name TEXT,
+            age INTEGER,
+            gender TEXT,
+            guardian_name TEXT,
+            guardian_relation TEXT,
+            address TEXT,
+            city TEXT,
+            state TEXT,
+            mobile TEXT,
+            dept_id INTEGER,
+            dept_name TEXT,
+            unit TEXT,
+            visit_type TEXT,
+            real_uhid TEXT,
+            excel_id TEXT,
+            excel_sno TEXT,
+            diagnosis TEXT,
+            investigation TEXT,
+            inv_test_code TEXT,
+            inv_amount REAL DEFAULT 300,
+            diag_enabled INTEGER DEFAULT 1,
+            selected INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'Pending',
+            result_uhid TEXT,
+            result_opd_number TEXT,
+            error_message TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(job_id) REFERENCES opd_bulk_jobs(id)
+        );
     `);
+
+    // Safe column additions for source tracking & diagnosis
+    const safeAddColumn = async (table, colDef) => {
+        try {
+            await dbInstance.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef};`);
+        } catch (e) {
+            // Column already exists, safe to ignore
+        }
+    };
+    await safeAddColumn('patients', 'source_excel_sno INTEGER');
+    await safeAddColumn('patients', 'import_batch_id TEXT');
+    await safeAddColumn('opd_visits', 'diagnosis TEXT');
+    await safeAddColumn('opd_visits', 'investigation TEXT');
+    await safeAddColumn('opd_visits', 'source_excel_sno INTEGER');
+    await safeAddColumn('opd_visits', 'import_batch_id TEXT');
+    await safeAddColumn('opd_visits', 'source_type TEXT DEFAULT "MANUAL"');
+    // IPD Admissions: add missing columns needed by reports and bulk entry
+    await safeAddColumn('ipd_admissions', 'unit TEXT');
+    await safeAddColumn('ipd_admissions', 'admission_type TEXT DEFAULT "Normal"');
+    await safeAddColumn('ipd_admissions', 'provisional_diagnosis TEXT');
+    await safeAddColumn('ipd_transfer_history', 'transfer_time TEXT');
 
     // Seed Demo Data
     await dbInstance.exec(`
@@ -288,6 +501,43 @@ async function initDB() {
         ('Dr. Amit Singh', 2), ('Dr. Neha Gupta', 3),
         ('Dr. Kavita Verma', 4), ('Dr. Sanjay Patel', 8),
         ('Dr. Anil Desai', 10);
+
+        INSERT OR IGNORE INTO ipd_bulk_config (department_id, unit, diagnosis, investigation_name, default_amount) VALUES 
+        (1, 'Unit-1', 'Fever', 'CBC', 500),
+        (1, 'Unit-2', 'Viral Infection', 'LFT', 600),
+        (2, 'Unit-1', 'Fracture', 'X-Ray', 1200),
+        (3, 'Unit-1', 'URTI', 'Blood Test', 400);
+
+        -- Seed OPD Bulk Configuration for all 10 departments
+        INSERT OR IGNORE INTO opd_bulk_config (department_id, unit, diagnosis, investigation_name, default_amount) VALUES 
+        (1, 'Unit-1', 'Acute Febrile Illness', 'Complete Blood Count (CBC)', 350),
+        (1, 'Unit-2', 'Viral Gastroenteritis', 'Liver Function Test (LFT)', 500),
+        (1, 'Unit-3', 'Hypertension', 'Lipid Profile', 600),
+        (1, 'Unit-4', 'Type 2 Diabetes Mellitus', 'HbA1c & Fasting Glucose', 450),
+        (1, 'Unit-5', 'Upper Respiratory Tract Infection', 'Complete Blood Count (CBC)', 350),
+        (1, 'Unit-6', 'Urinary Tract Infection', 'Urine Routine & Microscopy', 200),
+        (1, 'Unit-7', 'Acid Peptic Disease', 'Ultrasound Whole Abdomen', 800),
+        (1, 'Unit-8', 'Chronic Bronchitis', 'Chest X-Ray PA View', 400),
+        (2, 'Unit-1', 'Osteoarthritis Knee', 'X-Ray Knee Bilateral AP/Lat', 450),
+        (2, 'Unit-2', 'Lumbar Spondylosis', 'X-Ray LS Spine AP/Lat', 500),
+        (2, 'Unit-3', 'Fracture Shaft of Radius', 'X-Ray Forearm with Wrist', 400),
+        (2, 'Unit-4', 'Ligament Sprain / Soft Tissue Injury', 'Ultrasound Musculoskeletal', 800),
+        (3, 'Unit-1', 'Acute Bronchiolitis', 'Complete Blood Count (CBC)', 350),
+        (3, 'Unit-2', 'Paediatric Gastroenteritis', 'Serum Electrolytes', 400),
+        (3, 'Unit-3', 'Tonsillopharyngitis', 'Throat Swab Examination', 300),
+        (3, 'Unit-4', 'Febrile Seizure Evaluation', 'Serum Calcium & Glucose', 350),
+        (3, 'Unit-5', 'Nutritional Anaemia', 'Complete Haemogram & Iron', 550),
+        (4, 'Unit-1', 'Antenatal Routine Checkup', 'Obstetric Ultrasound', 700),
+        (4, 'Unit-2', 'Pelvic Inflammatory Disease', 'Urine Routine & Micro', 200),
+        (4, 'Unit-3', 'Dysfunctional Uterine Bleeding', 'Pelvic Ultrasound (TVS)', 800),
+        (4, 'Unit-4', 'Ovarian Cyst', 'Ultrasound Lower Abdomen', 650),
+        (4, 'Unit-5', 'Fibroid Uterus', 'Pelvic Ultrasound', 700),
+        (5, 'Unit-1', 'Chronic Suppurative Otitis Media', 'Pure Tone Audiometry', 500),
+        (6, 'Unit-1', 'Immature Senile Cataract', 'Slit Lamp & Visual Acuity', 300),
+        (7, 'Unit-1', 'Tinea Corporis (Fungal Infection)', 'Skin Scraping for KOH', 250),
+        (8, 'Unit-1', 'Ischemic Heart Disease', 'ECG 12 Leads', 200),
+        (9, 'Unit-1', 'Migraine with Aura', 'CT Brain Plain', 1500),
+        (10, 'Unit-1', 'Polytrauma / Emergency Evaluation', 'Emergency Profile & X-Ray', 1000);
     `);
 
     console.log("Database initialized successfully with updated schema.");

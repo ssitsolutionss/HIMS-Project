@@ -21,15 +21,15 @@ document.addEventListener('DOMContentLoaded', () => {
         modulesList.forEach((mod, index) => {
             selectedPermissions[mod] = false; // default NO
             
-            const html = \`
+            const html = `
                 <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; padding-bottom: 2px;">
-                    <span style="font-weight: bold;">\${mod}</span>
+                    <span style="font-weight: bold;">${mod}</span>
                     <div style="display: flex; gap: 10px;">
-                        <label style="cursor:pointer;"><input type="radio" name="perm_\${index}" value="YES" onchange="updatePerm('\${mod}', true)"> Yes</label>
-                        <label style="cursor:pointer;"><input type="radio" name="perm_\${index}" value="NO" checked onchange="updatePerm('\${mod}', false)"> No</label>
+                        <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="YES" onchange="updatePerm('${mod}', true)"> Yes</label>
+                        <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="NO" checked onchange="updatePerm('${mod}', false)"> No</label>
                     </div>
                 </div>
-            \`;
+            `;
             
             if (index < mid) leftHtml += html;
             else rightHtml += html;

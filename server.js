@@ -1,8 +1,10 @@
 const express = require('express');
+const fs = require('fs');
 const crypto = require('crypto');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const path = require('path');
+const xlsx = require('xlsx');
 const { initDB } = require('./database');
 
 let db;
@@ -17,7 +19,8 @@ const PORT = process.env.PORT || 8080;
 
 // Middleware
 app.use(cors());
-app.use(bodyParser.json());
+app.use(bodyParser.json({ limit: '10mb' }));
+app.use(bodyParser.urlencoded({ limit: '10mb', extended: true }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Dummy user permission mapping by user ID.
@@ -77,6 +80,62 @@ app.get('/api/departments', async (req, res) => {
     }
 });
 
+// Get units for a specific department (derived from past opd visits)
+app.get('/api/departments/:id/units', async (req, res) => {
+    try {
+        const deptId = req.params.id;
+        const rows = await db.all('SELECT DISTINCT unit FROM opd_visits WHERE department_id = ? AND unit IS NOT NULL AND unit != ""', [deptId]);
+        let units = rows.map(r => r.unit);
+        if (units.length === 0) {
+            units = ['Unit-1', 'Unit-2']; // Fallback for new departments
+        }
+        res.json({ success: true, data: units });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Get eligible revisit patients for bulk entry
+app.get('/api/bulk/eligible_revisits', async (req, res) => {
+    try {
+        const { department_id, unit, from_date, to_date, gender, limit } = req.query;
+        if (!department_id || !unit || !from_date || !to_date || !gender || !limit) {
+            return res.json({ success: false, message: 'Missing parameters' });
+        }
+        
+        const dept = await db.get("SELECT name FROM departments WHERE id = ?", [department_id]);
+        const isPediatrics = (dept && (dept.name.toLowerCase().includes('paediatric') || dept.name.toLowerCase().includes('pediatric'))) || String(department_id) === '3';
+
+        let query = `
+            SELECT p.*
+            FROM patients p
+            WHERE p.gender = ? 
+              AND p.uhid IN (
+                  SELECT DISTINCT v.uhid 
+                  FROM opd_visits v 
+                  WHERE v.department_id = ? 
+                    AND v.unit = ? 
+                    AND v.visit_date >= date(?) 
+                    AND v.visit_date <= date(?)
+              )
+        `;
+        let params = [gender, department_id, unit, from_date, to_date];
+
+        if (isPediatrics) {
+            query += ` AND (p.age_unit != 'Years' OR CAST(p.age AS INTEGER) < 18)`;
+        }
+
+        query += ` LIMIT ?`;
+        params.push(limit);
+
+        const patients = await db.all(query, params);
+        res.json({ success: true, data: patients });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+
 // Get doctors (optionally filtered by department)
 app.get('/api/doctors', async (req, res) => {
     try {
@@ -127,11 +186,11 @@ app.get('/api/search_visits', async (req, res) => {
         let params = [];
         
         if (from_date) {
-            query += ` AND date(v.created_at) >= date(?)`;
+            query += ` AND v.visit_date >= date(?)`;
             params.push(from_date);
         }
         if (to_date) {
-            query += ` AND date(v.created_at) <= date(?)`;
+            query += ` AND v.visit_date <= date(?)`;
             params.push(to_date);
         }
         if (uhid && uhid.trim() !== '') {
@@ -159,6 +218,38 @@ app.get('/api/search_visits', async (req, res) => {
     }
 });
 
+
+// API for OPD Bulk Entry Automation Right Panel
+app.get('/api/bulk_entry_summary', async (req, res) => {
+    try {
+        let { from_date, to_date } = req.query;
+        if (!from_date) from_date = new Date().toISOString().split('T')[0];
+        if (!to_date) to_date = new Date().toISOString().split('T')[0];
+        
+        let query = `
+            SELECT 
+                d.name as department_name,
+                v.unit,
+                SUM(CASE WHEN p.patient_type = 'New' AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
+                SUM(CASE WHEN p.patient_type = 'New' AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
+                SUM(CASE WHEN p.patient_type != 'New' AND p.gender = 'Male' THEN 1 ELSE 0 END) as revisit_male,
+                SUM(CASE WHEN p.patient_type != 'New' AND p.gender = 'Female' THEN 1 ELSE 0 END) as revisit_female,
+                COUNT(v.opd_number) as total
+            FROM opd_visits v
+            JOIN patients p ON v.uhid = p.uhid
+            LEFT JOIN departments d ON v.department_id = d.id
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            GROUP BY d.name, v.unit
+            ORDER BY d.name, v.unit
+        `;
+        
+        const rows = await db.all(query, [from_date, to_date]);
+        res.json({ success: true, data: rows });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
   // OPD Statistics Report API
   app.get('/api/reports/opd/statistics', async (req, res) => {
       try {
@@ -175,7 +266,7 @@ app.get('/api/search_visits', async (req, res) => {
                   SUM(CASE WHEN UPPER(p.gender) = 'FEMALE' THEN 1 ELSE 0 END) as female_count,
                   COUNT(v.id) as total_visits
               FROM departments d
-              LEFT JOIN opd_visits v ON d.id = v.department_id AND date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+              LEFT JOIN opd_visits v ON d.id = v.department_id AND v.visit_date >= date(?) AND v.visit_date <= date(?)
               LEFT JOIN patients p ON v.uhid = p.uhid
               GROUP BY d.id
               ORDER BY d.id ASC
@@ -204,7 +295,7 @@ app.get('/api/statistics_report', async (req, res) => {
                 SUM(CASE WHEN p.gender = 'Female' THEN 1 ELSE 0 END) as female_count,
                 COUNT(v.opd_number) as total_visits
             FROM departments d
-            LEFT JOIN opd_visits v ON d.id = v.department_id AND date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            LEFT JOIN opd_visits v ON d.id = v.department_id AND v.visit_date >= date(?) AND v.visit_date <= date(?)
             LEFT JOIN patients p ON v.uhid = p.uhid
             GROUP BY d.id
             ORDER BY CASE WHEN d.name = 'Emergency' THEN 0 ELSE 1 END, d.id ASC
@@ -242,7 +333,7 @@ app.get('/api/patient_detail_report', async (req, res) => {
                 p.phone as mobile_no
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
             ORDER BY v.created_at ASC
         `;
         
@@ -262,7 +353,7 @@ app.get('/api/department_wise_report', async (req, res) => {
         
         let query = `
             SELECT 
-                date(v.created_at) as visit_date,
+                v.visit_date as visit_date,
                 p.uhid as cr_no, 
                 p.name_title, 
                 p.patient_name, 
@@ -277,7 +368,7 @@ app.get('/api/department_wise_report', async (req, res) => {
                 p.patient_type as type
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
         `;
         let params = [from_date, to_date];
 
@@ -304,11 +395,12 @@ app.get('/api/reports/opd/new-old-wise', async (req, res) => {
         
         let query = `
             SELECT 
-                date(v.created_at) as visit_date,
+                v.visit_date as visit_date,
                 p.uhid as cr_no, 
                 p.patient_name, 
                 p.age, 
                 p.gender as sex, 
+                p.guardian_relation, 
                 p.guardian_name, 
                 p.address, 
                 d.name as department_name, 
@@ -316,7 +408,7 @@ app.get('/api/reports/opd/new-old-wise', async (req, res) => {
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
         `;
         let params = [from_date, to_date];
 
@@ -347,18 +439,21 @@ app.get('/api/reports/opd/male-female-wise', async (req, res) => {
         
         let query = `
             SELECT 
+                v.visit_date as visit_date,
                 p.uhid as cr_no, 
                 p.patient_name, 
                 p.age, 
                 p.gender as sex, 
+                p.guardian_relation, 
                 p.guardian_name, 
                 p.address, 
                 d.name as department_name, 
+                v.unit as unit,
                 p.patient_type as type
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
         `;
         let params = [from_date, to_date];
 
@@ -389,21 +484,24 @@ app.get('/api/reports/opd/area-wise', async (req, res) => {
         
         let query = `
             SELECT 
-                date(v.created_at) as visit_date,
+                v.visit_date as visit_date,
                 p.uhid as cr_no, 
                 p.patient_name, 
                 p.age, 
                 p.gender as sex, 
+                p.guardian_relation, 
                 p.guardian_name, 
                 p.address, 
+                p.city,
                 p.area_village,
                 d.name as department_name, 
+                v.unit as unit,
                 p.patient_type as type,
                 p.phone as mobile_no
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
         `;
         let params = [from_date, to_date];
 
@@ -430,8 +528,8 @@ app.get('/api/reports/opd/time-wise', async (req, res) => {
         
         let query = `
             SELECT 
-                date(v.created_at) as visit_date,
-                time(v.created_at) as visit_time,
+                v.visit_date as visit_date,
+                v.visit_time as visit_time,
                 p.uhid as cr_no, 
                 p.patient_name, 
                 p.age, 
@@ -443,7 +541,7 @@ app.get('/api/reports/opd/time-wise', async (req, res) => {
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE date(v.created_at) >= date(?) AND date(v.created_at) <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
         `;
         let params = [from_date, to_date];
 
@@ -452,7 +550,7 @@ app.get('/api/reports/opd/time-wise', async (req, res) => {
             params.push(department_id);
         }
 
-        query += ` ORDER BY v.created_at ASC, time(v.created_at) ASC`;
+        query += ` ORDER BY v.created_at ASC, v.visit_time ASC`;
         
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
@@ -474,6 +572,7 @@ app.get('/api/reports/opd/mlc', async (req, res) => {
                 m.mlc_no,
                 date(m.created_at) as mlc_date,
                 p.patient_name, 
+                p.guardian_relation, 
                 p.guardian_name, 
                 p.address,
                 p.age, 
@@ -581,6 +680,51 @@ app.get('/api/next_uhid', async (req, res) => {
 app.post('/api/register_visit', async (req, res) => {
     try {
         const p = req.body;
+
+        // Pediatrics Age Restriction: ONLY patients below 18 years of age are allowed
+        let dept = null;
+        if (p.department_id) {
+            dept = await db.get('SELECT id, name FROM departments WHERE id = ?', [p.department_id]);
+        }
+        const deptName = (dept ? dept.name : (p.department_name || '')).toLowerCase();
+        const isPediatrics = deptName.includes('paediatric') || deptName.includes('pediatric') || String(p.department_id) === '3';
+        
+        let ageNum = 0;
+        let ageUnit = 'years';
+        let patientGender = (p.gender || '').trim();
+        if (p.uhid && p.uhid.trim() !== '') {
+            const pt = await db.get('SELECT gender, age, age_unit FROM patients WHERE uhid = ?', [p.uhid.trim()]);
+            if (pt) {
+                ageNum = parseInt(pt.age) || 0;
+                ageUnit = (pt.age_unit || 'Years').toLowerCase();
+                if (!patientGender) patientGender = (pt.gender || '').trim();
+            } else {
+                ageNum = parseInt(p.age) || 0;
+                ageUnit = (p.age_unit || 'Years').toLowerCase();
+            }
+        } else {
+            ageNum = parseInt(p.age) || 0;
+            ageUnit = (p.age_unit || 'Years').toLowerCase();
+        }
+
+        if (isPediatrics && ageUnit === 'years' && ageNum >= 18) {
+            return res.status(400).json({
+                success: false,
+                message: "Pediatrics patients must be below 18 years of age."
+            });
+        }
+
+        // Obstetrics & Gynaecology Gender Restriction: ONLY Female patients are allowed
+        const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(p.department_id) === '4';
+        if (isObGyn) {
+            const g = patientGender.toLowerCase();
+            if (g !== 'female' && g !== 'f') {
+                return res.status(400).json({
+                    success: false,
+                    message: "Obstetrics & Gynaecology is available only for Female patients."
+                });
+            }
+        }
         
         let uhid = p.uhid;
         let isNewPatient = false;
@@ -596,25 +740,31 @@ app.post('/api/register_visit', async (req, res) => {
             
             if (!uhid || uhid.trim() === '') {
                 const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
-                uhid = (countRes.count + 1).toString().padStart(6, '0');
+                const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
+                const nextUhidNum = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
+                uhid = nextUhidNum.toString().padStart(6, '0');
             }
 
             await db.run(`
                 INSERT INTO patients (
                     uhid, patient_category, patient_type, panel, source, name_title, patient_name,
                     gender, guardian_relation, guardian_name, city, area_village, address, state,
-                    age, age_unit, phone, sms_alert, id_proof_type, id_proof_no, abha_no
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    age, age_unit, phone, sms_alert, id_proof_type, id_proof_no, abha_no,
+                    source_excel_sno, import_batch_id
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             `, [
                 uhid, p.patient_category, p.patient_type, p.panel, p.source, p.name_title, p.patient_name,
                 p.gender, p.guardian_relation, p.guardian_name, p.city, p.area_village, p.address, p.state,
-                p.age, p.age_unit, p.phone, p.sms_alert === 'on' ? 1 : 0, p.id_proof_type, p.id_proof_no, p.abha_no
+                p.age, p.age_unit, p.phone, p.sms_alert === 'on' ? 1 : 0, p.id_proof_type, p.id_proof_no, p.abha_no,
+                p.source_excel_sno || null, p.import_batch_id || null
             ]);
         }
 
-        // Generate OPD Number (Terminal Digit Filing Format: XXXXXX)
+        // Generate OPD Number (Terminal Digit Filing Format: XXXXXX - Strictly Sequential & Unified)
         const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
-        const opdNumber = (countRes.count + 1).toString().padStart(6, '0');
+        const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
+        const nextOpdNum = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
+        const opdNumber = nextOpdNum.toString().padStart(6, '0');
 
         // Get token number
         const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND doctor_id = ?', [p.department_id, p.doctor_id]);
@@ -625,11 +775,13 @@ app.post('/api/register_visit', async (req, res) => {
         await db.run(`
             INSERT INTO opd_visits (
                 opd_number, uhid, is_mlc, department_id, unit, doctor_id, specialties,
-                registration_fee, payment_mode, visit_date, visit_time
-            ) VALUES (?,?,?,?,?,?,?,?,?,date('now'),time('now','localtime'))
+                registration_fee, payment_mode, visit_date, visit_time,
+                diagnosis, investigation, source_excel_sno, import_batch_id, source_type
+            ) VALUES (?,?,?,?,?,?,?,?,?,date('now'),time('now','localtime'),?,?,?,?,?)
         `, [
             opdNumber, uhid, p.is_mlc === 'on' ? 1 : 0, p.department_id, p.unit, p.doctor_id, p.specialties,
-            p.registration_fee, p.payment_mode
+            p.registration_fee, p.payment_mode,
+            p.diagnosis || '', p.investigation || '', p.source_excel_sno || null, p.import_batch_id || null, p.source_type || (p.source_excel_sno ? 'EXCEL_BULK' : 'MANUAL')
         ]);
 
         await db.run(`
@@ -640,11 +792,72 @@ app.post('/api/register_visit', async (req, res) => {
             opdNumber, uhid, p.department_id, p.doctor_id, tokenNumber
         ]);
 
+        // If diagnosis is supplied, also persist to EMR diagnosis for cross-module integration
+        if (p.diagnosis) {
+            try {
+                await db.run(`INSERT INTO emr_icd_diagnosis (uhid, final_diagnosis) VALUES (?, ?)`, [uhid, p.diagnosis]);
+            } catch(e) {}
+        }
+
+        // If registered from Excel patient pool, mark record as Registered
+        if (p.excel_patient_id || p.source_excel_sno) {
+            try {
+                await db.run(`UPDATE excel_patients SET status = 'Registered', uhid = ? WHERE id = ? OR source_excel_sno = ?`, [uhid, p.excel_patient_id || null, p.source_excel_sno || null]);
+            } catch(e) {}
+        }
+
         await db.exec('COMMIT');
 
         res.json({ success: true, uhid, opd_number: opdNumber, token_number: tokenNumber, message: 'Registration & Visit successful' });
     } catch (err) {
         await db.exec('ROLLBACK');
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Register Patient Only (No OPD Visit) — Used by IPD Bulk Entry
+// Creates patient record and returns UHID without any OPD side effects
+app.post('/api/register_patient_only', async (req, res) => {
+    try {
+        const p = req.body;
+        let uhid = p.uhid;
+
+        // Check if patient already exists
+        let existingPatient = null;
+        if (uhid && uhid.trim() !== '') {
+            existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
+        }
+
+        if (!existingPatient) {
+            // Generate new UHID
+            if (!uhid || uhid.trim() === '') {
+                const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
+                const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
+                const nextUhidNum = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
+                uhid = nextUhidNum.toString().padStart(6, '0');
+            }
+
+            await db.run(`
+                INSERT INTO patients (
+                    uhid, patient_category, patient_type, panel, source, name_title, patient_name,
+                    gender, guardian_relation, guardian_name, city, area_village, address, state,
+                    age, age_unit, phone, sms_alert
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+            `, [
+                uhid, p.patient_category || 'General', p.patient_type || 'General',
+                p.panel || null, p.source || 'General',
+                p.name_title || (p.gender === 'Female' ? 'MS.' : 'MR.'),
+                p.patient_name, p.gender,
+                p.guardian_relation || null, p.guardian_name || null,
+                p.city || 'Bhopal', p.area_village || null,
+                p.address || null, p.state || 'MADHYA PRADESH',
+                p.age, p.age_unit || 'Years',
+                p.phone || null
+            ]);
+        }
+
+        res.json({ success: true, uhid });
+    } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -823,13 +1036,53 @@ app.get('/api/ipd/next-id', async (req, res) => {
 
 app.post('/api/ipd/admit', async (req, res) => {
     try {
-        const { uhid, department_id, doctor_id, ward, bed_number } = req.body;
+        const { uhid, department_id, doctor_id, ward, bed_number, diagnosis, unit } = req.body;
+
+        let dept = null;
+        if (department_id) {
+            dept = await db.get('SELECT id, name FROM departments WHERE id = ?', [department_id]);
+        }
+        const deptName = (dept ? dept.name : '').toLowerCase();
+        const patient = uhid ? await db.get('SELECT gender, age, age_unit FROM patients WHERE uhid = ?', [uhid]) : null;
+
+        // Obstetrics & Gynaecology: Female only
+        const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(department_id) === '4';
+        if (isObGyn && patient) {
+            const g = (patient.gender || '').toLowerCase();
+            if (g !== 'female' && g !== 'f') {
+                return res.status(400).json({
+                    success: false,
+                    error: "Obstetrics & Gynaecology is available only for Female patients."
+                });
+            }
+        }
+
+        // Pediatrics: Age < 18 only
+        const isPediatrics = deptName.includes('paediatric') || deptName.includes('pediatric') || String(department_id) === '3';
+        if (isPediatrics && patient) {
+            const ageNum = parseInt(patient.age) || 0;
+            const ageUnit = (patient.age_unit || 'Years').toLowerCase();
+            if (ageUnit === 'years' && ageNum >= 18) {
+                return res.status(400).json({
+                    success: false,
+                    error: "Pediatrics patients must be below 18 years of age."
+                });
+            }
+        }
+
         const ipd_number = await getNextIPDNumber();
         
         await db.run(`
-            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number)
-            VALUES (?, ?, ?, ?, ?, ?)
-        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number]);
+            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit || null, diagnosis || null]);
+
+        if (diagnosis) {
+            await db.run(`
+                INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis)
+                VALUES (?, ?)
+            `, [ipd_number, diagnosis]);
+        }
         
         res.json({ success: true, ipd_number });
     } catch (e) {
@@ -879,6 +1132,37 @@ app.put('/api/ipd/admit/:ipd_number', async (req, res) => {
     try {
         const ipd_number = req.params.ipd_number;
         const { uhid, department_id, doctor_id, ward, bed_number, patient_name, guardian_name, address, city, state, phone, gender, age, age_unit, patient_type } = req.body;
+
+        let dept = null;
+        if (department_id) {
+            dept = await db.get('SELECT id, name FROM departments WHERE id = ?', [department_id]);
+        }
+        const deptName = (dept ? dept.name : '').toLowerCase();
+
+        // Ob/Gyn check
+        const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(department_id) === '4';
+        if (isObGyn) {
+            const g = (gender || '').toLowerCase();
+            if (g !== 'female' && g !== 'f') {
+                return res.status(400).json({
+                    success: false,
+                    error: "Obstetrics & Gynaecology is available only for Female patients."
+                });
+            }
+        }
+
+        // Pediatrics check
+        const isPediatrics = deptName.includes('paediatric') || deptName.includes('pediatric') || String(department_id) === '3';
+        if (isPediatrics) {
+            const ageNum = parseInt(age) || 0;
+            const unit = (age_unit || 'Years').toLowerCase();
+            if (unit === 'years' && ageNum >= 18) {
+                return res.status(400).json({
+                    success: false,
+                    error: "Pediatrics patients must be below 18 years of age."
+                });
+            }
+        }
         
         // Use a transaction if supported, else sequential
         await db.run('BEGIN TRANSACTION');
@@ -923,6 +1207,38 @@ app.post('/api/ipd/transfer', async (req, res) => {
         if (currentAdmission.department_id == new_department_id) {
             await db.run('ROLLBACK');
             return res.status(400).json({ success: false, error: "Patient is already in this department." });
+        }
+
+        let newDept = null;
+        if (new_department_id) {
+            newDept = await db.get('SELECT id, name FROM departments WHERE id = ?', [new_department_id]);
+        }
+        const newDeptName = (newDept ? newDept.name : '').toLowerCase();
+        const patient = currentAdmission.uhid ? await db.get('SELECT gender, age, age_unit FROM patients WHERE uhid = ?', [currentAdmission.uhid]) : null;
+
+        const isObGyn = newDeptName.includes('obstetric') || newDeptName.includes('gynaecolog') || newDeptName.includes('gynecolog') || String(new_department_id) === '4';
+        if (isObGyn && patient) {
+            const g = (patient.gender || '').toLowerCase();
+            if (g !== 'female' && g !== 'f') {
+                await db.run('ROLLBACK');
+                return res.status(400).json({
+                    success: false,
+                    error: "Obstetrics & Gynaecology is available only for Female patients."
+                });
+            }
+        }
+
+        const isPediatrics = newDeptName.includes('paediatric') || newDeptName.includes('pediatric') || String(new_department_id) === '3';
+        if (isPediatrics && patient) {
+            const ageNum = parseInt(patient.age) || 0;
+            const ageUnit = (patient.age_unit || 'Years').toLowerCase();
+            if (ageUnit === 'years' && ageNum >= 18) {
+                await db.run('ROLLBACK');
+                return res.status(400).json({
+                    success: false,
+                    error: "Pediatrics patients must be below 18 years of age."
+                });
+            }
         }
         
         // 2. Check if new bed is available (if new bed is specified)
@@ -1050,12 +1366,12 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
         
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.admission_type,
+                i.ipd_number, i.uhid, i.unit,
                 DATE(i.admission_date) as admission_date, TIME(i.admission_date) as admission_time,
-                i.ward, i.bed_number as bed_no, i.provisional_diagnosis, i.unit,
-                p.cr_no, p.patient_name, p.age, p.gender, p.guardian_name, p.address,
-                d.name as department,
-                doc.name as doctor
+                i.ward, i.bed_number,
+                p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state,
+                d.name as department_name,
+                doc.name as doctor_name
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
@@ -1085,7 +1401,6 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
         
         const rows = await db.all(query, params);
         
-        // Format the output
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             uhid: r.uhid,
@@ -1093,13 +1408,13 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
             pt_name: r.patient_name,
             age_sex: `${r.age || ''} ${r.age_unit || ''} / ${r.gender || ''}`,
             guardian: r.guardian_name || '',
-            address: `${r.address || ''}, ${r.city || ''}, ${r.state || ''}`.replace(/^, | , | $/g, '').replace(/, $/, ''),
+            address: [r.address, r.city, r.state].filter(Boolean).join(', '),
             adm_date_time: r.admission_date,
             bed_no: r.bed_number || '',
-            unit: '', // Not available in schema
+            unit: r.unit || '-',
             consultant: r.doctor_name || '',
-            pro_diag: '', // Not available in schema
-            type: r.type || 'Normal',
+            pro_diag: '-',
+            type: 'Normal',
             dept: r.department_name || ''
         }));
         
@@ -1116,12 +1431,12 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
         
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.admission_type,
+                i.ipd_number, i.uhid, i.unit,
                 DATE(i.admission_date) as admission_date, TIME(i.admission_date) as admission_time,
-                i.ward, i.bed_number as bed_no, i.provisional_diagnosis, i.unit,
-                p.cr_no, p.patient_name, p.age, p.gender, p.guardian_name, p.address, p.panel,
-                d.name as department,
-                doc.name as doctor,
+                i.ward, i.bed_number,
+                p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state, p.panel,
+                d.name as department_name,
+                doc.name as doctor_name,
                 DATE(dis.discharge_date) as discharge_date, TIME(dis.discharge_date) as discharge_time, dis.final_diagnosis
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
@@ -1140,11 +1455,11 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
             query += ` AND DATE(i.admission_date) <= DATE(?)`;
             params.push(to_date);
         }
-        if (department) {
+        if (department && department !== 'All Departments') {
             query += ` AND d.name = ?`;
             params.push(department);
         }
-        if (ward) {
+        if (ward && ward !== 'All Wards' && ward !== 'Search By Ward') {
             query += ` AND i.ward = ?`;
             params.push(ward);
         }
@@ -1153,22 +1468,21 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
         
         const rows = await db.all(query, params);
         
-        // Format the output
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             uhid: r.uhid,
             ipd_no: r.ipd_number,
             pt_name: r.patient_name,
             age_sex: `${r.age || ''} ${r.age_unit || ''}/${r.gender || ''}`,
-            address: `${r.address || ''}, ${r.city || ''}, ${r.state || ''}`.replace(/^, | , | $/g, '').replace(/, $/, ''),
-            adm_date_time: r.admission_date,
-            dis_date_time: (r.discharge_date && r.discharge_time) ? `${r.discharge_date} / ${r.discharge_time}` : '--',
+            address: [r.address, r.city, r.state].filter(Boolean).join(', '),
+            adm_date_time: `${r.admission_date || ''} ${r.admission_time || ''}`.trim(),
+            dis_date_time: (r.discharge_date) ? `${r.discharge_date} ${r.discharge_time || ''}`.trim() : '--',
             ward: r.ward || '',
             bed_no: r.bed_number || '',
-            unit: '', // Not in schema explicitly
+            unit: r.unit || '-',
             consultant: r.doctor_name || '',
             final_diag: r.final_diagnosis || '-',
-            type: r.type || 'Normal',
+            type: 'Normal',
             panel: r.panel || '-'
         }));
         
@@ -1245,7 +1559,7 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
         
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.ward, i.status,
+                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.ward, i.status, i.unit,
                 p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state,
                 d.name as department_name,
                 dis.discharge_date, dis.discharge_status
@@ -1282,7 +1596,6 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
         
         const rows = await db.all(query, params);
         
-        // Format the output
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             cr_no: r.uhid,
@@ -1292,7 +1605,7 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
             sex: (r.gender || '').charAt(0).toUpperCase(),
             admit_date: (r.admission_date || '').replace('T', ' ').substring(0, 10),
             dept: r.department_name || '',
-            unit: '',
+            unit: r.unit || '-',
             ward: r.ward || '',
             bed_no: r.bed_number || '',
             pro_diag: '-'
@@ -1488,7 +1801,7 @@ app.get('/api/ipd/reports/department-occupancy-rate', async (req, res) => {
                     COALESCE(
                         (SELECT new_department_id FROM ipd_transfer_history th 
                          WHERE th.ipd_number = a.ipd_number AND DATE(th.transfer_date) <= DATE(?)
-                         ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                         ORDER BY transfer_date DESC, id DESC LIMIT 1),
                         a.department_id
                     ) as current_department_id
                 FROM ipd_admissions a
@@ -1563,13 +1876,13 @@ app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
                     COALESCE(
                         (SELECT new_department_id FROM ipd_transfer_history th 
                          WHERE th.ipd_number = a.ipd_number AND DATE(th.transfer_date) <= DATE(?)
-                         ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                         ORDER BY transfer_date DESC, id DESC LIMIT 1),
                         a.department_id
                     ) as current_department_id,
                     COALESCE(
                         (SELECT new_ward FROM ipd_transfer_history th 
                          WHERE th.ipd_number = a.ipd_number AND DATE(th.transfer_date) <= DATE(?)
-                         ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                         ORDER BY transfer_date DESC, id DESC LIMIT 1),
                         a.ward
                     ) as current_ward
                 FROM ipd_admissions a
@@ -1642,7 +1955,7 @@ app.get('/api/ipd/reports/patient-avg-rate', async (req, res) => {
                     COALESCE(
                         (SELECT new_department_id FROM ipd_transfer_history th 
                          WHERE th.ipd_number = d.ipd_number AND DATE(th.transfer_date) <= DATE(d.discharge_date)
-                         ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                         ORDER BY transfer_date DESC, id DESC LIMIT 1),
                         a.department_id
                     ) as current_department_id,
                     COUNT(*) as dis_count
@@ -1707,13 +2020,13 @@ app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
                     COALESCE(
                         (SELECT new_department_id FROM ipd_transfer_history th 
                          WHERE th.ipd_number = d.ipd_number AND DATE(th.transfer_date) <= DATE(d.discharge_date)
-                         ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                         ORDER BY transfer_date DESC, id DESC LIMIT 1),
                         a.department_id
                     ) as current_department_id,
                     COALESCE(
                         (SELECT new_ward FROM ipd_transfer_history th 
                          WHERE th.ipd_number = d.ipd_number AND DATE(th.transfer_date) <= DATE(d.discharge_date)
-                         ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                         ORDER BY transfer_date DESC, id DESC LIMIT 1),
                         a.ward
                     ) as current_ward,
                     COUNT(*) as dis_count
@@ -1776,14 +2089,14 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
                 COALESCE(
                     (SELECT new_ward FROM ipd_transfer_history th 
                      WHERE th.ipd_number = d.ipd_number AND DATE(th.transfer_date) <= DATE(d.discharge_date)
-                     ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                     ORDER BY transfer_date DESC, id DESC LIMIT 1),
                     i.ward
                 ) as final_ward,
                 i.unit,
                 COALESCE(
                     (SELECT new_department_id FROM ipd_transfer_history th 
                      WHERE th.ipd_number = d.ipd_number AND DATE(th.transfer_date) <= DATE(d.discharge_date)
-                     ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                     ORDER BY transfer_date DESC, id DESC LIMIT 1),
                     i.department_id
                 ) as final_department_id,
                 dept.name as department_name,
@@ -1795,7 +2108,7 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
                 COALESCE(
                     (SELECT new_department_id FROM ipd_transfer_history th 
                      WHERE th.ipd_number = d.ipd_number AND DATE(th.transfer_date) <= DATE(d.discharge_date)
-                     ORDER BY transfer_date DESC, transfer_time DESC LIMIT 1),
+                     ORDER BY transfer_date DESC, id DESC LIMIT 1),
                     i.department_id
                 ) = dept.id
             LEFT JOIN doctors doc ON i.doctor_id = doc.id
@@ -2424,7 +2737,803 @@ app.get('/api/ipd/reports/old-admit-report', async (req, res) => {
 });
 
 
+// ==========================================
+// IPD BULK ENTRY AUTOMATION API
+// ==========================================
+
+// Get eligible OPD patients for IPD bulk admission
+app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
+    try {
+        const { department_id, unit, gender, limit, exclude_uhids } = req.query;
+        if (!department_id || !gender) {
+            return res.json({ success: false, error: "Missing department_id or gender" });
+        }
+
+        const maxCount = parseInt(limit) || 10;
+        let excludedList = [];
+        if (exclude_uhids) {
+            excludedList = String(exclude_uhids).split(',').map(s => s.trim()).filter(Boolean);
+        }
+
+        // Department check
+        const dept = await db.get("SELECT id, name FROM departments WHERE id = ?", [department_id]);
+        const deptName = (dept ? dept.name : '').toLowerCase();
+        const isPediatrics = deptName.includes('paediatric') || deptName.includes('pediatric') || String(department_id) === '3';
+        const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(department_id) === '4';
+
+        if (isObGyn && gender === 'Male') {
+            return res.json({ success: true, data: [] });
+        }
+
+        // Build base query to select real patients from OPD visits
+        let baseWhere = `
+            WHERE p.patient_name NOT LIKE 'IPD Auto%'
+              AND p.uhid NOT IN (
+                  SELECT uhid FROM ipd_admissions WHERE status = 'Admitted'
+              )
+              AND v.department_id = ?
+              AND p.gender = ?
+        `;
+        let params = [department_id, gender];
+
+        if (isPediatrics) {
+            baseWhere += ` AND (p.age_unit != 'Years' OR CAST(p.age AS INTEGER) < 18)`;
+        }
+
+        if (excludedList.length > 0) {
+            baseWhere += ` AND p.uhid NOT IN (${excludedList.map(() => '?').join(',')})`;
+            params.push(...excludedList);
+        }
+
+        // Try with unit match first if unit is provided
+        let patients = [];
+        if (unit) {
+            let unitWhere = baseWhere + ` AND v.unit = ?`;
+            let unitParams = [...params, unit];
+            patients = await db.all(`
+                SELECT DISTINCT 
+                    p.uhid, 
+                    p.patient_name, 
+                    p.gender, 
+                    p.age, 
+                    p.age_unit, 
+                    p.guardian_relation,
+                    p.guardian_name, 
+                    p.address, 
+                    p.city, 
+                    p.state, 
+                    p.phone,
+                    v.department_id, 
+                    d.name as department_name, 
+                    v.unit, 
+                    v.doctor_id,
+                    v.visit_date
+                FROM opd_visits v
+                JOIN patients p ON v.uhid = p.uhid
+                JOIN departments d ON v.department_id = d.id
+                ${unitWhere}
+                ORDER BY v.visit_date DESC, v.opd_number DESC
+                LIMIT ?
+            `, [...unitParams, maxCount]);
+        }
+
+        // If we still need more patients, fetch from same department without strict unit match
+        if (patients.length < maxCount) {
+            const needed = maxCount - patients.length;
+            const currentUhidList = [...excludedList, ...patients.map(p => p.uhid)];
+            let fallbackWhere = `
+                WHERE p.patient_name NOT LIKE 'IPD Auto%'
+                  AND p.uhid NOT IN (
+                      SELECT uhid FROM ipd_admissions WHERE status = 'Admitted'
+                  )
+                  AND v.department_id = ?
+                  AND p.gender = ?
+            `;
+            let fallbackParams = [department_id, gender];
+
+            if (isPediatrics) {
+                fallbackWhere += ` AND (p.age_unit != 'Years' OR CAST(p.age AS INTEGER) < 18)`;
+            }
+
+            if (currentUhidList.length > 0) {
+                fallbackWhere += ` AND p.uhid NOT IN (${currentUhidList.map(() => '?').join(',')})`;
+                fallbackParams.push(...currentUhidList);
+            }
+
+            const extra = await db.all(`
+                SELECT DISTINCT 
+                    p.uhid, 
+                    p.patient_name, 
+                    p.gender, 
+                    p.age, 
+                    p.age_unit, 
+                    p.guardian_relation,
+                    p.guardian_name, 
+                    p.address, 
+                    p.city, 
+                    p.state, 
+                    p.phone,
+                    v.department_id, 
+                    d.name as department_name, 
+                    v.unit, 
+                    v.doctor_id,
+                    v.visit_date
+                FROM opd_visits v
+                JOIN patients p ON v.uhid = p.uhid
+                JOIN departments d ON v.department_id = d.id
+                ${fallbackWhere}
+                ORDER BY v.visit_date DESC, v.opd_number DESC
+                LIMIT ?
+            `, [...fallbackParams, needed]);
+
+            patients.push(...extra);
+        }
+
+        res.json({ success: true, data: patients });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/ipd/bulk/config', async (req, res) => {
+    try {
+        const { department_id, unit } = req.query;
+        if (!department_id || !unit) {
+            return res.json({ success: false, error: "Missing department or unit" });
+        }
+        const config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM ipd_bulk_config WHERE department_id = ? AND unit = ?`, [department_id, unit]);
+        if (config) {
+            res.json({ success: true, diagnosis: config.diagnosis, investigation: config.investigation_name, amount: config.default_amount });
+        } else {
+            res.json({ success: false, error: "No config mapped" });
+        }
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/ipd/bulk/schedule_investigation', async (req, res) => {
+    try {
+        const { ipd_number, uhid, investigation_name } = req.body;
+        
+        // Between 30 and 90 mins (1800000 ms to 5400000 ms)
+        const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
+        const scheduledTime = new Date(Date.now() + delayMs).toISOString();
+
+        await db.run(`INSERT INTO ipd_scheduled_tasks (task_type, ipd_number, uhid, investigation_name, scheduled_time, status) VALUES (?, ?, ?, ?, ?, ?)`,
+            ['investigation_bill', ipd_number, uhid, investigation_name, scheduledTime, 'Pending']);
+            
+        res.json({ success: true, message: "Scheduled successfully", scheduledTime });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Background Worker to Process IPD Scheduled Tasks
+setInterval(async () => {
+    try {
+        if (!db) return;
+        const now = new Date().toISOString();
+        const pendingTasks = await db.all(`SELECT id, ipd_number, uhid, investigation_name FROM ipd_scheduled_tasks WHERE status = 'Pending' AND scheduled_time <= ?`, [now]);
+        
+        for (const task of pendingTasks) {
+            // Check if service already generated (to avoid duplication)
+            const exists = await db.get(`SELECT id FROM ipd_patient_services WHERE ipd_number = ? AND service_name = ?`, [task.ipd_number, task.investigation_name]);
+            if (!exists) {
+                // Get config amount to bill
+                let amount = 500;
+                // Assuming department config could be derived, but we just fall back if we don't have it
+                const configAmt = await db.get(`SELECT default_amount FROM ipd_bulk_config WHERE investigation_name = ?`, [task.investigation_name]);
+                if (configAmt && configAmt.default_amount) amount = configAmt.default_amount;
+
+                await db.run(`
+                    INSERT INTO ipd_patient_services (ipd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status)
+                    VALUES (?, ?, ?, date('now'), 'Investigation', ?, 0, 'Unpaid')
+                `, [task.ipd_number, task.uhid, task.investigation_name, amount]);
+            }
+            await db.run(`UPDATE ipd_scheduled_tasks SET status = 'Completed' WHERE id = ?`, [task.id]);
+        }
+    } catch (e) {
+        console.error("Error in IPD Scheduled Tasks Background Worker:", e);
+    }
+}, 60000); // Check every minute
+
+// ==========================================
+// OPD Bulk Entry & Excel Integration APIs
+// ==========================================
+
+// Import Excel Patients API
+app.post('/api/bulk/import_excel', async (req, res) => {
+    try {
+        const filePath = req.body.filePath || path.join(__dirname, 'public', 'js', 'OPD bulk entry data.xlsx');
+        const maxRows = parseInt(req.body.maxRows) || 10000; // Default import up to 10,000 per request, or custom
+        const offset = parseInt(req.body.offset) || 0;
+
+        if (!fs.existsSync(filePath)) {
+            return res.status(404).json({ success: false, message: `Excel file not found at: ${filePath}` });
+        }
+
+        const workbook = xlsx.readFile(filePath);
+        const sheetName = workbook.SheetNames[0];
+        const sheet = workbook.Sheets[sheetName];
+        const rows = xlsx.utils.sheet_to_json(sheet);
+
+        if (!rows || rows.length === 0) {
+            return res.json({ success: false, message: 'Excel file is empty' });
+        }
+
+        const batchId = `OPD-EXCEL-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-001`;
+        let importedCount = 0;
+        let skippedCount = 0;
+        let failedCount = 0;
+        let errors = [];
+
+        // Process in chunked transactions for high performance
+        const targetRows = rows.slice(offset, offset + maxRows);
+        const chunkSize = 500;
+
+        for (let i = 0; i < targetRows.length; i += chunkSize) {
+            const chunk = targetRows.slice(i, i + chunkSize);
+            await db.exec('BEGIN TRANSACTION');
+
+            for (const row of chunk) {
+                try {
+                    const sNo = row['S.No'] != null ? parseInt(row['S.No']) : null;
+                    const rawName = (row['Name'] || row['name'] || '').toString().trim();
+                    if (!rawName) {
+                        skippedCount++;
+                        continue;
+                    }
+
+                    // Duplicate check by sourceExcelSNo
+                    if (sNo != null) {
+                        const existing = await db.get('SELECT id FROM excel_patients WHERE source_excel_sno = ?', [sNo]);
+                        if (existing) {
+                            skippedCount++;
+                            continue;
+                        }
+                    }
+
+                    // Normalize Title & Name
+                    let nameTitle = 'MR.';
+                    let patientName = rawName;
+                    const titleMatch = rawName.match(/^(MR\.|MRS\.|MS\.|MASTER|DR\.)\s*(.*)$/i);
+                    if (titleMatch) {
+                        nameTitle = titleMatch[1].toUpperCase();
+                        patientName = titleMatch[2].trim();
+                    }
+
+                    // Normalize Age
+                    const rawAge = (row['Age'] || row['age'] || '').toString().trim();
+                    let age = parseInt(rawAge) || 30;
+                    let ageUnit = 'Years';
+                    if (/month/i.test(rawAge)) ageUnit = 'Months';
+                    else if (/day/i.test(rawAge)) ageUnit = 'Days';
+
+                    // Department & Pediatrics Age Restriction Check
+                    const rawDept = (row['Department'] || row['department'] || '').toString().trim().toLowerCase();
+                    const isDeptPediatrics = rawDept.includes('paediatric') || rawDept.includes('pediatric');
+                    if (isDeptPediatrics && ageUnit === 'Years' && age >= 18) {
+                        skippedCount++;
+                        errors.push({
+                            row: sNo || (i + 1),
+                            patient: patientName,
+                            reason: "Pediatrics patients must be below 18 years of age."
+                        });
+                        continue;
+                    }
+
+                    // Normalize Gender
+                    const rawSex = (row['Sex'] || row['sex'] || row['Gender'] || '').toString().trim().toUpperCase();
+                    let gender = 'Male';
+                    if (rawSex.startsWith('F')) gender = 'Female';
+                    else if (rawSex.startsWith('M')) gender = 'Male';
+
+                    // Obstetrics & Gynaecology Gender Restriction Check
+                    const isDeptObGyn = rawDept.includes('obstetric') || rawDept.includes('gynaecolog') || rawDept.includes('gynecolog');
+                    if (isDeptObGyn && gender !== 'Female') {
+                        skippedCount++;
+                        errors.push({
+                            row: sNo || (i + 1),
+                            patient: patientName,
+                            reason: "Obstetrics & Gynaecology is available only for Female patients."
+                        });
+                        continue;
+                    }
+
+                    // Normalize Guardian
+                    const rawCO = (row['C/O'] || row['c/o'] || row['Guardian'] || '').toString().trim();
+                    let guardianRelation = 'S/O';
+                    let guardianName = rawCO;
+                    const coMatch = rawCO.match(/^(W\/O|S\/O|D\/O|C\/O)\s*(.*)$/i);
+                    if (coMatch) {
+                        guardianRelation = coMatch[1].toUpperCase();
+                        guardianName = coMatch[2].trim();
+                    }
+
+                    // Normalize Address & City
+                    const rawAddress = (row['Address'] || row['address'] || '').toString().trim();
+                    let address = rawAddress;
+                    let city = 'Bhopal';
+                    if (rawAddress.includes(',')) {
+                        const parts = rawAddress.split(',');
+                        city = parts[parts.length - 1].trim();
+                    }
+
+                    // Normalize Phone
+                    const rawPhone = (row['Mobile No.'] || row['Mobile'] || row['Phone'] || '').toString().trim();
+                    let phone = (rawPhone && rawPhone !== '0') ? rawPhone : '';
+
+                    await db.run(`
+                        INSERT INTO excel_patients (
+                            source_excel_sno, name_title, patient_name, age, age_unit, gender,
+                            guardian_relation, guardian_name, address, city, state, phone,
+                            import_batch_id, status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MADHYA PRADESH', ?, ?, 'Unassigned')
+                    `, [sNo, nameTitle, patientName, age, ageUnit, gender, guardianRelation, guardianName, address, city, phone, batchId]);
+
+                    importedCount++;
+                } catch (rowErr) {
+                    failedCount++;
+                }
+            }
+
+            await db.exec('COMMIT');
+        }
+
+        res.json({
+            success: true,
+            message: `Excel import processed successfully.`,
+            batchId,
+            totalRowsInExcel: rows.length,
+            processedRows: targetRows.length,
+            importedCount,
+            skippedCount,
+            failedCount,
+            errors
+        });
+    } catch (e) {
+        console.error("Error in Excel Import:", e);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Excel Import Status API
+app.get('/api/bulk/excel_status', async (req, res) => {
+    try {
+        const total = await db.get('SELECT COUNT(*) as c FROM excel_patients');
+        const unassigned = await db.get("SELECT COUNT(*) as c FROM excel_patients WHERE status = 'Unassigned'");
+        const registered = await db.get("SELECT COUNT(*) as c FROM excel_patients WHERE status = 'Registered'");
+        const maleCount = await db.get("SELECT COUNT(*) as c FROM excel_patients WHERE status = 'Unassigned' AND gender = 'Male'");
+        const femaleCount = await db.get("SELECT COUNT(*) as c FROM excel_patients WHERE status = 'Unassigned' AND gender = 'Female'");
+        const batches = await db.all("SELECT DISTINCT import_batch_id, COUNT(*) as count FROM excel_patients GROUP BY import_batch_id");
+
+        res.json({
+            success: true,
+            total: total.c,
+            unassigned: unassigned.c,
+            registered: registered.c,
+            availableMale: maleCount.c,
+            availableFemale: femaleCount.c,
+            batches
+        });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Get Available Excel Patients for Queue
+app.get('/api/bulk/available_excel_patients', async (req, res) => {
+    try {
+        const gender = req.query.gender || 'Male';
+        const limit = parseInt(req.query.limit) || 10;
+
+        let query = `
+            SELECT id, source_excel_sno, name_title, patient_name, age, age_unit, gender,
+                   guardian_relation, guardian_name, address, city, state, phone
+            FROM excel_patients
+            WHERE status = 'Unassigned' AND gender = ?
+        `;
+        let params = [gender];
+
+        if (req.query.max_age !== undefined && req.query.max_age !== '') {
+            query += ` AND age <= ?`;
+            params.push(parseInt(req.query.max_age));
+        }
+        if (req.query.min_age !== undefined && req.query.min_age !== '') {
+            query += ` AND age >= ?`;
+            params.push(parseInt(req.query.min_age));
+        }
+
+        query += ` ORDER BY id ASC LIMIT ?`;
+        params.push(limit);
+
+        const patients = await db.all(query, params);
+
+        res.json({ success: true, data: patients });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Get OPD Bulk Configuration (Diagnosis & Investigation per Dept/Unit)
+app.get('/api/opd/bulk/config', async (req, res) => {
+    try {
+        const { department_id, unit } = req.query;
+        if (!department_id) {
+            return res.json({ success: false, error: "Missing department_id" });
+        }
+
+        // Try exact match with unit
+        let config = null;
+        if (unit) {
+            config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM opd_bulk_config WHERE department_id = ? AND unit = ?`, [department_id, unit]);
+        }
+        // Fallback to department first config if unit not mapped
+        if (!config) {
+            config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM opd_bulk_config WHERE department_id = ? LIMIT 1`, [department_id]);
+        }
+
+        if (config) {
+            res.json({
+                success: true,
+                diagnosis: config.diagnosis,
+                investigation: config.investigation_name,
+                amount: config.default_amount
+            });
+        } else {
+            // General Clinical Fallback
+            res.json({
+                success: true,
+                diagnosis: 'General Clinical Evaluation',
+                investigation: 'Complete Blood Count (CBC)',
+                amount: 350
+            });
+        }
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Schedule Delayed OPD Investigation Billing (30 to 90 mins)
+app.post('/api/opd/bulk/schedule_investigation', async (req, res) => {
+    try {
+        const { opd_number, uhid, investigation_name } = req.body;
+        if (!opd_number || !uhid || !investigation_name) {
+            return res.status(400).json({ success: false, message: "Missing required fields (opd_number, uhid, investigation_name)" });
+        }
+
+        // Delay between 30 and 90 mins (1800000 ms to 5400000 ms)
+        const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
+        const scheduledTime = new Date(Date.now() + delayMs).toISOString();
+
+        await db.run(`
+            INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status)
+            VALUES (?, ?, ?, ?, ?, 'Pending')
+        `, ['investigation_bill', opd_number, uhid, investigation_name, scheduledTime]);
+
+        res.json({ success: true, message: "Investigation billing scheduled successfully", scheduledTime, delayMinutes: Math.round(delayMs / 60000) });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Background Worker to Process OPD Scheduled Investigation Tasks
+setInterval(async () => {
+    try {
+        if (!db) return;
+        const now = new Date().toISOString();
+        const pendingTasks = await db.all(`SELECT id, opd_number, uhid, investigation_name FROM opd_scheduled_tasks WHERE status = 'Pending' AND scheduled_time <= ?`, [now]);
+
+        for (const task of pendingTasks) {
+            // Check if service already generated for this OPD visit to prevent duplicate billing
+            const exists = await db.get(`SELECT id FROM opd_patient_services WHERE opd_number = ? AND service_name = ?`, [task.opd_number, task.investigation_name]);
+            if (!exists) {
+                let amount = 350;
+                const configAmt = await db.get(`SELECT default_amount FROM opd_bulk_config WHERE investigation_name = ?`, [task.investigation_name]);
+                if (configAmt && configAmt.default_amount) amount = configAmt.default_amount;
+
+                await db.run(`
+                    INSERT INTO opd_patient_services (opd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status)
+                    VALUES (?, ?, ?, date('now'), 'Investigation', ?, 0, 'Unpaid')
+                `, [task.opd_number, task.uhid, task.investigation_name, amount]);
+            }
+            await db.run(`UPDATE opd_scheduled_tasks SET status = 'Completed' WHERE id = ?`, [task.id]);
+        }
+    } catch (e) {
+        console.error("Error in OPD Scheduled Tasks Background Worker:", e);
+    }
+}, 60000); // Check every minute
+
+// ============================================================
+// OPD PERSISTENT BULK JOB QUEUE APIs
+// ============================================================
+
+// POST /api/opd/bulk_job/create — Create a new job with queue items
+app.post('/api/opd/bulk_job/create', async (req, res) => {
+    try {
+        const { items } = req.body;
+        if (!items || !Array.isArray(items) || items.length === 0) {
+            return res.status(400).json({ success: false, message: 'No items provided' });
+        }
+
+        // Cancel any existing non-completed job first
+        await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status IN ('Pending', 'Running')`);
+
+        // Create new job
+        const jobRes = await db.run(`INSERT INTO opd_bulk_jobs (status, created_at, updated_at) VALUES ('Pending', datetime('now'), datetime('now'))`);
+        const jobId = jobRes.lastID;
+
+        // Insert all queue items
+        const stmt = await db.prepare(`
+            INSERT INTO opd_bulk_queue_items (
+                job_id, sno, patient_name, age, gender, guardian_name, guardian_relation,
+                address, city, state, mobile, dept_id, dept_name, unit, visit_type,
+                real_uhid, excel_id, excel_sno, diagnosis, investigation,
+                inv_test_code, inv_amount, diag_enabled, selected, status
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Pending')
+        `);
+
+        for (const item of items) {
+            await stmt.run([
+                jobId, item.sno, item.patient_name, item.age, item.gender,
+                item.guardian_name || '', item.guardian_relation || '',
+                item.address || '', item.city || 'Bhopal', item.state || 'MADHYA PRADESH',
+                item.mobile || '', item.dept_id, item.dept_name, item.unit,
+                item.visit_type || 'NEW', item.real_uhid || null,
+                item.excel_id || null, item.excel_sno || null,
+                item.diagnosis || '', item.investigation || '',
+                item.inv_test_code || 'LAB-001', item.inv_amount || 300,
+                item.diag_enabled !== false ? 1 : 0,
+                item.selected !== false ? 1 : 0
+            ]);
+        }
+        await stmt.finalize();
+
+        res.json({ success: true, job_id: jobId, total_items: items.length });
+    } catch (e) {
+        console.error('Error creating bulk job:', e);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// POST /api/opd/bulk_job/run — Start or Resume the current Pending job
+app.post('/api/opd/bulk_job/run', async (req, res) => {
+    try {
+        const job = await db.get(`SELECT id, status FROM opd_bulk_jobs WHERE status IN ('Pending', 'Stopped') ORDER BY id DESC LIMIT 1`);
+        if (!job) {
+            return res.status(400).json({ success: false, message: 'No pending job found. Please create a queue first.' });
+        }
+        await db.run(`UPDATE opd_bulk_jobs SET status = 'Running', updated_at = datetime('now') WHERE id = ?`, [job.id]);
+        res.json({ success: true, job_id: job.id, message: 'Job started' });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// POST /api/opd/bulk_job/stop — Stop the currently running job
+app.post('/api/opd/bulk_job/stop', async (req, res) => {
+    try {
+        const result = await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
+        // Also un-stall any item stuck in 'Processing' state (e.g. if server crashed mid-item)
+        await db.run(`UPDATE opd_bulk_queue_items SET status = 'Pending', updated_at = datetime('now') WHERE status = 'Processing'`);
+        res.json({ success: true, message: 'Job stopped', changes: result.changes });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// POST /api/opd/bulk_job/reset — Delete all items and the job
+app.post('/api/opd/bulk_job/reset', async (req, res) => {
+    try {
+        // Stop any running job first
+        await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
+        // Delete all queue items and jobs
+        await db.run(`DELETE FROM opd_bulk_queue_items`);
+        await db.run(`DELETE FROM opd_bulk_jobs`);
+        res.json({ success: true, message: 'Queue reset' });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// GET /api/opd/bulk_job/status — Get current job status + all items
+app.get('/api/opd/bulk_job/status', async (req, res) => {
+    try {
+        const job = await db.get(`SELECT * FROM opd_bulk_jobs ORDER BY id DESC LIMIT 1`);
+        if (!job) {
+            return res.json({ success: true, job: null, items: [] });
+        }
+        const items = await db.all(`SELECT * FROM opd_bulk_queue_items WHERE job_id = ? ORDER BY sno ASC`, [job.id]);
+        const total = items.length;
+        const completed = items.filter(i => i.status === 'Completed').length;
+        const failed = items.filter(i => i.status === 'Failed').length;
+        const pending = items.filter(i => i.status === 'Pending').length;
+        res.json({ success: true, job, items, stats: { total, completed, failed, pending } });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// GET /api/opd/bulk_job/active — Check if there is an active (Running) job
+app.get('/api/opd/bulk_job/active', async (req, res) => {
+    try {
+        const job = await db.get(`SELECT id, status FROM opd_bulk_jobs WHERE status IN ('Running', 'Pending') ORDER BY id DESC LIMIT 1`);
+        res.json({ success: true, active: !!job, job: job || null });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// ============================================================
+// BACKGROUND WORKER — Persistent OPD Bulk Job Processor
+// Runs every 3 seconds. Processes ONE item per tick.
+// Investigation billing is always scheduled automatically.
+// STOP = set job status to 'Stopped' via the API above.
+// ============================================================
+let bulkJobWorkerRunning = false;
+setInterval(async () => {
+    if (!db) return;
+    if (bulkJobWorkerRunning) return; // Prevent overlapping ticks
+    bulkJobWorkerRunning = true;
+    try {
+        // Find a Running job
+        const job = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
+        if (!job) { bulkJobWorkerRunning = false; return; }
+
+        // Atomically claim one Pending item for this job (prevents race conditions)
+        const item = await db.get(`
+            SELECT * FROM opd_bulk_queue_items
+            WHERE job_id = ? AND status = 'Pending' AND selected = 1
+            ORDER BY sno ASC LIMIT 1
+        `, [job.id]);
+
+        if (!item) {
+            // No more pending items — mark job as Completed
+            await db.run(`UPDATE opd_bulk_jobs SET status = 'Completed', updated_at = datetime('now') WHERE id = ?`, [job.id]);
+            console.log(`[BulkJob] Job ${job.id} completed.`);
+            bulkJobWorkerRunning = false;
+            return;
+        }
+
+        // Mark item as Processing (atomic claim)
+        await db.run(`UPDATE opd_bulk_queue_items SET status = 'Processing', updated_at = datetime('now') WHERE id = ? AND status = 'Pending'`, [item.id]);
+
+        // Re-read to confirm we claimed it (race-condition safety)
+        const claimed = await db.get(`SELECT * FROM opd_bulk_queue_items WHERE id = ? AND status = 'Processing'`, [item.id]);
+        if (!claimed) { bulkJobWorkerRunning = false; return; }
+
+        try {
+            // Determine gender-based title
+            const title = claimed.gender === 'Female' ? 'MS.' : 'MR.';
+            const isRevisit = claimed.visit_type === 'REVISIT';
+
+            // --- Validate Pediatrics Age Rule ---
+            const isPediatrics = (claimed.dept_name || '').toLowerCase().includes('paediatric') ||
+                                  (claimed.dept_name || '').toLowerCase().includes('pediatric') ||
+                                  String(claimed.dept_id) === '3';
+            const ageNum = parseInt(claimed.age) || 0;
+            if (isPediatrics && ageNum >= 18) {
+                await db.run(`UPDATE opd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
+                    ['Pediatrics patients must be below 18 years of age.', claimed.id]);
+                bulkJobWorkerRunning = false;
+                return;
+            }
+
+            // --- Validate Ob/Gyn Gender Rule ---
+            const isObGyn = (claimed.dept_name || '').toLowerCase().includes('obstetric') ||
+                             (claimed.dept_name || '').toLowerCase().includes('gynaecolog') ||
+                             (claimed.dept_name || '').toLowerCase().includes('gynecolog') ||
+                             String(claimed.dept_id) === '4';
+            if (isObGyn && (claimed.gender || '').toLowerCase() !== 'female') {
+                await db.run(`UPDATE opd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
+                    ['Obstetrics & Gynaecology is available only for Female patients.', claimed.id]);
+                bulkJobWorkerRunning = false;
+                return;
+            }
+
+            // --- Handle UHID (New vs Revisit) ---
+            let uhid = isRevisit ? claimed.real_uhid : null;
+            let existingPatient = null;
+            if (uhid) {
+                existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
+            }
+
+            if (!existingPatient) {
+                // New patient registration
+                const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
+                const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
+                const nextUhidNum = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
+                uhid = nextUhidNum.toString().padStart(6, '0');
+
+                await db.run(`
+                    INSERT INTO patients (
+                        uhid, patient_category, patient_type, panel, source, name_title, patient_name,
+                        gender, guardian_relation, guardian_name, city, address, state,
+                        age, age_unit, phone, source_excel_sno
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                `, [
+                    uhid, 'General', 'General', null, 'General', title, claimed.patient_name,
+                    claimed.gender, claimed.guardian_relation || null, claimed.guardian_name || null,
+                    claimed.city || 'Bhopal', claimed.address || null, claimed.state || 'MADHYA PRADESH',
+                    claimed.age, 'Years', claimed.mobile || null, claimed.excel_sno || null
+                ]);
+            }
+
+            // --- Generate OPD Number ---
+            const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
+            const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
+            const nextOpdNum = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
+            const opdNumber = nextOpdNum.toString().padStart(6, '0');
+
+            const diagnosisVal = (claimed.diag_enabled && claimed.diagnosis && claimed.diagnosis !== '-') ? claimed.diagnosis : '';
+
+            await db.run(`BEGIN TRANSACTION`);
+            await db.run(`
+                INSERT INTO opd_visits (
+                    opd_number, uhid, is_mlc, department_id, unit, doctor_id,
+                    registration_fee, payment_mode, visit_date, visit_time,
+                    diagnosis, investigation, source_type
+                ) VALUES (?,?,0,?,?,NULL,?,?,date('now'),time('now','localtime'),?,?,'EXCEL_BULK')
+            `, [
+                opdNumber, uhid, claimed.dept_id, claimed.unit,
+                isRevisit ? '0' : '500', 'Cash',
+                diagnosisVal, claimed.investigation || ''
+            ]);
+
+            // Token number
+            const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ?', [claimed.dept_id]);
+            const tokenNumber = (tokenRes.max_token || 0) + 1;
+            await db.run(`INSERT INTO opd_tokens (opd_number, uhid, department_id, doctor_id, token_number) VALUES (?,?,?,NULL,?)`,
+                [opdNumber, uhid, claimed.dept_id, tokenNumber]);
+
+            // If diagnosis set, also save to EMR
+            if (diagnosisVal) {
+                try { await db.run(`INSERT INTO emr_icd_diagnosis (uhid, final_diagnosis) VALUES (?, ?)`, [uhid, diagnosisVal]); } catch(e) {}
+            }
+
+            // Mark Excel patient as Registered
+            if (claimed.excel_id || claimed.excel_sno) {
+                try { await db.run(`UPDATE excel_patients SET status='Registered', uhid=? WHERE id=? OR source_excel_sno=?`,
+                    [uhid, claimed.excel_id || null, claimed.excel_sno || null]); } catch(e) {}
+            }
+
+            await db.run(`COMMIT`);
+
+            // Mark item as Completed
+            await db.run(`UPDATE opd_bulk_queue_items SET status='Completed', result_uhid=?, result_opd_number=?, updated_at=datetime('now') WHERE id=?`,
+                [uhid, opdNumber, claimed.id]);
+
+            // Auto-schedule investigation billing (30–90 min delay)
+            if (claimed.investigation && claimed.investigation !== '-' && claimed.investigation.trim() !== '') {
+                try {
+                    const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
+                    const scheduledTime = new Date(Date.now() + delayMs).toISOString();
+                    await db.run(`
+                        INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status)
+                        VALUES ('investigation_bill', ?, ?, ?, ?, 'Pending')
+                    `, [opdNumber, uhid, claimed.investigation, scheduledTime]);
+                } catch(e) { console.error('[BulkJob] Failed to schedule investigation:', e.message); }
+            }
+
+            console.log(`[BulkJob] Item ${claimed.id} (sno:${claimed.sno}) Completed → OPD: ${opdNumber}, UHID: ${uhid}`);
+
+        } catch (itemErr) {
+            await db.run(`ROLLBACK`).catch(() => {});
+            console.error(`[BulkJob] Item ${claimed.id} Failed:`, itemErr.message);
+            await db.run(`UPDATE opd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
+                [itemErr.message, claimed.id]);
+        }
+
+    } catch (e) {
+        console.error('[BulkJob] Worker error:', e.message);
+    } finally {
+        bulkJobWorkerRunning = false;
+    }
+}, 3000); // Process one item every 3 seconds
+
 // Admin - Create User
+
 app.post('/api/admin/users', async (req, res) => {
     try {
         const p = req.body;

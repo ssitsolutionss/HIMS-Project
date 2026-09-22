@@ -391,6 +391,12 @@
                         </div>
                         <div class="form-row">
                             <label>Guardian Name:</label>
+                            <select name="guardian_relation" style="width: 60px; flex: none;">
+                                <option value="W/o">W/o</option>
+                                <option value="S/o">S/o</option>
+                                <option value="D/o">D/o</option>
+                                <option value="C/o">C/o</option>
+                            </select>
                             <input type="text" name="guardian_name">
                         </div>
                         <div class="form-row">
@@ -611,6 +617,12 @@
                     </div>
                     <div class="form-row">
                         <label>Guardian Name:</label>
+                        <select name="guardian_relation" style="width: 60px; flex: none;" disabled>
+                            <option value="W/o">W/o</option>
+                            <option value="S/o">S/o</option>
+                            <option value="D/o">D/o</option>
+                            <option value="C/o">C/o</option>
+                        </select>
                         <input type="text" name="guardian_name" readonly>
                     </div>
                     <div class="form-row">
@@ -871,6 +883,7 @@
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Visit Date</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
@@ -878,6 +891,7 @@
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Unit</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
                         </tr>
                     </thead>
@@ -934,9 +948,11 @@
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Area/Village</th>
+                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Mobile_No</th>
+                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Area / City / Village</th>
+                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Unit</th>
                             <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
                         </tr>
                     </thead>
@@ -1121,6 +1137,136 @@
             
             <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
                 <button onclick="printReport('pdw_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPD Bulk Entry Window (Hidden by default, opened via Shift+O) -->
+    <!-- OPD Bulk Entry Window (Hidden by default, opened via Shift+O) -->
+    <div id="bulkEntryWindow" class="modal-overlay" style="display:none; background: #eef5fb; padding: 0; z-index: 2000; position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%;">
+        <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
+            <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #e0e0e0; border-bottom: 1px solid #ccc; border-radius: 0;">
+                <div class="title"><span style="font-weight: bold; color: #333;"><i class="fa-solid fa-robot"></i> OPD BULK ENTRY AUTOMATION</span></div>
+                <div class="controls" style="display: flex; gap: 10px; align-items: center;">
+                    <button onclick="triggerExcelImportPrompt()" style="padding: 3px 10px; background: #0284c7; color: white; border: 1px solid #0369a1; border-radius: 3px; font-size: 11px; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-file-excel"></i> Excel Pool: <span id="excelAvailableBadge">0 Avail</span></button>
+                    <button class="win-btn" onclick="closeBulkEntryWindow()" style="background: transparent; border: none; cursor: pointer; color: #dc2626; font-size: 16px; padding: 0 5px;"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            </div>
+            
+            <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 10px; min-height: 0;">
+                <!-- Top Section (Left Input Panel + Right Existing Data Panel) -->
+                <div style="display: flex; gap: 15px; margin-bottom: 10px; flex-shrink: 0; height: 260px;">
+                    
+                    <!-- Left Panel: Input/Requirement -->
+                    <div style="flex: 1.25; min-width: 520px; background: white; border: 1px solid #ccc; display: flex; flex-direction: column; overflow: hidden; height: 100%;">
+                        <div style="background: #2563eb; color: white; padding: 5px 10px; font-weight: bold; font-size: 12px; flex-shrink: 0;">
+                            LEFT PANEL - OPD Requirement/Input
+                        </div>
+                        <div class="left-panel-content" style="flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed;" id="bulkSummaryTableLeft">
+                                <thead style="background: #e0e0e0; position: sticky; top: 0; z-index: 10;">
+                                    <tr>
+                                        <th style="padding: 5px; text-align: left; border: 1px solid #ccc;">Department</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 75px;">UNIT</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 42px;">New -<br>Male</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 42px;">New -<br>Female</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 42px;">Revisit -<br>Male</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 42px;">Revisit -<br>Female</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 80px;">Date - From</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 80px;">Date - To</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bulkSummaryBodyLeft">
+                                    <!-- Generated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="left-panel-footer" style="padding: 5px; text-align: right; background: #f0f0f0; border-top: 1px solid #ccc; flex-shrink: 0; position: relative;">
+                            <button onclick="generateBulkDataRows()" style="padding: 5px 20px; background: #4ade80; color: white; border: 1px solid #22c55e; border-radius: 4px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-wand-magic-sparkles"></i> Create Data</button>
+                        </div>
+                    </div>
+
+                    <!-- Right Panel: Existing OPD Data (Read Only) -->
+                    <div style="flex: 1; min-width: 420px; background: #f5f5f5; border: 1px solid #aaa; display: flex; flex-direction: column; overflow: hidden; opacity: 0.9; height: 100%;">
+                        <div style="background: #666; color: white; padding: 5px 10px; font-weight: bold; font-size: 12px; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;">
+                            <span>RIGHT PANEL - DEPARTMENT-WISE OPD ENTRY STATUS (Read Only)</span>
+                            <button onclick="fetchExistingOPDData()" style="padding: 2px 8px; background: #888; color: white; border: 1px solid #555; border-radius: 3px; cursor: pointer; font-size: 11px;"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button>
+                        </div>
+                        <div style="flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 11px; color: #555; table-layout: fixed;">
+                                <thead style="background: #d0d0d0; position: sticky; top: 0; z-index: 10;">
+                                    <tr>
+                                        <th style="padding: 5px; text-align: left; border: 1px solid #bbb;">Department</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #bbb; width: 65px;">Unit</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #bbb; width: 60px;">New Male</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #bbb; width: 60px;">New Female</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #bbb; width: 60px;">Revisit Male</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #bbb; width: 60px;">Revisit Female</th>
+                                        <th style="padding: 5px; text-align: center; border: 1px solid #bbb; width: 55px;">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bulkExistingDataBody">
+                                    <tr><td colspan="7" style="text-align: center; padding: 10px;">Click Refresh to load...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bottom Panel: Generated Patient Queue -->
+                <div style="flex: 1; min-height: 0; background: white; border: 1px solid #ccc; display: flex; flex-direction: column; overflow: hidden;">
+                    <div style="background: #004080; color: white; padding: 5px 10px; font-weight: bold; font-size: 12px; flex-shrink: 0;">
+                        GENERATED PATIENT QUEUE
+                    </div>
+                    <div style="flex: 1; overflow-y: auto; min-height: 0;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 11px;" id="bulkPatientTable">
+                            <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
+                                <tr>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 40px;">S.No.</th>
+                                    <th style="padding: 5px; text-align: left; border: 1px solid #ccc; width: 170px;">Patient Name</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 45px;">Age</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 55px;">Sex</th>
+                                    <th style="padding: 5px; text-align: left; border: 1px solid #ccc; width: 150px;">Guardian Name</th>
+                                    <th style="padding: 5px; text-align: left; border: 1px solid #ccc; width: 160px;">Department &amp; Unit</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 120px;">Diagnosis</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 65px;">Diag ☑</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 150px;">Investigation (Auto)</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 75px;">Status</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 65px;">Select All<br><input type="checkbox" id="bulkSelectAll" onchange="toggleBulkSelectAll(this)" checked style="cursor: pointer; vertical-align: middle;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="bulkPatientBody">
+                                <!-- Generated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <!-- Bottom Progress & Action Bar (Compact Single Line) -->
+                <div class="bulk-compact-footer" style="display: flex; align-items: center; justify-content: space-between; background: #507fb8; margin-top: 8px; padding: 0 15px; border-radius: 4px; height: 50px; min-height: 48px; max-height: 52px; flex-shrink: 0; box-sizing: border-box; color: white; gap: 10px;">
+                    <!-- LEFT STATUS -->
+                    <div style="flex: 1; display: flex; align-items: center; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <span id="bulkProgressText">Automation Ready | Processed: 0 / 0 | Remaining: 0</span>
+                    </div>
+                    
+                    <!-- CENTER ACTION BUTTONS -->
+                    <div style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-shrink: 0;">
+                        <button id="btnRunBulk" onclick="startAutomation()" style="padding: 6px 22px; background: #4ade80; border: 1px solid #22c55e; border-radius: 3px; font-weight: bold; cursor: pointer; color: #004080; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; line-height: 1;">
+                            <i class="fa-solid fa-play"></i> RUN
+                        </button>
+                        <button id="btnStopBulk" onclick="stopAutomation()" style="padding: 6px 22px; background: #f87171; border: 1px solid #ef4444; border-radius: 3px; font-weight: bold; cursor: pointer; color: white; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; line-height: 1;" disabled>
+                            <i class="fa-solid fa-stop"></i> STOP
+                        </button>
+                        <button id="btnResetBulk" onclick="resetQueue()" style="padding: 6px 18px; background: #e5e7eb; border: 1px solid #d1d5db; border-radius: 3px; font-weight: bold; cursor: pointer; color: #333; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; line-height: 1;">
+                            <i class="fa-solid fa-rotate-right"></i> RESET QUEUE
+                        </button>
+                    </div>
+                    
+                    <!-- RIGHT REGISTRATION STATUS -->
+                    <div style="flex: 1; display: flex; align-items: center; justify-content: flex-end; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <span id="bulkNextTimerText">Next Registration ID: --</span>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

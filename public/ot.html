@@ -3,24 +3,195 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>O.T Department</title>
+    <title>OT Department</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
-        body { font-family: Arial, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background-color: #f4f7f6; margin: 0; }
-        .message-box { background: white; padding: 40px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); text-align: center; }
-        .message-box i { font-size: 3rem; color: #1a4980; margin-bottom: 20px; }
-        .message-box h1 { margin: 0 0 10px 0; color: #333; }
-        .message-box p { color: #666; margin-bottom: 20px; }
-        .back-btn { display: inline-block; padding: 10px 20px; background: #1a4980; color: white; text-decoration: none; border-radius: 4px; transition: 0.3s; }
-        .back-btn:hover { background: #0d284a; }
+        :root {
+            --menu-bg: #e0e0e0;
+            --menu-hover: #d0d0d0;
+            --status-bg: #228B22; 
+            --border-dark: #888;
+            --form-bg: #e6f0fa;
+            --header-text: #1a4980;
+            --label-color: #1a4980;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Top Menu Bar */
+        .top-menu {
+            background-color: var(--menu-bg);
+            border-bottom: 2px solid var(--border-dark);
+            display: flex;
+            padding: 5px 10px;
+            font-size: 13px;
+        }
+
+        .menu-item {
+            padding: 5px 15px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #000;
+            font-weight: 500;
+            border: 1px solid transparent;
+            position: relative;
+        }
+
+        .menu-item:hover {
+            background-color: var(--menu-hover);
+            border: 1px solid #aaa;
+        }
+        .menu-item i { color: #004080; }
+        .menu-item .fa-xmark { color: red; }
+
+        .dropdown { position: relative; }
+        .dropdown-content {
+            display: none;
+            position: absolute;
+            background-color: #f9f9f9;
+            min-width: 220px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+            z-index: 1000;
+            top: 100%;
+            left: 0;
+            border: 1px solid #ccc;
+        }
+        .dropdown:hover .dropdown-content { display: block; }
+        .dropdown-content div {
+            color: black;
+            padding: 8px 16px;
+            text-decoration: none;
+            display: block;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .dropdown-content div:hover { background-color: #004080; color: white; }
+
+        /* Workspace */
+        .workspace {
+            flex: 1;
+            background-color: #6a9ac9; /* Signature HIMS blue background */
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* Window/Modal Styles */
+        .modal-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            bottom: 20px;
+            background-color: #fff;
+            border: 2px solid #004080;
+            box-shadow: 5px 5px 15px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+        }
+
+        .window-header-modern {
+            background: linear-gradient(to bottom, #dbe9f4 0%, #b9d2e8 100%);
+            border: 1px solid #7a9cba;
+            padding: 5px 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+        }
+        .window-header-modern .title { color: var(--header-text); font-weight: bold; display: flex; align-items: center; gap: 5px; }
+        .window-header-modern .controls button {
+            background: none; border: none; cursor: pointer; padding: 2px 5px; color: #444; margin-left: 2px;
+        }
+        .window-header-modern .controls button:hover { background: #e81123; color: white; }
+
+        .modal-body {
+            padding: 15px;
+            flex: 1;
+            overflow-y: auto;
+            background: var(--form-bg);
+            font-size: 12px;
+        }
+
+        /* Status Bar */
+        .status-bar {
+            background-color: var(--status-bg);
+            color: white;
+            padding: 5px 10px;
+            font-size: 12px;
+            display: flex;
+            justify-content: flex-start;
+            gap: 15px;
+        }
     </style>
 </head>
 <body>
-    <div class="message-box">
-        <i class="fa-solid fa-syringe"></i>
-        <h1>O.T Department</h1>
-        <p>This module is currently under construction.</p>
-        <a href="dashboard.html" class="back-btn">Back to Dashboard</a>
+
+    <!-- Top Menu -->
+    <div class="top-menu">
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-address-card"></i> Registration</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('otRegistrationWindow', 'New OT Registration')">New OT Registration</div>
+                <div onclick="openWindow('otListWindow', 'OT Patient List')">OT Patient List</div>
+                <div onclick="openWindow('otUpdateWindow', 'Update OT Registration')">Update OT Registration</div>
+                <div onclick="openWindow('otCancelWindow', 'Cancel OT Registration')">Cancel OT Registration</div>
+            </div>
+        </div>
+
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-file-medical"></i> Patient Report</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('otReportWindow', 'OT Patient Report')">OT Patient Report</div>
+            </div>
+        </div>
+
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-file-waveform"></i> OT Detail Report</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('otDetailReportWindow', 'Detailed Operation Report')">Detailed Operation Report</div>
+            </div>
+        </div>
+
+        <div class="menu-item" onclick="openWindow('otSearchWindow', 'OT Patient Search')"><i class="fa-solid fa-magnifying-glass"></i> OT Patient Search</div>
+
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-gear"></i> Utility</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('roomMasterWindow', 'OT Room Master')">OT Room Master</div>
+                <div onclick="openWindow('operationMasterWindow', 'Operation Master')">Operation Master</div>
+                <div onclick="openWindow('surgeonMasterWindow', 'Surgeon Master')">Surgeon Master</div>
+                <div onclick="openWindow('anaesthetistMasterWindow', 'Anaesthetist Master')">Anaesthetist Master</div>
+            </div>
+        </div>
+
+        <div class="menu-item" onclick="window.location.href='dashboard.html'"><i class="fa-solid fa-xmark"></i> Exit</div>
     </div>
+
+    <!-- Workspace -->
+    <div class="workspace" id="workspace">
+        <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.1; font-size: 150px;">
+            <i class="fa-solid fa-syringe"></i>
+        </div>
+    </div>
+
+    <!-- Bottom Status Bar -->
+    <div class="status-bar">
+        <div>| Press F1 - Help |</div>
+        <div>User :- <span id="displayUser">Admin</span> |</div>
+        <div id="statusDateTime">Date/Time :- Loading... |</div>
+    </div>
+
+    <script src="js/ot.js"></script>
 </body>
 </html>
