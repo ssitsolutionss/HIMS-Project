@@ -4,6 +4,45 @@ const crypto = require('crypto');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const path = require('path');
+
+// --- DB MUTEX FOR CONCURRENCY ---
+const dbTransactionMutex = {
+    locked: false,
+    queue: [],
+    acquire: function() {
+        return new Promise(resolve => {
+            if (!this.locked) {
+                this.locked = true;
+                resolve();
+            } else {
+                this.queue.push(resolve);
+            }
+        });
+    },
+    release: function() {
+        if (this.queue.length > 0) {
+            const next = this.queue.shift();
+            next();
+        } else {
+            this.locked = false;
+        }
+    }
+};
+
+async function beginTx() {
+    await dbTransactionMutex.acquire();
+    try { await beginTx(); } catch(e) { /* ignore if already in tx */ }
+}
+async function commitTx() {
+    try { await commitTx(); } catch(e) {}
+    dbTransactionMutex.release();
+}
+async function rollbackTx() {
+    try { await rollbackTx(); } catch(e) {}
+    dbTransactionMutex.release();
+}
+// ---------------------------------
+
 const xlsx = require('xlsx');
 const { initDB } = require('./database');
 
@@ -45,25 +84,111 @@ app.get('/', (req, res) => {
     res.sendFile('dashboard.html', { root: path.join(__dirname, 'public') });
 });
 
+
+
 // Dummy Login API (Bypassed for Development)
-app.post('/api/login', (req, res) => {
+app.post('/api/login', async (req, res) => {
     const { username, password } = req.body;
     
     // Accept any username/password during development
     const loginUser = username ? String(username).trim() : 'Developer';
     
+    let userRole = 'Administrator';
+    let userId = null;
+    try {
+        const dbUser = await db.get(`SELECT id, authentication FROM users WHERE username = ?`, [loginUser]);
+        if (dbUser) {
+            userRole = dbUser.authentication || 'Administrator';
+            userId = dbUser.id;
+        }
+    } catch(e) { console.error("Error fetching user", e); }
+    
     const user = {
+        id: userId,
         username: loginUser,
         name: loginUser.toUpperCase(),
-        role: 'admin',
+        role: userRole,
         permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports']
     };
 
     console.log(`[AUTH-DEV] Any-login bypass used by: '${user.username}'`);
 
+    // Create Login Session Record
+    let sessionId = crypto.randomUUID();
+    let now = new Date();
+    let loginDate = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    let loginTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+    let machineName = req.ip || 'Unknown';
+    try {
+        await db.run(`INSERT INTO user_login_sessions (user_id, username, authentication, login_date, login_time, machine_name, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [userId, loginUser, userRole, loginDate, loginTime, machineName, sessionId]);
+        user.session_id = sessionId;
+    } catch(e) {
+        console.error("Error creating login session", e);
+    }
+
     setTimeout(() => {
         res.json({ success: true, redirect: '/dashboard.html', user });
     }, 500);
+});
+
+// Logout API
+app.post('/api/logout', async (req, res) => {
+    const { session_id } = req.body;
+    if (session_id) {
+        try {
+            let now = new Date();
+            let logoutDate = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+            let logoutTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+            await db.run(`UPDATE user_login_sessions SET logout_date = ?, logout_time = ? WHERE session_id = ?`,
+                [logoutDate, logoutTime, session_id]);
+        } catch(e) {
+            console.error("Error updating logout session", e);
+        }
+    }
+    res.json({ success: true });
+});
+
+// Admin Login Information API
+app.get('/api/admin/login-info', async (req, res) => {
+    try {
+        const { from_date, to_date } = req.query;
+        let query = `SELECT username, authentication, login_date, login_time, logout_date, logout_time, machine_name FROM user_login_sessions WHERE 1=1`;
+        let params = [];
+        
+        if (from_date) {
+            query += ` AND login_date >= ?`;
+            params.push(from_date);
+        }
+        if (to_date) {
+            query += ` AND login_date <= ?`;
+            params.push(to_date);
+        }
+        
+        query += ` ORDER BY login_date DESC, login_time DESC`;
+        
+        let records = await db.all(query, params);
+        
+        // Format dates to DD/MM/YYYY for the frontend
+        records = records.map(r => {
+            const formatDDMMYYYY = (yyyyMMdd) => {
+                if (!yyyyMMdd) return '--';
+                const parts = yyyMMdd.split('-');
+                if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+                return yyyMMdd;
+            };
+            return {
+                ...r,
+                login_date_fmt: formatDDMMYYYY(r.login_date),
+                logout_date_fmt: formatDDMMYYYY(r.logout_date),
+                logout_time_fmt: r.logout_time || '--'
+            };
+        });
+
+        res.json({ success: true, data: records });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
 });
 
 // ==========================================
@@ -330,9 +455,11 @@ app.get('/api/patient_detail_report', async (req, res) => {
                 p.city, 
                 v.unit, 
                 p.patient_type as type, 
-                p.phone as mobile_no
+                p.phone as mobile_no,
+                d.name as department_name
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
+            LEFT JOIN departments d ON v.department_id = d.id
             WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
             ORDER BY v.created_at ASC
         `;
@@ -378,6 +505,70 @@ app.get('/api/department_wise_report', async (req, res) => {
         }
 
         query += ` ORDER BY v.created_at ASC`;
+        
+        const rows = await db.all(query, params);
+        res.json({ success: true, data: rows });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Unit Wise Report
+app.get('/api/unit_wise_report', async (req, res) => {
+    try {
+        let { from_date, to_date, department_id, unit } = req.query;
+        if (!from_date) from_date = new Date().toISOString().split('T')[0];
+        if (!to_date) to_date = new Date().toISOString().split('T')[0];
+        
+        let query = `
+            SELECT 
+                v.visit_date as visit_date,
+                v.visit_time as time,
+                p.uhid as cr_no, 
+                p.name_title, 
+                p.patient_name, 
+                p.age, 
+                p.age_unit, 
+                p.gender as sex, 
+                p.guardian_relation, 
+                p.guardian_name, 
+                d.name as department_name,
+                v.unit,
+                CASE 
+                    WHEN d.name IS NOT NULL AND v.unit IS NOT NULL AND v.unit != ''
+                    THEN d.name || ' / ' || v.unit
+                    WHEN d.name IS NOT NULL THEN d.name
+                    ELSE COALESCE(v.unit, '')
+                END as department_unit,
+                CASE 
+                    WHEN f.first_visit = date(v.visit_date) THEN 'New'
+                    ELSE 'Old'
+                END as type,
+                u.username as consultant_name
+            FROM opd_visits v
+            JOIN patients p ON v.uhid = p.uhid
+            LEFT JOIN departments d ON v.department_id = d.id
+            LEFT JOIN users u ON v.doctor_id = u.id
+            JOIN (
+                SELECT uhid, MIN(date(visit_date)) as first_visit
+                FROM opd_visits
+                GROUP BY uhid
+            ) f ON f.uhid = v.uhid
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+        `;
+        let params = [from_date, to_date];
+
+        if (department_id && department_id !== 'all') {
+            query += ` AND v.department_id = ?`;
+            params.push(department_id);
+        }
+
+        if (unit && unit !== 'all') {
+            query += ` AND v.unit = ?`;
+            params.push(unit);
+        }
+
+        query += ` ORDER BY v.visit_date ASC, v.created_at ASC`;
         
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
@@ -668,10 +859,13 @@ app.get('/api/daily_summary', async (req, res) => {
 // Get next UHID
 app.get('/api/next_uhid', async (req, res) => {
     try {
+        await beginTx();
         const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
         const uhid = (countRes.count + 1).toString().padStart(6, '0');
+        await commitTx();
         res.json({ success: true, next_uhid: uhid });
     } catch (e) {
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -739,10 +933,7 @@ app.post('/api/register_visit', async (req, res) => {
             isNewPatient = true;
             
             if (!uhid || uhid.trim() === '') {
-                const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
-                const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
-                const nextUhidNum = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
-                uhid = nextUhidNum.toString().padStart(6, '0');
+                uhid = await getNextUhidNumber();
             }
 
             await db.run(`
@@ -761,23 +952,20 @@ app.post('/api/register_visit', async (req, res) => {
         }
 
         // Generate OPD Number (Terminal Digit Filing Format: XXXXXX - Strictly Sequential & Unified)
-        const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
-        const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
-        const nextOpdNum = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
-        const opdNumber = nextOpdNum.toString().padStart(6, '0');
+        const opdNumber = await getNextOpdNumber();
 
         // Get token number
         const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND doctor_id = ?', [p.department_id, p.doctor_id]);
         const tokenNumber = (tokenRes.max_token || 0) + 1;
 
-        await db.exec('BEGIN TRANSACTION');
+        await beginTx();
 
         await db.run(`
             INSERT INTO opd_visits (
                 opd_number, uhid, is_mlc, department_id, unit, doctor_id, specialties,
                 registration_fee, payment_mode, visit_date, visit_time,
                 diagnosis, investigation, source_excel_sno, import_batch_id, source_type
-            ) VALUES (?,?,?,?,?,?,?,?,?,date('now'),time('now','localtime'),?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,date('now','localtime'),time('now','localtime'),?,?,?,?,?)
         `, [
             opdNumber, uhid, p.is_mlc === 'on' ? 1 : 0, p.department_id, p.unit, p.doctor_id, p.specialties,
             p.registration_fee, p.payment_mode,
@@ -806,11 +994,11 @@ app.post('/api/register_visit', async (req, res) => {
             } catch(e) {}
         }
 
-        await db.exec('COMMIT');
+        await commitTx();
 
         res.json({ success: true, uhid, opd_number: opdNumber, token_number: tokenNumber, message: 'Registration & Visit successful' });
     } catch (err) {
-        await db.exec('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, message: err.message });
     }
 });
@@ -831,10 +1019,7 @@ app.post('/api/register_patient_only', async (req, res) => {
         if (!existingPatient) {
             // Generate new UHID
             if (!uhid || uhid.trim() === '') {
-                const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
-                const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
-                const nextUhidNum = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
-                uhid = nextUhidNum.toString().padStart(6, '0');
+                uhid = await getNextUhidNumber();
             }
 
             await db.run(`
@@ -963,7 +1148,7 @@ app.get('/api/edit_patient/search', async (req, res) => {
 app.put('/api/edit_patient/update', async (req, res) => {
     const data = req.body;
     try {
-        await db.exec('BEGIN TRANSACTION');
+        await beginTx();
 
         // Update patients table
         await db.run(`
@@ -995,41 +1180,96 @@ app.put('/api/edit_patient/update', async (req, res) => {
             ]);
         }
 
-        await db.exec('COMMIT');
+        await commitTx();
         res.json({ success: true, message: 'Patient updated successfully' });
     } catch (e) {
-        await db.exec('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
 // ================= IPD API =====================
 // Helper for IPD Number
+
+
 async function getNextIPDNumber() {
-    const today = new Date();
-    const yy = String(today.getFullYear()).slice(-2);
-    const dd = String(today.getDate()).padStart(2, '0');
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const prefix = `IP${yy}-${dd}${mm}`;
+    await db.run("INSERT INTO settings (key, value) VALUES ('ipd_next_number', '1000') ON CONFLICT(key) DO NOTHING");
+    const prefixRes = await db.get("SELECT value FROM settings WHERE key = 'ipd_prefix'");
+    const prefix = prefixRes ? prefixRes.value : 'IPD-';
     
-    const result = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE ipd_number LIKE ? ORDER BY ipd_number DESC LIMIT 1`, [`${prefix}%`]);
     
-    let nextSerial = 1;
-    if (result && result.ipd_number) {
-        const currentSerialStr = result.ipd_number.replace(prefix, '');
-        const currentSerial = parseInt(currentSerialStr, 10);
-        if (!isNaN(currentSerial)) {
-            nextSerial = currentSerial + 1;
-        }
+    
+    try {
+        const numRes = await db.get("SELECT value FROM settings WHERE key = 'ipd_next_number'");
+        let n = parseInt(numRes ? numRes.value : '1000');
+        const ipd_number = prefix + String(n).padStart(4, '0');
+        await db.run("UPDATE settings SET value = ? WHERE key = 'ipd_next_number'", [(n + 1).toString()]);
+        
+        return ipd_number;
+    } catch(e) {
+        
+        throw e;
     }
-    return `${prefix}${String(nextSerial).padStart(2, '0')}`;
+}
+
+async function getNextUhidNumber() {
+    await db.run("INSERT INTO settings (key, value) VALUES ('uhid_next_number', '1000') ON CONFLICT(key) DO NOTHING");
+    
+    
+    try {
+        const numRes = await db.get("SELECT value FROM settings WHERE key = 'uhid_next_number'");
+        let n = parseInt(numRes ? numRes.value : '1000');
+        
+        if (n === 1000) {
+            const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
+            const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
+            n = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
+            n = Math.max(n, 1000);
+        }
+        
+        const uhid = n.toString().padStart(6, '0');
+        await db.run("UPDATE settings SET value = ? WHERE key = 'uhid_next_number'", [(n + 1).toString()]);
+        
+        return uhid;
+    } catch(e) {
+        
+        throw e;
+    }
+}
+
+async function getNextOpdNumber() {
+    await db.run("INSERT INTO settings (key, value) VALUES ('opd_next_number', '1000') ON CONFLICT(key) DO NOTHING");
+    
+    
+    try {
+        const numRes = await db.get("SELECT value FROM settings WHERE key = 'opd_next_number'");
+        let n = parseInt(numRes ? numRes.value : '1000');
+        
+        if (n === 1000) {
+            const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
+            const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
+            n = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
+            n = Math.max(n, 1000);
+        }
+        
+        const opdNumber = n.toString().padStart(6, '0');
+        await db.run("UPDATE settings SET value = ? WHERE key = 'opd_next_number'", [(n + 1).toString()]);
+        
+        return opdNumber;
+    } catch(e) {
+        
+        throw e;
+    }
 }
 
 app.get('/api/ipd/next-id', async (req, res) => {
     try {
+        await beginTx();
         const nextId = await getNextIPDNumber();
+        await commitTx();
         res.json({ success: true, ipd_number: nextId });
     } catch (e) {
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -1165,7 +1405,7 @@ app.put('/api/ipd/admit/:ipd_number', async (req, res) => {
         }
         
         // Use a transaction if supported, else sequential
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
         
         // Update patient demographics
         await db.run(`
@@ -1181,11 +1421,11 @@ app.put('/api/ipd/admit/:ipd_number', async (req, res) => {
             WHERE ipd_number = ?
         `, [department_id, doctor_id, ward, bed_number, ipd_number]);
         
-        await db.run('COMMIT');
+        await commitTx();
         
         res.json({ success: true, message: "Patient details updated successfully." });
     } catch (e) {
-        await db.run('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -1195,17 +1435,17 @@ app.post('/api/ipd/transfer', async (req, res) => {
     try {
         const { ipd_number, new_department_id, new_doctor_id, new_ward, new_bed_number, comment } = req.body;
         
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
         
         // 1. Get current admission to save to history
         const currentAdmission = await db.get(`SELECT * FROM ipd_admissions WHERE ipd_number = ? AND status = 'Admitted'`, [ipd_number]);
         if (!currentAdmission) {
-            await db.run('ROLLBACK');
+            await rollbackTx();
             return res.status(400).json({ success: false, error: "Active IPD Patient not found or already discharged." });
         }
         
         if (currentAdmission.department_id == new_department_id) {
-            await db.run('ROLLBACK');
+            await rollbackTx();
             return res.status(400).json({ success: false, error: "Patient is already in this department." });
         }
 
@@ -1220,7 +1460,7 @@ app.post('/api/ipd/transfer', async (req, res) => {
         if (isObGyn && patient) {
             const g = (patient.gender || '').toLowerCase();
             if (g !== 'female' && g !== 'f') {
-                await db.run('ROLLBACK');
+                await rollbackTx();
                 return res.status(400).json({
                     success: false,
                     error: "Obstetrics & Gynaecology is available only for Female patients."
@@ -1233,7 +1473,7 @@ app.post('/api/ipd/transfer', async (req, res) => {
             const ageNum = parseInt(patient.age) || 0;
             const ageUnit = (patient.age_unit || 'Years').toLowerCase();
             if (ageUnit === 'years' && ageNum >= 18) {
-                await db.run('ROLLBACK');
+                await rollbackTx();
                 return res.status(400).json({
                     success: false,
                     error: "Pediatrics patients must be below 18 years of age."
@@ -1245,7 +1485,7 @@ app.post('/api/ipd/transfer', async (req, res) => {
         if (new_bed_number) {
             const bedOccupied = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE department_id = ? AND ward = ? AND bed_number = ? AND status = 'Admitted'`, [new_department_id, new_ward, new_bed_number]);
             if (bedOccupied) {
-                await db.run('ROLLBACK');
+                await rollbackTx();
                 return res.status(400).json({ success: false, error: "Selected bed is already allocated." });
             }
         }
@@ -1266,10 +1506,10 @@ app.post('/api/ipd/transfer', async (req, res) => {
             WHERE ipd_number = ?
         `, [new_department_id, new_doctor_id, new_ward, new_bed_number, ipd_number]);
         
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: "Patient transferred successfully." });
     } catch (e) {
-        await db.run('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -2467,11 +2707,11 @@ app.get('/api/ipd/discharge/search/:ipd_number', async (req, res) => {
 app.post('/api/ipd/discharge', async (req, res) => {
     try {
         const { ipd_number, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark } = req.body;
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
         
         const admission = await db.get(`SELECT * FROM ipd_admissions WHERE ipd_number = ?`, [ipd_number]);
         if (!admission || admission.status === 'Discharged') {
-            await db.run('ROLLBACK');
+            await rollbackTx();
             return res.status(400).json({ success: false, error: "Patient is not admitted or already discharged." });
         }
         
@@ -2486,10 +2726,10 @@ app.post('/api/ipd/discharge', async (req, res) => {
             WHERE ipd_number = ?
         `, [ipd_number]);
         
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: "Patient discharged successfully." });
     } catch (e) {
-        await db.run('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -2515,11 +2755,11 @@ app.post('/api/ipd/discharge/cancel', async (req, res) => {
         const { ipd_number, cancellation_reason } = req.body;
         if (!cancellation_reason) return res.status(400).json({ success: false, error: "Cancellation reason required." });
         
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
         
         const discharge = await db.get(`SELECT id FROM ipd_discharges WHERE ipd_number = ? AND discharge_status != 'Cancelled' ORDER BY id DESC LIMIT 1`, [ipd_number]);
         if (!discharge) {
-            await db.run('ROLLBACK');
+            await rollbackTx();
             return res.status(400).json({ success: false, error: "Discharge record not found." });
         }
         
@@ -2528,7 +2768,7 @@ app.post('/api/ipd/discharge/cancel', async (req, res) => {
         // Check if original bed is available
         const bedOccupied = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE department_id = ? AND ward = ? AND bed_number = ? AND status = 'Admitted'`, [admission.department_id, admission.ward, admission.bed_number]);
         if (bedOccupied) {
-            await db.run('ROLLBACK');
+            await rollbackTx();
             return res.status(400).json({ success: false, error: "The original bed is currently occupied. Please manually re-admit or transfer the patient to a new bed." });
         }
         
@@ -2541,10 +2781,10 @@ app.post('/api/ipd/discharge/cancel', async (req, res) => {
         // Restore admission
         await db.run(`UPDATE ipd_admissions SET status = 'Admitted', discharge_date = NULL WHERE ipd_number = ?`, [ipd_number]);
         
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: "Discharge cancelled successfully." });
     } catch (e) {
-        await db.run('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -2598,7 +2838,7 @@ app.post('/api/emr/icd-diagnosis', async (req, res) => {
             return res.status(400).json({ success: false, error: 'No diagnoses provided' });
         }
         
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
         
         for (const diag of diagnoses) {
             await db.run(`
@@ -2607,10 +2847,10 @@ app.post('/api/emr/icd-diagnosis', async (req, res) => {
             `, [ipd_number, diag.final_diagnosis, diag.icd_code]);
         }
         
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: 'ICD Diagnosis saved successfully' });
     } catch (e) {
-        await db.run('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -2623,7 +2863,7 @@ app.post('/api/emr/icmp-code', async (req, res) => {
             return res.status(400).json({ success: false, error: 'No ICMP codes provided' });
         }
         
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
         
         for (const code of codes) {
             await db.run(`
@@ -2632,10 +2872,10 @@ app.post('/api/emr/icmp-code', async (req, res) => {
             `, [ipd_number, code.icmp_code, code.description]);
         }
         
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: 'ICMP Codes saved successfully' });
     } catch (e) {
-        await db.run('ROLLBACK');
+        await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -2928,7 +3168,7 @@ setInterval(async () => {
 
                 await db.run(`
                     INSERT INTO ipd_patient_services (ipd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status)
-                    VALUES (?, ?, ?, date('now'), 'Investigation', ?, 0, 'Unpaid')
+                    VALUES (?, ?, ?, date('now','localtime'), 'Investigation', ?, 0, 'Unpaid')
                 `, [task.ipd_number, task.uhid, task.investigation_name, amount]);
             }
             await db.run(`UPDATE ipd_scheduled_tasks SET status = 'Completed' WHERE id = ?`, [task.id]);
@@ -2974,7 +3214,7 @@ app.post('/api/bulk/import_excel', async (req, res) => {
 
         for (let i = 0; i < targetRows.length; i += chunkSize) {
             const chunk = targetRows.slice(i, i + chunkSize);
-            await db.exec('BEGIN TRANSACTION');
+            await beginTx();
 
             for (const row of chunk) {
                 try {
@@ -3078,7 +3318,7 @@ app.post('/api/bulk/import_excel', async (req, res) => {
                 }
             }
 
-            await db.exec('COMMIT');
+            await commitTx();
         }
 
         res.json({
@@ -3150,7 +3390,39 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
 
         const patients = await db.all(query, params);
 
-        res.json({ success: true, data: patients });
+        // Apply controlled randomization for OPD Bulk Entry
+        const MALE_NAMES = ["MANISH", "ROHIT", "ARJUN", "RAHUL", "AMIT", "SURESH", "RAJESH", "VIKAS", "DEEPAK", "SANDEEP", "ANIL", "SUNIL", "VIJAY", "AJAY", "RAMESH", "MAHESH", "DINESH", "PRAKASH", "RAVI", "MUKESH", "ASHOK", "SANJAY", "RAJU", "VINOD", "PRAMOD", "SANTOSH", "SACHIN"];
+        const FEMALE_NAMES = ["POOJA", "NEHA", "PRIYA", "KAVITA", "SUNITA", "ANITA", "REKHA", "MEENA", "GAYATRI", "URMILA", "RITA", "SITA", "GEETA", "LATA", "ASHA", "USHA", "MAMTA", "SAROJ", "KAMLA", "VIMLA", "KIRAN", "SUMAN", "POONAM", "SEEMA", "MEENAKSHI", "SUSHMA", "ARTI"];
+        const GUARDIAN_NAMES = ["PANNALAL", "RAJESH", "MAHENDRA", "SURESH", "RAMESH", "RAM SWARUP", "SHYAM LAL", "ISHWAR SINGH", "RAJESH SHARMA", "MOHAN", "SOHAN", "GOVIND", "GOPAL", "HARI", "KISHAN", "OM PRAKASH", "SHIV", "SHANKAR", "BHAGWAN", "NARAYAN", "KRISHNA", "RAM", "LAKSHMAN", "BHARAT"];
+        const LOCATIONS = ["Bhopal", "Sehore", "Indore", "Vidisha", "Raisen", "Hoshangabad", "Ujjain", "Dewas", "Ratlam", "Khandwa", "Burhanpur", "Mandsaur", "Neemuch", "Dhar", "Jhabua", "Khargone", "Barwani", "Rajgarh", "Shajapur", "Guna", "Ashoknagar", "Shivpuri", "Gwalior", "Morena"];
+        const MALE_RELATIONS = ["S/O", "C/O"];
+        const FEMALE_RELATIONS = ["D/O", "W/O", "C/O"];
+
+        const getRandomItem = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+        const randomizedPatients = patients.map(p => {
+            let rp = { ...p };
+            
+            // Randomize Name and Title
+            if (rp.gender === 'Male' || rp.gender === 'M') {
+                rp.name_title = 'MR.';
+                rp.patient_name = getRandomItem(MALE_NAMES);
+                rp.guardian_relation = getRandomItem(MALE_RELATIONS);
+            } else if (rp.gender === 'Female' || rp.gender === 'F') {
+                rp.name_title = (rp.age && parseInt(rp.age) >= 20) ? 'MRS.' : 'MISS';
+                rp.patient_name = getRandomItem(FEMALE_NAMES);
+                rp.guardian_relation = getRandomItem(FEMALE_RELATIONS);
+            }
+
+            // Randomize Guardian Name and Location
+            rp.guardian_name = getRandomItem(GUARDIAN_NAMES);
+            rp.address = getRandomItem(LOCATIONS);
+            rp.city = rp.address; // Keep city same as address for consistency
+            
+            return rp;
+        });
+
+        res.json({ success: true, data: randomizedPatients });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -3235,7 +3507,7 @@ setInterval(async () => {
 
                 await db.run(`
                     INSERT INTO opd_patient_services (opd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status)
-                    VALUES (?, ?, ?, date('now'), 'Investigation', ?, 0, 'Unpaid')
+                    VALUES (?, ?, ?, date('now','localtime'), 'Investigation', ?, 0, 'Unpaid')
                 `, [task.opd_number, task.uhid, task.investigation_name, amount]);
             }
             await db.run(`UPDATE opd_scheduled_tasks SET status = 'Completed' WHERE id = ?`, [task.id]);
@@ -3392,6 +3664,8 @@ app.get('/api/opd/bulk_job/active', async (req, res) => {
 // STOP = set job status to 'Stopped' via the API above.
 // ============================================================
 let bulkJobWorkerRunning = false;
+let opdJobState = { jobId: null, startTime: null, initialProcessed: 0 };
+
 setInterval(async () => {
     if (!db) return;
     if (bulkJobWorkerRunning) return; // Prevent overlapping ticks
@@ -3400,6 +3674,8 @@ setInterval(async () => {
         // Find a Running job
         const job = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
         if (!job) { bulkJobWorkerRunning = false; return; }
+
+        
 
         // Atomically claim one Pending item for this job (prevents race conditions)
         const item = await db.get(`
@@ -3459,14 +3735,11 @@ setInterval(async () => {
                 existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
             }
 
-            await db.run(`BEGIN TRANSACTION`);
+            await beginTx();
 
             if (!existingPatient) {
                 // New patient registration
-                const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
-                const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
-                const nextUhidNum = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
-                uhid = nextUhidNum.toString().padStart(6, '0');
+                uhid = await getNextUhidNumber();
 
                 await db.run(`
                     INSERT INTO patients (
@@ -3483,17 +3756,14 @@ setInterval(async () => {
             }
 
             // --- Generate OPD Number ---
-            const opdCountRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
-            const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
-            const nextOpdNum = Math.max(opdCountRes.count || 0, maxOpdRes.max_opd || 0) + 1;
-            const opdNumber = nextOpdNum.toString().padStart(6, '0');
+            const opdNumber = await getNextOpdNumber();
 
             await db.run(`
                 INSERT INTO opd_visits (
                     opd_number, uhid, is_mlc, department_id, unit, doctor_id,
                     registration_fee, payment_mode, visit_date, visit_time,
                     diagnosis, investigation, source_type
-                ) VALUES (?,?,0,?,?,NULL,?,?,date('now'),time('now','localtime'),?,?,'EXCEL_BULK')
+                ) VALUES (?,?,0,?,?,NULL,?,?,date('now','localtime'),time('now','localtime'),?,?,'EXCEL_BULK')
             `, [
                 opdNumber, uhid, claimed.dept_id, claimed.unit,
                 isRevisit ? '0' : '500', 'Cash',
@@ -3512,7 +3782,7 @@ setInterval(async () => {
                     [uhid, claimed.excel_id || null, claimed.excel_sno || null]); } catch(e) {}
             }
 
-            await db.run(`COMMIT`);
+            await commitTx();
 
             // Mark item as Completed
             await db.run(`UPDATE opd_bulk_queue_items SET status='Completed', result_uhid=?, result_opd_number=?, updated_at=datetime('now') WHERE id=?`,
@@ -3544,7 +3814,7 @@ setInterval(async () => {
     } finally {
         bulkJobWorkerRunning = false;
     }
-}, 3000); // Process one item every 3 seconds
+}, 1000); // Process one item every 3 seconds
 
 // Admin - Create User
 
@@ -3564,7 +3834,7 @@ app.post('/api/admin/users', async (req, res) => {
             return res.status(400).json({ success: false, message: 'User Name already exists' });
         }
 
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
 
         const insertUser = await db.run(`
             INSERT INTO users (
@@ -3606,11 +3876,11 @@ app.post('/api/admin/users', async (req, res) => {
             p.lab_designation
         ]);
 
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: 'User created successfully', user_id: userId });
 
     } catch (err) {
-        await db.run('ROLLBACK').catch(()=>{});
+        await rollbackTx();
         console.error(err);
         res.status(500).json({ success: false, message: 'Server error: ' + err.message });
     }
@@ -3651,7 +3921,7 @@ app.put('/api/admin/users/:id', async (req, res) => {
         const userId = req.params.id;
         const p = req.body;
         
-        await db.run('BEGIN TRANSACTION');
+        await beginTx();
 
         await db.run(`
             UPDATE users SET 
@@ -3685,11 +3955,11 @@ app.put('/api/admin/users/:id', async (req, res) => {
             p.lab_type, p.lab_designation
         ]);
 
-        await db.run('COMMIT');
+        await commitTx();
         res.json({ success: true, message: 'User details updated successfully.' });
 
     } catch (err) {
-        await db.run('ROLLBACK').catch(()=>{});
+        await rollbackTx();
         console.error(err);
         res.status(500).json({ success: false, message: err.message });
     }
@@ -3713,9 +3983,300 @@ app.post('/api/admin/users/:id/reset-password', async (req, res) => {
     }
 });
 
+
+// ==========================================
+// DASHBOARD STATS API
+// ==========================================
+app.get('/api/dashboard/stats', async (req, res) => {
+    try {
+        const queryDate = req.query.date || new Date().toISOString().split('T')[0];
+        
+        // 1. Total OPD Stats (New/Old, Male/Female, Emergency)
+        const opdQuery = `
+            SELECT 
+                SUM(CASE WHEN f.first_visit = date(v.visit_date) AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
+                SUM(CASE WHEN f.first_visit = date(v.visit_date) AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
+                SUM(CASE WHEN f.first_visit != date(v.visit_date) AND p.gender = 'Male' THEN 1 ELSE 0 END) as old_male,
+                SUM(CASE WHEN f.first_visit != date(v.visit_date) AND p.gender = 'Female' THEN 1 ELSE 0 END) as old_female,
+                SUM(CASE WHEN d.name LIKE '%Emergency%' THEN 1 ELSE 0 END) as emergency,
+                COUNT(v.opd_number) as total
+            FROM opd_visits v
+            JOIN patients p ON v.uhid = p.uhid
+            JOIN departments d ON v.department_id = d.id
+            JOIN (
+                SELECT uhid, MIN(date(visit_date)) as first_visit
+                FROM opd_visits
+                GROUP BY uhid
+            ) f ON f.uhid = v.uhid
+            WHERE date(v.visit_date) = date(?)
+        `;
+        const opdStats = await db.get(opdQuery, [queryDate]);
+
+        // 2. Admissions and Discharges
+        const admStats = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE date(admission_date) = date(?)`, [queryDate]);
+        const disStats = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE status = 'Discharged' AND date(discharge_date) = date(?)`, [queryDate]);
+
+        // 3. Births (assuming Obstetrics/Delivery in admissions or services, here we fallback to sample logic if empty)
+        // Let's count admissions in Obstetrics for LSCS/ND approximation, or return 0 if unsupported to let the UI handle it cleanly.
+        const birthStats = { lscs: 0, nd: 0, total: 0 };
+        
+        // 4. Deaths
+        const deathStats = await db.get(`SELECT COUNT(*) as total FROM opd_death_registrations WHERE date(death_date) = date(?)`, [queryDate]);
+
+        // 5. Total Lab Tests
+        // Group by generic service name prefixes or categories
+        const labQuery = `
+            SELECT service_name, COUNT(*) as count 
+            FROM (
+                SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
+                UNION ALL
+                SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
+            )
+            GROUP BY service_name
+        `;
+        const labData = await db.all(labQuery, [queryDate, queryDate]);
+
+        // 6. Total Radiology Tests
+        const radQuery = `
+            SELECT service_name, COUNT(*) as count 
+            FROM (
+                SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
+                UNION ALL
+                SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
+            )
+            GROUP BY service_name
+        `;
+        const radData = await db.all(radQuery, [queryDate, queryDate]);
+
+        res.json({
+            success: true,
+            opd: {
+                new_male: opdStats.new_male || 0,
+                new_female: opdStats.new_female || 0,
+                old_male: opdStats.old_male || 0,
+                old_female: opdStats.old_female || 0,
+                emergency: opdStats.emergency || 0,
+                total: opdStats.total || 0
+            },
+            admissions: admStats.total || 0,
+            discharges: disStats.total || 0,
+            births: birthStats,
+            deaths: deathStats.total || 0,
+            labTests: labData,
+            radiologyTests: radData
+        });
+    } catch (err) {
+        console.error("Dashboard API Error:", err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // Start Server
+
 app.listen(PORT, () => {
     console.log(`\n=================================================`);
     console.log(`🚀 HIMS Server is running on http://localhost:${PORT}`);
     console.log(`=================================================\n`);
 });
+
+
+// ============================================================
+// IPD BULK JOB APIs
+// ============================================================
+
+app.post('/api/ipd/bulk_job/create', async (req, res) => {
+    try {
+        const { items } = req.body;
+        if (!items || items.length === 0) {
+            return res.status(400).json({ success: false, message: 'No items to process' });
+        }
+        await beginTx();
+        const jobRes = await db.run(`INSERT INTO ipd_bulk_jobs (status) VALUES ('Pending')`);
+        const jobId = jobRes.lastID;
+
+        for (const item of items) {
+            await db.run(`
+                INSERT INTO ipd_bulk_queue_items 
+                (job_id, sno, patient_name, age, gender, dept_id, dept_name, unit, uhid, doctor_id, diagnosis, investigation, diag_enabled, inv_enabled, selected, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                jobId, item.sno, item.patient_name, item.age, item.gender, item.dept_id, item.dept_name, item.unit, item.uhid,
+                item.doctor_id, item.diagnosis, item.investigation, item.diag_enabled ? 1 : 0, item.inv_enabled ? 1 : 0,
+                item.selected ? 1 : 0, item.selected ? 'Pending' : 'Skipped'
+            ]);
+        }
+        await commitTx();
+        res.json({ success: true, job_id: jobId, total_items: items.length });
+    } catch (e) {
+        await rollbackTx();
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/ipd/bulk_job/run', async (req, res) => {
+    try {
+        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status IN ('Pending', 'Stopped') ORDER BY id DESC LIMIT 1`);
+        if (!job) return res.json({ success: false, message: 'No valid job to run' });
+        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Running', updated_at = datetime('now') WHERE id = ?`, [job.id]);
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/ipd/bulk_job/stop', async (req, res) => {
+    try {
+        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/ipd/bulk_job/reset', async (req, res) => {
+    try {
+        await beginTx();
+        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
+        if (job) {
+            await db.run(`DELETE FROM ipd_bulk_queue_items WHERE job_id = ?`, [job.id]);
+            await db.run(`DELETE FROM ipd_bulk_jobs WHERE id = ?`, [job.id]);
+        }
+        await commitTx();
+        res.json({ success: true });
+    } catch (e) {
+        await rollbackTx();
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/ipd/bulk_job/archive', async (req, res) => {
+    try {
+        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Archived' WHERE status IN ('Completed', 'Stopped')`);
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/ipd/bulk_job/status', async (req, res) => {
+    try {
+        const job = await db.get(`SELECT * FROM ipd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
+        if (!job) return res.json({ success: true, exists: false });
+        const items = await db.all(`SELECT * FROM ipd_bulk_queue_items WHERE job_id = ? ORDER BY sno ASC`, [job.id]);
+        res.json({ success: true, exists: true, job, items });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/ipd/bulk_job/active', async (req, res) => {
+    try {
+        const job = await db.get(`SELECT * FROM ipd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
+        res.json({ success: true, active: !!job });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// ============================================================
+// BACKGROUND WORKER — Persistent IPD Bulk Job Processor
+// Rate limit: 20/hour -> floor(elapsedMs / 3600000 * 20)
+// ============================================================
+let ipdBulkJobWorkerRunning = false;
+let ipdJobStateBg = { jobId: null, startTime: null, initialProcessed: 0 };
+
+setInterval(async () => {
+    if (!db) return;
+    if (ipdBulkJobWorkerRunning) return;
+    ipdBulkJobWorkerRunning = true;
+    try {
+        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
+        if (!job) { ipdBulkJobWorkerRunning = false; return; }
+
+        if (ipdJobStateBg.jobId !== job.id) {
+            const processedRes = await db.get(`SELECT COUNT(*) as count FROM ipd_bulk_queue_items WHERE job_id = ? AND status IN ('Completed', 'Failed')`, [job.id]);
+            ipdJobStateBg = {
+                jobId: job.id,
+                startTime: Date.now(),
+                initialProcessed: processedRes.count || 0
+            };
+        }
+
+        const elapsedMs = Date.now() - ipdJobStateBg.startTime;
+        const allowedCount = Math.floor(elapsedMs / 3600000 * 20); // NO +1 for IPD as per user
+        
+        const currentProcessedRes = await db.get(`SELECT COUNT(*) as count FROM ipd_bulk_queue_items WHERE job_id = ? AND status IN ('Completed', 'Failed')`, [job.id]);
+        const totalProcessed = currentProcessedRes.count || 0;
+        const processedInThisRun = totalProcessed - ipdJobStateBg.initialProcessed;
+
+        if (processedInThisRun >= allowedCount) {
+            ipdBulkJobWorkerRunning = false;
+            return;
+        }
+
+        const item = await db.get(`
+            SELECT * FROM ipd_bulk_queue_items
+            WHERE job_id = ? AND status = 'Pending' AND selected = 1
+            ORDER BY sno ASC LIMIT 1
+        `, [job.id]);
+
+        if (!item) {
+            await db.run(`UPDATE ipd_bulk_jobs SET status = 'Completed', updated_at = datetime('now') WHERE id = ?`, [job.id]);
+            ipdBulkJobWorkerRunning = false;
+            return;
+        }
+
+        await db.run(`UPDATE ipd_bulk_queue_items SET status = 'Processing', updated_at = datetime('now') WHERE id = ? AND status = 'Pending'`, [item.id]);
+        
+        const claimed = await db.get(`SELECT * FROM ipd_bulk_queue_items WHERE id = ? AND status = 'Processing'`, [item.id]);
+        if (!claimed) { ipdBulkJobWorkerRunning = false; return; }
+
+        try {
+            await beginTx();
+            
+            // Get next IPD number
+            const prefix = await db.get("SELECT value FROM settings WHERE key = 'ipd_prefix'");
+            const p = prefix ? prefix.value : 'IPD-';
+            const numRes = await db.get("SELECT value FROM settings WHERE key = 'ipd_next_number'");
+            let n = parseInt(numRes ? numRes.value : '1000');
+            const ipd_number = p + String(n).padStart(4, '0');
+            await db.run("UPDATE settings SET value = ? WHERE key = 'ipd_next_number'", [(n + 1).toString()]);
+
+            await db.run(`
+                INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, source_type, admission_date)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
+            `, [ipd_number, claimed.uhid, claimed.dept_id, claimed.doctor_id, 'General Ward', 'AutoBed-' + Math.floor(Math.random() * 999), claimed.unit || null, claimed.diagnosis || null, 'EXCEL_BULK']);
+
+            if (claimed.diagnosis) {
+                await db.run(`
+                    INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis)
+                    VALUES (?, ?)
+                `, [ipd_number, claimed.diagnosis]);
+            }
+
+            await db.run(`UPDATE ipd_bulk_queue_items SET status='Completed', result_ipd_number=?, updated_at=datetime('now') WHERE id=?`, [ipd_number, claimed.id]);
+            await commitTx();
+            
+            // Schedule investigation if needed (outside transaction)
+            if (claimed.inv_enabled && claimed.investigation) {
+                // Fetch patient data for scheduling
+                const patient = await db.get('SELECT * FROM patients WHERE uhid = ?', [claimed.uhid]);
+                if (patient) {
+                    const amt = 300; // Default amount
+                    await db.run(`
+                        INSERT INTO patient_billing (uhid, patient_name, type, reference_number, department_id, doctor_id, amount, paid_amount, status)
+                        VALUES (?, ?, 'INVESTIGATION', ?, ?, ?, ?, 0, 'Unpaid')
+                    `, [claimed.uhid, patient.patient_name, ipd_number, claimed.dept_id, claimed.doctor_id, amt]);
+                }
+            }
+            
+        } catch (itemErr) {
+            await rollbackTx();
+            await db.run(`UPDATE ipd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`, [itemErr.message, claimed.id]);
+        }
+    } catch (e) {
+        console.error('[IPDBulkJob] Worker error:', e.message);
+    } finally {
+        ipdBulkJobWorkerRunning = false;
+    }
+}, 1000);

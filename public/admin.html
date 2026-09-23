@@ -104,6 +104,7 @@
             font-size: 14px;
         }
     </style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
 <body>
 
@@ -121,7 +122,7 @@
             <i class="fa-solid fa-user-pen" style="color: #1565c0;"></i> Update User
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item" onclick="alert('Login Information Module - Under Construction')">
+        <div class="menu-item" onclick="openAdminWindow('loginInfoWindow')">
             <i class="fa-solid fa-clock-rotate-left" style="color: #1565c0;"></i> Login Information
         </div>
         <span class="menu-separator">|</span>
@@ -134,7 +135,53 @@
         </div>
     </div>
 
-        <!-- Create User Window -->
+    <!-- Login Information Window -->
+    <div id="loginInfoWindow" class="modal-overlay" style="display:none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 100; overflow: auto; flex-direction: column;">
+        <div style="background: linear-gradient(to right, #e6f0fa, #b8d4f0); border-bottom: 2px solid #999; padding: 5px 10px; display: flex; justify-content: space-between; align-items: center;">
+            <div style="color: #000; font-weight: bold; font-size: 16px;">USER LOGIN INFORMATION</div>
+            <button onclick="closeAdminWindow('loginInfoWindow')" style="background: transparent; border: 1px solid #777; color: black; font-weight: bold; padding: 2px 6px; cursor: pointer;">Close</button>
+        </div>
+        
+        <div style="padding: 10px; flex: 1; display: flex; flex-direction: column; gap: 10px; font-size: 13px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
+            <!-- Filter Toolbar -->
+            <div style="display: flex; gap: 15px; align-items: center; background: #f0f0f0; padding: 10px; border: 1px solid #ccc;">
+                <div style="display: flex; align-items: center; gap: 5px;">
+                    <label style="font-weight: bold;">From Date:</label>
+                    <input type="date" id="loginFromDate" style="padding: 3px; border: 1px solid #aaa;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 5px;">
+                    <label style="font-weight: bold;">To Date:</label>
+                    <input type="date" id="loginToDate" style="padding: 3px; border: 1px solid #aaa;">
+                </div>
+                <button onclick="fetchLoginInformation()" style="padding: 4px 15px; background: #0284c7; color: white; border: 1px solid #0369a1; border-radius: 3px; font-weight: bold; cursor: pointer;">Show</button>
+                <button onclick="exportLoginInfoExcel()" style="padding: 4px 15px; background: #16a34a; color: white; border: 1px solid #15803d; border-radius: 3px; font-weight: bold; cursor: pointer;">Export to Excel</button>
+                
+                <div style="margin-left: auto; font-weight: bold; font-size: 14px;">Total Login Records: <span id="loginTotalCount">0</span></div>
+            </div>
+
+            <!-- Table -->
+            <div style="flex: 1; border: 1px solid #ccc; overflow: auto; max-height: 400px;">
+                <table style="width: 100%; border-collapse: collapse; text-align: left; background: white;">
+                    <thead style="background: linear-gradient(to bottom, #f0f0f0, #e0e0e0); position: sticky; top: 0;">
+                        <tr>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">User Name</th>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">Authentication</th>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">Login Date</th>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">Login Time</th>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">Logout Date</th>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">Logout Time</th>
+                            <th style="padding: 6px; border: 1px solid #ccc; font-weight: bold;">Machine Name</th>
+                        </tr>
+                    </thead>
+                    <tbody id="loginInfoTableBody">
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create User Window -->
     <div id="createUserWindow" class="modal-overlay" style="display:none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 100; overflow: auto; flex-direction: column;">
         <div style="background: linear-gradient(to right, #e6f0fa, #b8d4f0); border-bottom: 2px solid #999; padding: 5px 10px; display: flex; justify-content: space-between; align-items: center;">
             <div style="color: #000; font-weight: bold; font-size: 16px;">Create User</div>
@@ -482,5 +529,10 @@
     <script src="js/admin.js"></script>
     <script src="js/admin_users.js"></script>
     <script src="js/admin_update_user.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/global_date.js"></script>
+
 </body>
+
 </html>

@@ -1,5 +1,15 @@
+
+function formatGlobalDate(dateInput) {
+    if (!dateInput) return '';
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return dateInput;
+    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+}
+
 // Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
+    restoreActiveJobIfAny();
+
     
     // Status Bar Clock & Form Date
     function updateClock() {
@@ -16,7 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Form specific yellow boxes
         const displayDate = document.getElementById('displayDate');
         if(displayDate && !displayDate.value) {
-            displayDate.value = now.toLocaleDateString('en-IN').replace(/\//g, '-');
+            displayDate.value = formatGlobalDate(now);
         }
         const displayDay = document.getElementById('displayDay');
         if(displayDay && !displayDay.value) {
@@ -131,6 +141,7 @@ function openWindow(id, title) {
     const reportDateFields = {
         'patientDetailReportWindow': ['pdr_from_date', 'pdr_to_date'],
         'departmentWiseReportWindow': ['dwr_from_date', 'dwr_to_date'],
+        'unitWiseReportWindow': ['uwr_from_date', 'uwr_to_date'],
         'newOldWiseReportWindow': ['nowr_from_date', 'nowr_to_date'],
         'maleFemaleWiseReportWindow': ['mfwr_from_date', 'mfwr_to_date'],
         'areaWiseReportWindow': ['awr_from_date', 'awr_to_date'],
@@ -143,8 +154,14 @@ function openWindow(id, title) {
         const [fromId, toId] = reportDateFields[id];
         const fromEl = document.getElementById(fromId);
         const toEl = document.getElementById(toId);
-        if (fromEl && !fromEl.value) fromEl.value = todayLocal;
-        if (toEl && !toEl.value) toEl.value = todayLocal;
+        if (fromEl && !fromEl.value) {
+            if (fromEl._flatpickr) fromEl._flatpickr.setDate(todayLocal);
+            else fromEl.value = todayLocal;
+        }
+        if (toEl && !toEl.value) {
+            if (toEl._flatpickr) toEl._flatpickr.setDate(todayLocal);
+            else toEl.value = todayLocal;
+        }
     }
 
     // Dynamic UI switching for Registration vs Revisit
@@ -452,7 +469,7 @@ async function performPatientSearch() {
             
             data.data.forEach(v => {
                 const dateObj = new Date(v.visit_date);
-                const dateStr = dateObj.toLocaleDateString('en-IN').replace(/\//g, '-');
+                const dateStr = formatGlobalDate(dateObj);
                 const timeStr = dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
                 
                 const tr = document.createElement('tr');
@@ -624,7 +641,7 @@ function openEditRegistrationWindow() {
     const now = new Date();
     const displayDate = document.getElementById('editRegistrationWindow').querySelector('#displayDate');
     const displayDay = document.getElementById('editRegistrationWindow').querySelector('#displayDay');
-    if (displayDate) displayDate.value = now.toLocaleDateString('en-IN').replace(/\//g, '-');
+    if (displayDate) displayDate.value = formatGlobalDate(now);
     if (displayDay) displayDay.value = now.toLocaleDateString('en-US', { weekday: 'long' });
 
     document.getElementById('editRegistrationWindow').style.display = 'flex';
@@ -765,9 +782,10 @@ window.openWindow = function(id, title) {
     if (openWindowOpdReportHooks) openWindowOpdReportHooks(id, title);
     
     const now = new Date();
-    const dateStr = now.toLocaleDateString('en-CA');
+    const isoDate = now.toISOString().split('T')[0];
     
     const map = {
+        'unitWiseReportWindow': { f: 'uwr_from_date', t: 'uwr_to_date', tbody: 'uwr_tbody', c: 'uwr_total_count' },
         'newOldWiseReportWindow': { f: 'nowr_from_date', t: 'nowr_to_date', tbody: 'nowr_tbody', c: 'nowr_total_count' },
         'maleFemaleWiseReportWindow': { f: 'mfwr_from_date', t: 'mfwr_to_date', tbody: 'mfwr_tbody', c: 'mfwr_total_count' },
         'areaWiseReportWindow': { f: 'awr_from_date', t: 'awr_to_date', tbody: 'awr_tbody', c: 'awr_total_count' },
@@ -777,13 +795,28 @@ window.openWindow = function(id, title) {
     };
     
     if(map[id]) {
-        document.getElementById(map[id].f).value = dateStr;
-        document.getElementById(map[id].t).value = dateStr;
+        const fEl = document.getElementById(map[id].f);
+        const tEl = document.getElementById(map[id].t);
+        if (fEl) {
+            if (fEl._flatpickr) fEl._flatpickr.setDate(isoDate);
+            else fEl.value = isoDate;
+        }
+        if (tEl) {
+            if (tEl._flatpickr) tEl._flatpickr.setDate(isoDate);
+            else tEl.value = isoDate;
+        }
         document.getElementById(map[id].tbody).innerHTML = '';
         document.getElementById(map[id].c).innerText = '0';
         
         if(id === 'timeWiseReportWindow' && typeof loadDepartmentsForDropdown === 'function') {
             loadDepartmentsForDropdown('twr_department');
+        }
+        if(id === 'unitWiseReportWindow' && typeof loadDepartmentsForDropdown === 'function') {
+            loadDepartmentsForDropdown('uwr_department').then(() => {
+                onUnitWiseDepartmentChange();
+                // Auto-load today's report
+                setTimeout(() => loadUnitWiseReport(), 200);
+            });
         }
     }
 };
@@ -830,7 +863,9 @@ let automationStopRequested = false;
 function openBulkEntryWindow() {
     // Hide other modal windows
     document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
-    document.getElementById('bulkEntryWindow').style.display = 'block';
+    const win = document.getElementById('bulkEntryWindow');
+    if (!win) return;
+    win.style.display = 'block';
 
     // Fetch and load departments for bulk entry
     fetch('/api/departments')
@@ -919,36 +954,55 @@ async function populateBulkSummaryTables(departments) {
     
     const tbodyLeft = document.getElementById('bulkSummaryBodyLeft');
     tbodyLeft.innerHTML = '';
-    
-    // Department-wise Unit Mapping based on user request
-    const deptUnitMapping = {
-        'General Medicine': 8,
-        'Dermatology': 1,
-        'Psychiatry': 1,
-        'Paediatrics': 5,
-        'General Surgery': 7,
-        'Orthopaedics': 4,
-        'Orthopedics': 4,
-        'Ophthalmology': 1,
-        'ENT': 1,
-        'Obstetrics & Gynaecology': 5,
-        'Dentistry': 1,
-        'Respiratory Medicine': 1
-    };
-    
     const seen = new Set();
-    const uniqueDepts = (departments || []).filter(dept => {
-        if (!dept || !dept.name || seen.has(dept.name.trim())) return false;
-        seen.add(dept.name.trim());
+    let uniqueDepts = (departments || []).filter(dept => {
+        if (!dept || !dept.name) return false;
+        
+        let dName = dept.name.trim();
+        
+        // Filter out Cardiology and Neurology
+        const lowerName = dName.toLowerCase();
+        if (lowerName === 'cardiology' || lowerName === 'neurology') {
+            return false;
+        }
+
+        // Rename Emergency to Emergency Medicine
+        if (lowerName === 'emergency') {
+            dName = 'Emergency Medicine';
+            dept.name = 'Emergency Medicine';
+        }
+
+        if (seen.has(dName)) return false;
+        seen.add(dName);
         return true;
     });
 
+    // Custom sort order for Left Panel
+    const order = [
+        "Emergency Medicine",
+        "General Medicine",
+        "General Surgery",
+        "Orthopaedics",
+        "Paediatrics",
+        "Obstetrics & Gynaecology",
+        "ENT",
+        "Ophthalmology",
+        "Dermatology"
+    ];
+
+    uniqueDepts.sort((a, b) => {
+        const indexA = order.indexOf(a.name.trim());
+        const indexB = order.indexOf(b.name.trim());
+        
+        if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+        if (indexA !== -1) return -1;
+        if (indexB !== -1) return 1;
+        
+        return a.name.localeCompare(b.name);
+    });
+
     for (const dept of uniqueDepts) {
-        let maxUnits = deptUnitMapping[dept.name] || 1; // Default to 1 if unknown
-        let unitOptions = '<option value="">Select Unit</option>';
-        for (let i = 1; i <= maxUnits; i++) {
-            unitOptions += `<option value="Unit-${i}">Unit-${i}</option>`;
-        }
+        let unitOptions = getDepartmentUnitOptions(dept.name);
 
         tbodyLeft.innerHTML += `
             <tr data-dept-id="${dept.id}" data-dept-name="${dept.name}">
@@ -1142,8 +1196,7 @@ async function generateBulkDataRows() {
                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;" class="q-sex">${p.gender || p.sex}</td>
                 <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${guardianDisplay}</td>
                 <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">
-                    <span style="font-weight: bold;">${deptName}</span> - 
-                    <span style="color: #555;">${unit}</span>
+                    ${deptName} - ${unit}
                     <input type="hidden" class="q-unit" value="${unit}">
                 </td>
                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-size: 10px; color: #555;" class="q-inv-text">${invText}</td>
@@ -1212,6 +1265,18 @@ async function generateBulkDataRows() {
         bulkBody.innerHTML = '';
         return;
     }
+
+    // Shuffle the generated elements to strictly randomize Department and Unit order while keeping quantities intact
+    const rowsArray = Array.from(bulkBody.children);
+    for (let i = rowsArray.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rowsArray[i], rowsArray[j]] = [rowsArray[j], rowsArray[i]];
+    }
+    bulkBody.innerHTML = '';
+    rowsArray.forEach((row, index) => {
+        row.children[0].innerText = index + 1; // Update UI sno
+        bulkBody.appendChild(row);
+    });
 
     if (sno === 1) {
         alert('Please enter at least one patient count in the summary table before creating data.');
@@ -1547,7 +1612,7 @@ async function restoreActiveJobIfAny() {
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;" class="q-sex">${item.gender}</td>
                 <td style="padding:5px;text-align:left;border:1px solid #ccc;">${gDisplay}</td>
                 <td style="padding:5px;text-align:left;border:1px solid #ccc;">
-                    <span style="font-weight:bold;">${item.dept_name}</span> - <span style="color:#555;">${item.unit}</span>
+                    ${item.dept_name} - ${item.unit}
                     <input type="hidden" class="q-unit" value="${item.unit}">
                 </td>
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;font-size:10px;color:#555;" class="q-inv-text">${invText}</td>
@@ -1629,7 +1694,7 @@ async function loadPatientDetailReport() {
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.sex || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.address || ''}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.unit || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.department_name ? row.department_name + ' / ' : ''}${row.unit || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.mobile_no || ''}</td>
                 `;
@@ -1637,6 +1702,49 @@ async function loadPatientDetailReport() {
             });
         }
     } catch(e) { console.error(e); }
+}
+
+function printPatientDetailReport() {
+    const fromDate = document.getElementById('pdr_from_date').value;
+    const toDate = document.getElementById('pdr_to_date').value;
+    const count = document.getElementById('pdr_total_count').innerText;
+    
+    const printWindow = window.open('', '', 'height=600,width=800');
+    const tableHTML = document.getElementById('pdr_printable_area').innerHTML;
+    
+    const html = `
+    <html>
+    <head>
+        <title>Patient Detail Report</title>
+        <style>
+            body { font-family: Arial, sans-serif; padding: 20px; }
+            h2 { text-align: center; margin-bottom: 5px; }
+            .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
+            table { width: 100%; border-collapse: collapse; font-size: 12px; }
+            th, td { border: 1px solid #000; padding: 5px; text-align: left; }
+            th { background-color: #f2f2f2; }
+            @media print {
+                button { display: none; }
+            }
+        </style>
+    </head>
+    <body>
+        <h2>Patient Detail Report</h2>
+        <div class="meta">
+            From: <b>${fromDate}</b> &nbsp;&nbsp;&nbsp; To: <b>${toDate}</b> &nbsp;&nbsp;&nbsp; Total Patients: <b>${count}</b>
+        </div>
+        ${tableHTML}
+        <script>
+            window.onload = function() {
+                window.print();
+                window.close();
+            }
+        </script>
+    </body>
+    </html>
+    `;
+    printWindow.document.write(html);
+    printWindow.document.close();
 }
 
 async function loadDepartmentWiseReport() {
@@ -1676,6 +1784,125 @@ async function loadDepartmentWiseReport() {
             });
         }
     } catch(e) { console.error(e); }
+}
+
+function onUnitWiseDepartmentChange() {
+    const deptSelect = document.getElementById('uwr_department');
+    const unitSelect = document.getElementById('uwr_unit');
+    const deptId = deptSelect.value;
+    
+    unitSelect.innerHTML = '<option value="all">All Units</option>';
+    if (deptId === 'all' || !deptId) {
+        return;
+    }
+    
+    const deptName = deptSelect.options[deptSelect.selectedIndex].text;
+    // First try static mapping for immediate response
+    if (typeof getDepartmentUnitOptions === 'function') {
+        const optionsHTML = getDepartmentUnitOptions(deptName);
+        unitSelect.innerHTML = '<option value="all">All Units</option>' + optionsHTML.replace('<option value="">Select Unit</option>', '');
+    }
+    // Then also fetch from API to get units that were actually used
+    fetch('/api/departments/' + deptId + '/units')
+        .then(r => r.json())
+        .then(result => {
+            if (result.success && result.data && result.data.length > 0) {
+                // Build from API data - these are unit values stored in opd_visits.unit
+                unitSelect.innerHTML = '<option value="all">All Units</option>';
+                result.data.forEach(unitVal => {
+                    const label = unitVal.startsWith(deptName) ? unitVal : deptName + ' / ' + unitVal;
+                    unitSelect.innerHTML += '<option value="' + unitVal + '">' + label + '</option>';
+                });
+            }
+        })
+        .catch(() => {}); // Keep static mapping as fallback
+}
+
+async function loadUnitWiseReport() {
+    const fromDate = document.getElementById('uwr_from_date').value;
+    const toDate = document.getElementById('uwr_to_date').value;
+    const deptId = document.getElementById('uwr_department').value;
+    const unit = document.getElementById('uwr_unit').value;
+    
+    if (!fromDate || !toDate) { alert("Please select both From Date and To Date."); return; }
+    if (fromDate > toDate) { alert("From Date cannot be greater than To Date"); return; }
+    
+    try {
+        const res = await fetch(`/api/unit_wise_report?from_date=${fromDate}&to_date=${toDate}&department_id=${deptId}&unit=${encodeURIComponent(unit)}`);
+        const result = await res.json();
+        if (result.success) {
+            const tbody = document.getElementById('uwr_tbody');
+            tbody.innerHTML = '';
+            const data = result.data;
+            document.getElementById('uwr_total_count').innerText = data.length;
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 10px;">No records found.</td></tr>';
+                return;
+            }
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                const age = row.age ? row.age + (row.age_unit ? ' ' + row.age_unit : '') : '';
+                const visitDateDisplay = row.visit_date ? formatGlobalDate(new Date(row.visit_date)) : '';
+                const deptUnitDisplay = row.department_unit || (row.department_name ? row.department_name + (row.unit ? ' / ' + row.unit : '') : (row.unit || ''));
+                tr.innerHTML = `
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${visitDateDisplay}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.time || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${[row.guardian_relation, row.guardian_name].filter(Boolean).join(' ') || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${age} / ${row.sex || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.consultant_name || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${deptUnitDisplay}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.type || ''}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch(e) { console.error(e); }
+}
+
+function printUnitWiseReport() {
+    const fromDate = document.getElementById('uwr_from_date').value;
+    const toDate = document.getElementById('uwr_to_date').value;
+    const count = document.getElementById('uwr_total_count').innerText;
+    
+    const printWindow = window.open('', '', 'height=600,width=800');
+    const tableHTML = document.getElementById('uwr_printable_area').innerHTML;
+    
+    const html = `
+    <html>
+    <head>
+        <title>Unit Wise Report</title>
+        <style>
+            body { font-family: Arial, sans-serif; padding: 20px; }
+            h2 { text-align: center; margin-bottom: 5px; }
+            .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
+            table { width: 100%; border-collapse: collapse; font-size: 12px; }
+            th, td { border: 1px solid #000; padding: 5px; text-align: left; }
+            th { background-color: #f2f2f2; }
+            @media print {
+                button { display: none; }
+            }
+        </style>
+    </head>
+    <body>
+        <h2>Unit Wise Report</h2>
+        <div class="meta">
+            From: <b>${fromDate}</b> &nbsp;&nbsp;&nbsp; To: <b>${toDate}</b> &nbsp;&nbsp;&nbsp; Total Patients: <b>${count}</b>
+        </div>
+        ${tableHTML}
+        <script>
+            window.onload = function() {
+                window.print();
+                window.close();
+            }
+        </script>
+    </body>
+    </html>
+    `;
+    printWindow.document.write(html);
+    printWindow.document.close();
 }
 
 async function loadNewOldWiseReport() {

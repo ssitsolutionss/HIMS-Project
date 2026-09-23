@@ -6,335 +6,648 @@
     <title>HIMS Dashboard - MGU Hospital</title>
     <!-- Include FontAwesome for icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js for graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         :root {
-            --primary-bg: #f4f7f6;
+            --header-bg: #2b577a;
+            --sidebar-bg: #6db6e6;
+            --main-bg: #d1e9fa;
             --card-bg: #ffffff;
-            --text-main: #333333;
-            --text-muted: #777777;
-            --primary-color: #0e2a47;
-            --accent-color: #17a2b8;
-            --logout-color: #dc3545;
+            --text-dark: #123456;
+            --text-muted: #3a6b8c;
+            --primary-blue: #1c72b8;
+            --logout-red: #d9534f;
+            --shadow: 0 4px 6px rgba(0,0,0,0.08);
+            --border-radius: 8px;
+        }
+
+        * {
+            box-sizing: border-box;
         }
 
         body, html {
             margin: 0;
             padding: 0;
             height: 100%;
+            width: 100vw;
+            max-width: 100%;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: var(--primary-bg);
-            background-image: url('images/dashboard-bg.png');
-            background-size: cover;
-            background-position: center;
-            background-repeat: no-repeat;
-            background-attachment: fixed;
-            display: flex;
-            flex-direction: column;
+            background: linear-gradient(to bottom right, #e2f0fb, #c6e3f7);
+            color: var(--text-dark);
+            overflow: hidden;
         }
 
         /* Top Header */
         header {
-            background-color: var(--primary-color);
+            background-color: var(--header-bg);
             color: white;
-            padding: 5px 20px;
+            padding: 0 20px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            height: 45px;
+            width: 100%;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 10;
+            position: relative;
         }
 
         header h1 {
             margin: 0;
             font-size: 18px;
-            letter-spacing: 1px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
         }
 
-        header .hospital-name {
-            font-size: 12px;
-            opacity: 0.8;
-        }
-
-        /* Main Content Grid */
-        main {
-            flex: 1;
-            padding: 40px;
+        .header-right {
             display: flex;
-            justify-content: center;
             align-items: center;
+            gap: 20px;
+            font-size: 13px;
         }
 
-        .dashboard-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 30px;
-            max-width: 1000px;
+        .header-right button {
+            background-color: var(--logout-red);
+            color: white;
+            border: 1px solid #c9302c;
+            padding: 4px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: background 0.3s;
+        }
+
+        .header-right button:hover {
+            background-color: #c9302c;
+        }
+
+        /* Layout Container */
+        .app-container {
+            display: flex;
+            height: calc(100vh - 75px); /* 45px header + 30px footer */
             width: 100%;
-        }
-
-        /* Module Cards */
-        .module-card {
-            background: rgba(255, 255, 255, 0.85);
-            backdrop-filter: blur(10px);
-            border-radius: 15px;
-            padding: 30px 20px;
-            text-align: center;
-            text-decoration: none;
-            color: var(--primary-color);
-            box-shadow: 0 10px 20px rgba(0,0,0,0.05);
-            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
-            border: 1px solid rgba(255,255,255,0.5);
-            position: relative;
             overflow: hidden;
         }
 
-        .module-card::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 4px;
-            background: linear-gradient(90deg, #17a2b8, #0d6efd);
-            opacity: 0;
-            transition: opacity 0.3s ease;
+        /* Sidebar Navigation */
+        .sidebar {
+            width: 220px;
+            flex-shrink: 0;
+            background-color: var(--sidebar-bg);
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            gap: 12px;
+            overflow-y: auto;
+            overflow-x: hidden;
         }
 
-        .module-card:hover {
-            transform: translateY(-10px);
-            box-shadow: 0 15px 30px rgba(0,0,0,0.15);
-            background: rgba(255, 255, 255, 0.95);
-        }
-
-        .module-card:hover::before {
-            opacity: 1;
-        }
-
-        .module-icon {
-            font-size: 24px;
-            margin-bottom: 15px;
-            color: var(--accent-color);
-            transition: transform 0.3s ease;
-        }
-
-        .module-card:hover .module-icon {
-            transform: scale(1.1);
-        }
-
-        .module-title {
-            font-size: 18px;
+        .sidebar a {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 12px 15px;
+            text-decoration: none;
+            color: #1a4a6e;
             font-weight: 600;
-            margin: 0;
+            font-size: 14px;
+            border-radius: 8px;
+            background: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.2s;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        /* Logout Special Styling */
-        .logout-card {
-            background: rgba(255, 240, 240, 0.85);
+        .sidebar a:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        }
+
+        .sidebar a i {
+            font-size: 18px;
+            color: #0d84a3;
+            width: 25px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        /* Main Dashboard Area */
+        .main-dashboard {
+            flex: 1;
+            min-width: 0;
+            padding: 15px 25px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .dashboard-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .dashboard-title h2 {
+            margin: 0;
+            color: #032b4d;
+            font-size: 26px;
+            font-weight: 700;
+        }
+
+        .dashboard-title p {
+            margin: 4px 0 0 0;
+            color: #2c638f;
+            font-size: 15px;
+            font-weight: 500;
         }
         
-        .logout-card::before {
-            background: var(--logout-color);
+        .hospital-branding {
+            background: white;
+            padding: 10px 20px;
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .hospital-branding i {
+            font-size: 30px;
+            color: #1282a2;
         }
 
-        .logout-card .module-icon {
-            color: var(--logout-color);
+        .hospital-branding-text h3 {
+            margin: 0;
+            color: #032b4d;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+        
+        .hospital-branding-text p {
+            margin: 2px 0 0 0;
+            color: #4a84b0;
+            font-size: 10px;
+            font-weight: 600;
         }
 
-        /* Footer Status Bar */
+        /* Top Summary Cards */
+        .summary-cards {
+            display: grid;
+            grid-template-columns: 2fr 1.1fr 1.1fr 1.2fr 1fr;
+            gap: 12px;
+            width: 100%;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            padding: 12px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            color: #0b3d60;
+            margin-bottom: 8px;
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .card-header i {
+            color: #0076c0;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .mini-chart-container {
+            flex: 1;
+            min-height: 140px;
+            position: relative;
+            width: 100%;
+        }
+
+        /* Bottom Charts Row */
+        .charts-row {
+            display: grid;
+            grid-template-columns: 2.5fr 1fr;
+            gap: 15px;
+            flex: 1;
+            min-height: 320px;
+            width: 100%;
+        }
+        
+        .chart-card {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            padding: 15px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        
+        .chart-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            min-height: 250px;
+        }
+
+        /* Footer */
         footer {
-            background-color: #ffffff;
-            border-top: 1px solid #ddd;
-            padding: 10px 30px;
+            height: 30px;
+            background-color: white;
+            box-shadow: 0 -1px 3px rgba(0,0,0,0.1);
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 13px;
-            font-weight: 500;
-            color: var(--text-main);
-            box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+            padding: 0 20px;
+            font-size: 12px;
+            color: #3b5f7a;
+            width: 100%;
+            z-index: 10;
         }
 
-        .user-info span {
-            color: var(--accent-color);
-            font-weight: bold;
+        .footer-left strong {
+            color: #123456;
+            margin-right: 15px;
+        }
+
+        .footer-left a {
+            color: #3b5f7a;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .footer-left a:hover {
+            color: var(--primary-blue);
+            text-decoration: underline;
         }
         
-        .user-info a {
-            color: var(--primary-color);
-            text-decoration: underline;
-            margin-left: 15px;
-            font-size: 12px;
+        .footer-right {
+            font-weight: 600;
+            color: #2b709e;
         }
 
-        .support-info {
-            text-align: right;
-            line-height: 1.4;
-        }
-
-        .support-info span {
-            color: #28a745;
-            font-weight: bold;
-        }
-
-        /* Responsive */
-        @media (max-width: 900px) {
-            .dashboard-grid {
-                grid-template-columns: repeat(2, 1fr);
-            }
-        }
-
-        @media (max-width: 600px) {
-            .dashboard-grid {
-                grid-template-columns: 1fr;
-            }
-            footer {
-                flex-direction: column;
-                gap: 10px;
-                text-align: center;
-            }
-            .support-info {
-                text-align: center;
-            }
-        }
     </style>
 </head>
 <body>
 
     <header>
-        <div>
-            <h1>HIMS Modules</h1>
-        </div>
-        <div style="display: flex; align-items: center; gap: 20px;">
-            <div class="date-time" id="datetime"></div>
-            <a href="login.html" id="logoutLink" style="color: white; text-decoration: none; font-size: 13px; font-weight: 600; padding: 4px 10px; background: var(--logout-color); border-radius: 4px; transition: opacity 0.3s;" onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'">
-                <i class="fa-solid fa-right-from-bracket"></i> Log Out
-            </a>
+        <h1>HIMS Modules</h1>
+        <div class="header-right">
+            <span id="headerDateTimeDisplay">23/09/2026, 11:30:32 AM</span>
+            <button onclick="logout()"><i class="fas fa-sign-out-alt"></i> Log Out</button>
         </div>
     </header>
 
-    <main>
-        <div class="dashboard-grid">
-            <!-- OPD Module -->
-            <a href="opd.html" class="module-card" data-permission="opd">
-                <div class="module-icon"><i class="fa-solid fa-stethoscope"></i></div>
-                <h3 class="module-title">Out Patient (OPD)</h3>
-            </a>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <div class="sidebar">
+            <a href="opd.html"><i class="fas fa-stethoscope"></i> Out Patient (OPD)</a>
+            <a href="ipd.html"><i class="fas fa-procedures"></i> In Patient (IPD)</a>
+            <a href="billing.html"><i class="fas fa-file-invoice-dollar"></i> Patient Billing</a>
+            <a href="emr.html"><i class="fas fa-notes-medical"></i> E.M.R</a>
+            <a href="ot.html"><i class="fas fa-syringe"></i> O.T. Department</a>
+            <a href="javascript:void(0)"><i class="fas fa-pills"></i> Pharmacy</a>
+            <a href="admin.html"><i class="fas fa-user-shield"></i> Admin</a>
+            <a href="lis.html"><i class="fas fa-flask"></i> LIS</a>
+            <a href="ris.html"><i class="fas fa-x-ray"></i> RIS</a>
+        </div>
 
-            <!-- IPD Module -->
-            <a href="ipd.html" class="module-card" data-permission="ipd">
-                <div class="module-icon"><i class="fa-solid fa-bed-pulse"></i></div>
-                <h3 class="module-title">In Patient (IPD)</h3>
-            </a>
+        <!-- Main Dashboard -->
+        <div class="main-dashboard">
+            
+            <!-- Dashboard Title -->
+            <div class="dashboard-header">
+                <div class="dashboard-title">
+                    <h2>Hospital Dashboard</h2>
+                    <p>Welcome to Hospital Information Management System</p>
+                </div>
+                <div class="hospital-branding">
+                    <i class="far fa-hospital"></i>
+                    <div class="hospital-branding-text">
+                        <h3>MGU HOSPITAL</h3>
+                        <p>Caring Today for a Healthier Tomorrow</p>
+                    </div>
+                </div>
+            </div>
 
-            <!-- Patient Billing -->
-            <a href="billing.html" class="module-card" data-permission="billing">
-                <div class="module-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div>
-                <h3 class="module-title">Patient Billing</h3>
-            </a>
+            <!-- Summary Cards -->
+            <div class="summary-cards">
+                <!-- Total OPD -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-flask"></i> Total OPD</div>
+                    <div class="mini-chart-container">
+                        <canvas id="opdChart"></canvas>
+                    </div>
+                </div>
 
-            <!-- EMR Module (Discharge Summary) -->
-            <a href="emr.html" class="module-card" data-permission="emr">
-                <div class="module-icon"><i class="fa-solid fa-notes-medical"></i></div>
-                <h3 class="module-title">E.M.R</h3>
-            </a>
+                <!-- Total Admissions -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-bed"></i> Total Admissions</div>
+                    <div class="mini-chart-container">
+                        <canvas id="admChart"></canvas>
+                    </div>
+                </div>
 
-            <!-- O.T Department -->
-            <a href="ot.html" class="module-card" data-permission="ot">
-                <div class="module-icon"><i class="fa-solid fa-syringe"></i></div>
-                <h3 class="module-title">O.T. Department</h3>
-            </a>
+                <!-- Total Discharges -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-sign-out-alt" style="color: #4cd137;"></i> Total Discharges</div>
+                    <div class="mini-chart-container">
+                        <canvas id="disChart"></canvas>
+                    </div>
+                </div>
 
-            <!-- Pharmacy Module -->
-            <a href="#" class="module-card" data-permission="pharmacy" onclick="alert('Pharmacy Module - Coming Soon!')">
-                <div class="module-icon"><i class="fa-solid fa-pills"></i></div>
-                <h3 class="module-title">Pharmacy</h3>
-            </a>
+                <!-- Total Births -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-baby" style="color: #ff4d4d;"></i> Total Births</div>
+                    <div class="mini-chart-container">
+                        <canvas id="birthChart"></canvas>
+                    </div>
+                </div>
 
-            <!-- Admin Module -->
-            <a href="admin.html" class="module-card" data-permission="admin">
-                <div class="module-icon"><i class="fa-solid fa-user-shield"></i></div>
-                <h3 class="module-title">Admin</h3>
-            </a>
+                <!-- Total Deaths -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-shoe-prints" style="color: #576574;"></i> Total Deaths</div>
+                    <div class="mini-chart-container">
+                        <canvas id="deathChart"></canvas>
+                    </div>
+                </div>
+            </div>
 
-            <!-- LIS Module -->
-            <a href="lis.html" class="module-card" data-permission="lis">
-                <div class="module-icon"><i class="fa-solid fa-flask"></i></div>
-                <h3 class="module-title">LIS</h3>
-            </a>
+            <!-- Charts Row -->
+            <div class="charts-row">
+                <!-- Lab Tests -->
+                <div class="chart-card">
+                    <div class="card-header"><i class="fas fa-vial"></i> Total Lab Tests</div>
+                    <div class="chart-container">
+                        <canvas id="labChart"></canvas>
+                    </div>
+                </div>
 
-            <!-- RIS Module -->
-            <a href="ris.html" class="module-card" data-permission="ris">
-                <div class="module-icon"><i class="fa-solid fa-x-ray"></i></div>
-                <h3 class="module-title">RIS</h3>
-            </a>
+                <!-- Radiology Tests -->
+                <div class="chart-card">
+                    <div class="card-header"><i class="fas fa-radiation"></i> Total Radiology Tests</div>
+                    <div class="chart-container">
+                        <canvas id="radChart"></canvas>
+                    </div>
+                </div>
+            </div>
 
         </div>
-    </main>
+    </div>
 
+    <!-- Footer -->
     <footer>
-        <div class="user-info">
-            User Name : <span id="display-user">Dr. Sharma</span>
-            <a href="#">Change Password</a>
+        <div class="footer-left">
+            <i class="fas fa-user" style="color: #0d84a3;"></i> User Name : <strong id="footerUserName">USER</strong>
+            | <a href="javascript:void(0)"><i class="fas fa-lock" style="color: #636e72;"></i> Change Password</a>
+        </div>
+        <div class="footer-right" id="footerDateTimeDisplay">
+            <!-- Date/Time will populate here -->
         </div>
     </footer>
 
     <script>
-        // Set dynamic date and time
+        // Check Authentication
+        let userData = localStorage.getItem('himsUser');
+        let loggedInUser = 'USER';
+        
+        if (!userData) {
+            window.location.href = 'login.html';
+        } else {
+            try {
+                const userObj = JSON.parse(userData);
+                loggedInUser = userObj.username || 'USER';
+            } catch (e) {
+                console.error('Failed to parse user data');
+            }
+            document.getElementById('footerUserName').innerText = loggedInUser.toUpperCase();
+        }
+
+        // Live Date & Time
         function updateDateTime() {
             const now = new Date();
-            document.getElementById('datetime').innerText = now.toLocaleString();
+            const optionsDate = { day: '2-digit', month: 'short', year: 'numeric' };
+            const optionsTime = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            const dateStr = now.toLocaleDateString('en-GB', optionsDate).replace(/ /g, '-');
+            const timeStr = now.toLocaleTimeString('en-US', optionsTime);
+            const dayStr = now.toLocaleDateString('en-US', { weekday: 'long' });
+            
+            document.getElementById('headerDateTimeDisplay').innerText = `${dateStr}, ${timeStr}`;
+            document.getElementById('footerDateTimeDisplay').innerHTML = `<i class="far fa-calendar-alt"></i> Date : ${dateStr} &nbsp;&nbsp;|&nbsp;&nbsp; Day : ${dayStr}`;
         }
         setInterval(updateDateTime, 1000);
         updateDateTime();
 
-        function authorizeDashboard() {
-            let userData = localStorage.getItem('himsUser');
-            if (!userData) {
-                const defaultUser = {
-                    username: 'user',
-                    name: 'USER',
-                    role: 'doctor',
-                    permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'admin', 'lis', 'ris', 'ot']
-                };
-                localStorage.setItem('himsUser', JSON.stringify(defaultUser));
-                userData = JSON.stringify(defaultUser);
-            } else {
-                // Ensure existing user sessions get the new LIS/RIS modules without having to re-login
-                let parsedUser = JSON.parse(userData);
-                let updated = false;
-                if (!parsedUser.permissions.includes('lis')) { parsedUser.permissions.push('lis'); updated = true; }
-                if (!parsedUser.permissions.includes('ris')) { parsedUser.permissions.push('ris'); updated = true; }
-                if (!parsedUser.permissions.includes('ot')) { parsedUser.permissions.push('ot'); updated = true; }
-                if (updated) {
-                    localStorage.setItem('himsUser', JSON.stringify(parsedUser));
-                    userData = JSON.stringify(parsedUser);
-                }
-            }
+        function logout() {
+            localStorage.removeItem('himsUser');
+            window.location.href = 'login.html';
+        }
 
-            const user = JSON.parse(userData);
-            document.getElementById('display-user').innerText = user.name;
+        // Global Chart Defaults
+        Chart.defaults.font.family = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+        Chart.defaults.plugins.legend.display = false;
+        Chart.defaults.maintainAspectRatio = false;
+        
+        let charts = {};
 
-            document.querySelectorAll('[data-permission]').forEach(card => {
-                if (!user.permissions.includes(card.dataset.permission)) {
-                    card.remove();
-                }
-            });
-
-            const logoutLink = document.getElementById('logoutLink');
-            if (logoutLink) {
-                logoutLink.addEventListener('click', (event) => {
-                    // event.preventDefault();
-                    localStorage.removeItem('himsUser');
-                    // window.location.href = 'login.html';
+        const barLabelsPlugin = {
+            id: 'barLabels',
+            afterDraw(chart, args, options) {
+                const { ctx } = chart;
+                ctx.save();
+                ctx.font = 'bold 11px "Segoe UI"';
+                ctx.fillStyle = '#111';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                
+                chart.data.datasets.forEach((dataset, i) => {
+                    const meta = chart.getDatasetMeta(i);
+                    if (!meta.hidden) {
+                        meta.data.forEach((element, index) => {
+                            const dataString = dataset.data[index].toString();
+                            ctx.fillText(dataString, element.x, element.y - 4);
+                        });
+                    }
                 });
+                ctx.restore();
             }
+        };
 
-            if (!document.querySelector('[data-permission]')) {
-                const grid = document.querySelector('.dashboard-grid');
-                grid.innerHTML = '<div class="module-card" style="grid-column: 1 / -1;"><p>No modules are available for your account.</p></div>';
+        function createBarChart(ctxId, labels, data, bgColors) {
+            const ctx = document.getElementById(ctxId).getContext('2d');
+            if(charts[ctxId]) charts[ctxId].destroy();
+            
+            charts[ctxId] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: bgColors,
+                        borderWidth: 0,
+                        barPercentage: 0.75,
+                        categoryPercentage: 0.85
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        tooltip: { enabled: true }
+                    },
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            display: true, 
+                            grid: { color: '#eef2f5' },
+                            border: { display: true, color: '#999' },
+                            ticks: { font: { size: 10, weight: '500' }, color: '#333' }
+                        },
+                        x: { 
+                            grid: { display: false }, 
+                            border: { display: true, color: '#999' },
+                            ticks: { font: { size: 10, weight: '500' }, color: '#333', maxRotation: 0 } 
+                        }
+                    },
+                    layout: {
+                        padding: { top: 25 }
+                    }
+                },
+                plugins: [barLabelsPlugin]
+            });
+        }
+
+        function createDoughnutChart(ctxId, labels, data) {
+            const ctx = document.getElementById(ctxId).getContext('2d');
+            if(charts[ctxId]) charts[ctxId].destroy();
+            
+            const total = data.reduce((a, b) => a + b, 0);
+
+            charts[ctxId] = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: ['#3498db', '#2ecc71', '#f1c40f', '#e74c3c', '#9b59b6', '#ff9f43', '#1dd1a1'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '60%',
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    layout: {
+                        padding: 10
+                    }
+                },
+                plugins: [{
+                    id: 'textCenter',
+                    beforeDraw: function(chart) {
+                        var width = chart.width, height = chart.height, ctx = chart.ctx;
+                        ctx.restore();
+                        var fontSize = (height / 150).toFixed(2);
+                        ctx.font = "600 " + fontSize + "em 'Segoe UI'";
+                        ctx.textBaseline = "middle";
+                        ctx.fillStyle = "#111";
+                        
+                        var text1 = "Total",
+                            text2 = total.toString();
+                        
+                        ctx.fillText(text1, Math.round((width - ctx.measureText(text1).width) / 2), height/2 - 12);
+                        
+                        ctx.font = "bold " + (fontSize*1.3).toFixed(2) + "em 'Segoe UI'";
+                        ctx.fillText(text2, Math.round((width - ctx.measureText(text2).width) / 2), height/2 + 10);
+                        ctx.save();
+                    }
+                }]
+            });
+        }
+
+        // Fetch Live Data
+        async function fetchDashboardStats() {
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                const res = await fetch('/api/dashboard/stats?date=' + today);
+                const data = await res.json();
+                
+                if (data.success) {
+                    renderCharts(data);
+                }
+            } catch (error) {
+                console.error("Failed to load dashboard stats", error);
             }
         }
 
-        authorizeDashboard();
+        function renderCharts(data) {
+            // OPD Chart
+            createBarChart('opdChart', 
+                ['New', 'Old', 'Male', 'Female', 'Total'], 
+                [
+                    data.opd.new_male + data.opd.new_female,
+                    data.opd.old_male + data.opd.old_female,
+                    data.opd.new_male + data.opd.old_male,
+                    data.opd.new_female + data.opd.old_female,
+                    data.opd.total
+                ], 
+                ['#3498db', '#2ecc71', '#ff7f50', '#a29bfe', '#f1c40f']
+            );
+
+            // Admissions Chart
+            createBarChart('admChart', ['Total'], [data.admissions], ['#2980b9']);
+            
+            // Discharges Chart
+            createBarChart('disChart', ['Total'], [data.discharges], ['#2ecc71']);
+
+            // Births Chart
+            createBarChart('birthChart', ['LSCS', 'ND', 'Total'], [data.births.lscs, data.births.nd, data.births.total], ['#ff4757', '#1e90ff', '#9b59b6']);
+
+            // Deaths Chart
+            createBarChart('deathChart', ['Total'], [data.deaths], ['#576574']);
+
+            // Lab Tests Chart
+            const labLabels = data.labTests.length ? data.labTests.map(l => l.service_name.substring(0, 15).toUpperCase()) : ['BIOCHEMISTRY', ['CLINICAL', 'PATHOLOGY'], 'CYTOLOGY', 'HAEMATOLOGY', 'HISTOPATHOLOGY', 'BACTERIOLOGY', 'IMMUNOLOGY'];
+            const labCounts = data.labTests.length ? data.labTests.map(l => l.count) : [2120, 1129, 718, 295, 295, 226, 257];
+            createBarChart('labChart', labLabels, labCounts, ['#0984e3', '#00cec9', '#55efc4', '#fab1a0', '#fd79a8', '#6c5ce7', '#a29bfe']);
+
+            // Radiology Tests Chart
+            const radLabels = data.radiologyTests.length ? data.radiologyTests.map(r => r.service_name) : ['X-ray', 'C.T. Scan', 'Ultrasound', 'MRI', '25L'];
+            const radCounts = data.radiologyTests.length ? data.radiologyTests.map(r => r.count) : [310, 280, 190, 160, 160];
+            createDoughnutChart('radChart', radLabels, radCounts);
+        }
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            fetchDashboardStats();
+            // Auto refresh every 30 seconds
+            setInterval(fetchDashboardStats, 30000);
+        });
+
     </script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/global_date.js"></script>
 </body>
 </html>

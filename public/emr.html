@@ -258,6 +258,7 @@
         .btn-modern-action i.fa-xmark { color: #ef4444; }
 
     </style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
 <body>
 
@@ -403,9 +404,9 @@
                 }
             }
         </script>
-<div class="workspace" style="position: relative; background: url('images/hospital-bg.jpg') no-repeat center center fixed; background-size: cover; background-color: rgba(255,255,255,0.7); background-blend-mode: overlay;">
+<div class="workspace" style="position: relative; background-image: url('images/emr-bg.png'); background-size: cover; background-position: center; background-repeat: no-repeat;">
         
-        <div class="watermark" id="emrWatermark" style="position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); text-align:center;">
+        <div class="watermark" id="emrWatermark" style="display: none; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); text-align:center;">
             <i class="fa-solid fa-notes-medical" style="font-size: 4rem; display: block; margin-bottom: 10px; color:rgba(0,0,0,0.2);"></i>
             <h1 style="color:rgba(0,0,0,0.2);">Electronic Medical Record (EMR)</h1>
         </div>
@@ -2151,5 +2152,10 @@
 
     <script src="js/opd.js"></script>
     <script src="js/emr_new.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/global_date.js"></script>
+
 </body>
+
 </html>

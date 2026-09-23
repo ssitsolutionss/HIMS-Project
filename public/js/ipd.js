@@ -1,3 +1,13 @@
+let ipdBulkWaitTimeout = null;
+let ipdBulkWaitInterval = null;
+
+function formatGlobalDate(dateInput) {
+    if (!dateInput) return '';
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return dateInput;
+    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+}
+
 function openWindow(id) {
     document.getElementById(id).style.display = 'flex';
 }
@@ -663,6 +673,8 @@ async function executeInPatientSearch() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    pollIpdBulkJobStatus(); // Auto resume on load
+
     loadDepartments();
     loadDoctors();
     loadNextIPDNumber();
@@ -798,7 +810,7 @@ async function loadIPDPatients() {
                     <td>${p.doctor}</td>
                     <td>${p.ward}</td>
                     <td>${p.bed_number || '-'}</td>
-                    <td>${new Date(p.admission_date).toLocaleString()}</td>
+                    <td>${formatGlobalDate(p.admission_date)}</td>
                     <td>
                         <span style="background-color: ${p.status === 'Admitted' ? '#e6ffe6' : '#ffe6e6'}; padding: 2px 5px; border-radius: 3px; font-weight: bold; color: ${p.status === 'Admitted' ? 'green' : 'red'};">
                             ${p.status}
@@ -3161,7 +3173,7 @@ async function fetchTimeWiseAdmissions() {
                 const d = new Date(r.admission_date);
                 tr.innerHTML = `
                     <td>${i+1}</td>
-                    <td>${d.toLocaleDateString()}</td>
+                    <td>${formatGlobalDate(d)}</td>
                     <td>${d.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>
                     <td>${r.uhid || ''}</td>
                     <td>${r.ipd_number || ''}</td>
@@ -3293,8 +3305,8 @@ async function fetchIcdReport() {
             document.getElementById('icdr_total_count').textContent = result.data.length;
             result.data.forEach((r, i) => {
                 const tr = document.createElement('tr');
-                const ad = r.admission_date ? new Date(r.admission_date).toLocaleDateString() : '';
-                const dd = r.discharge_date ? new Date(r.discharge_date).toLocaleDateString() : '';
+                const ad = r.admission_date ? formatGlobalDate(r.admission_date) : '';
+                const dd = r.discharge_date ? formatGlobalDate(r.discharge_date) : '';
                 tr.innerHTML = `
                     <td>${i+1}</td>
                     <td>${r.uhid || ''}</td>
@@ -3386,8 +3398,8 @@ async function fetchDiagnosisWiseReport() {
             document.getElementById('dwr_total_count').textContent = result.data.length;
             result.data.forEach((r, i) => {
                 const tr = document.createElement('tr');
-                const ad = r.admission_date ? new Date(r.admission_date).toLocaleDateString() : '';
-                const dd = r.discharge_date ? new Date(r.discharge_date).toLocaleDateString() : '';
+                const ad = r.admission_date ? formatGlobalDate(r.admission_date) : '';
+                const dd = r.discharge_date ? formatGlobalDate(r.discharge_date) : '';
                 tr.innerHTML = `
                     <td>${i+1}</td>
                     <td>${r.uhid || ''}</td>
@@ -3474,6 +3486,7 @@ if (openReport) {
 let ipdBulkDepartmentsData = [];
 let ipdAutomationRunning = false;
 let ipdAutomationStopRequested = false;
+let ipdJobState = { startTime: null, initialProcessed: 0 };
 
 document.addEventListener('keydown', (e) => {
     if (e.shiftKey && e.key.toUpperCase() === 'A') {
@@ -3487,7 +3500,9 @@ document.addEventListener('keydown', (e) => {
 
 function openIPDBulkEntryWindow() {
     document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
-    document.getElementById('ipdBulkEntryWindow').style.display = 'block';
+    const win = document.getElementById('ipdBulkEntryWindow');
+    if (!win) return;
+    win.style.display = 'block';
 
     fetch('/api/departments')
         .then(r => r.json())
@@ -3499,6 +3514,7 @@ function openIPDBulkEntryWindow() {
         }).catch(e => console.error("Error loading departments for IPD bulk entry", e));
 
     updateIpdNextRegistrationId();
+    pollIpdBulkJobStatus(); // Refresh state immediately on open
 }
 
 let lastKnownNextIpdNo = '--';
@@ -3509,7 +3525,7 @@ async function updateIpdNextRegistrationId() {
         if (data.success && data.ipd_number) {
             lastKnownNextIpdNo = data.ipd_number;
             const el = document.getElementById('ipdBulkCurrentPatientText');
-            if (el && !ipdAutomationRunning) {
+            if (el) {
                 el.innerText = `Next Registration ID: ${data.ipd_number}`;
             }
         }
@@ -3517,10 +3533,6 @@ async function updateIpdNextRegistrationId() {
 }
 
 function closeIPDBulkEntryWindow() {
-    if (ipdAutomationRunning) {
-        alert("Please stop automation before closing.");
-        return;
-    }
     document.getElementById('ipdBulkEntryWindow').style.display = 'none';
 }
 
@@ -3528,28 +3540,52 @@ function populateIPDBulkSummaryTable(departments) {
     const tbody = document.getElementById('ipdBulkSummaryBody');
     tbody.innerHTML = '';
     
-    // Department-wise Unit Mapping based on user request
-    const deptUnitMapping = {
-        'General Medicine': 8,
-        'Dermatology': 1,
-        'Psychiatry': 1,
-        'Paediatrics': 5,
-        'General Surgery': 7,
-        'Orthopaedics': 4,
-        'Orthopedics': 4,
-        'Ophthalmology': 1,
-        'ENT': 1,
-        'Obstetrics & Gynaecology': 5,
-        'Dentistry': 1,
-        'Respiratory Medicine': 1
-    };
-    
-    departments.forEach((dept) => {
-        let maxUnits = deptUnitMapping[dept.name] || 1; // Default to 1 if unknown
-        let unitOptions = '<option value="">Select Unit</option>';
-        for (let i = 1; i <= maxUnits; i++) {
-            unitOptions += `<option value="Unit-${i}">Unit-${i}</option>`;
+    const seen = new Set();
+    let uniqueDepts = (departments || []).filter(dept => {
+        if (!dept || !dept.name) return false;
+        
+        let dName = dept.name.trim();
+        const lowerName = dName.toLowerCase();
+        
+        if (lowerName === 'cardiology' || lowerName === 'neurology') {
+            return false;
         }
+        
+        if (lowerName === 'emergency') {
+            dName = 'Emergency Medicine';
+            dept.name = 'Emergency Medicine';
+        }
+        
+        if (seen.has(dName)) return false;
+        seen.add(dName);
+        return true;
+    });
+
+    const order = [
+        "Emergency Medicine",
+        "General Medicine",
+        "General Surgery",
+        "Orthopaedics",
+        "Paediatrics",
+        "Obstetrics & Gynaecology",
+        "ENT",
+        "Ophthalmology",
+        "Dermatology"
+    ];
+
+    uniqueDepts.sort((a, b) => {
+        const indexA = order.indexOf(a.name.trim());
+        const indexB = order.indexOf(b.name.trim());
+        
+        if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+        if (indexA !== -1) return -1;
+        if (indexB !== -1) return 1;
+        
+        return a.name.localeCompare(b.name);
+    });
+
+    uniqueDepts.forEach((dept) => {
+        let unitOptions = getDepartmentUnitOptions(dept.name);
         
         const isObGyn = (dept.name || '').toLowerCase().includes('obstetric') || (dept.name || '').toLowerCase().includes('gynaecolog') || (dept.name || '').toLowerCase().includes('gynecolog') || String(dept.id) === '4';
 
@@ -3722,8 +3758,7 @@ async function generateIPDBulkRows() {
                                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;" class="iq-age">${p.age}</td>
                                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;" class="iq-sex">${p.gender}</td>
                                 <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">
-                                    <span style="font-weight: bold;">${deptName}</span><br>
-                                    <span style="font-size: 10px; color: #555;">${unit}</span>
+                                    ${deptName} - ${unit}
                                     <input type="hidden" class="iq-unit" value="${unit}">
                                 </td>
                                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
@@ -3763,13 +3798,25 @@ async function generateIPDBulkRows() {
             }
         }
 
+        // Shuffle the generated elements to strictly randomize Department and Unit order while keeping quantities intact
+        const rowsArray = Array.from(bulkBody.children);
+        for (let i = rowsArray.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [rowsArray[i], rowsArray[j]] = [rowsArray[j], rowsArray[i]];
+        }
+        bulkBody.innerHTML = '';
+        rowsArray.forEach((row, index) => {
+            row.children[0].innerText = index + 1; // Update UI sno
+            bulkBody.appendChild(row);
+        });
+
         if (sno === 1) {
             alert('No eligible OPD patients found for the selected departments. Please ensure patients are registered in OPD first.');
         } else {
             if (shortageMessages.length > 0) {
                 alert(`Queue generated with available OPD patients:\n${shortageMessages.join('\n')}`);
             }
-            updateIpdBulkProgress();
+            await persistIpdQueueToBackend();
         }
 
     } finally {
@@ -3780,241 +3827,195 @@ async function generateIPDBulkRows() {
     }
 }
 
-function updateIpdBulkProgress() {
+
+// =========================================================
+// IPD BULK JOB - PERSISTENT BACKGROUND AUTOMATION
+// =========================================================
+let ipdBulkPollInterval = null;
+
+async function persistIpdQueueToBackend() {
     const rows = document.querySelectorAll('.ipd-queue-row');
-    const selected = Array.from(rows).filter(r => r.querySelector('.iq-select').checked).length;
-    const completed = Array.from(rows).filter(r => r.dataset.status === 'Completed').length;
-    const remaining = Math.max(0, selected - completed);
-    
-    const el = document.getElementById('ipdBulkProgressText');
-    if (el) {
-        el.innerText = `Automation ${ipdAutomationRunning ? 'Running' : 'Ready'} | Processed: ${completed} / ${selected} | Remaining: ${remaining}`;
+    if (rows.length === 0) return;
+    const items = [];
+    let sno = 1;
+    rows.forEach(row => {
+        items.push({
+            sno: sno++,
+            patient_name: row.querySelector('.iq-name span') ? row.querySelector('.iq-name span').innerText : '',
+            uhid: row.dataset.uhid,
+            age: row.querySelector('.iq-age') ? parseInt(row.querySelector('.iq-age').innerText) : 0,
+            gender: row.querySelector('.iq-sex') ? row.querySelector('.iq-sex').innerText : '',
+            dept_id: row.dataset.deptId,
+            dept_name: row.children[4].innerText.split('-')[0].trim(),
+            unit: row.querySelector('.iq-unit') ? row.querySelector('.iq-unit').value : '',
+            doctor_id: row.dataset.doctorId || 1,
+            diagnosis: row.querySelector('.iq-diagnosis') ? row.querySelector('.iq-diagnosis').value : '',
+            investigation: row.querySelector('.iq-investigation') ? row.querySelector('.iq-investigation').value : '',
+            diag_enabled: row.querySelector('.iq-chk-diag') ? row.querySelector('.iq-chk-diag').checked : false,
+            inv_enabled: row.querySelector('.iq-chk-inv') ? row.querySelector('.iq-chk-inv').checked : false,
+            selected: row.querySelector('.iq-select') ? row.querySelector('.iq-select').checked : true
+        });
+    });
+
+    try {
+        const res = await fetch('/api/ipd/bulk_job/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items })
+        });
+        const data = await res.json();
+        if (data.success) {
+            console.log(`[IPDBulkJob] Queue persisted to backend. Job ID: ${data.job_id}`);
+            pollIpdBulkJobStatus();
+        }
+    } catch(e) {
+        console.error('[IPDBulkJob] Failed to persist queue to backend:', e);
     }
 }
 
 async function startIPDAutomation() {
     if (ipdAutomationRunning) return;
-    
-    const rows = document.querySelectorAll('.ipd-queue-row');
-    let queue = [];
-    rows.forEach(row => {
-        if (row.querySelector('.iq-select').checked && row.dataset.status === 'Pending') {
-            queue.push(row);
+    try {
+        const res = await fetch('/api/ipd/bulk_job/run', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+            ipdAutomationRunning = true;
+            document.getElementById('btnRunIpdBulk').disabled = true;
+            document.getElementById('btnStopIpdBulk').disabled = false;
+            document.querySelectorAll('#ipdBulkSummaryBody input').forEach(el => el.disabled = true);
+            pollIpdBulkJobStatus();
         }
-    });
-
-    if (queue.length === 0) {
-        alert("No pending selected records in the queue.");
-        return;
-    }
-
-    ipdAutomationRunning = true;
-    ipdAutomationStopRequested = false;
-    document.getElementById('btnRunIpdBulk').disabled = true;
-    document.getElementById('btnStopIpdBulk').disabled = false;
-    
-    document.querySelectorAll('#ipdBulkSummaryBody input').forEach(el => el.disabled = true);
-    document.querySelectorAll('.iq-select, .iq-chk-diag, .iq-chk-inv').forEach(el => el.disabled = true);
-
-    updateIpdBulkProgress();
-    processNextIPD(queue, 0);
+    } catch(e) { console.error(e); }
 }
 
-function stopIPDAutomation() {
-    if (!ipdAutomationRunning) return;
-    ipdAutomationStopRequested = true;
-    document.getElementById('btnStopIpdBulk').innerText = "Stopping...";
+async function stopIPDAutomation() {
+    document.getElementById('btnStopIpdBulk').innerHTML = '<i class="fa-solid fa-stop"></i> Stopping...';
+    try {
+        await fetch('/api/ipd/bulk_job/stop', { method: 'POST' });
+        pollIpdBulkJobStatus();
+    } catch(e) { console.error(e); }
 }
 
-function resetIpdQueue() {
+async function resetIpdQueue() {
     if (ipdAutomationRunning) {
         alert("Cannot reset while automation is running.");
         return;
     }
     if (confirm("Are you sure you want to clear the generated IPD queue?")) {
-        document.getElementById('ipdBulkPatientBody').innerHTML = '';
-        updateIpdBulkProgress();
-        document.querySelectorAll('#ipdBulkSummaryBody tr').forEach(row => {
-            const deptName = (row.dataset.deptName || '').toLowerCase();
-            const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(row.dataset.deptId) === '4';
-            row.querySelectorAll('input, select').forEach(el => {
-                if (el.classList.contains('ib-new-m') && isObGyn) {
-                    el.disabled = true;
-                    el.value = 0;
-                } else {
-                    el.disabled = false;
-                }
-            });
-        });
-        document.querySelectorAll('.iq-select, .iq-chk-diag, .iq-chk-inv').forEach(el => el.disabled = false);
-        const selectAllCb = document.getElementById('ipdBulkBottomSelectAll');
-        if (selectAllCb) selectAllCb.checked = true;
-        updateIpdNextRegistrationId();
-    }
-}
-
-function unlockIPDUI() {
-    ipdAutomationRunning = false;
-    document.getElementById('btnRunIpdBulk').disabled = false;
-    document.getElementById('btnStopIpdBulk').disabled = true;
-    document.getElementById('btnStopIpdBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
-    document.querySelectorAll('#ipdBulkSummaryBody tr').forEach(row => {
-        const deptName = (row.dataset.deptName || '').toLowerCase();
-        const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(row.dataset.deptId) === '4';
-        row.querySelectorAll('input').forEach(el => {
-            if (el.classList.contains('ib-new-m') && isObGyn) {
-                el.disabled = true;
-                el.value = 0;
-            } else {
-                el.disabled = false;
-            }
-        });
-    });
-    document.querySelectorAll('.iq-select, .iq-chk-diag, .iq-chk-inv').forEach(el => el.disabled = false);
-    updateIpdBulkProgress();
-    updateIpdNextRegistrationId();
-}
-
-async function processNextIPD(queue, index) {
-    if (ipdAutomationStopRequested) {
-        alert("Automation Stopped.");
-        unlockIPDUI();
-        return;
-    }
-    if (index >= queue.length) {
-        alert("Automation Completed.");
-        unlockIPDUI();
-        return;
-    }
-
-    const row = queue[index];
-    row.dataset.status = 'Processing';
-    row.querySelector('.iq-status').innerText = 'Processing...';
-    row.querySelector('.iq-status').style.color = 'orange';
-    const currentPtEl = document.getElementById('ipdBulkCurrentPatientText');
-    if (currentPtEl) currentPtEl.innerText = `Next Registration ID: ${lastKnownNextIpdNo || '--'}`;
-
-    try {
-        const uhid = row.dataset.uhid;
-        const doctorId = parseInt(row.dataset.doctorId) || 1;
-
-        if (!uhid) {
-            throw new Error('UHID missing from OPD patient row');
-        }
-
-        // Admit Patient to IPD using real OPD UHID
-        // Auto-fetch mapping if not already populated
-        let diag = row.querySelector('.iq-diagnosis').value;
-        let inv = row.querySelector('.iq-investigation').value;
-        const wantDiag = row.querySelector('.iq-chk-diag').checked;
-        const wantInv = row.querySelector('.iq-chk-inv').checked;
-
-        if ((wantDiag && !diag) || (wantInv && !inv)) {
-            try {
-                const confRes = await fetch(`/api/ipd/bulk/config?department_id=${row.dataset.deptId}&unit=${row.querySelector('.iq-unit').value}`);
-                const confData = await confRes.json();
-                if (confData.success) {
-                    if (wantDiag && !diag) {
-                        diag = confData.diagnosis;
-                        const btnDiag = row.querySelector('.iq-btn-diag');
-                        if (btnDiag) {
-                            btnDiag.innerText = `Assigned (${diag})`;
-                            btnDiag.style.backgroundColor = '#d4edda';
-                        }
-                    }
-                    if (wantInv && !inv) {
-                        inv = confData.investigation;
-                        const btnInv = row.querySelector('.iq-btn-inv');
-                        if (btnInv) {
-                            btnInv.innerText = `Selected (${inv})`;
-                            btnInv.style.backgroundColor = '#d4edda';
-                        }
-                    }
-                }
-            } catch(e) {}
-        }
-
-        const payloadAdmit = {
-            uhid: uhid,
-            department_id: row.dataset.deptId,
-            doctor_id: doctorId,
-            ward: 'General Ward', 
-            bed_number: 'AutoBed-' + Math.floor(Math.random() * 999),
-            unit: row.querySelector('.iq-unit').value || '',
-            diagnosis: wantDiag ? (diag || '') : ''
-        };
-
-        const admitRes = await fetch('/api/ipd/admit', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payloadAdmit)
-        });
-        const admitResult = await admitRes.json();
-
-        if (admitResult.success) {
-            const ipd_number = admitResult.ipd_number;
+        try {
+            await fetch('/api/ipd/bulk_job/reset', { method: 'POST' });
+            document.getElementById('ipdBulkPatientBody').innerHTML = '';
+            updateIpdBulkProgressText('Automation Ready', 0, 0);
             
-            if (wantInv && inv) {
-                // Schedule investigation
-                try {
-                    const schRes = await fetch('/api/ipd/bulk/schedule_investigation', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ ipd_number, uhid, investigation_name: inv })
-                    });
-                    const schResult = await schRes.json();
-                    if (schResult.success) {
-                        const btnInv = row.querySelector('.iq-btn-inv');
-                        if (btnInv) {
-                            btnInv.innerText = `Scheduled`;
-                            btnInv.style.backgroundColor = '#d4edda';
-                        }
+            document.querySelectorAll('#ipdBulkSummaryBody tr').forEach(row => {
+                const deptName = (row.dataset.deptName || '').toLowerCase();
+                const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || String(row.dataset.deptId) === '4';
+                row.querySelectorAll('input').forEach(el => {
+                    if (el.classList.contains('ib-new-m') && isObGyn) {
+                        el.disabled = true;
+                        el.value = 0;
+                    } else {
+                        el.disabled = false;
                     }
-                } catch(e) {
-                    console.error("Investigation scheduling failed", e);
-                }
-            }
-
-            row.dataset.status = 'Completed';
-            row.querySelector('.iq-status').innerText = 'Completed';
-            row.querySelector('.iq-status').style.color = 'green';
-        } else {
-            throw new Error(admitResult.error || 'Admission failed');
-        }
-
-    } catch (e) {
-        console.error(e);
-        row.dataset.status = 'Failed';
-        row.querySelector('.iq-status').innerText = 'Failed';
-        row.querySelector('.iq-status').style.color = 'red';
+                });
+            });
+            pollIpdBulkJobStatus();
+        } catch(e) { console.error(e); }
     }
-
-    updateIpdBulkProgress();
-    
-    // Slight pause to not hammer backend, though they didn't explicitly request 7.5s for IPD, 
-    // it's good practice for automation queues. Let's do 1 second.
-    setTimeout(() => {
-        processNextIPD(queue, index + 1);
-    }, 1000);
 }
 
+function updateIpdBulkProgressText(statusText, processed, remaining) {
+    const el = document.getElementById('ipdBulkProgressText');
+    if (el) {
+        el.innerText = `${statusText} | Processed: ${processed} / ${processed + remaining} | Remaining: ${remaining}`;
+    }
+}
 
-function toggleIpdBulkBottomSelectAll(source) {
-    const checkboxes = document.querySelectorAll('.iq-select');
-    checkboxes.forEach(cb => {
-        if (!cb.disabled) {
-            cb.checked = source.checked;
-            const tr = cb.closest('tr');
-            if (tr) tr.dataset.selected = source.checked;
+async function pollIpdBulkJobStatus() {
+    if (ipdBulkPollInterval) clearTimeout(ipdBulkPollInterval);
+    try {
+        const res = await fetch('/api/ipd/bulk_job/status');
+        const data = await res.json();
+        
+        if (!data.exists) {
+            ipdAutomationRunning = false;
+            document.getElementById('btnRunIpdBulk').disabled = false;
+            document.getElementById('btnStopIpdBulk').disabled = true;
+            document.getElementById('btnStopIpdBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+            return;
         }
-    });
-    updateIpdBulkProgress();
+
+        const job = data.job;
+        const items = data.items;
+        ipdAutomationRunning = (job.status === 'Running');
+
+        if (ipdAutomationRunning) {
+            document.getElementById('btnRunIpdBulk').disabled = true;
+            document.getElementById('btnStopIpdBulk').disabled = false;
+            document.getElementById('btnStopIpdBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+            document.querySelectorAll('#ipdBulkSummaryBody input').forEach(el => el.disabled = true);
+        } else {
+            document.getElementById('btnRunIpdBulk').disabled = (job.status === 'Completed');
+            document.getElementById('btnStopIpdBulk').disabled = true;
+            document.getElementById('btnStopIpdBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+        }
+
+        let completed = 0;
+        let selected = 0;
+        
+        // Render rows securely from backend
+        const bulkBody = document.getElementById('ipdBulkPatientBody');
+        if (items && items.length > 0) {
+            bulkBody.innerHTML = '';
+            items.forEach(item => {
+                if (item.selected) selected++;
+                if (item.status === 'Completed') completed++;
+                
+                const tr = document.createElement('tr');
+                tr.className = 'ipd-queue-row';
+                
+                let statusColor = '#333';
+                if (item.status === 'Completed') statusColor = 'green';
+                else if (item.status === 'Processing') statusColor = 'orange';
+                else if (item.status === 'Failed') statusColor = 'red';
+
+                tr.innerHTML = `
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.sno}</td>
+                    <td style="padding: 5px; text-align: left; border: 1px solid #ccc;" class="iq-name">
+                        <span style="font-weight: bold;">${item.patient_name}</span>
+                        <span style="font-size: 10px; color: #555; margin-left: 5px;">(CR: ${item.uhid})</span>
+                    </td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.age}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.gender}</td>
+                    <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${item.dept_name} - ${item.unit}</td>
+                    <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${item.diagnosis || ''}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.investigation || ''}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-weight: bold; color: ${statusColor};">${item.status === 'Completed' ? 'Completed ('+item.result_ipd_number+')' : item.status}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;"><input type="checkbox" disabled ${item.selected ? 'checked' : ''}></td>
+                `;
+                bulkBody.appendChild(tr);
+            });
+        }
+        
+        let statusText = "Automation Ready";
+        if (job.status === 'Running') statusText = "Automation Running";
+        else if (job.status === 'Stopped') statusText = "Automation Stopped";
+        else if (job.status === 'Completed') {
+            statusText = "Automation Completed";
+            fetch('/api/ipd/bulk_job/archive', {method:'POST'}); // Auto clear on next refresh
+        }
+        
+        updateIpdBulkProgressText(statusText, completed, Math.max(0, selected - completed));
+
+        if (job.status === 'Running' || job.status === 'Pending') {
+            ipdBulkPollInterval = setTimeout(pollIpdBulkJobStatus, 2000);
+        }
+
+    } catch(e) {
+        console.error("Poll Error:", e);
+        ipdBulkPollInterval = setTimeout(pollIpdBulkJobStatus, 5000);
+    }
 }
 
-function updateIpdBulkBottomSelectAll() {
-    const checkboxes = document.querySelectorAll('.iq-select');
-    if (checkboxes.length === 0) return;
-    const allChecked = Array.from(checkboxes).every(cb => cb.checked);
-    const selectAllCb = document.getElementById('ipdBulkBottomSelectAll');
-    if (selectAllCb) selectAllCb.checked = allChecked;
-}
+function unlockIPDUI() {} // stub
+

@@ -1,3 +1,11 @@
+
+function formatGlobalDate(dateInput) {
+    if (!dateInput) return '';
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return dateInput;
+    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+}
+
 // Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
     
@@ -16,7 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Form specific yellow boxes
         const displayDate = document.getElementById('displayDate');
         if(displayDate && !displayDate.value) {
-            displayDate.value = now.toLocaleDateString('en-IN').replace(/\//g, '-');
+            displayDate.value = formatGlobalDate(now);
         }
         const displayDay = document.getElementById('displayDay');
         if(displayDay && !displayDay.value) {
@@ -430,7 +438,7 @@ async function performPatientSearch() {
             
             data.data.forEach(v => {
                 const dateObj = new Date(v.visit_date);
-                const dateStr = dateObj.toLocaleDateString('en-IN').replace(/\//g, '-');
+                const dateStr = formatGlobalDate(dateObj);
                 const timeStr = dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
                 
                 const tr = document.createElement('tr');
@@ -603,7 +611,7 @@ function openEditRegistrationWindow() {
     const now = new Date();
     const displayDate = document.getElementById('editRegistrationWindow').querySelector('#displayDate');
     const displayDay = document.getElementById('editRegistrationWindow').querySelector('#displayDay');
-    if (displayDate) displayDate.value = now.toLocaleDateString('en-IN').replace(/\//g, '-');
+    if (displayDate) displayDate.value = formatGlobalDate(now);
     if (displayDay) displayDay.value = now.toLocaleDateString('en-US', { weekday: 'long' });
 
     document.getElementById('editRegistrationWindow').style.display = 'flex';

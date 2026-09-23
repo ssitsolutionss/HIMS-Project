@@ -1,7 +1,12 @@
-const sqlite3 = require('sqlite3');
-const db = new sqlite3.Database('hims.db');
-const uhid = '000001';
-const query = "SELECT v.created_at as visit_date, p.uhid FROM opd_visits v JOIN patients p ON v.uhid = p.uhid WHERE 1=1 AND p.uhid LIKE ?";
-db.all(query, ['%' + uhid + '%'], (err, rows) => {
-    console.log(err || rows);
+const sqlite3 = require('sqlite3').verbose();
+const db = new sqlite3.Database('./database.sqlite');
+db.all("PRAGMA table_info(ipd_admissions)", [], (err, rows) => {
+    console.log("SCHEMA:");
+    if (err) console.error(err);
+    console.log(rows);
+});
+db.all("SELECT id, status, error_message FROM ipd_bulk_queue_items WHERE status = 'Failed' LIMIT 5", [], (err, rows) => {
+    console.log("FAILED ITEMS:");
+    if (err) console.error(err);
+    console.log(rows);
 });

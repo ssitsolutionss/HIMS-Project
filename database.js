@@ -80,6 +80,12 @@ async function initDB() {
             FOREIGN KEY(department_id) REFERENCES departments(id)
         );
 
+        
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS patients (
             uhid TEXT PRIMARY KEY,
             patient_category TEXT,
@@ -466,6 +472,56 @@ async function initDB() {
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(job_id) REFERENCES opd_bulk_jobs(id)
         );
+
+        
+        -- IPD Bulk Jobs (Persistent Automation Sessions)
+        CREATE TABLE IF NOT EXISTS ipd_bulk_jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            status TEXT DEFAULT 'Pending',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        -- IPD Bulk Queue Items
+        CREATE TABLE IF NOT EXISTS ipd_bulk_queue_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id INTEGER NOT NULL,
+            sno INTEGER NOT NULL,
+            patient_name TEXT,
+            age INTEGER,
+            gender TEXT,
+            dept_id INTEGER,
+            dept_name TEXT,
+            unit TEXT,
+            uhid TEXT,
+            doctor_id INTEGER,
+            diagnosis TEXT,
+            investigation TEXT,
+            diag_enabled INTEGER DEFAULT 1,
+            inv_enabled INTEGER DEFAULT 1,
+            selected INTEGER DEFAULT 1,
+            status TEXT DEFAULT 'Pending',
+            result_ipd_number TEXT,
+            error_message TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(job_id) REFERENCES ipd_bulk_jobs(id)
+        );
+
+        -- User Login Sessions
+        CREATE TABLE IF NOT EXISTS user_login_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            username TEXT,
+            authentication TEXT,
+            login_date TEXT,
+            login_time TEXT,
+            logout_date TEXT,
+            logout_time TEXT,
+            machine_name TEXT,
+            session_id TEXT UNIQUE,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
     `);
 
     // Safe column additions for source tracking & diagnosis
@@ -487,6 +543,7 @@ async function initDB() {
     await safeAddColumn('ipd_admissions', 'unit TEXT');
     await safeAddColumn('ipd_admissions', 'admission_type TEXT DEFAULT "Normal"');
     await safeAddColumn('ipd_admissions', 'provisional_diagnosis TEXT');
+    await safeAddColumn('ipd_admissions', 'source_type TEXT DEFAULT "MANUAL"');
     await safeAddColumn('ipd_transfer_history', 'transfer_time TEXT');
 
     // Seed Demo Data

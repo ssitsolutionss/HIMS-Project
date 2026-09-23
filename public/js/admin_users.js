@@ -1,3 +1,11 @@
+
+function formatGlobalDate(dateInput) {
+    if (!dateInput) return '';
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return dateInput;
+    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+}
+
 const modulesList = [
     "Enquiry", "OPD", "IPD", "Billing", "Laboratory", "Radiology", 
     "M.R.D", "OT", "Doctor Desk", "Blood Bank", "Store", "Pharmacy", 
@@ -148,4 +156,82 @@ async function saveUser() {
         alert('Failed to save user. Check console for details.');
         console.error(e);
     }
+}
+
+// ==========================================
+// Login Information Module
+// ==========================================
+
+// Set Default Dates
+document.addEventListener('DOMContentLoaded', () => {
+    const today = new Date().toISOString().split('T')[0];
+    const fromEl = document.getElementById('loginFromDate');
+    const toEl = document.getElementById('loginToDate');
+    if (fromEl) fromEl.value = today;
+    if (toEl) toEl.value = today;
+});
+
+async function fetchLoginInformation() {
+    const fromDate = document.getElementById('loginFromDate').value;
+    const toDate = document.getElementById('loginToDate').value;
+    
+    try {
+        const res = await fetch(`/api/admin/login-info?from_date=${fromDate}&to_date=${toDate}`);
+        const data = await res.json();
+        
+        if (data.success) {
+            renderLoginInfoTable(data.data);
+        } else {
+            alert('Failed to load login info: ' + data.error);
+        }
+    } catch(e) {
+        console.error(e);
+        alert('Error fetching login information');
+    }
+}
+
+function renderLoginInfoTable(records) {
+    const tbody = document.getElementById('loginInfoTableBody');
+    const countEl = document.getElementById('loginTotalCount');
+    if (!tbody || !countEl) return;
+    
+    tbody.innerHTML = '';
+    countEl.innerText = records.length;
+    
+    records.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.username || ''}</td>
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.authentication || ''}</td>
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.login_date_fmt || ''}</td>
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.login_time || ''}</td>
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.logout_date_fmt || ''}</td>
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.logout_time_fmt || ''}</td>
+            <td style="padding: 6px; border: 1px solid #ccc;">${r.machine_name || ''}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function exportLoginInfoExcel() {
+    const tbody = document.getElementById('loginInfoTableBody');
+    if (!tbody) return;
+    
+    let csvContent = "data:text/csv;charset=utf-8,";
+    csvContent += "User Name,Authentication,Login Date,Login Time,Logout Date,Logout Time,Machine Name\n";
+    
+    const rows = tbody.querySelectorAll('tr');
+    rows.forEach(row => {
+        let cols = row.querySelectorAll('td');
+        let rowData = Array.from(cols).map(col => `"${col.innerText}"`).join(',');
+        csvContent += rowData + "\n";
+    });
+    
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "Login_Information_Report.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
 }
