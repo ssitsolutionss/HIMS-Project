@@ -75,12 +75,14 @@
             cursor: pointer;
             font-size: 12px;
         }
-        .dropdown-content div:hover { background-color: #004080; color: white; }
+        .dropdown-content div:hover { background-color: #f1f1f1; color: #004080; }
 
         /* Workspace */
         .workspace {
             flex: 1;
-            background-color: #6a9ac9; /* Signature HIMS blue background */
+            /* Added dark overlay for readability + user provided image */
+            background: linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)), url('images/ot-bg.jpg') no-repeat center center;
+            background-size: cover;
             position: relative;
             overflow: hidden;
         }
@@ -143,10 +145,9 @@
         <div class="dropdown">
             <div class="menu-item"><i class="fa-solid fa-address-card"></i> Registration</div>
             <div class="dropdown-content">
-                <div onclick="openWindow('otRegistrationWindow', 'New OT Registration')">New OT Registration</div>
-                <div onclick="openWindow('otListWindow', 'OT Patient List')">OT Patient List</div>
-                <div onclick="openWindow('otUpdateWindow', 'Update OT Registration')">Update OT Registration</div>
-                <div onclick="openWindow('otCancelWindow', 'Cancel OT Registration')">Cancel OT Registration</div>
+                <div onclick="openWindow('otRegistrationWindow', 'OT Registration')">OT Registration</div>
+                <div onclick="openWindow('otUpdateWindow', 'Edit Registration')">Edit Registration</div>
+                <div onclick="openWindow('deliveryEntryWindow', 'Delivery Entry')">Delivery Entry</div>
             </div>
         </div>
 
@@ -181,8 +182,319 @@
 
     <!-- Workspace -->
     <div class="workspace" id="workspace">
-        <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.1; font-size: 150px;">
-            <i class="fa-solid fa-syringe"></i>
+        <!-- New Background Image Applied via CSS -->
+    </div>
+
+    <!-- Edit Registration Window -->
+    <div class="modal-overlay" id="otUpdateWindow" style="display: none;">
+        <div class="window-header-modern" id="otUpdateWindowHeader" style="cursor: move;">
+            <div class="title"><i class="fa-solid fa-pen-to-square"></i> <span id="otUpdateWindowTitle">OT Edit Registration</span></div>
+            <div class="controls">
+                <button onclick="closeWindow('otUpdateWindow')"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 20px;">
+            <style>
+                .search-bar-edit { display: flex; gap: 15px; align-items: flex-end; background: #e6f0fa; padding: 15px; border-radius: 5px; border: 1px solid #b3d4f5; margin-bottom: 15px; }
+            </style>
+            
+            <div class="search-bar-edit">
+                <div class="form-group" style="width: 350px;">
+                    <label>Patient Registration No. (OPD/IPD No.)</label>
+                    <div style="display: flex; gap: 5px;">
+                        <input type="text" id="edit_opd_search_reg" placeholder="Enter OPD No. or IPD No." onkeypress="if(event.key === 'Enter') searchForEditOT()">
+                        <button class="btn-primary" onclick="searchForEditOT()"><i class="fa-solid fa-search"></i> Search</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <h3>Patient Details (Auto-fetched)</h3>
+                <div class="ot-grid">
+                    <div class="form-group"><label>UHID / C.R. No.</label><input type="text" id="edit_ot_uhid" readonly></div>
+                    <div class="form-group"><label>OPD/IPD No.</label><input type="text" id="edit_ot_reg_no" readonly></div>
+                    <div class="form-group"><label>Patient Name</label><input type="text" id="edit_ot_patient_name" readonly></div>
+                    <div class="form-group"><label>Guardian Name</label><input type="text" id="edit_ot_guardian" readonly></div>
+                    
+                    <div class="form-group"><label>Age</label><input type="text" id="edit_ot_age" readonly></div>
+                    <div class="form-group"><label>Sex</label><input type="text" id="edit_ot_sex" readonly></div>
+                    <div class="form-group"><label>Address</label><input type="text" id="edit_ot_address" readonly></div>
+                    <div class="form-group"><label>City / State</label><input type="text" id="edit_ot_city_state" readonly></div>
+                    
+                    <div class="form-group"><label>Department</label><input type="text" id="edit_ot_patient_dept" readonly></div>
+                    <div class="form-group"><label>Unit</label><input type="text" id="edit_ot_patient_unit" readonly></div>
+                    <div class="form-group"><label>Consultant</label><input type="text" id="edit_ot_consultant" readonly></div>
+                    <div class="form-group"><label>Admission / Reg Date</label><input type="text" id="edit_ot_adm_date" readonly></div>
+                    
+                    <div class="form-group"><label>Bed / Ward</label><input type="text" id="edit_ot_bed_ward" readonly></div>
+                    <div class="form-group"><label>Patient Type</label><input type="text" id="edit_ot_patient_type" readonly></div>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <div class="ot-grid cols-3" style="margin-bottom: 10px; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <h3 style="margin: 0; flex: 1; border-bottom: 2px solid #004080; padding-bottom: 3px; display: inline-block;">OT Registration Details</h3>
+                        <div class="form-group" style="flex: 1; flex-direction: row; align-items: center; gap: 5px;">
+                            <label style="margin: 0; font-size: 13px; white-space: nowrap; font-weight: bold; color: #1a4980;">Op Date <span style="color:red">*</span></label>
+                            <input type="date" id="edit_ot_op_date" style="margin: 0; flex: 1; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                </div>
+                <div class="ot-grid cols-3">
+                    <!-- Row 1 -->
+                    <div style="display: flex; gap: 10px;">
+                        <div class="form-group" style="flex: 1;"><label>Operation Dept. <span style="color:red">*</span></label>
+                            <select id="edit_ot_op_dept">
+                                <option value="">Select</option>
+                                <option value="General Surgery">General Surgery</option>
+                                <option value="Orthopedics">Orthopedics</option>
+                                <option value="Obstetrics & Gynecology">Obstetrics & Gynecology</option>
+                                <option value="Ophthalmology">Ophthalmology</option>
+                                <option value="ENT">ENT</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="flex: 1;"><label>Unit</label>
+                            <select id="edit_ot_op_unit">
+                                <option value="">Select</option>
+                                <option value="Unit 1">Unit 1</option>
+                                <option value="Unit 2">Unit 2</option>
+                                <option value="Unit 3">Unit 3</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group"><label>Anaesthetist <span style="color:red">*</span></label><input type="text" id="edit_ot_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Cons. Doctor <span style="color:red">*</span></label><input type="text" id="edit_ot_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 2 -->
+                    <div class="form-group"><label>Diagnosis <span style="color:red">*</span></label><input type="text" id="edit_ot_diagnosis"></div>
+                    <div class="form-group"><label>Asst. Anaesthetist <span style="color:red">*</span></label><input type="text" id="edit_ot_asst_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Asst. Cons. Doctor</label><input type="text" id="edit_ot_asst_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 3 -->
+                    <div class="form-group"><label>Operation / Procedure <span style="color:red">*</span></label><input type="text" id="edit_ot_procedure"></div>
+                    <div class="form-group"><label>Type of Surgical</label>
+                        <select id="edit_ot_surgical_type">
+                            <option value="">Select</option>
+                            <option value="OPEN">OPEN</option>
+                            <option value="laparoscopic">laparoscopic</option>
+                            <option value="T.T.">T.T.</option>
+                        </select>
+                    </div>
+                    <div class="form-group"><label>HPE</label>
+                        <select id="edit_ot_hpe">
+                            <option value="">Select</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                        </select>
+                    </div>
+                    
+                    <!-- Row 4 -->
+                    <div class="form-group"><label>Type of Anaesthesia</label>
+                        <select id="edit_ot_anaesthesia_type">
+                            <option value="">Select</option>
+                            <option value="General">General</option>
+                            <option value="Local">Local</option>
+                            <option value="Spinal">Spinal</option>
+                            <option value="Epidural">Epidural</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <input type="hidden" id="edit_ot_id_pk" value="">
+                <button class="btn-primary" onclick="updateOTRegistrationRecord()">UPDATE</button>
+                <button class="btn-secondary" onclick="clearEditOTForm()"><i class="fa-solid fa-eraser"></i> Clear</button>
+                <button class="btn-secondary" onclick="closeWindow('otUpdateWindow')"><i class="fa-solid fa-times"></i> Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search Result Modal -->
+    <div class="modal-overlay" id="otMultiSearchWindow" style="display: none; width: 700px; height: 400px; margin: auto; top: 100px; left: 0; right: 0; bottom: auto; z-index: 10000;">
+        <div class="window-header-modern" id="otMultiSearchWindowHeader" style="cursor: move;">
+            <div class="title"><i class="fa-solid fa-list"></i> Select OT Registration</div>
+            <div class="controls">
+                <button onclick="closeWindow('otMultiSearchWindow')"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="modal-body" style="background: white; padding: 10px; overflow-y: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: left;">
+                <thead>
+                    <tr style="background: #e6f0fa; border-bottom: 2px solid #b3d4f5;">
+                        <th style="padding: 5px;">S.No.</th>
+                        <th style="padding: 5px;">OPD/IPD No.</th>
+                        <th style="padding: 5px;">Patient Name</th>
+                        <th style="padding: 5px;">OT Date</th>
+                        <th style="padding: 5px;">Operation / Procedure</th>
+                        <th style="padding: 5px;">Operating Doctor</th>
+                        <th style="padding: 5px;">Anaesthetist</th>
+                        <th style="padding: 5px;">Edit</th>
+                    </tr>
+                </thead>
+                <tbody id="otMultiSearchResults">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- OT Registration Window -->
+    <div class="modal-overlay" id="otRegistrationWindow" style="display: none;">
+        <div class="window-header-modern" id="otRegistrationWindowHeader" style="cursor: move;">
+            <div class="title"><i class="fa-solid fa-bed-pulse"></i> <span id="otRegWindowTitle">OT Registration</span></div>
+            <div class="controls">
+                <button onclick="closeWindow('otRegistrationWindow')"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 20px;">
+            <style>
+                .ot-form-section { background: white; border: 1px solid #c0d8f0; padding: 15px; margin-bottom: 15px; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+                .ot-form-section h3 { margin-top: 0; color: #1a4980; font-size: 14px; border-bottom: 1px solid #eee; padding-bottom: 5px; margin-bottom: 15px; }
+                .ot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+                .ot-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+                .ot-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+                .form-group { display: flex; flex-direction: column; }
+                .form-group label { font-size: 11px; font-weight: bold; color: #555; margin-bottom: 3px; }
+                .form-group input, .form-group select { padding: 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; }
+                .form-group input[readonly] { background-color: #e9ecef; border-color: #d0d0d0; }
+                .search-bar { display: flex; gap: 10px; align-items: flex-end; background: #e6f0fa; padding: 15px; border-radius: 5px; border: 1px solid #b3d4f5; margin-bottom: 15px; }
+                .btn-primary { background: #0056b3; color: white; border: none; padding: 6px 15px; cursor: pointer; border-radius: 3px; font-weight: bold; }
+                .btn-secondary { background: #6c757d; color: white; border: none; padding: 6px 15px; cursor: pointer; border-radius: 3px; font-weight: bold; }
+                .action-buttons { display: flex; gap: 10px; justify-content: flex-end; margin-top: 15px; }
+            </style>
+
+            <div class="search-bar" style="display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap;">
+                <div style="display: flex; gap: 10px; align-items: flex-end;">
+                    <div class="form-group" style="width: 250px;">
+                        <label>Patient Registration No. (OPD/IPD No.)</label>
+                        <input type="text" id="otSearchRegNo" placeholder="Enter OPD No. or IPD No." onkeypress="if(event.key === 'Enter') fetchPatientForOT()">
+                    </div>
+                    <button class="btn-primary" onclick="fetchPatientForOT()"><i class="fa-solid fa-search"></i> Search</button>
+                </div>
+                
+                <div class="form-group" style="width: 140px;"><label>Type of Surgery</label>
+                    <select id="ot_surgery_type">
+                        <option value="">Select</option>
+                        <option value="Major">Major</option>
+                        <option value="Minor">Minor</option>
+                    </select>
+                </div>
+                <div class="form-group" style="width: 140px;"><label>OT Source</label>
+                    <select id="ot_source">
+                        <option value="">Select</option>
+                        <option value="Emergency">Emergency</option>
+                        <option value="Routine">Routine</option>
+                    </select>
+                </div>
+                
+                <div style="display: flex; gap: 10px; margin-left: auto; align-items: flex-end;">
+                    <button type="button" class="btn-secondary" onclick="alert('Delete Min. Entry is under construction.')">Delete Min. Entry</button>
+                    <button type="button" class="btn-secondary" onclick="alert('Delete Maj. Entry is under construction.')">Delete Maj. Entry</button>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <h3>Patient Details (Auto-fetched)</h3>
+                <div class="ot-grid">
+                    <div class="form-group"><label>UHID / C.R. No.</label><input type="text" id="ot_uhid" readonly></div>
+                    <div class="form-group"><label>OPD/IPD No.</label><input type="text" id="ot_reg_no" readonly></div>
+                    <div class="form-group"><label>Patient Name</label><input type="text" id="ot_patient_name" readonly></div>
+                    <div class="form-group"><label>Guardian Name</label><input type="text" id="ot_guardian" readonly></div>
+                    
+                    <div class="form-group"><label>Age</label><input type="text" id="ot_age" readonly></div>
+                    <div class="form-group"><label>Sex</label><input type="text" id="ot_sex" readonly></div>
+                    <div class="form-group"><label>Address</label><input type="text" id="ot_address" readonly></div>
+                    <div class="form-group"><label>City / State</label><input type="text" id="ot_city_state" readonly></div>
+                    
+                    <div class="form-group"><label>Department</label><input type="text" id="ot_patient_dept" readonly></div>
+                    <div class="form-group"><label>Unit</label><input type="text" id="ot_patient_unit" readonly></div>
+                    <div class="form-group"><label>Consultant</label><input type="text" id="ot_consultant" readonly></div>
+                    <div class="form-group"><label>Admission / Reg Date</label><input type="text" id="ot_adm_date" readonly></div>
+                    
+                    <div class="form-group"><label>Bed / Ward</label><input type="text" id="ot_bed_ward" readonly></div>
+                    <div class="form-group"><label>Patient Type</label><input type="text" id="ot_patient_type" readonly></div>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <div class="ot-grid cols-3" style="margin-bottom: 10px; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <h3 style="margin: 0; flex: 1; border-bottom: 2px solid #004080; padding-bottom: 3px; display: inline-block;">OT Registration Details</h3>
+                        <div class="form-group" style="flex: 1; flex-direction: row; align-items: center; gap: 5px;">
+                            <label style="margin: 0; font-size: 13px; white-space: nowrap; font-weight: bold; color: #1a4980;">Op Date <span style="color:red">*</span></label>
+                            <input type="date" id="ot_op_date" style="margin: 0; flex: 1; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px;">
+                        </div>
+                    </div>
+                </div>
+                <div class="ot-grid cols-3">
+                    <!-- Row 1 -->
+                    <div style="display: flex; gap: 10px;">
+                        <div class="form-group" style="flex: 1;"><label>Operation Dept. <span style="color:red">*</span></label>
+                            <select id="ot_op_dept">
+                                <option value="">Select</option>
+                                <option value="General Surgery">General Surgery</option>
+                                <option value="Orthopedics">Orthopedics</option>
+                                <option value="Obstetrics & Gynecology">Obstetrics & Gynecology</option>
+                                <option value="Ophthalmology">Ophthalmology</option>
+                                <option value="ENT">ENT</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="flex: 1;"><label>Unit</label>
+                            <select id="ot_op_unit">
+                                <option value="">Select</option>
+                                <option value="Unit 1">Unit 1</option>
+                                <option value="Unit 2">Unit 2</option>
+                                <option value="Unit 3">Unit 3</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group"><label>Anaesthetist <span style="color:red">*</span></label><input type="text" id="ot_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Cons. Doctor <span style="color:red">*</span></label><input type="text" id="ot_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 2 -->
+                    <div class="form-group"><label>Diagnosis <span style="color:red">*</span></label><input type="text" id="ot_diagnosis"></div>
+                    <div class="form-group"><label>Asst. Anaesthetist <span style="color:red">*</span></label><input type="text" id="ot_asst_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Asst. Cons. Doctor</label><input type="text" id="ot_asst_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 3 -->
+                    <div class="form-group"><label>Operation / Procedure <span style="color:red">*</span></label><input type="text" id="ot_procedure"></div>
+                    <div class="form-group"><label>Type of Surgical</label>
+                        <select id="ot_surgical_type">
+                            <option value="">Select</option>
+                            <option value="OPEN">OPEN</option>
+                            <option value="laparoscopic">laparoscopic</option>
+                            <option value="T.T.">T.T.</option>
+                        </select>
+                    </div>
+                    <div class="form-group"><label>HPE</label>
+                        <select id="ot_hpe">
+                            <option value="">Select</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                        </select>
+                    </div>
+                    
+                    <!-- Row 4 -->
+                    <div class="form-group"><label>Type of Anaesthesia</label>
+                        <select id="ot_anaesthesia_type">
+                            <option value="">Select</option>
+                            <option value="General">General</option>
+                            <option value="Local">Local</option>
+                            <option value="Spinal">Spinal</option>
+                            <option value="Epidural">Epidural</option>
+                        </select>
+                    </div>
+                    <!-- Remarks removed as per instructions -->
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <input type="hidden" id="ot_edit_id" value="">
+                <button class="btn-primary" id="otSaveBtn" onclick="saveOrUpdateOTRegistration()"><i class="fa-solid fa-save"></i> Save</button>
+                <button class="btn-secondary" id="otClearBtn" onclick="clearOTForm()"><i class="fa-solid fa-eraser"></i> Clear</button>
+                <button class="btn-secondary" onclick="closeWindow('otRegistrationWindow')"><i class="fa-solid fa-times"></i> Close</button>
+            </div>
         </div>
     </div>
 

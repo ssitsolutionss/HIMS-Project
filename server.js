@@ -79,6 +79,162 @@ const users = {
 };
 
 // Routes
+
+// --- OT MODULE APIS ---
+app.get('/api/patient/search_reg_for_ot', async (req, res) => {
+    try {
+        const regNo = req.query.regNo;
+        if (!regNo) return res.json({ success: false, message: 'Registration number required' });
+        
+        const isIPD = regNo.toUpperCase().startsWith('IP');
+        let patient = null;
+        
+        if (isIPD) {
+            patient = await db.get('SELECT * FROM ipd_patients WHERE ipd_no = ?', [regNo.toUpperCase()]);
+        } else {
+            patient = await db.get('SELECT * FROM opd_patients WHERE opd_no = ?', [regNo]);
+            if (!patient) {
+                patient = await db.get('SELECT * FROM opd_patients WHERE uhid = ? ORDER BY id DESC LIMIT 1', [regNo]);
+            }
+        }
+        
+        if (patient) {
+            res.json({ success: true, patient: patient });
+        } else {
+            res.json({ success: false, message: 'Patient not found' });
+        }
+    } catch (err) {
+        console.error("Error in search_reg_for_ot:", err);
+        res.json({ success: false, message: 'Server error' });
+    }
+});
+
+app.post('/api/ot/save_registration', async (req, res) => {
+    await beginTx();
+    try {
+        const data = req.body;
+        
+        await db.run(`CREATE TABLE IF NOT EXISTS ot_registrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ot_reg_id TEXT,
+            uhid TEXT,
+            reg_no TEXT,
+            patient_name TEXT,
+            patient_type TEXT,
+            diagnosis TEXT,
+            procedure TEXT,
+            op_date TEXT,
+            start_time TEXT,
+            duration TEXT,
+            op_dept TEXT,
+            surgeon TEXT,
+            anaesthetist TEXT,
+            anaesthesia_type TEXT,
+            surgery_type TEXT,
+            ot_source TEXT,
+            remarks TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_by TEXT
+        )`);
+        
+        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ?', [data.reg_no, data.op_date]);
+        if (existing) {
+            await rollbackTx();
+            return res.json({ success: false, duplicate: true, message: 'OT registration already exists for this patient and operation date.' });
+        }
+        
+        const result = await db.run(`
+            INSERT INTO ot_registrations (
+                uhid, reg_no, patient_name, patient_type, diagnosis, procedure, op_date, start_time, duration, op_dept, surgeon, anaesthetist, anaesthesia_type, surgery_type, ot_source, remarks, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            data.uhid, data.reg_no, data.patient_name, data.patient_type, data.diagnosis, data.procedure, data.op_date, data.start_time, data.duration, data.op_dept, data.surgeon, data.anaesthetist, data.anaesthesia_type, data.surgery_type, data.ot_source, data.remarks, data.created_by
+        ]);
+        
+        const newId = result.lastID;
+        
+        await commitTx();
+        res.json({ success: true, id: newId });
+    } catch (err) {
+        await rollbackTx();
+        console.error("Error in save_registration:", err);
+        res.json({ success: false, message: 'Server error: ' + err.message });
+    }
+});
+// --- END OT MODULE APIS ---
+
+app.get('/api/ot/search_registrations', async (req, res) => {
+    try {
+        const { query, from_date, to_date } = req.query;
+        let sql = 'SELECT * FROM ot_registrations WHERE 1=1';
+        let params = [];
+        
+        if (query) {
+            sql += ' AND (reg_no LIKE ? OR uhid LIKE ?)';
+            const q = `%${query}%`;
+            params.push(q, q);
+        }
+        if (from_date) {
+            sql += ' AND date(op_date) >= date(?)';
+            params.push(from_date);
+        }
+        if (to_date) {
+            sql += ' AND date(op_date) <= date(?)';
+            params.push(to_date);
+        }
+        
+        sql += ' ORDER BY id DESC LIMIT 100';
+        const results = await db.all(sql, params);
+        res.json({ success: true, results });
+    } catch (err) {
+        console.error("Error searching OT registrations:", err);
+        res.json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/ot/update_registration', async (req, res) => {
+    await beginTx();
+    try {
+        const data = req.body;
+        const editId = data.ot_id;
+        
+        if (!editId) {
+            await rollbackTx();
+            return res.json({ success: false, message: 'OT ID missing.' });
+        }
+        
+        // Ensure columns exist (cheap migration for dev)
+        const cols = ['op_unit', 'asst_surgeon', 'asst_anaesthetist', 'surgical_type', 'hpe'];
+        for(let col of cols) {
+            try { await db.run(`ALTER TABLE ot_registrations ADD COLUMN ${col} TEXT`); } catch(e) {}
+        }
+        
+        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ? AND id != ?', [data.reg_no, data.op_date, editId]);
+        if (existing) {
+            await rollbackTx();
+            return res.json({ success: false, message: 'Another OT registration already exists for this patient on this date.' });
+        }
+        
+        await db.run(`
+            UPDATE ot_registrations SET
+                diagnosis = ?, procedure = ?, op_date = ?, op_dept = ?, op_unit = ?, surgeon = ?, asst_surgeon = ?, anaesthetist = ?, asst_anaesthetist = ?, anaesthesia_type = ?, surgical_type = ?, hpe = ?, surgery_type = ?, ot_source = ?, remarks = ?
+            WHERE id = ?
+        `, [
+            data.diagnosis, data.procedure, data.op_date, data.op_dept, data.op_unit, data.surgeon, data.asst_surgeon, data.anaesthetist, data.asst_anaesthetist, data.anaesthesia_type, data.surgical_type, data.hpe, data.surgery_type, data.ot_source, data.remarks, editId
+        ]);
+        
+        await commitTx();
+        res.json({ success: true });
+    } catch (err) {
+        await rollbackTx();
+        console.error("Error updating OT registration:", err);
+        res.json({ success: false, message: 'Server error: ' + err.message });
+    }
+});
+
+// Update Save Registration to also ensure cols exist
+app.post('/api/ot/save_registration_migrated', async (req, res) => {}); // Placeholder just to remember
+
 // Serve Dashboard directly for testing without login
 app.get('/', (req, res) => {
     res.sendFile('dashboard.html', { root: path.join(__dirname, 'public') });
