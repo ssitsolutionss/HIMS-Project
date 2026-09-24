@@ -31,14 +31,14 @@ const dbTransactionMutex = {
 
 async function beginTx() {
     await dbTransactionMutex.acquire();
-    try { await beginTx(); } catch(e) { /* ignore if already in tx */ }
+    try { await db.run('BEGIN TRANSACTION'); } catch(e) { /* ignore if already in tx */ }
 }
 async function commitTx() {
-    try { await commitTx(); } catch(e) {}
+    try { await db.run('COMMIT'); } catch(e) {}
     dbTransactionMutex.release();
 }
 async function rollbackTx() {
-    try { await rollbackTx(); } catch(e) {}
+    try { await db.run('ROLLBACK'); } catch(e) {}
     dbTransactionMutex.release();
 }
 // ---------------------------------
@@ -1313,8 +1313,8 @@ app.post('/api/ipd/admit', async (req, res) => {
         const ipd_number = await getNextIPDNumber();
         
         await db.run(`
-            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, admission_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
         `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit || null, diagnosis || null]);
 
         if (diagnosis) {
@@ -1649,7 +1649,7 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
             age_sex: `${r.age || ''} ${r.age_unit || ''} / ${r.gender || ''}`,
             guardian: r.guardian_name || '',
             address: [r.address, r.city, r.state].filter(Boolean).join(', '),
-            adm_date_time: r.admission_date,
+            adm_date_time: r.admission_time ? `${r.admission_date} ${r.admission_time}` : r.admission_date,
             bed_no: r.bed_number || '',
             unit: r.unit || '-',
             consultant: r.doctor_name || '',
@@ -3664,7 +3664,7 @@ app.get('/api/opd/bulk_job/active', async (req, res) => {
 // STOP = set job status to 'Stopped' via the API above.
 // ============================================================
 let bulkJobWorkerRunning = false;
-let opdJobState = { jobId: null, startTime: null, initialProcessed: 0 };
+let opdJobState = { jobId: null, startTime: null, initialProcessed: 0, lastProcessedTime: 0 };
 
 setInterval(async () => {
     if (!db) return;
@@ -3674,6 +3674,12 @@ setInterval(async () => {
         // Find a Running job
         const job = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
         if (!job) { bulkJobWorkerRunning = false; return; }
+
+        // Strict 10-second real-time rate limit between OPDs
+        if (Date.now() - opdJobState.lastProcessedTime < 10000) {
+            bulkJobWorkerRunning = false;
+            return;
+        }
 
         
 
@@ -3698,6 +3704,8 @@ setInterval(async () => {
         // Re-read to confirm we claimed it (race-condition safety)
         const claimed = await db.get(`SELECT * FROM opd_bulk_queue_items WHERE id = ? AND status = 'Processing'`, [item.id]);
         if (!claimed) { bulkJobWorkerRunning = false; return; }
+
+        opdJobState.lastProcessedTime = Date.now();
 
         try {
             // Determine gender-based title
@@ -3814,7 +3822,7 @@ setInterval(async () => {
     } finally {
         bulkJobWorkerRunning = false;
     }
-}, 1000); // Process one item every 3 seconds
+}, 500); // Process queue with 0.5s precision
 
 // Admin - Create User
 
@@ -4136,15 +4144,18 @@ app.post('/api/ipd/bulk_job/stop', async (req, res) => {
 app.post('/api/ipd/bulk_job/reset', async (req, res) => {
     try {
         await beginTx();
-        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
-        if (job) {
-            await db.run(`DELETE FROM ipd_bulk_queue_items WHERE job_id = ?`, [job.id]);
-            await db.run(`DELETE FROM ipd_bulk_jobs WHERE id = ?`, [job.id]);
+        const activeJob = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        if (activeJob) {
+            await rollbackTx();
+            return res.status(400).json({ success: false, message: 'A bulk job is currently running. Please stop it first.' });
         }
+        await db.run(`DELETE FROM ipd_bulk_queue_items WHERE job_id IN (SELECT id FROM ipd_bulk_jobs WHERE status != 'Archived')`);
+        await db.run(`DELETE FROM ipd_bulk_jobs WHERE status != 'Archived'`);
         await commitTx();
         res.json({ success: true });
     } catch (e) {
         await rollbackTx();
+        console.error("IPD RESET ERROR:", e);
         res.status(500).json({ success: false, error: e.message });
     }
 });

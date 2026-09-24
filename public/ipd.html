@@ -2084,8 +2084,8 @@
                     <div style="background: #004080; color: white; padding: 5px 10px; font-weight: bold; font-size: 12px; flex-shrink: 0;">
                         BOTTOM PANEL - Generated Patient Queue
                     </div>
-                    <div style="flex: 1; overflow-y: auto;">
-                        <table style="width: 100%; border-collapse: collapse; font-size: 11px;" id="ipdBulkPatientTable">
+                    <div style="flex: 1; overflow-y: auto; overflow-x: auto; width: 100%;">
+                        <table style="width: 100%; min-width: 1300px; table-layout: fixed; border-collapse: collapse; font-size: 11px;" id="ipdBulkPatientTable">
                             <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                                 <tr>
                                     <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 40px;">S.No.</th>
@@ -2097,8 +2097,8 @@
                                     <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 130px;">Diagnosis Checkbox</th>
                                     <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 110px;">Investigation</th>
                                     <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 140px;">Investigation Checkbox</th>
-                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 80px;">Status</th>
-                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 80px;">Select All<br><input type="checkbox" id="ipdBulkBottomSelectAll" onchange="toggleIpdBulkBottomSelectAll(this)" checked style="cursor: pointer; vertical-align: middle;"></th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 120px; position: sticky; right: 80px; background: #e6e6e6; z-index: 11;">Status</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 80px; position: sticky; right: 0; background: #e6e6e6; z-index: 11;">Select All<br><input type="checkbox" id="ipdBulkBottomSelectAll" onchange="toggleIpdBulkBottomSelectAll(this)" checked style="cursor: pointer; vertical-align: middle;"></th>
                                 </tr>
                             </thead>
                             <tbody id="ipdBulkPatientBody">

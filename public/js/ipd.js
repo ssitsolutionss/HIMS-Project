@@ -1,3 +1,27 @@
+
+function formatIpdDateTime(dtStr) {
+    if (!dtStr) return '';
+    // Expected format from sqlite: YYYY-MM-DD HH:MM:SS
+    const parts = dtStr.split(/[- :T]/);
+    if (parts.length >= 3) {
+        const year = parts[0];
+        const month = parts[1];
+        const day = parts[2];
+        if (parts.length >= 6) {
+            let h = parseInt(parts[3], 10);
+            const m = parts[4];
+            const s = parts[5];
+            const ampm = h >= 12 ? 'PM' : 'AM';
+            h = h % 12;
+            if (h === 0) h = 12;
+            const hStr = h.toString().padStart(2, '0');
+            return `${day}/${month}/${year} ${hStr}:${m}:${s} ${ampm}`;
+        } else {
+            return `${day}/${month}/${year}`;
+        }
+    }
+    return dtStr;
+}
 let ipdBulkWaitTimeout = null;
 let ipdBulkWaitInterval = null;
 
@@ -983,7 +1007,7 @@ function renderDateWiseAdmissions(data) {
             <td style="text-align:center;">${r.age_sex || ''}</td>
             <td>${r.guardian || ''}</td>
             <td>${r.address || ''}</td>
-            <td style="text-align:center;">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+            <td style="text-align:center;">${formatIpdDateTime(r.adm_date_time)}</td>
             <td style="text-align:center;">${r.bed_no || ''}</td>
             <td>${r.unit || ''}</td>
             <td>${r.consultant || ''}</td>
@@ -1061,7 +1085,7 @@ function printDateWiseAdmissions() {
                 <td class="center">${r.age_sex || ''}</td>
                 <td>${r.guardian || ''}</td>
                 <td>${r.address || ''}</td>
-                <td class="center">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+                <td class="center">${formatIpdDateTime(r.adm_date_time)}</td>
                 <td class="center">${r.bed_no || ''}</td>
                 <td>${r.unit || ''}</td>
                 <td>${r.consultant || ''}</td>
@@ -1181,7 +1205,7 @@ function renderDepartmentWiseAdmissions(data) {
             <td>${r.pt_name || ''}</td>
             <td style="text-align:center;">${r.age_sex || ''}</td>
             <td>${r.address || ''}</td>
-            <td style="text-align:center;">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+            <td style="text-align:center;">${formatIpdDateTime(r.adm_date_time)}</td>
             <td style="text-align:center;">${r.dis_date_time || '--'}</td>
             <td style="text-align:center;">${r.ward || ''}</td>
             <td style="text-align:center;">${r.bed_no || ''}</td>
@@ -1264,7 +1288,7 @@ function printDepartmentWiseAdmissions() {
                 <td>${r.pt_name || ''}</td>
                 <td class="center">${r.age_sex || ''}</td>
                 <td>${r.address || ''}</td>
-                <td class="center">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+                <td class="center">${formatIpdDateTime(r.adm_date_time)}</td>
                 <td class="center">${r.dis_date_time || '--'}</td>
                 <td class="center">${r.ward || ''}</td>
                 <td class="center">${r.bed_no || ''}</td>
@@ -1311,7 +1335,7 @@ function exportDepartmentWiseAdmissions() {
             `"${(r.pt_name || '').replace(/"/g, '""')}"`,
             `"${(r.age_sex || '').replace(/"/g, '""')}"`,
             `"${(r.address || '').replace(/"/g, '""')}"`,
-            `"${(r.adm_date_time || '').replace(/"/g, '""')}"`,
+            `"${formatIpdDateTime(r.adm_date_time)}"`,
             `"${(r.dis_date_time || '').replace(/"/g, '""')}"`,
             `"${(r.ward || '').replace(/"/g, '""')}"`,
             `"${(r.bed_no || '').replace(/"/g, '""')}"`,
@@ -1399,7 +1423,7 @@ function renderMaleFemaleAdmissions(data) {
             <td>${r.guardian || ''}</td>
             <td>${r.address || ''}</td>
             <td style="text-align:center;">${r.age_sex || ''}</td>
-            <td style="text-align:center;">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+            <td style="text-align:center;">${formatIpdDateTime(r.adm_date_time)}</td>
             <td style="text-align:center;">${r.dis_date_time || '--'}</td>
             <td style="text-align:center;">${r.bed_no || ''}</td>
             <td>${r.department || ''}</td>
@@ -1475,7 +1499,7 @@ function printMaleFemaleAdmissions() {
                 <td>${r.guardian || ''}</td>
                 <td>${r.address || ''}</td>
                 <td class="center">${r.age_sex || ''}</td>
-                <td class="center">${(r.adm_date_time || '').replace('T', ' ').substring(0, 16)}</td>
+                <td class="center">${formatIpdDateTime(r.adm_date_time)}</td>
                 <td class="center">${r.dis_date_time || '--'}</td>
                 <td class="center">${r.bed_no || ''}</td>
                 <td>${r.department || ''}</td>
@@ -3775,8 +3799,8 @@ async function generateIPDBulkRows() {
                                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
                                     <input type="checkbox" class="iq-chk-inv" checked onchange="this.closest('tr').dataset.investigationChecked = this.checked;" style="cursor: pointer; vertical-align: middle;">
                                 </td>
-                                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-weight: bold;" class="iq-status">Pending</td>
-                                <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
+                                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-weight: bold; position: sticky; right: 80px; background: white; z-index: 1;" class="iq-status">Pending</td>
+                                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; position: sticky; right: 0; background: white; z-index: 1;">
                                     <input type="checkbox" class="iq-select" checked onchange="this.closest('tr').dataset.selected = this.checked; updateIpdBulkBottomSelectAll();" style="cursor: pointer; vertical-align: middle;">
                                 </td>
                             `;
@@ -3988,10 +4012,16 @@ async function pollIpdBulkJobStatus() {
                     <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.age}</td>
                     <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.gender}</td>
                     <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${item.dept_name} - ${item.unit}</td>
-                    <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${item.diagnosis || ''}</td>
-                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${item.investigation || ''}</td>
-                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-weight: bold; color: ${statusColor};">${item.status === 'Completed' ? 'Completed ('+item.result_ipd_number+')' : item.status}</td>
-                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;"><input type="checkbox" disabled ${item.selected ? 'checked' : ''}></td>
+                    <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${item.diagnosis || 'None'}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
+                        <input type="checkbox" class="iq-chk-diag" disabled ${item.diag_enabled === 1 || item.diag_enabled === true || item.diag_enabled === 'true' ? 'checked' : ''}>
+                    </td>
+                    <td style="padding: 5px; text-align: left; border: 1px solid #ccc;">${item.investigation || 'None'}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
+                        <input type="checkbox" class="iq-chk-inv" disabled ${item.inv_enabled === 1 || item.inv_enabled === true || item.inv_enabled === 'true' ? 'checked' : ''}>
+                    </td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-weight: bold; color: ${statusColor}; position: sticky; right: 80px; background: white; z-index: 1;">${item.status === 'Completed' ? 'Completed ('+item.result_ipd_number+')' : item.status}</td>
+                    <td style="padding: 5px; text-align: center; border: 1px solid #ccc; position: sticky; right: 0; background: white; z-index: 1;"><input type="checkbox" class="iq-select" disabled ${item.selected ? 'checked' : ''}></td>
                 `;
                 bulkBody.appendChild(tr);
             });
