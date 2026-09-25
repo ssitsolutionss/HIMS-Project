@@ -18,15 +18,34 @@ setInterval(updateClock, 1000);
 updateClock();
 
 // Authentication Check
-function authorizeAccess() {
+async function authorizeAccess() {
     const userData = localStorage.getItem('himsUser');
     if (!userData) {
         window.location.href = 'login.html';
         return;
     }
+    
+    try {
+        const envRes = await fetch('/api/env');
+        const env = await envRes.json();
+        
+        if(env.success && env.DEVELOPMENT_MODE) {
+            // GLOBAL BYPASS
+            if(typeof currentUser !== 'undefined') currentUser = JSON.parse(userData);
+            const nameEl = document.getElementById('current_username');
+            if(nameEl) nameEl.innerText = JSON.parse(userData).username.toUpperCase();
+            return;
+        }
+    } catch(e) {}
+
     const user = JSON.parse(userData);
-    if (!user.permissions.includes('billing')) {
-        alert("You do not have permission to access the Billing module.");
+    if(typeof currentUser !== 'undefined') currentUser = user;
+    const nameEl = document.getElementById('current_username');
+    if(nameEl) nameEl.innerText = user.username.toUpperCase();
+    
+    const hasAccess = user.role === 'admin' || user.role === 'Administrator' || (user.permissions && user.permissions.some(p => p.startsWith('billing')));
+    if (!hasAccess) {
+        alert('You do not have permission to access the Billing module.');
         window.location.href = 'dashboard.html';
     }
 }

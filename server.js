@@ -5,6 +5,12 @@ const cors = require('cors');
 const bodyParser = require('body-parser');
 const path = require('path');
 
+// ===============================================================
+// HIMS GLOBAL CONFIGURATION
+// ===============================================================
+const DEVELOPMENT_MODE = true;
+// ===============================================================
+
 // --- DB MUTEX FOR CONCURRENCY ---
 const dbTransactionMutex = {
     locked: false,
@@ -60,6 +66,14 @@ const PORT = process.env.PORT || 8080;
 app.use(cors());
 app.use(bodyParser.json({ limit: '10mb' }));
 app.use(bodyParser.urlencoded({ limit: '10mb', extended: true }));
+
+// DEV MODE OVERRIDE MIDDLEWARE (CENTRAL)
+app.use((req, res, next) => {
+    // Inject DEV_MODE cookie for frontend centralized bypass
+    res.cookie('DEV_MODE', typeof DEVELOPMENT_MODE !== 'undefined' && DEVELOPMENT_MODE ? 'true' : 'false');
+    next();
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Dummy user permission mapping by user ID.
@@ -79,6 +93,10 @@ const users = {
 };
 
 // Routes
+
+app.get('/api/env', (req, res) => {
+    res.json({ success: true, DEVELOPMENT_MODE: DEVELOPMENT_MODE });
+});
 
 // --- OT MODULE APIS ---
 app.get('/api/patient/search_reg_for_ot', async (req, res) => {

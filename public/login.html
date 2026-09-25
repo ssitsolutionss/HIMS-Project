@@ -270,6 +270,15 @@
                 errorMsg.style.display = 'block';
             });
         });
+        // Check for Development Mode
+        fetch('/api/env').then(res => res.json()).then(data => {
+            if(data.success && data.DEVELOPMENT_MODE) {
+                const banner = document.createElement('div');
+                banner.innerText = 'DEVELOPMENT MODE ACTIVE (Bypass Login/Permissions)';
+                banner.style.cssText = 'position:fixed; top:0; left:0; width:100%; background:#dc2626; color:white; text-align:center; padding:10px; font-weight:bold; z-index:9999;';
+                document.body.prepend(banner);
+            }
+        }).catch(e => console.error(e));
     </script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>

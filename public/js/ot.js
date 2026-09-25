@@ -5,20 +5,139 @@ function openWindow(id, title) {
     const win = document.getElementById(id);
     if (win) {
         win.style.display = 'flex';
-        if (title && document.getElementById('otRegWindowTitle')) {
-            document.getElementById('otRegWindowTitle').innerText = title;
+        if (title) {
+            if (id === 'otRegistrationWindow' && document.getElementById('otRegWindowTitle')) {
+                document.getElementById('otRegWindowTitle').innerText = title;
+            } else if (id === 'deliveryEntryWindow' && document.getElementById('deliveryWindowTitle')) {
+                document.getElementById('deliveryWindowTitle').innerText = title;
+                const saveBtn = document.getElementById('delSaveBtn');
+                if (saveBtn) {
+                    if (title === 'Edit Delivery') {
+                        saveBtn.innerHTML = '<i class="fa-solid fa-edit"></i> Update';
+                    } else {
+                        saveBtn.innerHTML = '<i class="fa-solid fa-save"></i> Save';
+                    }
+                }
+            }
         }
-        
         // Auto focus search box if OT registration
-        if(id === 'otRegistrationWindow') {
+        if (id === 'otRegistrationWindow') {
+            const modalHeight = Math.floor(window.innerHeight * 0.85);
+            const topPos = Math.max(50, Math.floor((window.innerHeight - modalHeight) / 2));
+            const leftPos = Math.max(10, Math.floor((window.innerWidth - 850) / 2));
+            
+            win.style.position = 'fixed';
+            win.style.width = '850px';
+            win.style.height = '85vh';
+            win.style.maxHeight = '90vh';
+            win.style.top = topPos + 'px';
+            win.style.left = leftPos + 'px';
+            win.style.transform = 'none';
+            win.style.margin = '0';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+
             setTimeout(() => {
                 const searchBox = document.getElementById('otSearchRegNo');
-                if(searchBox) searchBox.focus();
+                if (searchBox) searchBox.focus();
             }, 100);
             
             // Set today's date
             const today = new Date().toISOString().split('T')[0];
             document.getElementById('ot_op_date').value = today;
+        } else if (id === 'otUpdateWindow') {
+            const modalHeight = Math.floor(window.innerHeight * 0.85);
+            const topPos = Math.max(50, Math.floor((window.innerHeight - modalHeight) / 2));
+            const leftPos = Math.max(10, Math.floor((window.innerWidth - 850) / 2));
+            
+            win.style.position = 'fixed';
+            win.style.width = '850px';
+            win.style.height = '85vh';
+            win.style.maxHeight = '90vh';
+            win.style.top = topPos + 'px';
+            win.style.left = leftPos + 'px';
+            win.style.transform = 'none';
+            win.style.margin = '0';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+
+            setTimeout(() => {
+                const searchBox = document.getElementById('edit_opd_search_reg');
+                if (searchBox) searchBox.focus();
+            }, 100);
+        } else if (id === 'deliveryEntryWindow') {
+            // Position Delivery Entry modal safely below header, centered horizontally
+            const modalWidth = Math.min(880, Math.floor(window.innerWidth * 0.9));
+            win.style.position = 'fixed';
+            win.style.width = modalWidth + 'px';
+            win.style.maxWidth = '90vw';
+            win.style.maxHeight = '88vh';
+            win.style.top = '70px';
+            win.style.left = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2)) + 'px';
+            win.style.transform = 'none';
+            win.style.margin = '0';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+            
+            // Auto focus IPD search box
+            setTimeout(() => {
+                const searchBox = document.getElementById('del_search_ipd');
+                if (searchBox) searchBox.focus();
+            }, 100);
+            
+            // Ensure delivery date is set to today if blank
+            const dateInput = document.getElementById('del_date');
+            if (dateInput && !dateInput.value) {
+                dateInput.value = new Date().toISOString().split('T')[0];
+            }
+        } else if (id === 'operationDetailReportWindow') {
+            const modalWidth = Math.min(1320, Math.floor(window.innerWidth * 0.96));
+            const modalHeight = Math.floor(window.innerHeight * 0.88);
+            const topPos = Math.max(35, Math.floor((window.innerHeight - modalHeight) / 2));
+            const leftPos = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2));
+            win.style.position = 'fixed';
+            win.style.width = modalWidth + 'px';
+            win.style.maxWidth = '96vw';
+            win.style.height = '88vh';
+            win.style.maxHeight = '92vh';
+            win.style.top = topPos + 'px';
+            win.style.left = leftPos + 'px';
+            win.style.transform = 'none';
+            win.style.margin = '0';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+        } else if (id === 'operationCensusReportWindow') {
+            const modalWidth = Math.min(1080, Math.floor(window.innerWidth * 0.95));
+            const modalHeight = Math.floor(window.innerHeight * 0.86);
+            const topPos = Math.max(35, Math.floor((window.innerHeight - modalHeight) / 2));
+            const leftPos = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2));
+            win.style.position = 'fixed';
+            win.style.width = modalWidth + 'px';
+            win.style.maxWidth = '95vw';
+            win.style.height = '86vh';
+            win.style.maxHeight = '90vh';
+            win.style.top = topPos + 'px';
+            win.style.left = leftPos + 'px';
+            win.style.transform = 'none';
+            win.style.margin = '0';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+        } else if (id.toLowerCase().includes('reportwindow')) {
+            const modalWidth = Math.min(980, Math.floor(window.innerWidth * 0.95));
+            win.style.position = 'fixed';
+            win.style.width = modalWidth + 'px';
+            win.style.maxWidth = '95vw';
+            win.style.maxHeight = '88vh';
+            win.style.top = '55px';
+            win.style.left = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2)) + 'px';
+            win.style.transform = 'none';
+            win.style.margin = '0';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+        }
+    } else if (id === 'otReportWindow') {
+        if (typeof openOperationDetailReport === 'function') {
+            openOperationDetailReport();
         }
     } else {
         alert("Module " + title + " is under construction.");
@@ -170,30 +289,32 @@ function makeDraggable(modalId, headerId) {
     const header = document.getElementById(headerId);
     
     if (!modal || !header) return;
+    if (header.dataset.draggableInitialized === 'true') return;
+    header.dataset.draggableInitialized = 'true';
 
     let isDragging = false;
-    let startX, startY, initialX, initialY;
+    let startX = 0, startY = 0, initialX = 0, initialY = 0;
 
     header.addEventListener('mousedown', (e) => {
-        // Prevent drag when clicking buttons in header
-        if (e.target.tagName.toLowerCase() === 'button' || e.target.closest('button')) return;
+        // Prevent drag when clicking buttons/inputs/controls in header
+        if (e.target.tagName.toLowerCase() === 'button' || e.target.closest('button') || 
+            e.target.tagName.toLowerCase() === 'input' || e.target.tagName.toLowerCase() === 'select') {
+            return;
+        }
         
         isDragging = true;
         
-        // Calculate initial offset and size
+        // Calculate initial offset and size based on actual rendered position
         const rect = modal.getBoundingClientRect();
         initialX = rect.left;
         initialY = rect.top;
         
-        // Change modal positioning for dragging
+        // Switch to fixed positioning at current rendered coordinates to prevent jumping
         modal.style.position = 'fixed';
         modal.style.left = initialX + 'px';
         modal.style.top = initialY + 'px';
-        modal.style.width = rect.width + 'px';
-        modal.style.height = rect.height + 'px';
         modal.style.right = 'auto';
         modal.style.bottom = 'auto';
-        // Remove margin/transform that might interfere
         modal.style.transform = 'none';
         modal.style.margin = '0';
         
@@ -201,34 +322,49 @@ function makeDraggable(modalId, headerId) {
         startY = e.clientY;
         
         document.body.style.userSelect = 'none'; // Prevent text selection
+        document.body.style.cursor = 'move';
+        header.style.cursor = 'move';
+        e.preventDefault();
     });
 
     document.addEventListener('mousemove', (e) => {
         if (!isDragging) return;
         
-        let dx = e.clientX - startX;
-        let dy = e.clientY - startY;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
         
         let newLeft = initialX + dx;
         let newTop = initialY + dy;
         
-        // Viewport bounds checking
-        const maxLeft = window.innerWidth - modal.offsetWidth;
-        const maxTop = window.innerHeight - modal.offsetHeight;
+        // Viewport boundaries:
+        // 1. Header must NOT disappear above viewport (keep top >= 0 so header is always accessible)
+        // 2. Header must NOT disappear below viewport (keep top <= window.innerHeight - 45)
+        // 3. Modal must stay visible horizontally (keep at least 150px on screen)
+        const minTop = 0;
+        const maxTop = Math.max(0, window.innerHeight - 45);
+        const minLeft = -(modal.offsetWidth - 150);
+        const maxLeft = window.innerWidth - 150;
         
-        if (newLeft < 0) newLeft = 0;
-        if (newTop < 0) newTop = 0;
-        if (newLeft > maxLeft && maxLeft > 0) newLeft = maxLeft;
-        if (newTop > maxTop && maxTop > 0) newTop = maxTop;
+        if (newTop < minTop) newTop = minTop;
+        if (newTop > maxTop) newTop = maxTop;
+        if (newLeft < minLeft) newLeft = minLeft;
+        if (newLeft > maxLeft) newLeft = maxLeft;
         
         modal.style.left = newLeft + 'px';
         modal.style.top = newTop + 'px';
     });
 
-    document.addEventListener('mouseup', () => {
-        isDragging = false;
-        document.body.style.userSelect = '';
-    });
+    const stopDragging = () => {
+        if (isDragging) {
+            isDragging = false;
+            document.body.style.userSelect = '';
+            document.body.style.cursor = '';
+            header.style.cursor = 'move';
+        }
+    };
+
+    document.addEventListener('mouseup', stopDragging);
+    window.addEventListener('blur', stopDragging);
 }
 
 // Initialize dragging on load
@@ -412,4 +548,235 @@ function clearEditOTForm() {
     });
 }
 
+// --- OT Patient Search Module ---
+document.addEventListener('DOMContentLoaded', () => {
+    // Populate departments on load
+    fetch('/api/departments')
+        .then(res => res.json())
+        .then(data => {
+            if(data.success) {
+                const deptSelect = document.getElementById('search_department');
+                if(deptSelect) {
+                    data.data.forEach(d => {
+                        const opt = document.createElement('option');
+                        opt.value = d.name;
+                        opt.textContent = d.name;
+                        deptSelect.appendChild(opt);
+                    });
+                }
+            }
+        }).catch(err => console.log('Dept load error', err));
+        
+    // Set default dates
+    const today = new Date().toISOString().split('T')[0];
+    if(document.getElementById('search_from_date')) document.getElementById('search_from_date').value = today;
+    if(document.getElementById('search_to_date')) document.getElementById('search_to_date').value = today;
+    
+    // Make OT Search Window Draggable
+    makeDraggable('otSearchWindow', 'otSearchWindowHeader');
+});
 
+function makeDraggable(modalId, headerId) {
+    const modal = document.getElementById(modalId);
+    const header = document.getElementById(headerId);
+    if(!modal || !header) return;
+    
+    let isDragging = false;
+    let startX, startY, initialLeft, initialTop;
+
+    header.onmousedown = function(e) {
+        if(e.target.tagName === 'BUTTON' || e.target.closest('button')) return; // ignore clicks on buttons
+        isDragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        const rect = modal.getBoundingClientRect();
+        initialLeft = rect.left;
+        initialTop = rect.top;
+        
+        modal.style.transition = 'none';
+        modal.style.transform = 'none';
+        modal.style.left = initialLeft + 'px';
+        modal.style.top = initialTop + 'px';
+        modal.style.margin = '0';
+        
+        document.onmousemove = mouseMove;
+        document.onmouseup = mouseUp;
+    };
+
+    function mouseMove(e) {
+        if (!isDragging) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        
+        modal.style.left = (initialLeft + dx) + 'px';
+        modal.style.top = (initialTop + dy) + 'px';
+    }
+
+    function mouseUp() {
+        isDragging = false;
+        document.onmousemove = null;
+        document.onmouseup = null;
+    }
+}
+
+async function searchOTPatients() {
+    const fromDate = document.getElementById('search_from_date').value;
+    const toDate = document.getElementById('search_to_date').value;
+    const ipdNo = document.getElementById('search_ipd_no').value.trim();
+    const crNo = document.getElementById('search_cr_no').value.trim();
+    const patientName = document.getElementById('search_patient_name').value.trim();
+    const dept = document.getElementById('search_department').value;
+    const surgeryType = document.getElementById('search_surgery_type').value;
+    const otSource = document.getElementById('search_ot_source').value;
+
+    const query = new URLSearchParams({
+        from_date: fromDate,
+        to_date: toDate,
+        ipd_no: ipdNo,
+        cr_no: crNo,
+        patient_name: patientName,
+        department: dept,
+        surgery_type: surgeryType,
+        ot_source: otSource
+    });
+
+    const tbody = document.getElementById('otSearchTbody');
+    const summary = document.getElementById('otSearchSummary');
+
+    try {
+        tbody.innerHTML = '<tr><td colspan="18" style="text-align: center; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading...</td></tr>';
+        
+        const response = await fetch('/api/ot/search?' + query.toString());
+        const result = await response.json();
+        
+        if (result.success && result.data.length > 0) {
+            tbody.innerHTML = '';
+            result.data.forEach((row, idx) => {
+                const tr = document.createElement('tr');
+                tr.style.cursor = 'pointer';
+                tr.onmouseover = () => tr.style.background = '#f8f9fa';
+                tr.onmouseout = () => tr.style.background = 'transparent';
+                
+                // Double click to edit
+                tr.ondblclick = () => {
+                    openWindow('editOTRegistrationWindow', 'Edit OT Registration');
+                    document.getElementById('edit_opd_search_reg').value = row.reg_no || row.uhid;
+                    searchEditOTPatient(); // Trigger the search in the edit module
+                };
+                
+                const formattedDate = row.op_date ? row.op_date.split('-').reverse().join('-') : '-';
+                
+                tr.innerHTML = `
+                    <td style="padding: 8px 10px; text-align: center; border-right: 1px solid #e1e8ed;">${idx + 1}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.uhid || '-'}</td>
+                    <td style="padding: 8px 10px; font-weight: 600; color: #004080; border-right: 1px solid #e1e8ed;">${row.reg_no || '-'}</td>
+                    <td style="padding: 8px 10px; font-weight: bold; border-right: 1px solid #e1e8ed;">${row.patient_name || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.age || '-'} / ${row.sex || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.guardian || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.op_dept || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.op_unit || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${formattedDate}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.ot_source || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.type || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.diagnosis || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.procedure || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.consultant || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.anaesthetist || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.anaesthesia_type || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.surgical_type || '-'}</td>
+                    <td style="padding: 8px 10px; border-right: 1px solid #e1e8ed;">${row.hpe || '-'}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+            summary.innerText = `Total Patients: ${result.data.length}`;
+        } else {
+            tbody.innerHTML = `<tr><td colspan="18" style="text-align: center; padding: 25px; color: #777;">No OT patient records found for the selected criteria.</td></tr>`;
+            summary.innerText = 'Total Patients: 0';
+        }
+    } catch (err) {
+        console.error("Error loading OT search results:", err);
+        tbody.innerHTML = `<tr><td colspan="18" style="text-align: center; padding: 25px; color: red;">Failed to load data.</td></tr>`;
+    }
+}
+
+function clearOTSearch() {
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('search_from_date').value = today;
+    document.getElementById('search_to_date').value = today;
+    document.getElementById('search_ipd_no').value = '';
+    document.getElementById('search_cr_no').value = '';
+    document.getElementById('search_patient_name').value = '';
+    document.getElementById('search_department').value = '';
+    document.getElementById('search_surgery_type').value = '';
+    document.getElementById('search_ot_source').value = '';
+    
+    document.getElementById('otSearchTbody').innerHTML = `<tr><td colspan="18" style="text-align: center; padding: 25px; color: #666;">Enter criteria and click Search to load OT Patients</td></tr>`;
+    document.getElementById('otSearchSummary').innerText = 'Total Patients: 0';
+}
+
+function printOTSearch() {
+    const tableHtml = document.getElementById('otSearchTable').outerHTML;
+    const fDate = document.getElementById('search_from_date').value;
+    const tDate = document.getElementById('search_to_date').value;
+    const ipd = document.getElementById('search_ipd_no').value;
+    const patientName = document.getElementById('search_patient_name').value;
+    const total = document.getElementById('otSearchSummary').innerText;
+    
+    let filters = `From: <b>${fDate ? fDate.split('-').reverse().join('-') : 'All'}</b> &nbsp;&nbsp; To: <b>${tDate ? tDate.split('-').reverse().join('-') : 'All'}</b>`;
+    if(ipd) filters += ` &nbsp;&nbsp; IPD: <b>${ipd}</b>`;
+    if(patientName) filters += ` &nbsp;&nbsp; Name: <b>${patientName}</b>`;
+    
+    const printWin = window.open('', '_blank');
+    printWin.document.write(`
+        <html>
+        <head>
+            <title>OT Patient Search Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                h2 { text-align: center; margin: 0; color: #004080; }
+                h3 { text-align: center; margin: 5px 0 20px 0; color: #333; font-size: 14px; }
+                .filters { margin-bottom: 15px; font-size: 13px; color: #444; border-bottom: 1px solid #ddd; padding-bottom: 10px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11px; }
+                th, td { border: 1px solid #ccc; padding: 5px; text-align: left; }
+                th { background: #e6f0fa; font-weight: bold; }
+                .total { margin-top: 15px; font-weight: bold; font-size: 13px; }
+            </style>
+        </head>
+        <body>
+            <h2>HIMS Hospital - OT Department</h2>
+            <h3>OT Patient Search Report</h3>
+            <div class="filters">Filters Applied: <br>${filters}</div>
+            ${tableHtml}
+            <div class="total">${total}</div>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => { printWin.print(); printWin.close(); }, 500);
+}
+
+function exportOTSearch() {
+    let table = document.getElementById("otSearchTable");
+    let rows = table.querySelectorAll("tr");
+    let csv = [];
+    
+    for (let i = 0; i < rows.length; i++) {
+        let row = [], cols = rows[i].querySelectorAll("td, th");
+        for (let j = 0; j < cols.length; j++) {
+            let data = cols[j].innerText.replace(/(\r\n|\n|\r)/gm, "").replace(/"/g, '""');
+            row.push('"' + data + '"');
+        }
+        csv.push(row.join(","));
+    }
+    
+    let csvString = csv.join("\\n");
+    let blob = new Blob([csvString], { type: "text/csv" });
+    let a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "OT_Patient_Search.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+}

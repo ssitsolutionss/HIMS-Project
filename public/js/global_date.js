@@ -5,6 +5,42 @@
  * Injects a global custom CSS style to make the date picker compact and modern.
  */
 
+// ===============================================================
+// GLOBAL DEVELOPMENT MODE OVERRIDE (CENTRAL BYPASS)
+// ===============================================================
+(function() {
+    // Check if the backend injected the DEV_MODE cookie
+    const isDevMode = document.cookie.split('; ').find(row => row.startsWith('DEV_MODE=true'));
+    
+    if (isDevMode) {
+        console.warn("🔧 HIMS DEVELOPMENT MODE ACTIVE: Bypassing frontend permission checks.");
+        
+        // Intercept localStorage centrally so ANY module that calls getItem('himsUser') 
+        // gets a god-mode user object, overriding any stale cache.
+        const originalGetItem = localStorage.getItem;
+        
+        localStorage.getItem = function(key) {
+            const val = originalGetItem.call(this, key);
+            
+            if (key === 'himsUser' && val) {
+                try {
+                    let user = JSON.parse(val);
+                    // Inject God-Mode permissions dynamically in-memory without breaking the real saved cache permanently
+                    user.role = 'admin';
+                    user.permissions = [
+                        'admin', 'ris', 'lis', 'ot', 'opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports'
+                    ];
+                    return JSON.stringify(user);
+                } catch(e) {
+                    console.error("DEV_MODE: Error parsing himsUser from localStorage", e);
+                }
+            }
+            return val;
+        };
+    }
+})();
+
+
 (function injectCompactDatePickerStyles() {
     if (document.getElementById('hims-compact-datepicker-style')) return;
     const style = document.createElement('style');
