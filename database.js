@@ -597,6 +597,30 @@ async function initDB() {
         (10, 'Unit-1', 'Polytrauma / Emergency Evaluation', 'Emergency Profile & X-Ray', 1000);
     `);
 
+    // Initialize Pharmacy System Database
+    try {
+        const { initPharmacyDB } = require('./pharmacy_database');
+        await initPharmacyDB(dbInstance);
+    } catch (pharmErr) {
+        console.error("Error initializing Pharmacy DB:", pharmErr);
+    }
+
+    // Initialize Nursing Management Database
+    try {
+        const { initNursingDB } = require('./nursing_database');
+        await initNursingDB(dbInstance);
+    } catch (nursingErr) {
+        console.error("Error initializing Nursing DB:", nursingErr);
+    }
+
+    // Initialize Doctor Management Database
+    try {
+        const { initDoctorDB } = require('./doctor_database');
+        await initDoctorDB(dbInstance);
+    } catch (doctorErr) {
+        console.error("Error initializing Doctor DB:", doctorErr);
+    }
+
     console.log("Database initialized successfully with updated schema.");
     return dbInstance;
 }

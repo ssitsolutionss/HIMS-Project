@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Current Admissions - Pharmacy Management System - MGU Hospital</title>
+    <script>
+        // Seamlessly route to dedicated in-app view within existing HIMS application architecture
+        const targetUrl = 'pharmacy.html?view=admissions' + (window.location.search ? '&' + window.location.search.substring(1) : '');
+        window.location.replace(targetUrl);
+    </script>
+</head>
+<body style="font-family: 'Segoe UI', Tahoma, sans-serif; background: #eaf2f8; margin: 0; padding: 30px; text-align: center;">
+    <div style="background: white; border-radius: 8px; padding: 40px; max-width: 500px; margin: 60px auto; box-shadow: 0 4px 6px rgba(0,0,0,0.06);">
+        <h2 style="color: #104c7e; margin-bottom: 8px;">MGU HOSPITAL HIMS</h2>
+        <h4 style="color: #486581; margin-top: 0;">Pharmacy Management System &bull; Current Admissions</h4>
+        <p style="color: #64748b;">Loading active inpatient admissions register...</p>
+    </div>
+</body>
+</html>

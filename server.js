@@ -82,15 +82,29 @@ const users = {
         username: 'user',
         name: 'USER',
         role: 'doctor',
-        permissions: ['opd', 'ipd', 'emr', 'billing']
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'nursing', 'doctor']
     },
     ADMIN: {
         username: 'admin',
         name: 'ADMIN',
         role: 'admin',
-        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports']
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports', 'nursing', 'doctor']
     }
 };
+
+// Initialize Pharmacy Module API Routes
+const { initPharmacyRoutes } = require('./pharmacy_routes');
+initPharmacyRoutes(app, () => db);
+
+const { initPharmacyOrdersRoutes } = require('./pharmacy_orders_routes');
+initPharmacyOrdersRoutes(app, () => db);
+
+// Initialize Nursing & Doctor Module API Routes
+const { initNursingRoutes } = require('./nursing_routes');
+initNursingRoutes(app, () => db);
+
+const { initDoctorRoutes } = require('./doctor_routes');
+initDoctorRoutes(app, () => db);
 
 // Routes
 

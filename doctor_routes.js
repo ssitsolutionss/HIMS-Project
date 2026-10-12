@@ -1,0 +1,1169 @@
+const express = require('express');
+
+function initDoctorRoutes(app, getDb) {
+    const router = express.Router();
+    const db = () => getDb();
+
+    // Helper: Generate unique sequence numbers using pharmacy_sequences
+    async function getNextDoctorNumber(prefix, key) {
+        const d = db();
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        const dateStr = `${yyyy}${mm}${dd}`;
+        const seqKey = `${key}_${dateStr}`;
+
+        let seqVal = 1;
+        try {
+            const res = await d.get(`
+                INSERT INTO pharmacy_sequences (sequence_key, current_value)
+                VALUES (?, 1)
+                ON CONFLICT(sequence_key) DO UPDATE SET current_value = current_value + 1
+                RETURNING current_value
+            `, [seqKey]);
+            if (res && res.current_value) seqVal = res.current_value;
+        } catch (e) {
+            const row = await d.get('SELECT current_value FROM pharmacy_sequences WHERE sequence_key = ?', [seqKey]);
+            seqVal = row ? row.current_value + 1 : 1;
+            await d.run(`
+                INSERT INTO pharmacy_sequences (sequence_key, current_value)
+                VALUES (?, ?)
+                ON CONFLICT(sequence_key) DO UPDATE SET current_value = ?
+            `, [seqKey, seqVal, seqVal]);
+        }
+
+        return `${prefix}${dateStr}-${String(seqVal).padStart(5, '0')}`;
+    }
+
+    // Audit Log Helper
+    async function logAudit(username, action, entityType, entityId, refNo, details) {
+        try {
+            await db().run(`
+                INSERT INTO doctor_audit_logs (username, action, entity_type, entity_id, reference_no, details)
+                VALUES (?, ?, ?, ?, ?, ?)
+            `, [username || 'DOCTOR', action, entityType, String(entityId || ''), refNo || '', typeof details === 'object' ? JSON.stringify(details) : String(details || '')]);
+        } catch (e) {
+            console.error("Doctor Audit Log Error:", e.message);
+        }
+    }
+
+    // =========================================================================
+    // 1. DOCTOR DASHBOARD APIS
+    // =========================================================================
+
+    router.get('/dashboard/stats', async (req, res) => {
+        try {
+            const d = db();
+            const doctorId = req.query.doctor_id ? parseInt(req.query.doctor_id, 10) : null;
+            const todayStr = new Date().toISOString().split('T')[0];
+
+            // 1. Today's OPD Patients (or latest OPD date patients)
+            let opdTodayRow = await d.get(`SELECT COUNT(*) as cnt FROM opd_visits WHERE visit_date = ?`, [todayStr]);
+            let todayOpdCount = opdTodayRow ? opdTodayRow.cnt : 0;
+            if (todayOpdCount === 0) {
+                // If today has no records, show recent active OPD count
+                const recentOpd = await d.get(`SELECT COUNT(*) as cnt FROM opd_visits WHERE visit_date = (SELECT MAX(visit_date) FROM opd_visits)`);
+                todayOpdCount = recentOpd ? recentOpd.cnt : 0;
+            }
+
+            // 2. Doctor Consultations Today & Total
+            let myConsultationsRow;
+            if (doctorId) {
+                myConsultationsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_consultations WHERE doctor_id = ? AND consultation_date = ?`, [doctorId, todayStr]);
+            } else {
+                myConsultationsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_consultations WHERE consultation_date = ?`, [todayStr]);
+            }
+            const myConsultationsCount = myConsultationsRow ? myConsultationsRow.cnt : 0;
+
+            // 3. Pending Consultations (OPD visits without a submitted consultation)
+            const pendingConRow = await d.get(`
+                SELECT COUNT(*) as cnt FROM opd_visits ov
+                LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
+                WHERE dc.id IS NULL
+            `);
+            const pendingConsultationsCount = pendingConRow ? pendingConRow.cnt : 0;
+
+            // 4. Current IPD Inpatients
+            const ipdRow = await d.get(`SELECT COUNT(*) as cnt FROM ipd_admissions WHERE status = 'Admitted'`);
+            const currentIpdCount = ipdRow ? ipdRow.cnt : 0;
+
+            // 5. Pending Clinical Reviews from Nursing
+            let pendingReviewsRow = await d.get(`SELECT COUNT(*) as cnt FROM nursing_doctor_review_requests WHERE status = 'Pending'`);
+            const pendingReviewsCount = pendingReviewsRow ? pendingReviewsRow.cnt : 0;
+
+            // 6. Today's IPD Rounds
+            let todayRoundsRow;
+            if (doctorId) {
+                todayRoundsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_progress_notes WHERE doctor_id = ? AND round_date = ?`, [doctorId, todayStr]);
+            } else {
+                todayRoundsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_progress_notes WHERE round_date = ?`, [todayStr]);
+            }
+            const todayRoundsCount = todayRoundsRow ? todayRoundsRow.cnt : 0;
+
+            // 7. Draft Prescriptions
+            const draftRxRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_prescriptions WHERE status = 'Draft'`);
+            const draftRxCount = draftRxRow ? draftRxRow.cnt : 0;
+
+            // 8. Submitted Prescriptions
+            const subRxRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_prescriptions WHERE status = 'Submitted'`);
+            const subRxCount = subRxRow ? subRxRow.cnt : 0;
+
+            // 9. Pending Nurse Medicine Requests needing approval
+            const pendingMedReqRow = await d.get(`SELECT COUNT(*) as cnt FROM nursing_medicine_requests WHERE status = 'Submitted'`);
+            const pendingMedReqCount = pendingMedReqRow ? pendingMedReqRow.cnt : 0;
+
+            // 10. Completed Consultations Total
+            const compConRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_consultations WHERE status = 'Submitted'`);
+            const completedConsultationsCount = compConRow ? compConRow.cnt : 0;
+
+            res.json({
+                success: true,
+                stats: {
+                    today_opd_patients: todayOpdCount,
+                    my_opd_consultations: myConsultationsCount,
+                    pending_consultations: pendingConsultationsCount,
+                    current_ipd_patients: currentIpdCount,
+                    pending_patient_reviews: pendingReviewsCount,
+                    today_ipd_rounds: todayRoundsCount,
+                    draft_prescriptions: draftRxCount,
+                    submitted_prescriptions: subRxCount,
+                    pending_nurse_requests: pendingMedReqCount,
+                    completed_consultations: completedConsultationsCount
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/dashboard/charts', async (req, res) => {
+        try {
+            const d = db();
+
+            // Department consultations distribution
+            const deptDist = await d.all(`
+                SELECT COALESCE(d.name, 'General') as department, COUNT(ov.opd_number) as patient_count
+                FROM opd_visits ov
+                LEFT JOIN departments d ON ov.department_id = d.id
+                GROUP BY d.name
+                ORDER BY patient_count DESC LIMIT 6
+            `);
+
+            // Prescription status distribution
+            const rxDist = await d.all(`
+                SELECT status, COUNT(*) as count
+                FROM doctor_prescriptions
+                GROUP BY status
+            `);
+
+            // Recent Consultations & Rounds (7 days)
+            const recentActivity = await d.all(`
+                SELECT consultation_date as act_date, COUNT(*) as consultations, 0 as rounds
+                FROM doctor_consultations
+                GROUP BY consultation_date
+                ORDER BY consultation_date DESC LIMIT 7
+            `);
+
+            res.json({
+                success: true,
+                charts: {
+                    department_distribution: deptDist,
+                    prescription_distribution: rxDist,
+                    recent_activity: recentActivity
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 2. DOCTOR PATIENT LISTS (OPD & IPD)
+    // =========================================================================
+
+    // OPD Patient Queue for Doctor
+    router.get('/patients/opd', async (req, res) => {
+        try {
+            const d = db();
+            const { search, department_id, doctor_id, visit_date, consultation_status, page = 1, limit = 20 } = req.query;
+            const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (search) {
+                whereClauses.push('(ov.opd_number LIKE ? OR ov.uhid LIKE ? OR p.patient_name LIKE ? OR p.phone LIKE ?)');
+                const term = `%${search}%`;
+                params.push(term, term, term, term);
+            }
+            if (department_id) {
+                whereClauses.push('ov.department_id = ?');
+                params.push(department_id);
+            }
+            if (doctor_id) {
+                whereClauses.push('ov.doctor_id = ?');
+                params.push(doctor_id);
+            }
+            if (visit_date) {
+                whereClauses.push('ov.visit_date = ?');
+                params.push(visit_date);
+            }
+            if (consultation_status === 'Completed') {
+                whereClauses.push('dc.id IS NOT NULL');
+            } else if (consultation_status === 'Pending') {
+                whereClauses.push('dc.id IS NULL');
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const countRow = await d.get(`
+                SELECT COUNT(*) as total
+                FROM opd_visits ov
+                JOIN patients p ON ov.uhid = p.uhid
+                LEFT JOIN departments dept ON ov.department_id = dept.id
+                LEFT JOIN doctors doc ON ov.doctor_id = doc.id
+                LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
+                WHERE ${whereSql}
+            `, params);
+
+            const patients = await d.all(`
+                SELECT ov.opd_number, ov.uhid, ov.visit_date, ov.visit_time, ov.unit, ov.payment_mode,
+                       p.patient_name, p.age, p.gender, p.phone,
+                       dept.name as department_name, doc.name as doctor_name,
+                       CASE WHEN dc.id IS NOT NULL THEN 'Completed' ELSE 'Pending' END as consultation_status,
+                       dc.consultation_no, dc.id as consultation_id
+                FROM opd_visits ov
+                JOIN patients p ON ov.uhid = p.uhid
+                LEFT JOIN departments dept ON ov.department_id = dept.id
+                LEFT JOIN doctors doc ON ov.doctor_id = doc.id
+                LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
+                WHERE ${whereSql}
+                ORDER BY ov.visit_date DESC, ov.visit_time DESC
+                LIMIT ? OFFSET ?
+            `, [...params, parseInt(limit, 10), offset]);
+
+            res.json({
+                success: true,
+                patients,
+                pagination: {
+                    total: countRow ? countRow.total : 0,
+                    page: parseInt(page, 10),
+                    limit: parseInt(limit, 10),
+                    pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // IPD Patients for Doctor Rounds
+    router.get('/patients/ipd', async (req, res) => {
+        try {
+            const d = db();
+            const { search, ward, department_id, doctor_id, status = 'Admitted', page = 1, limit = 20 } = req.query;
+            const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (status) {
+                whereClauses.push('ia.status = ?');
+                params.push(status);
+            }
+            if (search) {
+                whereClauses.push('(ia.ipd_number LIKE ? OR ia.uhid LIKE ? OR p.patient_name LIKE ?)');
+                const term = `%${search}%`;
+                params.push(term, term, term);
+            }
+            if (ward) {
+                whereClauses.push('w.name = ?');
+                params.push(ward);
+            }
+            if (department_id) {
+                whereClauses.push('ia.department_id = ?');
+                params.push(department_id);
+            }
+            if (doctor_id) {
+                whereClauses.push('ia.doctor_id = ?');
+                params.push(doctor_id);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const countRow = await d.get(`
+                SELECT COUNT(*) as total
+                FROM ipd_admissions ia
+                JOIN patients p ON ia.uhid = p.uhid
+                LEFT JOIN wards w ON ia.ward_id = w.id
+                LEFT JOIN beds b ON ia.bed_id = b.id
+                LEFT JOIN departments dpt ON ia.department_id = dpt.id
+                LEFT JOIN doctors doc ON ia.doctor_id = doc.id
+                WHERE ${whereSql}
+            `, params);
+
+            const patients = await d.all(`
+                SELECT ia.ipd_number, ia.uhid, ia.admission_date, ia.admission_time, ia.status as admission_status,
+                       ia.diagnosis as admission_diagnosis,
+                       p.patient_name, p.age, p.gender, p.phone,
+                       w.name as ward, b.bed_number,
+                       dpt.name as department, doc.name as attending_doctor,
+                       (SELECT round_date || ' ' || round_time FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as last_round_time,
+                       (SELECT clinical_status FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as latest_clinical_status
+                FROM ipd_admissions ia
+                JOIN patients p ON ia.uhid = p.uhid
+                LEFT JOIN wards w ON ia.ward_id = w.id
+                LEFT JOIN beds b ON ia.bed_id = b.id
+                LEFT JOIN departments dpt ON ia.department_id = dpt.id
+                LEFT JOIN doctors doc ON ia.doctor_id = doc.id
+                WHERE ${whereSql}
+                ORDER BY ia.admission_date DESC
+                LIMIT ? OFFSET ?
+            `, [...params, parseInt(limit, 10), offset]);
+
+            res.json({
+                success: true,
+                patients,
+                pagination: {
+                    total: countRow ? countRow.total : 0,
+                    page: parseInt(page, 10),
+                    limit: parseInt(limit, 10),
+                    pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Patient Comprehensive Clinical History
+    router.get('/patients/:uhid/history', async (req, res) => {
+        try {
+            const d = db();
+            const uhid = req.params.uhid;
+
+            const patient = await d.get('SELECT * FROM patients WHERE uhid = ?', [uhid]);
+            if (!patient) return res.status(404).json({ success: false, message: 'Patient not found' });
+
+            const consultations = await d.all('SELECT * FROM doctor_consultations WHERE uhid = ? ORDER BY consultation_date DESC, consultation_time DESC', [uhid]);
+            const progressNotes = await d.all('SELECT * FROM doctor_progress_notes WHERE uhid = ? ORDER BY round_date DESC, round_time DESC', [uhid]);
+            const vitals = await d.all('SELECT * FROM nursing_vital_signs WHERE uhid = ? ORDER BY recorded_date DESC, recorded_time DESC LIMIT 20', [uhid]);
+            const assessments = await d.all('SELECT * FROM nursing_assessments WHERE uhid = ? ORDER BY assessment_date DESC LIMIT 10', [uhid]);
+            const prescriptions = await d.all(`
+                SELECT dp.*, 
+                       (SELECT COUNT(*) FROM doctor_prescription_items WHERE prescription_id = dp.id) as item_count
+                FROM doctor_prescriptions dp 
+                WHERE dp.uhid = ? 
+                ORDER BY dp.prescription_date DESC
+            `, [uhid]);
+
+            res.json({
+                success: true,
+                patient,
+                history: {
+                    consultations,
+                    progress_notes: progressNotes,
+                    vital_signs: vitals,
+                    nursing_assessments: assessments,
+                    prescriptions
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 3. DOCTOR CONSULTATIONS (OPD & Encounters)
+    // =========================================================================
+
+    router.get('/consultations', async (req, res) => {
+        try {
+            const d = db();
+            const { uhid, opd_number, doctor_id, status, search, page = 1, limit = 20 } = req.query;
+            const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (uhid) { whereClauses.push('dc.uhid = ?'); params.push(uhid); }
+            if (opd_number) { whereClauses.push('dc.opd_number = ?'); params.push(opd_number); }
+            if (doctor_id) { whereClauses.push('dc.doctor_id = ?'); params.push(doctor_id); }
+            if (status) { whereClauses.push('dc.status = ?'); params.push(status); }
+            if (search) {
+                whereClauses.push('(dc.consultation_no LIKE ? OR dc.uhid LIKE ? OR p.patient_name LIKE ? OR dc.diagnosis_description LIKE ?)');
+                const term = `%${search}%`;
+                params.push(term, term, term, term);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const countRow = await d.get(`
+                SELECT COUNT(*) as total 
+                FROM doctor_consultations dc
+                JOIN patients p ON dc.uhid = p.uhid
+                WHERE ${whereSql}
+            `, params);
+
+            const consultations = await d.all(`
+                SELECT dc.*, p.patient_name, p.age, p.gender, p.phone
+                FROM doctor_consultations dc
+                JOIN patients p ON dc.uhid = p.uhid
+                WHERE ${whereSql}
+                ORDER BY dc.consultation_date DESC, dc.consultation_time DESC
+                LIMIT ? OFFSET ?
+            `, [...params, parseInt(limit, 10), offset]);
+
+            res.json({
+                success: true,
+                consultations,
+                pagination: {
+                    total: countRow ? countRow.total : 0,
+                    page: parseInt(page, 10),
+                    limit: parseInt(limit, 10),
+                    pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/consultations/:id', async (req, res) => {
+        try {
+            const d = db();
+            const con = await d.get(`
+                SELECT dc.*, p.patient_name, p.age, p.gender, p.phone, p.address
+                FROM doctor_consultations dc
+                JOIN patients p ON dc.uhid = p.uhid
+                WHERE dc.id = ? OR dc.consultation_no = ?
+            `, [req.params.id, req.params.id]);
+
+            if (!con) return res.status(404).json({ success: false, message: 'Consultation record not found' });
+            res.json({ success: true, consultation: con });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.post('/consultations', async (req, res) => {
+        try {
+            const d = db();
+            const b = req.body;
+
+            // Validate mandatory fields
+            if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
+            if (!b.chief_complaint) return res.status(400).json({ success: false, message: 'Chief Complaint is required' });
+            if (!b.diagnosis_description) return res.status(400).json({ success: false, message: 'Diagnosis description is required' });
+
+            const doctorName = b.doctor_name || 'Dr. Consultant';
+            const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
+            const now = new Date();
+            const conDate = b.consultation_date || now.toISOString().split('T')[0];
+            const conTime = b.consultation_time || now.toTimeString().split(' ')[0];
+            const status = b.status === 'Draft' ? 'Draft' : 'Submitted';
+
+            const conNo = await getNextDoctorNumber('MGU-DOC-CON-', 'doctor_consultation');
+
+            const insRes = await d.run(`
+                INSERT INTO doctor_consultations (
+                    consultation_no, patient_type, opd_number, ipd_number, uhid,
+                    doctor_id, doctor_name, department_id, department_name,
+                    consultation_date, consultation_time, chief_complaint, history_present_illness,
+                    past_medical_history, allergies, clinical_examination, vitals_review,
+                    diagnosis_code, diagnosis_description, treatment_plan, investigation_advice,
+                    doctor_advice, follow_up_date, additional_notes, status, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                conNo, b.patient_type || 'OPD', b.opd_number || null, b.ipd_number || null, b.uhid,
+                doctorId, doctorName, b.department_id || null, b.department_name || '',
+                conDate, conTime, b.chief_complaint, b.history_present_illness || '',
+                b.past_medical_history || '', b.allergies || '', b.clinical_examination || '', b.vitals_review || '',
+                b.diagnosis_code || '', b.diagnosis_description, b.treatment_plan || '', b.investigation_advice || '',
+                b.doctor_advice || '', b.follow_up_date || null, b.additional_notes || '', status, doctorName
+            ]);
+
+            // If follow-up date is provided, auto-create follow up reminder
+            if (b.follow_up_date) {
+                try {
+                    await d.run(`
+                        INSERT INTO doctor_follow_ups (uhid, opd_number, ipd_number, doctor_id, doctor_name, follow_up_date, instructions, status)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled')
+                    `, [b.uhid, b.opd_number || null, b.ipd_number || null, doctorId, doctorName, b.follow_up_date, b.doctor_advice || '']);
+                } catch (fuErr) {
+                    console.error("Auto follow-up creation error:", fuErr.message);
+                }
+            }
+
+            await logAudit(doctorName, 'CREATE_CONSULTATION', 'CONSULTATION', insRes.lastID, conNo, `Consultation ${conNo} for patient ${b.uhid} (${status})`);
+
+            res.json({
+                success: true,
+                message: `Consultation record ${status.toLowerCase()} successfully`,
+                consultation_no: conNo,
+                id: insRes.lastID
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.put('/consultations/:id', async (req, res) => {
+        try {
+            const d = db();
+            const b = req.body;
+            const conId = req.params.id;
+
+            const existing = await d.get('SELECT * FROM doctor_consultations WHERE id = ?', [conId]);
+            if (!existing) return res.status(404).json({ success: false, message: 'Consultation not found' });
+
+            const status = b.status || existing.status;
+            const doctorName = b.doctor_name || existing.doctor_name;
+
+            await d.run(`
+                UPDATE doctor_consultations SET
+                    chief_complaint = COALESCE(?, chief_complaint),
+                    history_present_illness = COALESCE(?, history_present_illness),
+                    past_medical_history = COALESCE(?, past_medical_history),
+                    allergies = COALESCE(?, allergies),
+                    clinical_examination = COALESCE(?, clinical_examination),
+                    vitals_review = COALESCE(?, vitals_review),
+                    diagnosis_code = COALESCE(?, diagnosis_code),
+                    diagnosis_description = COALESCE(?, diagnosis_description),
+                    treatment_plan = COALESCE(?, treatment_plan),
+                    investigation_advice = COALESCE(?, investigation_advice),
+                    doctor_advice = COALESCE(?, doctor_advice),
+                    follow_up_date = COALESCE(?, follow_up_date),
+                    additional_notes = COALESCE(?, additional_notes),
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            `, [
+                b.chief_complaint, b.history_present_illness, b.past_medical_history, b.allergies,
+                b.clinical_examination, b.vitals_review, b.diagnosis_code, b.diagnosis_description,
+                b.treatment_plan, b.investigation_advice, b.doctor_advice, b.follow_up_date,
+                b.additional_notes, status, conId
+            ]);
+
+            await logAudit(doctorName, 'UPDATE_CONSULTATION', 'CONSULTATION', conId, existing.consultation_no, `Updated consultation ${existing.consultation_no}`);
+
+            res.json({ success: true, message: 'Consultation updated successfully' });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 4. DOCTOR IPD DAILY ROUNDS & PROGRESS NOTES
+    // =========================================================================
+
+    router.get('/progress-notes', async (req, res) => {
+        try {
+            const d = db();
+            const { ipd_number, uhid, doctor_id, round_date, page = 1, limit = 20 } = req.query;
+            const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (ipd_number) { whereClauses.push('dpn.ipd_number = ?'); params.push(ipd_number); }
+            if (uhid) { whereClauses.push('dpn.uhid = ?'); params.push(uhid); }
+            if (doctor_id) { whereClauses.push('dpn.doctor_id = ?'); params.push(doctor_id); }
+            if (round_date) { whereClauses.push('dpn.round_date = ?'); params.push(round_date); }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const countRow = await d.get(`
+                SELECT COUNT(*) as total 
+                FROM doctor_progress_notes dpn
+                JOIN patients p ON dpn.uhid = p.uhid
+                WHERE ${whereSql}
+            `, params);
+
+            const notes = await d.all(`
+                SELECT dpn.*, p.patient_name, p.age, p.gender,
+                       w.name as ward, b.bed_number
+                FROM doctor_progress_notes dpn
+                JOIN patients p ON dpn.uhid = p.uhid
+                LEFT JOIN ipd_admissions ia ON dpn.ipd_number = ia.ipd_number
+                LEFT JOIN wards w ON ia.ward_id = w.id
+                LEFT JOIN beds b ON ia.bed_id = b.id
+                WHERE ${whereSql}
+                ORDER BY dpn.round_date DESC, dpn.round_time DESC
+                LIMIT ? OFFSET ?
+            `, [...params, parseInt(limit, 10), offset]);
+
+            res.json({
+                success: true,
+                progress_notes: notes,
+                pagination: {
+                    total: countRow ? countRow.total : 0,
+                    page: parseInt(page, 10),
+                    limit: parseInt(limit, 10),
+                    pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/progress-notes/:id', async (req, res) => {
+        try {
+            const d = db();
+            const note = await d.get(`
+                SELECT dpn.*, p.patient_name, p.age, p.gender, p.phone,
+                w.name as ward, b.bed_number, ia.admission_date
+                FROM doctor_progress_notes dpn
+                JOIN patients p ON dpn.uhid = p.uhid
+                LEFT JOIN ipd_admissions ia ON dpn.ipd_number = ia.ipd_number
+                LEFT JOIN wards w ON ia.ward_id = w.id
+                LEFT JOIN beds b ON ia.bed_id = b.id
+                WHERE dpn.id = ? OR dpn.round_no = ?
+            `, [req.params.id, req.params.id]);
+
+            if (!note) return res.status(404).json({ success: false, message: 'Progress note not found' });
+            res.json({ success: true, progress_note: note });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.post('/progress-notes', async (req, res) => {
+        try {
+            const d = db();
+            const b = req.body;
+
+            if (!b.ipd_number) return res.status(400).json({ success: false, message: 'IPD Number is required' });
+            if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
+            if (!b.assessment_diagnosis) return res.status(400).json({ success: false, message: 'Clinical assessment / diagnosis is required' });
+
+            const doctorName = b.doctor_name || 'Dr. Attending';
+            const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
+            const now = new Date();
+            const roundDate = b.round_date || now.toISOString().split('T')[0];
+            const roundTime = b.round_time || now.toTimeString().split(' ')[0];
+            const status = b.status === 'Draft' ? 'Draft' : 'Submitted';
+
+            const roundNo = await getNextDoctorNumber('MGU-DOC-RND-', 'doctor_round');
+
+            const insRes = await d.run(`
+                INSERT INTO doctor_progress_notes (
+                    round_no, ipd_number, uhid, doctor_id, doctor_name,
+                    round_date, round_time, clinical_status, subjective_findings,
+                    objective_findings, vitals_summary, assessment_diagnosis,
+                    treatment_plan, instructions_for_nurse, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                roundNo, b.ipd_number, b.uhid, doctorId, doctorName,
+                roundDate, roundTime, b.clinical_status || 'Stable', b.subjective_findings || '',
+                b.objective_findings || '', b.vitals_summary || '', b.assessment_diagnosis,
+                b.treatment_plan || '', b.instructions_for_nurse || '', status
+            ]);
+
+            // If special instructions for nurse are included, also create a nursing task
+            if (b.instructions_for_nurse && status === 'Submitted') {
+                try {
+                    const taskNo = await getNextDoctorNumber('MGU-NUR-TSK-', 'nursing_task');
+                    await d.run(`
+                        INSERT INTO nursing_tasks (
+                            task_no, ipd_number, uhid, ward, bed_number,
+                            task_type, task_description, priority, due_date,
+                            due_time, assigned_nurse, status, created_by
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
+                    `, [
+                        taskNo, b.ipd_number, b.uhid, b.ward || '', b.bed_number || '',
+                        'Doctor Round Order', b.instructions_for_nurse, 'High',
+                        roundDate, roundTime, 'Duty Nurse', doctorName
+                    ]);
+                } catch (taskErr) {
+                    console.error("Auto nurse task creation error:", taskErr.message);
+                }
+            }
+
+            await logAudit(doctorName, 'CREATE_PROGRESS_NOTE', 'PROGRESS_NOTE', insRes.lastID, roundNo, `Daily round note ${roundNo} for ${b.ipd_number}`);
+
+            res.json({
+                success: true,
+                message: `Progress note ${status.toLowerCase()} successfully`,
+                round_no: roundNo,
+                id: insRes.lastID
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 5. DOCTOR PRESCRIPTION MANAGEMENT
+    // =========================================================================
+
+    router.get('/prescriptions', async (req, res) => {
+        try {
+            const d = db();
+            const { uhid, encounter_type, doctor_id, status, search, page = 1, limit = 20 } = req.query;
+            const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (uhid) { whereClauses.push('dp.uhid = ?'); params.push(uhid); }
+            if (encounter_type) { whereClauses.push('dp.encounter_type = ?'); params.push(encounter_type); }
+            if (doctor_id) { whereClauses.push('dp.doctor_id = ?'); params.push(doctor_id); }
+            if (status) { whereClauses.push('dp.status = ?'); params.push(status); }
+            if (search) {
+                whereClauses.push('(dp.prescription_number LIKE ? OR dp.uhid LIKE ? OR dp.patient_name LIKE ? OR dp.diagnosis LIKE ?)');
+                const term = `%${search}%`;
+                params.push(term, term, term, term);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const countRow = await d.get(`SELECT COUNT(*) as total FROM doctor_prescriptions dp WHERE ${whereSql}`, params);
+
+            const prescriptions = await d.all(`
+                SELECT dp.*, 
+                       (SELECT COUNT(*) FROM doctor_prescription_items WHERE prescription_id = dp.id) as item_count
+                FROM doctor_prescriptions dp
+                WHERE ${whereSql}
+                ORDER BY dp.prescription_date DESC, dp.id DESC
+                LIMIT ? OFFSET ?
+            `, [...params, parseInt(limit, 10), offset]);
+
+            res.json({
+                success: true,
+                prescriptions,
+                pagination: {
+                    total: countRow ? countRow.total : 0,
+                    page: parseInt(page, 10),
+                    limit: parseInt(limit, 10),
+                    pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/prescriptions/:id', async (req, res) => {
+        try {
+            const d = db();
+            const rx = await d.get(`
+                SELECT dp.*, p.age, p.gender, p.phone
+                FROM doctor_prescriptions dp
+                JOIN patients p ON dp.uhid = p.uhid
+                WHERE dp.id = ? OR dp.prescription_number = ?
+            `, [req.params.id, req.params.id]);
+
+            if (!rx) return res.status(404).json({ success: false, message: 'Prescription not found' });
+
+            const items = await d.all('SELECT * FROM doctor_prescription_items WHERE prescription_id = ? ORDER BY id ASC', [rx.id]);
+
+            res.json({
+                success: true,
+                prescription: {
+                    ...rx,
+                    items
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Create Doctor Prescription Transactionally
+    router.post('/prescriptions', async (req, res) => {
+        try {
+            const d = db();
+            const b = req.body;
+
+            if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
+            if (!b.items || !Array.isArray(b.items) || b.items.length === 0) {
+                return res.status(400).json({ success: false, message: 'At least one medicine item is required' });
+            }
+
+            const doctorName = b.doctor_name || 'Dr. Consultant';
+            const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
+            const rxDate = b.prescription_date || new Date().toISOString().split('T')[0];
+            const status = b.status === 'Draft' ? 'Draft' : 'Submitted';
+
+            // Fetch patient name if missing
+            let patientName = b.patient_name;
+            if (!patientName) {
+                const patRow = await d.get('SELECT patient_name FROM patients WHERE uhid = ?', [b.uhid]);
+                patientName = patRow ? patRow.patient_name : 'Unknown Patient';
+            }
+
+            const rxNo = await getNextDoctorNumber('MGU-DOC-RX-', 'doctor_prescription');
+
+            await d.run('BEGIN TRANSACTION');
+
+            try {
+                const insHeader = await d.run(`
+                    INSERT INTO doctor_prescriptions (
+                        prescription_number, encounter_type, opd_number, ipd_number,
+                        uhid, patient_name, doctor_id, doctor_name, department_id,
+                        department_name, prescription_date, diagnosis, advice_instructions,
+                        status, created_by
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `, [
+                    rxNo, b.encounter_type || 'OPD', b.opd_number || null, b.ipd_number || null,
+                    b.uhid, patientName, doctorId, doctorName, b.department_id || null,
+                    b.department_name || '', rxDate, b.diagnosis || '', b.advice_instructions || '',
+                    status, doctorName
+                ]);
+
+                const rxId = insHeader.lastID;
+
+                for (const itm of b.items) {
+                    await d.run(`
+                        INSERT INTO doctor_prescription_items (
+                            prescription_id, medicine_id, medicine_name, generic_name,
+                            strength, dosage_form, dose, route, frequency,
+                            duration, quantity, special_instructions, status
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')
+                    `, [
+                        rxId, itm.medicine_id || null, itm.medicine_name, itm.generic_name || '',
+                        itm.strength || '', itm.dosage_form || 'Tablet', itm.dose || '1 Tablet',
+                        itm.route || 'Oral', itm.frequency || 'TDS', itm.duration || '5 Days',
+                        parseInt(itm.quantity, 10) || 10, itm.special_instructions || ''
+                    ]);
+                }
+
+                await d.run('COMMIT');
+
+                await logAudit(doctorName, 'CREATE_PRESCRIPTION', 'PRESCRIPTION', rxId, rxNo, `Created prescription ${rxNo} with ${b.items.length} medicines for ${b.uhid}`);
+
+                res.json({
+                    success: true,
+                    message: `Prescription ${status.toLowerCase()} successfully`,
+                    prescription_number: rxNo,
+                    id: rxId
+                });
+            } catch (txErr) {
+                await d.run('ROLLBACK');
+                throw txErr;
+            }
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Cancel / Discontinue Prescription
+    router.post('/prescriptions/:id/cancel', async (req, res) => {
+        try {
+            const d = db();
+            const { reason, cancelled_by } = req.body;
+            const rxId = req.params.id;
+
+            const existing = await d.get('SELECT * FROM doctor_prescriptions WHERE id = ?', [rxId]);
+            if (!existing) return res.status(404).json({ success: false, message: 'Prescription not found' });
+
+            const doctor = cancelled_by || 'DOCTOR';
+            await d.run(`
+                UPDATE doctor_prescriptions SET
+                    status = 'Cancelled',
+                    cancellation_reason = ?
+                WHERE id = ?
+            `, [reason || 'Clinical adjustment', rxId]);
+
+            await logAudit(doctor, 'CANCEL_PRESCRIPTION', 'PRESCRIPTION', rxId, existing.prescription_number, `Cancelled prescription: ${reason || 'N/A'}`);
+
+            res.json({ success: true, message: 'Prescription cancelled successfully' });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 6. NURSING REQUEST REVIEW & APPROVAL BY DOCTOR
+    // =========================================================================
+
+    // List Nursing Medicine Requests for Doctor Review
+    router.get('/nursing-requests', async (req, res) => {
+        try {
+            const d = db();
+            const { status, ward, search, page = 1, limit = 20 } = req.query;
+            const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (status) {
+                whereClauses.push('nmr.status = ?');
+                params.push(status);
+            }
+            if (ward) {
+                whereClauses.push('nmr.ward = ?');
+                params.push(ward);
+            }
+            if (search) {
+                whereClauses.push('(nmr.request_number LIKE ? OR nmr.uhid LIKE ? OR nmr.patient_name LIKE ?)');
+                const term = `%${search}%`;
+                params.push(term, term, term);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const countRow = await d.get(`SELECT COUNT(*) as total FROM nursing_medicine_requests nmr WHERE ${whereSql}`, params);
+
+            const requests = await d.all(`
+                SELECT nmr.*,
+                       (SELECT COUNT(*) FROM nursing_medicine_request_items WHERE request_id = nmr.id) as item_count
+                FROM nursing_medicine_requests nmr
+                WHERE ${whereSql}
+                ORDER BY CASE WHEN nmr.status = 'Submitted' THEN 0 ELSE 1 END, nmr.request_date DESC, nmr.id DESC
+                LIMIT ? OFFSET ?
+            `, [...params, parseInt(limit, 10), offset]);
+
+            res.json({
+                success: true,
+                requests,
+                pagination: {
+                    total: countRow ? countRow.total : 0,
+                    page: parseInt(page, 10),
+                    limit: parseInt(limit, 10),
+                    pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Detailed Nursing Medicine Request
+    router.get('/nursing-requests/:id', async (req, res) => {
+        try {
+            const d = db();
+            const request = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ? OR request_number = ?', [req.params.id, req.params.id]);
+            if (!request) return res.status(404).json({ success: false, message: 'Medicine request not found' });
+
+            const items = await d.all('SELECT * FROM nursing_medicine_request_items WHERE request_id = ?', [request.id]);
+
+            res.json({
+                success: true,
+                request: {
+                    ...request,
+                    items
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Review / Approve / Reject Nursing Medicine Request
+    router.post('/nursing-requests/:id/review', async (req, res) => {
+        try {
+            const d = db();
+            const { action, doctor_name, doctor_id, notes } = req.body;
+            const reqId = req.params.id;
+
+            if (!['Approve', 'Reject', 'Clarification Requested'].includes(action)) {
+                return res.status(400).json({ success: false, message: 'Invalid action. Must be Approve, Reject, or Clarification Requested' });
+            }
+
+            const existing = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ?', [reqId]);
+            if (!existing) return res.status(404).json({ success: false, message: 'Nursing medicine request not found' });
+
+            const doctor = doctor_name || 'Dr. Reviewer';
+            const newStatus = action === 'Approve' ? 'Approved' : (action === 'Reject' ? 'Rejected' : 'Clarification Requested');
+            const now = new Date().toISOString();
+
+            await d.run(`
+                UPDATE nursing_medicine_requests SET
+                    status = ?,
+                    reviewed_by_doctor_name = ?,
+                    reviewed_by_doctor_id = ?,
+                    reviewed_at = ?,
+                    doctor_review_notes = ?
+                WHERE id = ?
+            `, [newStatus, doctor, parseInt(doctor_id, 10) || 1, now, notes || '', reqId]);
+
+            // Log in both Doctor and Nursing audit trails
+            await logAudit(doctor, `REVIEW_${action.toUpperCase()}`, 'MEDICINE_REQUEST', reqId, existing.request_number, `Action: ${action}. Notes: ${notes || 'N/A'}`);
+            try {
+                await d.run(`
+                    INSERT INTO nursing_audit_logs (username, action, entity_type, entity_id, reference_no, details)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                `, [doctor, `DOCTOR_${action.toUpperCase()}`, 'MEDICINE_REQUEST', String(reqId), existing.request_number, `Doctor ${action}: ${notes || ''}`]);
+            } catch (ae) {}
+
+            res.json({
+                success: true,
+                message: `Medicine request has been ${newStatus.toLowerCase()} successfully`,
+                status: newStatus
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 7. PATIENT FOLLOW-UPS
+    // =========================================================================
+
+    router.get('/follow-ups', async (req, res) => {
+        try {
+            const d = db();
+            const { doctor_id, follow_up_date, status, search } = req.query;
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (doctor_id) { whereClauses.push('df.doctor_id = ?'); params.push(doctor_id); }
+            if (follow_up_date) { whereClauses.push('df.follow_up_date = ?'); params.push(follow_up_date); }
+            if (status) { whereClauses.push('df.status = ?'); params.push(status); }
+            if (search) {
+                whereClauses.push('(df.uhid LIKE ? OR p.patient_name LIKE ?)');
+                const term = `%${search}%`;
+                params.push(term, term);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const followUps = await d.all(`
+                SELECT df.*, p.patient_name, p.phone, p.gender, p.age
+                FROM doctor_follow_ups df
+                JOIN patients p ON df.uhid = p.uhid
+                WHERE ${whereSql}
+                ORDER BY df.follow_up_date ASC
+                LIMIT 50
+            `, params);
+
+            res.json({ success: true, follow_ups: followUps });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.post('/follow-ups', async (req, res) => {
+        try {
+            const d = db();
+            const b = req.body;
+
+            if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
+            if (!b.follow_up_date) return res.status(400).json({ success: false, message: 'Follow-up date is required' });
+
+            const doctorName = b.doctor_name || 'Dr. Consultant';
+            const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
+
+            const insRes = await d.run(`
+                INSERT INTO doctor_follow_ups (
+                    uhid, opd_number, ipd_number, doctor_id, doctor_name,
+                    follow_up_date, instructions, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled')
+            `, [b.uhid, b.opd_number || null, b.ipd_number || null, doctorId, doctorName, b.follow_up_date, b.instructions || '']);
+
+            await logAudit(doctorName, 'CREATE_FOLLOW_UP', 'FOLLOW_UP', insRes.lastID, '', `Scheduled follow up for ${b.uhid} on ${b.follow_up_date}`);
+
+            res.json({ success: true, message: 'Follow-up scheduled successfully', id: insRes.lastID });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.put('/follow-ups/:id/status', async (req, res) => {
+        try {
+            const d = db();
+            const { status } = req.body;
+            if (!['Scheduled', 'Attended', 'Missed', 'Rescheduled'].includes(status)) {
+                return res.status(400).json({ success: false, message: 'Invalid status' });
+            }
+
+            await d.run('UPDATE doctor_follow_ups SET status = ? WHERE id = ?', [status, req.params.id]);
+            res.json({ success: true, message: 'Follow-up status updated' });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 8. DOCTOR REPORTS APIS
+    // =========================================================================
+
+    router.get('/reports/consultations', async (req, res) => {
+        try {
+            const d = db();
+            const { startDate, endDate } = req.query;
+
+            let where = '1=1';
+            let params = [];
+            if (startDate) { where += ' AND consultation_date >= ?'; params.push(startDate); }
+            if (endDate) { where += ' AND consultation_date <= ?'; params.push(endDate); }
+
+            const summary = await d.all(`
+                SELECT doctor_name, department_name, COUNT(*) as total_consultations,
+                       COUNT(DISTINCT uhid) as unique_patients
+                FROM doctor_consultations
+                WHERE ${where}
+                GROUP BY doctor_name, department_name
+                ORDER BY total_consultations DESC
+            `, params);
+
+            res.json({ success: true, report: summary });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/reports/prescriptions', async (req, res) => {
+        try {
+            const d = db();
+            const topMeds = await d.all(`
+                SELECT medicine_name, dosage_form, COUNT(*) as prescription_count
+                FROM doctor_prescription_items
+                GROUP BY medicine_name, dosage_form
+                ORDER BY prescription_count DESC LIMIT 20
+            `);
+
+            res.json({ success: true, top_medicines: topMeds });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/reports/activity', async (req, res) => {
+        try {
+            const d = db();
+            const rows = await d.all(`
+                SELECT username as doctor_name, action, entity_type, reference_no, details, created_at
+                FROM doctor_audit_logs
+                ORDER BY created_at DESC LIMIT 100
+            `);
+            res.json({ success: true, activities: rows });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Helper: Search Medicines Master for Prescribing Autocomplete
+    router.get('/medicines/search', async (req, res) => {
+        try {
+            const d = db();
+            const { q } = req.query;
+            if (!q || q.length < 1) {
+                const recent = await d.all('SELECT id, medicine_code, name, generic_name, strength, dosage_form FROM pharmacy_medicines LIMIT 20');
+                return res.json({ success: true, medicines: recent });
+            }
+            const term = `%${q}%`;
+            const meds = await d.all(`
+                SELECT id, medicine_code, name, generic_name, strength, dosage_form
+                FROM pharmacy_medicines
+                WHERE name LIKE ? OR generic_name LIKE ? OR medicine_code LIKE ?
+                ORDER BY name ASC LIMIT 25
+            `, [term, term, term]);
+
+            res.json({ success: true, medicines: meds });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Mount Router
+    app.use('/api/doctor', router);
+    console.log("✅ Doctor API routes mounted on /api/doctor");
+}
+
+module.exports = { initDoctorRoutes };

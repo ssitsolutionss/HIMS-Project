@@ -312,7 +312,6 @@
     <header>
         <div style="display: flex; align-items: center; gap: 15px;">
             <h1 style="margin: 0;">HIMS Modules</h1>
-            <span id="devModeIndicator" style="display: none; background: #dc2626; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; animation: blinker 2s linear infinite;">DEVELOPMENT MODE</span>
         </div>
         <div class="header-right">
             <span id="headerDateTimeDisplay">23/09/2026, 11:30:32 AM</span>
@@ -327,8 +326,10 @@
             <a href="ipd.html"><i class="fas fa-procedures"></i> In Patient (IPD)</a>
             <a href="billing.html"><i class="fas fa-file-invoice-dollar"></i> Patient Billing</a>
             <a href="emr.html"><i class="fas fa-notes-medical"></i> E.M.R</a>
+            <a href="nursing.html" style="background: #eef6fc; border-left: 4px solid #0284c7;"><i class="fas fa-user-nurse" style="color: #0284c7;"></i> Nursing Management</a>
+            <a href="doctor.html" style="background: #eef6fc; border-left: 4px solid #16a34a;"><i class="fas fa-user-md" style="color: #16a34a;"></i> Doctor Management</a>
             <a href="ot.html"><i class="fas fa-syringe"></i> O.T. Department</a>
-            <a href="javascript:void(0)"><i class="fas fa-pills"></i> Pharmacy</a>
+            <a href="pharmacy.html"><i class="fas fa-pills"></i> Pharmacy</a>
             <a href="admin.html"><i class="fas fa-user-shield"></i> Admin</a>
             <a href="lis.html"><i class="fas fa-flask"></i> LIS</a>
             <a href="ris.html"><i class="fas fa-x-ray"></i> RIS</a>
@@ -647,19 +648,9 @@
             fetchDashboardStats();
             // Auto refresh every 30 seconds
             setInterval(fetchDashboardStats, 30000);
-            
-            // Check Development Mode
-            fetch('/api/env').then(res => res.json()).then(data => {
-                if(data.success && data.DEVELOPMENT_MODE) {
-                    document.getElementById('devModeIndicator').style.display = 'inline-block';
-                }
-            }).catch(e => console.error(e));
         });
 
     </script>
-<style>
-@keyframes blinker { 50% { opacity: 0.7; } }
-</style>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="js/global_date.js"></script>
 </body>
