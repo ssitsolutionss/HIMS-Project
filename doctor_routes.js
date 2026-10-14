@@ -1,8 +1,13 @@
 const express = require('express');
+const { createAuthMiddleware, requireRole } = require('./auth_middleware');
 
 function initDoctorRoutes(app, getDb) {
     const router = express.Router();
     const db = () => getDb();
+
+    const auth = createAuthMiddleware(db);
+    const doctorOnly = requireRole(['Doctor', 'doctor', 'Physician', 'Consultant', 'Administrator', 'admin']);
+    const staffOrDoctor = requireRole(['Doctor', 'doctor', 'Physician', 'Consultant', 'Administrator', 'admin', 'Receptionist', 'reception', 'Nurse', 'nurse', 'Staff', 'staff']);
 
     // Helper: Generate unique sequence numbers using pharmacy_sequences
     async function getNextDoctorNumber(prefix, key) {
@@ -268,7 +273,7 @@ function initDoctorRoutes(app, getDb) {
             let whereClauses = ['1=1'];
             let params = [];
 
-            if (status) {
+            if (status && status !== 'all') {
                 whereClauses.push('ia.status = ?');
                 params.push(status);
             }
@@ -278,7 +283,7 @@ function initDoctorRoutes(app, getDb) {
                 params.push(term, term, term);
             }
             if (ward) {
-                whereClauses.push('w.name = ?');
+                whereClauses.push('ia.ward = ?');
                 params.push(ward);
             }
             if (department_id) {
@@ -296,25 +301,24 @@ function initDoctorRoutes(app, getDb) {
                 SELECT COUNT(*) as total
                 FROM ipd_admissions ia
                 JOIN patients p ON ia.uhid = p.uhid
-                LEFT JOIN wards w ON ia.ward_id = w.id
-                LEFT JOIN beds b ON ia.bed_id = b.id
                 LEFT JOIN departments dpt ON ia.department_id = dpt.id
                 LEFT JOIN doctors doc ON ia.doctor_id = doc.id
                 WHERE ${whereSql}
             `, params);
 
             const patients = await d.all(`
-                SELECT ia.ipd_number, ia.uhid, ia.admission_date, ia.admission_time, ia.status as admission_status,
-                       ia.diagnosis as admission_diagnosis,
+                SELECT ia.ipd_number, ia.uhid, ia.admission_date, substr(ia.admission_date, 12) as admission_time, ia.status as admission_status,
+                       ia.provisional_diagnosis as admission_diagnosis,
                        p.patient_name, p.age, p.gender, p.phone,
-                       w.name as ward, b.bed_number,
+                       ia.ward, ia.bed_number,
                        dpt.name as department, doc.name as attending_doctor,
                        (SELECT round_date || ' ' || round_time FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as last_round_time,
-                       (SELECT clinical_status FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as latest_clinical_status
+                       (SELECT clinical_status FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as latest_clinical_status,
+                       (SELECT status FROM ipd_discharge_summaries WHERE ipd_number = ia.ipd_number ORDER BY id DESC LIMIT 1) as discharge_summary_status,
+                       (SELECT advice_status FROM ipd_discharge_advices WHERE ipd_number = ia.ipd_number ORDER BY id DESC LIMIT 1) as discharge_advice_status,
+                       (SELECT advice_no FROM ipd_discharge_advices WHERE ipd_number = ia.ipd_number ORDER BY id DESC LIMIT 1) as discharge_advice_no
                 FROM ipd_admissions ia
                 JOIN patients p ON ia.uhid = p.uhid
-                LEFT JOIN wards w ON ia.ward_id = w.id
-                LEFT JOIN beds b ON ia.bed_id = b.id
                 LEFT JOIN departments dpt ON ia.department_id = dpt.id
                 LEFT JOIN doctors doc ON ia.doctor_id = doc.id
                 WHERE ${whereSql}
@@ -1156,6 +1160,447 @@ function initDoctorRoutes(app, getDb) {
             `, [term, term, term]);
 
             res.json({ success: true, medicines: meds });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // =========================================================================
+    // 9. IPD DISCHARGE SUMMARY & DISCHARGE ADVICE APIS
+    // =========================================================================
+
+    // GET Discharge Summary & Admission Details for Doctor
+    router.get('/discharge-summary/:ipd_number', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const ipdNumber = req.params.ipd_number;
+
+            const admission = await d.get(`
+                SELECT ia.ipd_number, ia.uhid, ia.department_id, ia.doctor_id, ia.ward, ia.bed_number,
+                       ia.admission_date, ia.discharge_date, ia.status as admission_status, ia.unit,
+                       ia.provisional_diagnosis,
+                       p.patient_name, p.age, p.gender, p.guardian_name, p.address, p.city, p.state, p.phone, '' as email,
+                       dept.name as department_name,
+                       doc.name as doctor_name, '' as doctor_email
+                FROM ipd_admissions ia
+                JOIN patients p ON ia.uhid = p.uhid
+                LEFT JOIN departments dept ON ia.department_id = dept.id
+                LEFT JOIN doctors doc ON ia.doctor_id = doc.id
+                WHERE ia.ipd_number = ?
+            `, [ipdNumber]);
+
+            if (!admission) {
+                return res.status(404).json({ success: false, message: 'IPD Admission record not found' });
+            }
+
+            // Check existing discharge summary
+            const summary = await d.get(`
+                SELECT * FROM ipd_discharge_summaries WHERE ipd_number = ? ORDER BY id DESC LIMIT 1
+            `, [ipdNumber]);
+
+            // Check existing discharge advice
+            const advice = await d.get(`
+                SELECT * FROM ipd_discharge_advices WHERE ipd_number = ? ORDER BY id DESC LIMIT 1
+            `, [ipdNumber]);
+
+            // Check OT records if any
+            const otRecord = await d.get(`
+                SELECT ot.*, op.operation_name,
+                       (SELECT name FROM doctors WHERE id = (SELECT doctor_id FROM ot_surgeons WHERE id = ot.surgeon_id)) as surgeon_name,
+                       (SELECT name FROM doctors WHERE id = (SELECT doctor_id FROM ot_anaesthetists WHERE id = ot.anaesthetist_id)) as anaesthetist_name
+                FROM ot_registrations ot
+                LEFT JOIN ot_operations op ON ot.operation_id = op.id
+                WHERE ot.ipd_number = ? ORDER BY ot.rowid DESC LIMIT 1
+            `, [ipdNumber]);
+
+            // Check recent consultations or progress notes for diagnosis fallback
+            let recentDiagnosis = admission.provisional_diagnosis || '';
+            if (!recentDiagnosis) {
+                const lastProg = await d.get(`
+                    SELECT assessment_diagnosis FROM doctor_progress_notes WHERE ipd_number = ? ORDER BY round_date DESC, round_time DESC LIMIT 1
+                `, [ipdNumber]);
+                if (lastProg && lastProg.assessment_diagnosis) recentDiagnosis = lastProg.assessment_diagnosis;
+            }
+
+            res.json({
+                success: true,
+                admission,
+                summary: summary || null,
+                advice: advice || null,
+                otRecord: otRecord || null,
+                suggested_diagnosis: recentDiagnosis
+            });
+        } catch (e) {
+            console.error("Get Discharge Summary Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // POST / Save Discharge Summary (Draft / Saved / Reviewed)
+    router.post('/discharge-summary', auth, doctorOnly, async (req, res) => {
+        try {
+            const d = db();
+            const {
+                ipd_number, uhid, reg_no, patient_name, age, gender, relation,
+                address, address_2, res_address, department_id, department_name, unit,
+                contact_no, email, date_admission, date_operation, date_discharge,
+                consultants, consultant_email, resident_doctors,
+                diagnosis, history_complaints, physical_exam, invest_results,
+                procedure_performed, surgeon_name, anaesthesiologist_name,
+                postop_convalescence, biopsy_details, treatment_given,
+                treatment_advised, follow_up_details, emergency_notes,
+                status = 'Saved', doctor_id, doctor_name
+            } = req.body;
+
+            if (!ipd_number || !uhid) {
+                return res.status(400).json({ success: false, message: 'IPD Number and UHID are required' });
+            }
+
+            // Server-side whitelist for discharge summary status
+            const allowedStatuses = ['Draft', 'Saved', 'Reviewed', 'Issued'];
+            if (status && !allowedStatuses.includes(status)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Invalid summary status '${status}'. Allowed values: ${allowedStatuses.join(', ')}`
+                });
+            }
+
+            const authUsername = req.user.username;
+
+            const effDiagnosis = diagnosis || req.body.final_diagnosis || '';
+            const effFollowUp = follow_up_details || req.body.follow_up_advice || '';
+            const effHistory = history_complaints || req.body.history_summary || '';
+
+            // Verify admission exists
+            const admission = await d.get('SELECT * FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
+            if (!admission) {
+                return res.status(404).json({ success: false, message: 'IPD Admission not found' });
+            }
+            if (admission.uhid !== uhid) {
+                return res.status(400).json({ success: false, message: 'Patient UHID does not match admission record' });
+            }
+
+            const effDoctorId = doctor_id || admission.doctor_id || null;
+            let effDoctorName = doctor_name || '';
+            if (!effDoctorName && effDoctorId) {
+                const docRow = await d.get('SELECT name FROM doctors WHERE id = ?', [effDoctorId]);
+                effDoctorName = docRow ? docRow.name : '';
+            }
+            const effDepartmentId = department_id || admission.department_id || null;
+            let effDepartmentName = department_name || '';
+            if (!effDepartmentName && effDepartmentId) {
+                const deptRow = await d.get('SELECT name FROM departments WHERE id = ?', [effDepartmentId]);
+                effDepartmentName = deptRow ? deptRow.name : '';
+            }
+
+            const existing = await d.get('SELECT id, status FROM ipd_discharge_summaries WHERE ipd_number = ?', [ipd_number]);
+            let summaryId;
+
+            if (existing) {
+                summaryId = existing.id;
+                await d.run(`
+                    UPDATE ipd_discharge_summaries SET
+                        reg_no = ?, patient_name = ?, age = ?, gender = ?, relation = ?,
+                        address = ?, address_2 = ?, res_address = ?, department_id = ?, department_name = ?,
+                        unit = ?, contact_no = ?, email = ?, date_admission = ?, date_operation = ?,
+                        date_discharge = ?, consultants = ?, consultant_email = ?, resident_doctors = ?,
+                        diagnosis = ?, history_complaints = ?, physical_exam = ?, invest_results = ?,
+                        procedure_performed = ?, surgeon_name = ?, anaesthesiologist_name = ?,
+                        postop_convalescence = ?, biopsy_details = ?, treatment_given = ?,
+                        treatment_advised = ?, follow_up_details = ?, emergency_notes = ?,
+                        status = ?, doctor_id = ?, doctor_name = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                `, [
+                    reg_no || '', patient_name || '', age || '', gender || '', relation || '',
+                    address || '', address_2 || '', res_address || '', effDepartmentId, effDepartmentName,
+                    unit || '', contact_no || '', email || '', date_admission || '', date_operation || '',
+                    date_discharge || '', consultants || '', consultant_email || '', resident_doctors || '',
+                    effDiagnosis, effHistory, physical_exam || '', invest_results || '',
+                    procedure_performed || '', surgeon_name || '', anaesthesiologist_name || '',
+                    postop_convalescence || '', biopsy_details || '', treatment_given || '',
+                    treatment_advised || '', effFollowUp, emergency_notes || '',
+                    status, effDoctorId, effDoctorName, summaryId
+                ]);
+            } else {
+                const insertRes = await d.run(`
+                    INSERT INTO ipd_discharge_summaries (
+                        ipd_number, uhid, reg_no, patient_name, age, gender, relation,
+                        address, address_2, res_address, department_id, department_name, unit,
+                        contact_no, email, date_admission, date_operation, date_discharge,
+                        consultants, consultant_email, resident_doctors,
+                        diagnosis, history_complaints, physical_exam, invest_results,
+                        procedure_performed, surgeon_name, anaesthesiologist_name,
+                        postop_convalescence, biopsy_details, treatment_given,
+                        treatment_advised, follow_up_details, emergency_notes,
+                        status, created_by, doctor_id, doctor_name
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?, ?
+                    )
+                `, [
+                    ipd_number, uhid, reg_no || '', patient_name || '', age || '', gender || '', relation || '',
+                    address || '', address_2 || '', res_address || '', effDepartmentId, effDepartmentName, unit || '',
+                    contact_no || '', email || '', date_admission || '', date_operation || '', date_discharge || '',
+                    consultants || '', consultant_email || '', resident_doctors || '',
+                    effDiagnosis, effHistory, physical_exam || '', invest_results || '',
+                    procedure_performed || '', surgeon_name || '', anaesthesiologist_name || '',
+                    postop_convalescence || '', biopsy_details || '', treatment_given || '',
+                    treatment_advised || '', effFollowUp, emergency_notes || '',
+                    status, authUsername, effDoctorId, effDoctorName
+                ]);
+                summaryId = insertRes.lastID;
+            }
+
+            await logAudit(authUsername, `DISCHARGE_SUMMARY_${status.toUpperCase()}`, 'IPD_DISCHARGE_SUMMARY', summaryId, ipd_number, {
+                status,
+                patient_name,
+                doctor_name
+            });
+
+            res.json({
+                success: true,
+                summary_id: summaryId,
+                status: status,
+                message: `Discharge summary successfully saved as ${status}.`
+            });
+        } catch (e) {
+            console.error("Save Discharge Summary Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // POST / Issue Discharge Advice / Order
+    router.post('/discharge-advice/issue', auth, doctorOnly, async (req, res) => {
+        const d = db();
+        let inTransaction = false;
+        try {
+            const {
+                ipd_number, uhid, doctor_id, doctor_name,
+                department_id, department_name, advice_notes,
+                summary_data
+            } = req.body;
+
+            const authUsername = req.user.username;
+
+            if (!ipd_number || !uhid) {
+                return res.status(400).json({ success: false, message: 'IPD Number and UHID are required' });
+            }
+
+            // 1. Verify patient is currently admitted
+            const admission = await d.get('SELECT * FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
+            if (!admission) {
+                return res.status(404).json({ success: false, message: 'IPD Admission record not found' });
+            }
+            if (admission.status === 'Discharged') {
+                return res.status(400).json({ success: false, message: 'Patient is already discharged. Cannot issue discharge advice.' });
+            }
+            if (admission.uhid !== uhid) {
+                return res.status(400).json({ success: false, message: 'Patient UHID does not match admission record' });
+            }
+
+            // 2. Validate mandatory summary clinical fields
+            const existingSummary = await d.get('SELECT * FROM ipd_discharge_summaries WHERE ipd_number = ?', [ipd_number]);
+            const merged = {
+                ...(existingSummary || {}),
+                ...(summary_data || {}),
+                ...req.body
+            };
+            const effDiagnosis = merged.diagnosis || merged.final_diagnosis || '';
+            const effTreatmentAdvised = merged.treatment_advised || merged.treatment || '';
+            const effFollowUp = merged.follow_up_details || merged.follow_up_advice || '';
+
+            const missingFields = [];
+            if (!String(effDiagnosis).trim()) {
+                missingFields.push('Diagnosis');
+            }
+            if (!String(effTreatmentAdvised).trim()) {
+                missingFields.push('Treatment Advised (Discharge Medications)');
+            }
+            if (!String(effFollowUp).trim()) {
+                missingFields.push('Follow-up Details');
+            }
+
+            if (missingFields.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Mandatory clinical fields missing before issuing discharge advice: ${missingFields.join(', ')}. Please complete these fields.`,
+                    missing_fields: missingFields
+                });
+            }
+
+            // Begin atomic database transaction for multi-table writes
+            await d.run('BEGIN TRANSACTION');
+            inTransaction = true;
+
+            // 3. Persist or update the summary with status 'Issued'
+            let summaryId;
+            const s = summary_data || req.body;
+            if (existingSummary) {
+                summaryId = existingSummary.id;
+                await d.run(`
+                    UPDATE ipd_discharge_summaries SET
+                        reg_no = COALESCE(?, reg_no), patient_name = COALESCE(?, patient_name),
+                        age = COALESCE(?, age), gender = COALESCE(?, gender), relation = COALESCE(?, relation),
+                        address = COALESCE(?, address), address_2 = COALESCE(?, address_2), res_address = COALESCE(?, res_address),
+                        department_id = COALESCE(?, department_id), department_name = COALESCE(?, department_name),
+                        unit = COALESCE(?, unit), contact_no = COALESCE(?, contact_no), email = COALESCE(?, email),
+                        date_admission = COALESCE(?, date_admission), date_operation = COALESCE(?, date_operation),
+                        date_discharge = COALESCE(?, date_discharge), consultants = COALESCE(?, consultants),
+                        consultant_email = COALESCE(?, consultant_email), resident_doctors = COALESCE(?, resident_doctors),
+                        diagnosis = ?, history_complaints = COALESCE(?, history_complaints),
+                        physical_exam = COALESCE(?, physical_exam), invest_results = COALESCE(?, invest_results),
+                        procedure_performed = COALESCE(?, procedure_performed), surgeon_name = COALESCE(?, surgeon_name),
+                        anaesthesiologist_name = COALESCE(?, anaesthesiologist_name),
+                        postop_convalescence = COALESCE(?, postop_convalescence), biopsy_details = COALESCE(?, biopsy_details),
+                        treatment_given = COALESCE(?, treatment_given), treatment_advised = ?,
+                        follow_up_details = ?, emergency_notes = COALESCE(?, emergency_notes),
+                        status = 'Issued', doctor_id = COALESCE(?, doctor_id), doctor_name = COALESCE(?, doctor_name),
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                `, [
+                    s.reg_no || null, s.patient_name || null, s.age || null, s.gender || null, s.relation || null,
+                    s.address || null, s.address_2 || null, s.res_address || null, s.department_id || department_id || null, s.department_name || department_name || null,
+                    s.unit || null, s.contact_no || null, s.email || null, s.date_admission || null, s.date_operation || null,
+                    s.date_discharge || null, s.consultants || null, s.consultant_email || null, s.resident_doctors || null,
+                    effDiagnosis, s.history_complaints || s.history_summary || null, s.physical_exam || null, s.invest_results || null,
+                    s.procedure_performed || null, s.surgeon_name || null, s.anaesthesiologist_name || null,
+                    s.postop_convalescence || null, s.biopsy_details || null, s.treatment_given || null,
+                    effTreatmentAdvised, effFollowUp, s.emergency_notes || null,
+                    doctor_id || null, doctor_name || null, summaryId
+                ]);
+            } else {
+                const insRes = await d.run(`
+                    INSERT INTO ipd_discharge_summaries (
+                        ipd_number, uhid, reg_no, patient_name, age, gender, relation,
+                        address, address_2, res_address, department_id, department_name, unit,
+                        contact_no, email, date_admission, date_operation, date_discharge,
+                        consultants, consultant_email, resident_doctors,
+                        diagnosis, history_complaints, physical_exam, invest_results,
+                        procedure_performed, surgeon_name, anaesthesiologist_name,
+                        postop_convalescence, biopsy_details, treatment_given,
+                        treatment_advised, follow_up_details, emergency_notes,
+                        status, created_by, doctor_id, doctor_name
+                    ) VALUES (
+                        ?, ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?,
+                        'Issued', ?, ?, ?
+                    )
+                `, [
+                    ipd_number, uhid, s.reg_no || '', s.patient_name || '', s.age || '', s.gender || '', s.relation || '',
+                    s.address || '', s.address_2 || '', s.res_address || '', s.department_id || department_id || null, s.department_name || department_name || '', s.unit || '',
+                    s.contact_no || '', s.email || '', s.date_admission || '', s.date_operation || '', s.date_discharge || '',
+                    s.consultants || '', s.consultant_email || '', s.resident_doctors || '',
+                    effDiagnosis, s.history_complaints || s.history_summary || '', s.physical_exam || '', s.invest_results || '',
+                    s.procedure_performed || '', s.surgeon_name || '', s.anaesthesiologist_name || '',
+                    s.postop_convalescence || '', s.biopsy_details || '', s.treatment_given || '',
+                    effTreatmentAdvised, effFollowUp, s.emergency_notes || '',
+                    authUsername, doctor_id || null, doctor_name || ''
+                ]);
+                summaryId = insRes.lastID;
+            }
+
+            // 4. Create or update discharge advice (Idempotent: prevents duplicates on multiple clicks)
+            const existingAdvice = await d.get('SELECT id, advice_no FROM ipd_discharge_advices WHERE ipd_number = ?', [ipd_number]);
+            let adviceNo;
+            const now = new Date();
+            const issueDate = now.toISOString().split('T')[0];
+            const issueTime = now.toTimeString().split(' ')[0];
+
+            const effectiveDocId = doctor_id || admission.doctor_id || null;
+            const effectiveDocName = doctor_name || admission.doctor_name || '';
+            const effectiveDeptId = department_id || admission.department_id || null;
+            const effectiveDeptName = department_name || admission.department_name || '';
+
+            if (existingAdvice) {
+                adviceNo = existingAdvice.advice_no;
+                await d.run(`
+                    UPDATE ipd_discharge_advices SET
+                        summary_id = ?, doctor_id = ?, doctor_name = ?,
+                        department_id = ?, department_name = ?, issue_date = ?, issue_time = ?,
+                        advice_notes = ?, advice_status = 'ISSUED', created_by = ?
+                    WHERE id = ?
+                `, [
+                    summaryId || null, effectiveDocId, effectiveDocName,
+                    effectiveDeptId, effectiveDeptName, issueDate, issueTime,
+                    advice_notes || '', authUsername, existingAdvice.id
+                ]);
+            } else {
+                adviceNo = await getNextDoctorNumber('DA', 'DISCHARGE_ADVICE');
+                await d.run(`
+                    INSERT INTO ipd_discharge_advices (
+                        advice_no, ipd_number, uhid, summary_id, doctor_id, doctor_name,
+                        department_id, department_name, issue_date, issue_time,
+                        advice_notes, advice_status, created_by
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?)
+                `, [
+                    adviceNo, ipd_number, uhid, summaryId || null, effectiveDocId, effectiveDocName,
+                    effectiveDeptId, effectiveDeptName, issueDate, issueTime,
+                    advice_notes || '', authUsername
+                ]);
+            }
+
+            // Note: Admission status remains 'Admitted' until reception executes final discharge
+            await logAudit(authUsername, 'DISCHARGE_ADVICE_ISSUED', 'IPD_DISCHARGE_ADVICE', adviceNo, ipd_number, {
+                advice_no: adviceNo,
+                doctor_name: effectiveDocName,
+                department_name: effectiveDeptName,
+                issue_date: issueDate
+            });
+
+            await d.run('COMMIT');
+            inTransaction = false;
+
+            res.json({
+                success: true,
+                advice_no: adviceNo,
+                advice_status: 'ISSUED',
+                summary_id: summaryId,
+                message: `Discharge advice ${adviceNo} issued successfully. Reception can now proceed with discharge.`
+            });
+        } catch (e) {
+            if (inTransaction) {
+                try { await d.run('ROLLBACK'); } catch (rbErr) {}
+            }
+            console.error("Issue Discharge Advice Error:", e);
+            if (e.message && e.message.includes('UNIQUE constraint failed')) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A discharge advice order has already been issued for this admission."
+                });
+            }
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET / Discharge Advice details
+    router.get('/discharge-advice/:ipd_number', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const advice = await d.get(`
+                SELECT da.*, ds.status as summary_status, ds.diagnosis, ds.treatment_advised, ds.follow_up_details
+                FROM ipd_discharge_advices da
+                LEFT JOIN ipd_discharge_summaries ds ON da.ipd_number = ds.ipd_number
+                WHERE da.ipd_number = ?
+                ORDER BY da.id DESC LIMIT 1
+            `, [req.params.ipd_number]);
+
+            if (!advice) {
+                return res.json({ success: false, message: 'No discharge advice found for this IPD admission.' });
+            }
+            res.json({ success: true, advice });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }

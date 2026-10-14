@@ -420,6 +420,151 @@
             border-bottom-right-radius: 8px;
         }
 
+        /* Medicine Autocomplete Dropdown Styling */
+        .med-autocomplete-dropdown {
+            position: fixed;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22), 0 4px 10px rgba(0,0,0,0.08);
+            max-height: 320px;
+            overflow-y: auto;
+            z-index: 100000;
+            display: none;
+            font-family: inherit;
+            font-size: 13px;
+            color: #1e293b;
+        }
+
+        .med-suggest-item {
+            padding: 9px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+        }
+
+        .med-suggest-item:last-child {
+            border-bottom: none;
+        }
+
+        .med-suggest-item:hover,
+        .med-suggest-item.highlighted {
+            background-color: #f0fdf4;
+            border-left: 4px solid #16a34a;
+        }
+
+        .med-suggest-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2px;
+        }
+
+        .med-suggest-name {
+            font-weight: 700;
+            font-size: 13.5px;
+            color: #0f172a;
+        }
+
+        .med-suggest-meta {
+            font-size: 11.5px;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+
+        .med-suggest-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11.5px;
+        }
+
+        .med-stock-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-weight: 600;
+        }
+
+        .med-stock-tag.in-stock {
+            color: #15803d;
+        }
+
+        .med-stock-tag.out-stock {
+            color: #dc2626;
+        }
+
+        .med-select-btn {
+            background: #e0f2fe;
+            color: #0369a1;
+            border: 1px solid #bae6fd;
+            padding: 2px 9px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .med-suggest-item:hover .med-select-btn,
+        .med-suggest-item.highlighted .med-select-btn {
+            background: #0284c7;
+            color: #ffffff;
+            border-color: #0284c7;
+        }
+
+        .med-suggest-empty,
+        .med-suggest-loading,
+        .med-suggest-error {
+            padding: 14px;
+            text-align: center;
+            font-size: 12.5px;
+            color: #64748b;
+        }
+
+        .med-suggest-loading i {
+            margin-right: 6px;
+            color: #0284c7;
+        }
+
+        .med-suggest-error {
+            color: #dc2626;
+        }
+
+        /* Stock badge inside table row */
+        .stock-badge-live {
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11.5px;
+            font-weight: 600;
+            display: inline-block;
+            white-space: nowrap;
+        }
+
+        .stock-badge-available {
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+
+        .stock-badge-low {
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
+        }
+
+        .stock-badge-out {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+
+        .stock-badge-unselected {
+            background: #f1f5f9;
+            color: #64748b;
+            border: 1px solid #e2e8f0;
+        }
+
         /* Form grids */
         .form-grid {
             display: grid;
@@ -520,6 +665,273 @@
                 max-width: 100% !important;
             }
         }
+
+        /* ========================================================================= */
+        /* CLINICAL SUMMARY STYLES                                                  */
+        /* ========================================================================= */
+        .cs-search-container {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 16px 20px;
+            margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .cs-search-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .cs-search-input-group {
+            display: flex;
+            align-items: center;
+            flex: 1;
+            min-width: 260px;
+            gap: 8px;
+        }
+        .cs-search-input-group input {
+            flex: 1;
+            padding: 9px 14px;
+            font-size: 14px;
+            font-weight: 600;
+            border: 1px solid #94a3b8;
+            border-radius: 6px;
+            text-transform: uppercase;
+        }
+        .cs-search-input-group input:focus {
+            border-color: #0284c7;
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(2,132,199,0.2);
+        }
+        .cs-date-filter-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #334155;
+        }
+        .cs-date-filter-group input {
+            padding: 7px 10px;
+            font-size: 13px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+        }
+        .cs-patient-header-card {
+            background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 16px 20px;
+            margin-bottom: 16px;
+            position: relative;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .cs-patient-title-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 12px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+        .cs-patient-title-row h2 {
+            margin: 0;
+            font-size: 20px;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .cs-demographics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px 20px;
+            font-size: 13px;
+        }
+        .cs-demo-item label {
+            display: block;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            color: #64748b;
+            margin-bottom: 2px;
+        }
+        .cs-demo-item .val {
+            font-weight: 600;
+            color: #1e293b;
+        }
+        .cs-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+        .cs-kpi-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 12px 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .cs-kpi-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.08);
+            border-color: #0284c7;
+        }
+        .cs-kpi-card .cs-kpi-lbl {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #64748b;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .cs-kpi-card .cs-kpi-val {
+            font-size: 18px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .cs-subtabs-bar {
+            display: flex;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 4px;
+            gap: 4px;
+            overflow-x: auto;
+            margin-bottom: 16px;
+        }
+        .cs-subtab-btn {
+            background: transparent;
+            border: none;
+            outline: none;
+            padding: 8px 14px;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #475569;
+            border-radius: 6px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .cs-subtab-btn:hover {
+            color: #0284c7;
+            background: rgba(255,255,255,0.6);
+        }
+        .cs-subtab-btn.active {
+            background: #0284c7;
+            color: #ffffff;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .cs-timeline-stream {
+            position: relative;
+            padding-left: 28px;
+            margin: 16px 0;
+        }
+        .cs-timeline-stream::before {
+            content: '';
+            position: absolute;
+            top: 10px;
+            bottom: 10px;
+            left: 12px;
+            width: 3px;
+            background: #e2e8f0;
+            border-radius: 2px;
+        }
+        .cs-timeline-item {
+            position: relative;
+            margin-bottom: 18px;
+            animation: fadeIn 0.3s ease-in;
+        }
+        .cs-timeline-marker {
+            position: absolute;
+            left: -28px;
+            top: 14px;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            color: white;
+            box-shadow: 0 0 0 3px #ffffff, 0 1px 3px rgba(0,0,0,0.15);
+            z-index: 2;
+        }
+        .cs-timeline-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            padding: 14px 18px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            transition: all 0.2s;
+        }
+        .cs-timeline-card:hover {
+            border-color: #94a3b8;
+            box-shadow: 0 3px 6px -1px rgba(0,0,0,0.06);
+        }
+        .cs-timeline-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .cs-timeline-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .cs-timeline-meta {
+            font-size: 12px;
+            color: #64748b;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+        .cs-timeline-body {
+            font-size: 13px;
+            color: #334155;
+            line-height: 1.5;
+            margin-bottom: 10px;
+        }
+        .cs-timeline-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid #f1f5f9;
+            padding-top: 8px;
+            font-size: 12px;
+            color: #64748b;
+        }
+        .cs-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .cs-badge-success { background: #dcfce7; color: #166534; }
+        .cs-badge-danger { background: #fee2e2; color: #991b1b; }
+        .cs-badge-warning { background: #fef3c7; color: #92400e; }
+        .cs-badge-info { background: #e0f2fe; color: #075985; }
+        .cs-badge-secondary { background: #f1f5f9; color: #475569; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
     </style>
 </head>
 <body>
@@ -540,6 +952,7 @@
     <!-- 2. TOP HORIZONTAL NAVIGATION BAR -->
     <div class="top-menu-bar">
         <button class="nav-tab-btn active" onclick="switchTab('dashboardView')"><i class="fas fa-chart-line"></i> Dashboard</button>
+        <button class="nav-tab-btn" id="btnTabPatientSummary" onclick="switchTab('clinicalSummaryView')" title="Search Patient Clinical Summary"><i class="fas fa-search"></i> Patient Search</button>
         <button class="nav-tab-btn" onclick="switchTab('patientsView')"><i class="fas fa-procedures"></i> Inpatient List</button>
         <button class="nav-tab-btn" onclick="switchTab('assessmentsView')"><i class="fas fa-clipboard-check"></i> Nursing Assessments</button>
         <button class="nav-tab-btn" onclick="switchTab('vitalsView')"><i class="fas fa-heartbeat"></i> Vital Signs</button>
@@ -960,11 +1373,972 @@
             </div>
         </div>
 
+        <!-- TAB 10: PATIENT CLINICAL SUMMARY -->
+        <div id="clinicalSummaryView" class="tab-view">
+            <!-- 1. Search Bar & Date Filter Toolbar -->
+            <div class="cs-search-container">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #f1f5f9; padding-bottom:8px;">
+                    <h3 style="margin:0; font-size:16px; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                        <i class="fas fa-file-medical-alt" style="color:#0284c7;"></i> PATIENT CLINICAL SUMMARY
+                    </h3>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn-action btn-secondary" id="csPrintBtn" onclick="printClinicalSummary()" style="padding:6px 12px; font-size:12px;" disabled>
+                            <i class="fas fa-print"></i> Print Summary
+                        </button>
+                    </div>
+                </div>
+
+                <div class="cs-search-row">
+                    <div class="cs-search-input-group">
+                        <label for="csSearchInput" style="font-size:12.5px; font-weight:600; color:#334155; white-space:nowrap;">
+                            Search Patient by IPD Number:
+                        </label>
+                        <input type="text" id="csSearchInput" placeholder="Enter IPD Number (e.g. IPD-1064, IP26-220901) or UHID..." autocomplete="off">
+                        <button type="button" class="btn-action" id="csSearchBtn" onclick="onClinicalSummarySearchClick()">
+                            <i class="fas fa-search"></i> Search
+                        </button>
+                        <button type="button" class="btn-action btn-secondary" id="csClearBtn" onclick="clearClinicalSummarySearch()" title="Clear Search">
+                            <i class="fas fa-times"></i> Clear
+                        </button>
+                    </div>
+
+                    <div class="cs-date-filter-group">
+                        <label>From:</label>
+                        <input type="date" id="csFromDate">
+                        <label>To:</label>
+                        <input type="date" id="csToDate">
+                        <button type="button" class="btn-action btn-secondary" onclick="applyClinicalSummaryDateFilter()" style="padding:6px 10px; font-size:12px;">
+                            <i class="fas fa-filter"></i> Filter Dates
+                        </button>
+                        <button type="button" class="btn-action btn-secondary" onclick="resetClinicalSummaryDateFilter()" style="padding:6px 8px; font-size:12px;" title="Reset Dates">
+                            <i class="fas fa-redo"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Live Loading Indicator -->
+                <div id="csLoadingIndicator" style="display:none; text-align:center; padding:16px; color:#0284c7; font-weight:600; margin-top:10px;">
+                    <i class="fas fa-spinner fa-spin fa-lg"></i> Loading comprehensive clinical summary from hospital database...
+                </div>
+
+                <!-- Alert / Error Box -->
+                <div id="csAlertBox" style="display:none; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; padding:12px 16px; margin-top:12px; color:#991b1b; font-size:13.5px; align-items:center; gap:10px;">
+                    <i class="fas fa-exclamation-triangle fa-lg" style="color:#dc2626;"></i>
+                    <span id="csAlertMessage">No patient or admission found for the entered identifier.</span>
+                </div>
+            </div>
+
+            <!-- Initial Empty State -->
+            <div id="csInitialEmptyState" style="text-align:center; padding:60px 20px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:8px;">
+                <i class="fas fa-search" style="font-size:48px; color:#94a3b8; margin-bottom:14px; display:block;"></i>
+                <h3 style="color:#334155; margin-bottom:6px;">No Patient Selected</h3>
+                <p style="color:#64748b; font-size:13.5px; max-width:480px; margin:0 auto;">
+                    Enter an IPD Number (e.g. <strong>IPD-1064</strong>, <strong>IP26-220901</strong>, <strong>IP26-220906</strong>) or patient UHID above and click Search to load the complete chronological clinical summary.
+                </p>
+            </div>
+
+            <!-- Active Patient Summary Workspace (Hidden until valid search) -->
+            <div id="csActiveWorkspace" style="display:none;">
+
+                <!-- 2. Patient Identification Header -->
+                <div class="cs-patient-header-card" id="csPatientHeaderCard">
+                    <div class="cs-patient-title-row">
+                        <div>
+                            <h2>
+                                <i class="fas fa-user-circle" style="color:#0284c7;"></i>
+                                <span id="csPatName">--</span>
+                                <span style="font-size:14px; font-weight:500; color:#64748b;" id="csPatGenderAge">(--)</span>
+                            </h2>
+                            <div style="font-size:12px; color:#475569; margin-top:4px;">
+                                UHID: <strong id="csPatUHID" style="color:#0284c7;">--</strong> &nbsp;|&nbsp;
+                                IPD No: <strong id="csPatIPD" style="color:#0f172a;">--</strong> &nbsp;|&nbsp;
+                                Phone: <span id="csPatPhone">--</span>
+                            </div>
+                        </div>
+
+                        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                            <span class="cs-badge cs-badge-success" id="csAdmStatusBadge" style="font-size:13px; padding:4px 10px;">Admitted</span>
+                            <div id="csAdmissionSwitcherContainer" style="display:flex; align-items:center; gap:6px;">
+                                <label style="font-size:11.5px; font-weight:600; color:#475569;">Admission:</label>
+                                <select id="csAdmissionSelector" onchange="onAdmissionSelectedChange(this.value)" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:4px; font-weight:600;">
+                                    <option value="">Current Admission</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="cs-demographics-grid">
+                        <div class="cs-demo-item">
+                            <label>Admission Date & Time</label>
+                            <div class="val" id="csAdmDateTime">--</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Department</label>
+                            <div class="val" id="csAdmDept">--</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Consultant Doctor</label>
+                            <div class="val" id="csAdmDoctor" style="color:#0369a1;">--</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Ward & Bed</label>
+                            <div class="val" id="csAdmWardBed" style="color:#15803d;">--</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Provisional Diagnosis</label>
+                            <div class="val" id="csAdmDiagnosis">--</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Known Allergies</label>
+                            <div class="val" id="csAdmAllergies" style="color:#dc2626;">None recorded</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Blood Group</label>
+                            <div class="val" id="csAdmBloodGroup">Not recorded</div>
+                        </div>
+                        <div class="cs-demo-item">
+                            <label>Discharge Date</label>
+                            <div class="val" id="csAdmDischargeDate">--</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Top Summary KPI Cards (Section 17) -->
+                <div class="cs-kpi-grid">
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('timeline')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-history" style="color:#0284c7;"></i> Total Records</div>
+                        <div class="cs-kpi-val" id="csKpiTimelineCount">0</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('vitals')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-heartbeat" style="color:#dc2626;"></i> Latest Vitals</div>
+                        <div class="cs-kpi-val" id="csKpiLatestVitals" style="font-size:13px; font-weight:600;">--</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('medications')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-prescription" style="color:#0891b2;"></i> Active Rx</div>
+                        <div class="cs-kpi-val" id="csKpiActiveRx">0</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('medications')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-pills" style="color:#d97706;"></i> Pending Med Reqs</div>
+                        <div class="cs-kpi-val" id="csKpiPendingMedReqs">0</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('assessments')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-clipboard-check" style="color:#2563eb;"></i> Assessments</div>
+                        <div class="cs-kpi-val" id="csKpiAssessmentsCount">0</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('doctor')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-user-md" style="color:#7c3aed;"></i> Doctor Notes</div>
+                        <div class="cs-kpi-val" id="csKpiDoctorNotesCount">0</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('investigations')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-vial" style="color:#059669;"></i> Investigations</div>
+                        <div class="cs-kpi-val" id="csKpiInvestigationsCount">0</div>
+                    </div>
+                    <div class="cs-kpi-card" onclick="switchCsSubTab('billing')">
+                        <div class="cs-kpi-lbl"><i class="fas fa-file-invoice-dollar" style="color:#b45309;"></i> Balance Due</div>
+                        <div class="cs-kpi-val" id="csKpiBillingBalance" style="color:#b45309;">₹0</div>
+                    </div>
+                </div>
+
+                <!-- 4. Tabbed Clinical Sections Toolbar (Section 18) -->
+                <div class="cs-subtabs-bar">
+                    <button type="button" class="cs-subtab-btn active" id="btnCsSubOverview" onclick="switchCsSubTab('overview')">
+                        <i class="fas fa-th-large"></i> Overview
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubTimeline" onclick="switchCsSubTab('timeline')">
+                        <i class="fas fa-stream"></i> Clinical Timeline
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubNursing" onclick="switchCsSubTab('nursing')">
+                        <i class="fas fa-user-nurse"></i> Nursing
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubVitals" onclick="switchCsSubTab('vitals')">
+                        <i class="fas fa-heartbeat"></i> Vital Signs
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubMedications" onclick="switchCsSubTab('medications')">
+                        <i class="fas fa-pills"></i> Medications
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubDoctor" onclick="switchCsSubTab('doctor')">
+                        <i class="fas fa-user-md"></i> Doctor Notes
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubInvestigations" onclick="switchCsSubTab('investigations')">
+                        <i class="fas fa-flask"></i> Investigations
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubProcedures" onclick="switchCsSubTab('procedures')">
+                        <i class="fas fa-procedures"></i> Procedures
+                    </button>
+                    <button type="button" class="cs-subtab-btn" id="btnCsSubBilling" onclick="switchCsSubTab('billing')">
+                        <i class="fas fa-receipt"></i> Billing
+                    </button>
+                </div>
+
+                <!-- 5. Sub-Tab 0: Clinical Overview -->
+                <div id="csSubViewOverview" class="cs-subview">
+                    <!-- Current Clinical Status & Highlights Banner -->
+                    <div class="card-panel" style="margin-bottom:14px; background:linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%); border-left: 4px solid #16a34a;">
+                        <div class="panel-header">
+                            <h3 style="color:#166534;"><i class="fas fa-stethoscope"></i> Current Clinical Status & Highlights</h3>
+                            <span class="cs-badge cs-badge-success" id="csOverviewAdmStatus" style="font-size:12px;">Currently Admitted</span>
+                        </div>
+                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:14px; font-size:13px;">
+                            <div>
+                                <span style="color:#64748b; font-size:11.5px; display:block;">Primary / Provisional Diagnosis</span>
+                                <strong id="csOverviewDiagnosis" style="color:#0f172a; font-size:14px;">--</strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; font-size:11.5px; display:block;">Admitted Location</span>
+                                <strong id="csOverviewWardBed" style="color:#15803d; font-size:14px;">--</strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; font-size:11.5px; display:block;">Attending Consultant Doctor</span>
+                                <strong id="csOverviewDoctor" style="color:#0369a1; font-size:14px;">--</strong>
+                            </div>
+                            <div>
+                                <span style="color:#64748b; font-size:11.5px; display:block;">Known Allergies</span>
+                                <strong id="csOverviewAllergies" style="color:#dc2626; font-size:14px;">None recorded</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Side-by-side Overview Cards: Latest Vitals & Active Medications -->
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap:14px; margin-bottom:14px;">
+                        <!-- Latest Vitals Snapshot -->
+                        <div class="card-panel">
+                            <div class="panel-header">
+                                <h3><i class="fas fa-heartbeat" style="color:#dc2626;"></i> Latest Recorded Vitals</h3>
+                                <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchCsSubTab('vitals')">
+                                    Full Vitals History <i class="fas fa-arrow-right"></i>
+                                </button>
+                            </div>
+                            <div id="csOverviewVitalsCard" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; text-align:center; padding:6px 0;">
+                                <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:600;">BP</div>
+                                    <div style="font-size:15px; font-weight:700; color:#0f172a;" id="csOvBP">--</div>
+                                </div>
+                                <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:600;">PULSE</div>
+                                    <div style="font-size:15px; font-weight:700; color:#0f172a;" id="csOvPulse">--</div>
+                                </div>
+                                <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:600;">TEMP</div>
+                                    <div style="font-size:15px; font-weight:700; color:#0f172a;" id="csOvTemp">--</div>
+                                </div>
+                                <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:600;">SpO2</div>
+                                    <div style="font-size:15px; font-weight:700; color:#0f172a;" id="csOvSpO2">--</div>
+                                </div>
+                                <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:600;">RESP. RATE</div>
+                                    <div style="font-size:15px; font-weight:700; color:#0f172a;" id="csOvRR">--</div>
+                                </div>
+                                <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                    <div style="font-size:10.5px; color:#64748b; font-weight:600;">SUGAR</div>
+                                    <div style="font-size:15px; font-weight:700; color:#0f172a;" id="csOvSugar">--</div>
+                                </div>
+                            </div>
+                            <div id="csOvVitalsTimestamp" style="font-size:11.5px; color:#64748b; margin-top:8px; text-align:right;">--</div>
+                        </div>
+
+                        <!-- Active Prescriptions Snapshot -->
+                        <div class="card-panel">
+                            <div class="panel-header">
+                                <h3><i class="fas fa-pills" style="color:#0891b2;"></i> Active Doctor Prescriptions</h3>
+                                <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchCsSubTab('medications')">
+                                    All Medications <i class="fas fa-arrow-right"></i>
+                                </button>
+                            </div>
+                            <div id="csOverviewActiveRxContainer" style="max-height:160px; overflow-y:auto; font-size:12.5px;">
+                                <div style="color:#64748b; text-align:center; padding:16px;">Loading prescriptions...</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Latest Clinical Notes Cards -->
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap:14px; margin-bottom:14px;">
+                        <div class="card-panel">
+                            <div class="panel-header">
+                                <h3><i class="fas fa-user-nurse" style="color:#0284c7;"></i> Latest Nursing Assessment & Notes</h3>
+                                <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchCsSubTab('nursing')">
+                                    Nursing Module <i class="fas fa-arrow-right"></i>
+                                </button>
+                            </div>
+                            <div id="csOverviewNursingNotesCard" style="font-size:13px; line-height:1.5;">
+                                <div style="color:#64748b;">Loading latest nursing assessment...</div>
+                            </div>
+                        </div>
+
+                        <div class="card-panel">
+                            <div class="panel-header">
+                                <h3><i class="fas fa-user-md" style="color:#7c3aed;"></i> Latest Doctor Round / Progress Note</h3>
+                                <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchCsSubTab('doctor')">
+                                    Doctor Notes <i class="fas fa-arrow-right"></i>
+                                </button>
+                            </div>
+                            <div id="csOverviewDoctorNotesCard" style="font-size:13px; line-height:1.5;">
+                                <div style="color:#64748b;">Loading latest doctor progress note...</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Clinical Events Activity Stream -->
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-history" style="color:#0284c7;"></i> Recent Clinical Activity</h3>
+                            <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchCsSubTab('timeline')">
+                                View Full Timeline <i class="fas fa-arrow-right"></i>
+                            </button>
+                        </div>
+                        <div id="csOverviewRecentActivityContainer">
+                            <!-- Recent 5 items -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 6. Sub-Tab 1: Chronological Clinical Timeline (Section 4 & 18) -->
+                <div id="csSubViewTimeline" class="cs-subview" style="display:none;">
+                    <div class="card-panel">
+                        <div class="panel-header" style="flex-wrap:wrap; gap:10px;">
+                            <h3 style="margin:0;"><i class="fas fa-stream" style="color:#0284c7;"></i> Chronological Clinical Timeline</h3>
+                            <div style="display:flex; align-items:center; gap:10px; font-size:12.5px;">
+                                <label style="font-weight:600; color:#475569;">Filter Type:</label>
+                                <select id="csTimelineTypeFilter" onchange="filterSummaryTimeline()" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px;">
+                                    <option value="ALL">All Records</option>
+                                    <option value="NURSING_NOTE">Nursing Notes</option>
+                                    <option value="VITAL_SIGNS">Vital Signs</option>
+                                    <option value="NURSING_ASSESSMENT">Assessments</option>
+                                    <option value="CARE_PLAN">Care Plans</option>
+                                    <option value="NURSING_TASK">Nursing Tasks</option>
+                                    <option value="MEDICATION">Medication</option>
+                                    <option value="DOCTOR_NOTE">Doctor Notes</option>
+                                    <option value="LABORATORY_REPORT">Laboratory</option>
+                                    <option value="RADIOLOGY_REPORT">Radiology</option>
+                                    <option value="PROCEDURE_OT">Procedures</option>
+                                    <option value="OTHER">Other Available Records</option>
+                                </select>
+                                <label style="font-weight:600; color:#475569;">Sort:</label>
+                                <select id="csTimelineSort" onchange="filterSummaryTimeline()" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px;">
+                                    <option value="DESC">Newest First</option>
+                                    <option value="ASC">Oldest First</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div id="csTimelineContainer" class="cs-timeline-stream">
+                            <!-- Injected dynamically -->
+                        </div>
+                        <div id="csTimelineEmptyMessage" style="display:none; text-align:center; padding:30px; color:#64748b;">
+                            No clinical timeline records found matching the selected criteria.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 7. Sub-Tab 2: Nursing Management (Sections 5, 7, 8, 9) -->
+                <div id="csSubViewNursing" class="cs-subview" style="display:none;">
+                    <!-- A. Nursing Notes (Section 5) -->
+                    <div class="card-panel" style="margin-bottom:14px;" id="csNursingNotesSection">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-file-medical-alt" style="color:#0284c7;"></i> A. Nursing Notes & Clinical Observations History (Section 5)</h3>
+                            <span style="font-size:12px; color:#64748b;">Daily notes, shift observations, progress notes, and intake/output</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date & Time</th>
+                                        <th>Note Type</th>
+                                        <th>Nursing Note / Observation Summary</th>
+                                        <th>Nurse Name</th>
+                                        <th>Ward / Bed</th>
+                                        <th>Related Record</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csNursingNotesTableBody">
+                                    <tr><td colspan="7" style="text-align:center; color:#64748b;">No nursing notes recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- B. Nursing Assessments (Section 7) -->
+                    <div class="card-panel" style="margin-bottom:14px;" id="csAssessmentsSection">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-clipboard-check" style="color:#2563eb;"></i> B. Nursing Assessments History</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Assessment No</th>
+                                        <th>Date & Time</th>
+                                        <th>Type</th>
+                                        <th>Complaints</th>
+                                        <th>Pain Score</th>
+                                        <th>Fall Risk</th>
+                                        <th>Mobility</th>
+                                        <th>Allergies</th>
+                                        <th>Staff Nurse</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csAssessmentsTableBody">
+                                    <tr><td colspan="11" style="text-align:center; color:#64748b;">No nursing assessments recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- C. Nursing Care Plans (Section 8) -->
+                    <div class="card-panel" style="margin-bottom:14px;" id="csCarePlansSection">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-notes-medical" style="color:#0284c7;"></i> C. Nursing Care Plans</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Plan No</th>
+                                        <th>Identified Need / Problem</th>
+                                        <th>Care Goal</th>
+                                        <th>Interventions</th>
+                                        <th>Start Date</th>
+                                        <th>Review Date</th>
+                                        <th>Status</th>
+                                        <th>Created By</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csCarePlansTableBody">
+                                    <tr><td colspan="9" style="text-align:center; color:#64748b;">No care plans created.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- D. Patient Nursing Tasks (Section 9) -->
+                    <div class="card-panel" style="margin-bottom:14px;" id="csTasksSection">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-tasks" style="color:#059669;"></i> D. Patient Nursing Tasks</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Task No</th>
+                                        <th>Description</th>
+                                        <th>Due Date & Time</th>
+                                        <th>Priority</th>
+                                        <th>Assigned Nurse</th>
+                                        <th>Status</th>
+                                        <th>Completion Notes</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csTasksTableBody">
+                                    <tr><td colspan="8" style="text-align:center; color:#64748b;">No nursing tasks scheduled.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- E. Ward Shift Handovers (Section 9) -->
+                    <div class="card-panel" id="csHandoversSection">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-exchange-alt" style="color:#d97706;"></i> E. Ward Shift Handovers (Admitted Ward Level)</h3>
+                            <span class="cs-badge cs-badge-info">Ward-Level Summary</span>
+                        </div>
+                        <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:6px; padding:8px 12px; margin-bottom:12px; font-size:12px; color:#0369a1;">
+                            <i class="fas fa-info-circle"></i> The records below represent ward-level shift handovers for the patient's admitted ward. They are displayed for contextual nursing care and are distinct from individual patient records.
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Handover No</th>
+                                        <th>Handover Date</th>
+                                        <th>Outgoing Shift</th>
+                                        <th>Incoming Shift</th>
+                                        <th>Handed Over By</th>
+                                        <th>Occupancy</th>
+                                        <th>General Observations & Pending Reviews</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csHandoversTableBody">
+                                    <tr><td colspan="9" style="text-align:center; color:#64748b;">No ward handovers recorded for this ward.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 8. Sub-Tab 3: Vital Signs History & Trends (Section 6) -->
+                <div id="csSubViewVitals" class="cs-subview" style="display:none;">
+                    <div class="card-panel" style="margin-bottom:14px;" id="csLatestVitalsCard">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-heartbeat" style="color:#dc2626;"></i> Latest Recorded Vital Signs</h3>
+                            <span id="csLatestVitalsTimestamp" style="font-size:12px; color:#64748b;">--</span>
+                        </div>
+                        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:12px; padding:6px 0;">
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; text-align:center;">
+                                <div style="font-size:11px; color:#64748b; font-weight:600;">BLOOD PRESSURE</div>
+                                <div style="font-size:16px; font-weight:700; color:#0f172a;" id="csVitBP">--</div>
+                            </div>
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; text-align:center;">
+                                <div style="font-size:11px; color:#64748b; font-weight:600;">PULSE RATE</div>
+                                <div style="font-size:16px; font-weight:700; color:#0f172a;" id="csVitPulse">--</div>
+                            </div>
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; text-align:center;">
+                                <div style="font-size:11px; color:#64748b; font-weight:600;">TEMPERATURE</div>
+                                <div style="font-size:16px; font-weight:700; color:#0f172a;" id="csVitTemp">--</div>
+                            </div>
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; text-align:center;">
+                                <div style="font-size:11px; color:#64748b; font-weight:600;">RESP. RATE</div>
+                                <div style="font-size:16px; font-weight:700; color:#0f172a;" id="csVitRR">--</div>
+                            </div>
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; text-align:center;">
+                                <div style="font-size:11px; color:#64748b; font-weight:600;">SpO2</div>
+                                <div style="font-size:16px; font-weight:700; color:#0f172a;" id="csVitSpO2">--</div>
+                            </div>
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; text-align:center;">
+                                <div style="font-size:11px; color:#64748b; font-weight:600;">BLOOD SUGAR</div>
+                                <div style="font-size:16px; font-weight:700; color:#0f172a;" id="csVitSugar">--</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Vital Signs Interactive Trend Chart (Section 6 Item 4) -->
+                    <div class="card-panel" style="margin-bottom:14px;" id="csVitalsChartCard">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-chart-line" style="color:#0284c7;"></i> Vital Signs Trends Chart</h3>
+                            <span style="font-size:12px; color:#64748b;">BP Systolic, BP Diastolic, Pulse Rate, Temperature (°F), SpO2 (%)</span>
+                        </div>
+                        <div style="position:relative; height:240px; width:100%;">
+                            <canvas id="csVitalsChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-table" style="color:#0284c7;"></i> Vital Signs History (Chronological)</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date & Time</th>
+                                        <th>BP (mmHg)</th>
+                                        <th>Pulse (bpm)</th>
+                                        <th>Temp (°F)</th>
+                                        <th>Resp Rate</th>
+                                        <th>SpO2 (%)</th>
+                                        <th>Sugar (mg/dL)</th>
+                                        <th>Weight (kg)</th>
+                                        <th>Status / Alert</th>
+                                        <th>Recorded By</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csVitalsTableBody">
+                                    <tr><td colspan="11" style="text-align:center;">No vital signs recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 9. Sub-Tab 4: Doctor Notes & Rounds (Section 11) -->
+                <div id="csSubViewDoctor" class="cs-subview" style="display:none;">
+                    <div class="card-panel" style="margin-bottom:14px;">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-user-md" style="color:#7c3aed;"></i> Daily Progress Notes (Rounds)</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Date & Time</th>
+                                        <th>Round No</th>
+                                        <th>Attending Doctor</th>
+                                        <th>Clinical Status</th>
+                                        <th>Progress Note / Findings</th>
+                                        <th>Treatment Plan</th>
+                                        <th>Instructions for Nurse</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csDoctorRoundsTableBody">
+                                    <tr><td colspan="8" style="text-align:center;">No doctor daily rounds recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card-panel" style="margin-bottom:14px;">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-stethoscope" style="color:#0369a1;"></i> Clinical Consultations</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Consultation Date</th>
+                                        <th>Consultation No</th>
+                                        <th>Doctor Name</th>
+                                        <th>Department</th>
+                                        <th>Diagnosis / Complaints</th>
+                                        <th>Treatment Plan</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csDoctorConsultTableBody">
+                                    <tr><td colspan="7" style="text-align:center;">No doctor consultations recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-calendar-check" style="color:#8b5cf6;"></i> Doctor Follow-up Notes & Instructions</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Follow-up Date</th>
+                                        <th>Doctor Name</th>
+                                        <th>Instructions / Plan</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csDoctorFollowUpsTableBody">
+                                    <tr><td colspan="5" style="text-align:center;">No doctor follow-ups recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 10. Sub-Tab 6: Medications & Pharmacy (Prescriptions, Nursing Requests, Dispensed) -->
+                <div id="csSubViewMedications" class="cs-subview" style="display:none;">
+                    <!-- A. Doctor Prescriptions -->
+                    <div class="card-panel" style="margin-bottom:14px;">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-prescription" style="color:#0891b2;"></i> A. Doctor Prescriptions</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Prescription No</th>
+                                        <th>Date</th>
+                                        <th>Prescribing Doctor</th>
+                                        <th>Medicines Prescribed</th>
+                                        <th>Instructions / Advice</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csPrescriptionsTableBody">
+                                    <tr><td colspan="7" style="text-align:center;">No doctor prescriptions on record.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- B. Nursing Medicine Requests -->
+                    <div class="card-panel" style="margin-bottom:14px;">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-pills" style="color:#d97706;"></i> B. Nursing Medicine Requests</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Request No</th>
+                                        <th>Date & Time</th>
+                                        <th>Requested By</th>
+                                        <th>Priority</th>
+                                        <th>Items Requested</th>
+                                        <th>Reason / Notes</th>
+                                        <th>Workflow Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csMedRequestsTableBody">
+                                    <tr><td colspan="8" style="text-align:center;">No nursing medicine requests on record.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- C. Pharmacy Dispensing History -->
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-cash-register" style="color:#16a34a;"></i> C. Pharmacy Dispensing History (Sales)</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Invoice No</th>
+                                        <th>Dispensing Date</th>
+                                        <th>Pharmacist</th>
+                                        <th>Items Dispensed</th>
+                                        <th>Net Amount (₹)</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csPharmacySalesTableBody">
+                                    <tr><td colspan="7" style="text-align:center;">No pharmacy dispensing transactions recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- D. Medication Administration Records (MAR) Status -->
+                    <div class="card-panel" style="margin-top:14px; background:#f8fafc; border:1px dashed #cbd5e1;">
+                        <div class="panel-header" style="border-bottom:none; margin-bottom:0; padding-bottom:0;">
+                            <h3 style="font-size:14px; color:#475569;"><i class="fas fa-clipboard-list" style="color:#64748b;"></i> D. Medication Administration Records (MAR)</h3>
+                            <span class="cs-badge cs-badge-secondary">Independent Workflows</span>
+                        </div>
+                        <p style="font-size:12.5px; color:#64748b; margin:8px 0 0 0;">
+                            <i class="fas fa-info-circle"></i> Standalone Medication Administration Records (eMAR) are not currently configured as a separate sub-module in this HIMS installation. Doctor prescriptions, nursing medicine requests, and pharmacy dispensing transactions are recorded and displayed as distinct clinical events above.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- 11. Sub-Tab 7: Laboratory & Radiology Investigations -->
+                <div id="csSubViewInvestigations" class="cs-subview" style="display:none;">
+                    <div class="card-panel" style="margin-bottom:14px;">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-flask" style="color:#059669;"></i> Laboratory Investigations</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Order No</th>
+                                        <th>Investigation Name</th>
+                                        <th>Order Date</th>
+                                        <th>Category</th>
+                                        <th>Amount (₹)</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csLabTableBody">
+                                    <tr><td colspan="7" style="text-align:center;">No laboratory investigations recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-x-ray" style="color:#4f46e5;"></i> Radiology & Imaging Reports</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Order No</th>
+                                        <th>Imaging Investigation</th>
+                                        <th>Study Date</th>
+                                        <th>Category</th>
+                                        <th>Amount (₹)</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csRadTableBody">
+                                    <tr><td colspan="7" style="text-align:center;">No radiology reports recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 12. Sub-Tab 8: Procedures & OT Records -->
+                <div id="csSubViewProcedures" class="cs-subview" style="display:none;">
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-procedures" style="color:#ea580c;"></i> Operation Theatre & Surgical Procedures</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>OT No</th>
+                                        <th>Date & Time</th>
+                                        <th>Procedure / Operation</th>
+                                        <th>Surgeon</th>
+                                        <th>OT Room</th>
+                                        <th>Type</th>
+                                        <th>Diagnosis</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csProceduresTableBody">
+                                    <tr><td colspan="9" style="text-align:center;">No surgical/OT procedures recorded.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 13. Sub-Tab 9: Patient Billing Summary -->
+                <div id="csSubViewBilling" class="cs-subview" style="display:none;">
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin-bottom:16px;">
+                        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:16px; text-align:center;">
+                            <div style="font-size:12px; color:#64748b; font-weight:600;">TOTAL CHARGES BILLED</div>
+                            <div style="font-size:22px; font-weight:700; color:#0f172a; margin-top:4px;" id="csBillTotalBilled">₹0.00</div>
+                        </div>
+                        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:16px; text-align:center;">
+                            <div style="font-size:12px; color:#15803d; font-weight:600;">TOTAL AMOUNT PAID</div>
+                            <div style="font-size:22px; font-weight:700; color:#166534; margin-top:4px;" id="csBillTotalPaid">₹0.00</div>
+                        </div>
+                        <div style="background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:16px; text-align:center;">
+                            <div style="font-size:12px; color:#991b1b; font-weight:600;">OUTSTANDING BALANCE</div>
+                            <div style="font-size:22px; font-weight:700; color:#dc2626; margin-top:4px;" id="csBillOutstanding">₹0.00</div>
+                        </div>
+                    </div>
+
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fas fa-receipt" style="color:#0284c7;"></i> Billed Services & Charges</h3>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Service Date</th>
+                                        <th>Service / Charge Description</th>
+                                        <th>Type</th>
+                                        <th>Amount (₹)</th>
+                                        <th>Paid Amount (₹)</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="csBillingServicesTableBody">
+                                    <tr><td colspan="6" style="text-align:center;">No services billed for this admission.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
     </div>
 
     <!-- ========================================================================= -->
     <!-- MODALS -->
     <!-- ========================================================================= -->
+
+    <!-- CENTRALIZED PATIENT SELECTION MODAL -->
+    <div id="patientSelectModal" class="modal-overlay" style="z-index: 1050;">
+        <div class="modal-container" style="max-width: 620px;">
+            <div class="modal-header">
+                <h3 id="patientSelectModalTitle"><i class="fas fa-user-check"></i> Select Patient for Nursing Task</h3>
+                <button class="modal-close-btn" onclick="cancelPatientSelection()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div style="margin-bottom: 12px;">
+                    <label for="patientSelectIpdInput" style="display:block; font-weight:600; font-size:13px; color:#1e293b; margin-bottom:6px;">
+                        Enter IPD Number <span style="color:#dc2626;">*</span>
+                    </label>
+                    <div style="display:flex; gap:8px;">
+                        <input type="text" id="patientSelectIpdInput" placeholder="e.g. IPD-1064, IP26-220901..." style="flex:1; padding:9px 12px; font-size:14px; font-weight:600; text-transform:uppercase; border:1px solid #94a3b8; border-radius:6px;" autocomplete="off">
+                        <button type="button" class="btn-action" id="patientSelectSearchBtn" onclick="onPatientSelectSearchClick()" style="padding:9px 18px; font-weight:600;">
+                            <i class="fas fa-search"></i> Search
+                        </button>
+                        <button type="button" class="btn-action btn-secondary" id="patientSelectClearBtn" onclick="resetPatientSelectionInput()" style="padding:9px 14px;" title="Clear Search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    <small style="color:#64748b; font-size:11.5px; margin-top:4px; display:block;">
+                        <i class="fas fa-info-circle"></i> Enter the patient's actual hospital IPD Number or UHID to verify active admission.
+                    </small>
+                </div>
+
+                <!-- Loading State -->
+                <div id="patientSelectLoading" style="display:none; text-align:center; padding:16px; color:#0284c7; font-weight:600; background:#f0f9ff; border-radius:6px; margin-bottom:12px;">
+                    <i class="fas fa-spinner fa-spin"></i> Searching admitted inpatient records...
+                </div>
+
+                <!-- Error Alert Box -->
+                <div id="patientSelectError" style="display:none; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; padding:10px 14px; margin-bottom:12px; color:#991b1b; font-size:13px; align-items:flex-start; gap:10px;">
+                    <i class="fas fa-exclamation-triangle" style="margin-top:2px; font-size:14px;"></i>
+                    <div id="patientSelectErrorText">No admitted patient found for this IPD Number. Please verify the IPD Number and try again.</div>
+                </div>
+
+                <!-- Patient Information Confirmation Card -->
+                <div id="patientSelectCard" style="display:none; border:1px solid #cbd5e1; border-radius:8px; background:#ffffff; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,0.05);">
+                    <div style="background:#f1f5f9; padding:8px 14px; font-weight:700; font-size:12px; text-transform:uppercase; color:#334155; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #e2e8f0;">
+                        <span><i class="fas fa-id-card text-primary"></i> Inpatient Verification Card</span>
+                        <span class="badge badge-success" id="cardPatStatusBadge">Admitted</span>
+                    </div>
+                    <div style="padding:14px; display:grid; grid-template-columns: 1fr 1fr; gap:12px; font-size:13px;">
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Patient Name</span>
+                            <strong id="cardPatName" style="color:#0f172a; font-size:15px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">UHID</span>
+                            <strong id="cardPatUHID" style="color:#0284c7; font-size:14px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">IPD Number</span>
+                            <strong id="cardPatIPD" style="color:#0f172a; font-size:14px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Age / Gender</span>
+                            <span id="cardPatAgeGender" style="font-weight:600; color:#334155;">--</span>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Department</span>
+                            <span id="cardPatDept" style="font-weight:600; color:#334155;">--</span>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Ward</span>
+                            <span id="cardPatWard" style="font-weight:600; color:#334155;">--</span>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Bed Number</span>
+                            <strong id="cardPatBed" style="color:#166534; font-size:14px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Admission Date</span>
+                            <span id="cardPatAdmDate" style="color:#334155;">--</span>
+                        </div>
+                        <div style="grid-column: 1 / -1;">
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Attending Doctor</span>
+                            <strong id="cardPatDoctor" style="color:#334155;">--</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
+                <button type="button" class="btn-action btn-secondary" onclick="cancelPatientSelection()">
+                    <i class="fas fa-times"></i> Cancel
+                </button>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn-action btn-secondary" id="patientSelectChangeBtn" onclick="resetPatientSelectionInput()" style="display:none;">
+                        <i class="fas fa-edit"></i> Change IPD Number
+                    </button>
+                    <button type="button" class="btn-action btn-success" id="patientSelectConfirmBtn" onclick="confirmPatientSelection()" disabled>
+                        <i class="fas fa-check-circle"></i> Confirm Patient
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- MODAL 1: NEW NURSING ASSESSMENT -->
     <div id="assessmentModal" class="modal-overlay">
@@ -975,10 +2349,11 @@
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="asmPatientBanner">
-                    <div><strong>Patient:</strong> <span id="asmPatName">Select a Patient</span></div>
+                    <div><strong>Patient:</strong> <span id="asmPatName">No Patient Selected</span></div>
                     <div><strong>UHID:</strong> <span id="asmPatUHID">--</span></div>
                     <div><strong>IPD No:</strong> <span id="asmPatIPD">--</span></div>
                     <div><strong>Ward:</strong> <span id="asmPatWard">--</span></div>
+                    <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px; margin-left:auto;" onclick="changePatientForCurrentTask('assessment')"><i class="fas fa-user-edit"></i> Change Patient</button>
                 </div>
 
                 <form id="assessmentForm">
@@ -1075,9 +2450,10 @@
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="vitPatientBanner">
-                    <div><strong>Patient:</strong> <span id="vitPatName">Select Patient</span></div>
+                    <div><strong>Patient:</strong> <span id="vitPatName">No Patient Selected</span></div>
                     <div><strong>UHID:</strong> <span id="vitPatUHID">--</span></div>
                     <div><strong>IPD:</strong> <span id="vitPatIPD">--</span></div>
+                    <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px; margin-left:auto;" onclick="changePatientForCurrentTask('vitals')"><i class="fas fa-user-edit"></i> Change Patient</button>
                 </div>
 
                 <form id="vitalsForm">
@@ -1144,9 +2520,10 @@
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="tskPatientBanner">
-                    <div><strong>Patient:</strong> <span id="tskPatName">Select Patient</span></div>
+                    <div><strong>Patient:</strong> <span id="tskPatName">No Patient Selected</span></div>
                     <div><strong>IPD:</strong> <span id="tskPatIPD">--</span></div>
                     <div><strong>Ward/Bed:</strong> <span id="tskPatWardBed">--</span></div>
+                    <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px; margin-left:auto;" onclick="changePatientForCurrentTask('task')"><i class="fas fa-user-edit"></i> Change Patient</button>
                 </div>
 
                 <form id="taskForm">
@@ -1216,10 +2593,11 @@
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="medPatientBanner">
-                    <div><strong>Patient:</strong> <span id="medPatName">Select Patient</span></div>
+                    <div><strong>Patient:</strong> <span id="medPatName">No Patient Selected</span></div>
                     <div><strong>UHID:</strong> <span id="medPatUHID">--</span></div>
                     <div><strong>IPD No:</strong> <span id="medPatIPD">--</span></div>
                     <div><strong>Ward/Bed:</strong> <span id="medPatWard">--</span></div>
+                    <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px; margin-left:auto;" onclick="changePatientForCurrentTask('medicine_request')"><i class="fas fa-user-edit"></i> Change Patient</button>
                 </div>
 
                 <div class="form-grid">
@@ -1242,16 +2620,22 @@
                     <button class="btn-action" type="button" onclick="addMedRow()"><i class="fas fa-plus"></i> Add Medicine</button>
                 </div>
 
-                <div class="table-responsive">
+                <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; padding:6px 10px; font-size:12px; color:#166534; margin-bottom:8px; display:flex; align-items:center; gap:8px;">
+                    <i class="fas fa-info-circle"></i>
+                    <span><strong>Live Pharmacy Stock:</strong> Type 1–2 letters to search Medicine Master. Use arrow keys/Enter or click to select medicine with verified stock.</span>
+                </div>
+
+                <div class="table-responsive" style="overflow-x:auto;">
                     <table class="data-table" id="medItemsTable">
                         <thead>
                             <tr>
-                                <th>Medicine Name</th>
-                                <th>Strength</th>
-                                <th>Dosage Form</th>
-                                <th>Qty</th>
+                                <th style="min-width: 260px;">Medicine Name (Pharmacy Master)</th>
+                                <th style="width: 95px;">Strength</th>
+                                <th style="width: 105px;">Dosage Form</th>
+                                <th style="width: 140px;">Pharmacy Stock</th>
+                                <th style="width: 80px;">Qty</th>
                                 <th>Instructions</th>
-                                <th>Action</th>
+                                <th style="width: 45px; text-align:center;">Action</th>
                             </tr>
                         </thead>
                         <tbody id="medItemsTableBody">
@@ -1357,9 +2741,10 @@
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="cpPatientBanner">
-                    <div><strong>Patient:</strong> <span id="cpPatName">Select Patient</span></div>
+                    <div><strong>Patient:</strong> <span id="cpPatName">No Patient Selected</span></div>
                     <div><strong>UHID:</strong> <span id="cpPatUHID">--</span></div>
                     <div><strong>IPD No:</strong> <span id="cpPatIPD">--</span></div>
+                    <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px; margin-left:auto;" onclick="changePatientForCurrentTask('care_plan')"><i class="fas fa-user-edit"></i> Change Patient</button>
                 </div>
 
                 <form id="carePlanForm">
@@ -1406,6 +2791,25 @@
             <div class="modal-footer">
                 <button class="btn-action btn-secondary" onclick="closeModal('carePlanModal')">Cancel</button>
                 <button class="btn-action btn-success" onclick="saveCarePlan()"><i class="fas fa-save"></i> Save Care Plan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CLINICAL RECORD DETAIL MODAL -->
+    <div id="clinicalDetailModal" class="modal-overlay" style="z-index: 1060;">
+        <div class="modal-container" style="max-width: 750px;">
+            <div class="modal-header">
+                <h3 id="clinicalDetailModalTitle"><i class="fas fa-file-medical" style="color:#0284c7;"></i> Clinical Record Details</h3>
+                <button class="modal-close-btn" onclick="closeModal('clinicalDetailModal')">&times;</button>
+            </div>
+            <div class="modal-body" id="clinicalDetailModalBody">
+                <div style="text-align:center; padding:20px; color:#64748b;">Loading record details...</div>
+            </div>
+            <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center;">
+                <span id="clinicalDetailModalMeta" style="font-size:11.5px; color:#64748b;"></span>
+                <button type="button" class="btn-action btn-secondary" onclick="closeModal('clinicalDetailModal')">
+                    <i class="fas fa-times"></i> Close
+                </button>
             </div>
         </div>
     </div>

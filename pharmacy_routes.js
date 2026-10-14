@@ -525,8 +525,120 @@ function initPharmacyRoutes(app, getDb) {
         }
     });
 
+    // Autocomplete Medicine Search with Authoritative Pharmacy Stock Availability
+    router.get('/medicines/search', async (req, res) => {
+        try {
+            const d = db();
+            const q = (req.query.q || '').trim();
+            const limit = Math.min(parseInt(req.query.limit, 10) || 25, 50);
+
+            let query = `
+                SELECT 
+                    m.id as medicine_id,
+                    m.medicine_code,
+                    m.name,
+                    m.generic_name,
+                    m.category_name,
+                    m.manufacturer_name as brand_name,
+                    m.strength,
+                    m.dosage_form,
+                    COALESCE(m.issue_unit, 'Tablet') as stock_unit,
+                    COALESCE(SUM(
+                        CASE 
+                            WHEN b.status = 'Active' 
+                                 AND date(b.expiry_date) >= date('now', 'localtime') 
+                            THEN MAX(0, b.current_stock - COALESCE(b.reserved_stock, 0))
+                            ELSE 0 
+                        END
+                    ), 0) as available_stock,
+                    COUNT(CASE 
+                        WHEN b.status = 'Active' 
+                             AND date(b.expiry_date) >= date('now', 'localtime') 
+                             AND b.current_stock > 0 
+                        THEN b.id 
+                    END) as active_batch_count,
+                    MIN(CASE 
+                        WHEN b.status = 'Active' 
+                             AND date(b.expiry_date) >= date('now', 'localtime') 
+                             AND b.current_stock > 0 
+                        THEN b.expiry_date 
+                    END) as nearest_expiry
+                FROM pharmacy_medicines m
+                LEFT JOIN pharmacy_batches b ON m.id = b.medicine_id
+                WHERE m.status = 'Active'
+            `;
+            const params = [];
+
+            if (q) {
+                const pattern = `%${q.toLowerCase()}%`;
+                const prefix = `${q.toLowerCase()}%`;
+                query += `
+                    AND (
+                        LOWER(m.name) LIKE ? 
+                        OR LOWER(m.generic_name) LIKE ? 
+                        OR LOWER(m.medicine_code) LIKE ? 
+                        OR LOWER(m.manufacturer_name) LIKE ? 
+                        OR LOWER(m.strength) LIKE ? 
+                        OR LOWER(m.dosage_form) LIKE ?
+                    )
+                    GROUP BY m.id
+                    ORDER BY 
+                        CASE 
+                            WHEN LOWER(m.name) LIKE ? THEN 1
+                            WHEN LOWER(m.name) LIKE ? THEN 2
+                            WHEN LOWER(m.generic_name) LIKE ? THEN 3
+                            ELSE 4
+                        END,
+                        m.name ASC
+                    LIMIT ?
+                `;
+                params.push(pattern, pattern, pattern, pattern, pattern, pattern, prefix, pattern, prefix, limit);
+            } else {
+                query += `
+                    GROUP BY m.id
+                    ORDER BY m.name ASC
+                    LIMIT ?
+                `;
+                params.push(limit);
+            }
+
+            const rows = await d.all(query, params);
+
+            const items = rows.map(r => ({
+                medicineId: r.medicine_id,
+                medicine_id: r.medicine_id,
+                medicineCode: r.medicine_code,
+                medicine_code: r.medicine_code,
+                name: r.name,
+                brandName: r.brand_name || '',
+                brand_name: r.brand_name || '',
+                genericName: r.generic_name || '',
+                generic_name: r.generic_name || '',
+                strength: r.strength || '',
+                dosageForm: r.dosage_form || 'Tablet',
+                dosage_form: r.dosage_form || 'Tablet',
+                availableStock: r.available_stock,
+                available_stock: r.available_stock,
+                stockUnit: r.stock_unit,
+                stock_unit: r.stock_unit,
+                status: r.available_stock > 0 ? 'Available' : 'Out of Stock',
+                activeBatchCount: r.active_batch_count,
+                nearestExpiry: r.nearest_expiry || null
+            }));
+
+            res.json({
+                success: true,
+                items,
+                total: items.length
+            });
+        } catch (e) {
+            console.error("Medicine search error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     router.get('/medicines/:id', async (req, res, next) => {
-        if (req.params.id === 'search-for-billing') return next();
+        if (req.params.id === 'search' || req.params.id === 'search-for-billing') return next();
         try {
             const d = db();
             const med = await d.get('SELECT * FROM pharmacy_medicines WHERE id = ?', [req.params.id]);

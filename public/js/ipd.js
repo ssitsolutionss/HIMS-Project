@@ -391,7 +391,18 @@ function printTransferCasePaper() {
     printWindow.document.close();
 }
 
-// Discharge Logic
+// Discharge Logic - Secure Authentication Helper
+function getDischargeAuthHeaders(extraHeaders = {}) {
+    const headers = { ...extraHeaders };
+    try {
+        const u = JSON.parse(localStorage.getItem('himsUser') || '{}');
+        if (u.session_id) {
+            headers['x-session-id'] = u.session_id;
+            headers['Authorization'] = 'Bearer ' + u.session_id;
+        }
+    } catch (e) {}
+    return headers;
+}
 
 async function searchDischargePatient(mode) {
     const ipd_number = mode === 'discharge' 
@@ -404,7 +415,9 @@ async function searchDischargePatient(mode) {
     }
 
     try {
-        const res = await fetch(`/api/ipd/discharge/search/${encodeURIComponent(ipd_number)}`);
+        const res = await fetch(`/api/ipd/discharge/search/${encodeURIComponent(ipd_number)}`, {
+            headers: getDischargeAuthHeaders()
+        });
         const result = await res.json();
         
         if (result.success && result.data) {
@@ -439,8 +452,30 @@ async function searchDischargePatient(mode) {
                 if (p.discharge_time) document.getElementById('d_discharge_time').value = p.discharge_time;
                 if (p.discharge_status) document.getElementById('d_discharge_status').value = p.discharge_status;
                 if (p.icd_code) document.getElementById('d_icd_code').value = p.icd_code;
-                if (p.final_diagnosis) document.getElementById('d_final_diagnosis').value = p.final_diagnosis;
+                if (p.final_diagnosis) {
+                    document.getElementById('d_final_diagnosis').value = p.final_diagnosis;
+                } else if (p.summary_diagnosis) {
+                    document.getElementById('d_final_diagnosis').value = p.summary_diagnosis;
+                }
                 if (p.remark) document.getElementById('d_remark').value = p.remark;
+
+                // Update Advice Status Banner in Discharge Window
+                const adviceBanner = document.getElementById('d_advice_status_banner');
+                if (adviceBanner) {
+                    if (p.advice_status === 'ISSUED') {
+                        adviceBanner.style.display = 'block';
+                        adviceBanner.style.background = '#dcfce7';
+                        adviceBanner.style.color = '#15803d';
+                        adviceBanner.style.border = '1px solid #bbf7d0';
+                        adviceBanner.innerHTML = `<i class="fa-solid fa-circle-check"></i> <strong>Doctor Discharge Advice Issued:</strong> #${p.advice_no || ''} (${p.advice_date || ''}) | Summary Status: ${p.summary_status || 'Issued'}`;
+                    } else {
+                        adviceBanner.style.display = 'block';
+                        adviceBanner.style.background = '#fef3c7';
+                        adviceBanner.style.color = '#92400e';
+                        adviceBanner.style.border = '1px solid #fde68a';
+                        adviceBanner.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> <strong>Notice:</strong> No doctor discharge advice has been issued for this admission yet. An authorized doctor must first issue discharge advice in Doctor Management System.`;
+                    }
+                }
                 
                 // Load history grid
                 const tbody = document.getElementById('d_history_table').getElementsByTagName('tbody')[0];
@@ -496,7 +531,7 @@ async function submitDischarge(method) {
         const url = method === 'POST' ? '/api/ipd/discharge' : `/api/ipd/discharge/${encodeURIComponent(ipd_number)}`;
         const res = await fetch(url, {
             method: method,
-            headers: { 'Content-Type': 'application/json' },
+            headers: getDischargeAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(payload)
         });
         const data = await res.json();
@@ -504,6 +539,12 @@ async function submitDischarge(method) {
         if (data.success) {
             alert(data.message || 'Action completed successfully.');
             closeWindow('dischargeWindow');
+            if (typeof loadDischargeAdviceList === 'function') {
+                loadDischargeAdviceList();
+            }
+            if (typeof loadIPDPatients === 'function') {
+                loadIPDPatients();
+            }
         } else {
             alert('Error: ' + data.error);
         }
@@ -533,7 +574,7 @@ async function submitCancelDischarge() {
     try {
         const res = await fetch('/api/ipd/discharge/cancel', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: getDischargeAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ ipd_number, cancellation_reason: reason })
         });
         const data = await res.json();
@@ -541,6 +582,12 @@ async function submitCancelDischarge() {
         if (data.success) {
             alert(data.message || 'Discharge cancelled successfully.');
             closeWindow('cancelDischargeWindow');
+            if (typeof loadDischargeAdviceList === 'function') {
+                loadDischargeAdviceList();
+            }
+            if (typeof loadIPDPatients === 'function') {
+                loadIPDPatients();
+            }
         } else {
             alert('Error: ' + data.error);
         }
@@ -557,57 +604,10 @@ function printDischargeSummary() {
         return;
     }
     
-    const printWindow = window.open('', '_blank', 'width=800,height=800');
-    
-    const html = `
-        <html>
-        <head>
-            <title>Discharge Summary</title>
-            <style>
-                body { font-family: Arial, sans-serif; padding: 20px; }
-                h1 { text-align: center; }
-                table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-                th, td { border: 1px solid #000; padding: 8px; text-align: left; }
-                th { background-color: #f2f2f2; width:200px; }
-            </style>
-        </head>
-        <body>
-            <h1>Hospital Name</h1>
-            <h2 style="text-align:center;">DISCHARGE SUMMARY</h2>
-            
-            <h3>Patient Information</h3>
-            <table>
-                <tr><th>IPD No.</th><td>${ipd_number}</td><th>UHID/C.R.No.</th><td>${document.getElementById('d_uhid').value}</td></tr>
-                <tr><th>Patient Name</th><td>${document.getElementById('d_patientName').value}</td><th>Age / Sex</th><td>${document.getElementById('d_age_sex').value}</td></tr>
-                <tr><th>Guardian</th><td colspan="3">${document.getElementById('d_guardianName').value}</td></tr>
-                <tr><th>Address</th><td colspan="3">${document.getElementById('d_address').value}, ${document.getElementById('d_city').value}, ${document.getElementById('d_state').value}</td></tr>
-                <tr><th>Admission Date/Time</th><td colspan="3">${document.getElementById('d_adm_date').value} ${document.getElementById('d_adm_time').value}</td></tr>
-                <tr><th>Department / Bed</th><td colspan="3">${document.getElementById('d_department').value} - ${document.getElementById('d_bed_detail').value}</td></tr>
-            </table>
-
-            <h3>Discharge Details</h3>
-            <table>
-                <tr><th>Discharge Date / Time</th><td colspan="3">${document.getElementById('d_discharge_date').value} ${document.getElementById('d_discharge_time').value}</td></tr>
-                <tr><th>Discharge Status</th><td colspan="3">${document.getElementById('d_discharge_status').value}</td></tr>
-                <tr><th>ICD-X</th><td colspan="3">${document.getElementById('d_icd_code').value}</td></tr>
-                <tr><th>Final Diagnosis</th><td colspan="3">${document.getElementById('d_final_diagnosis').value}</td></tr>
-                <tr><th>Remark</th><td colspan="3">${document.getElementById('d_remark').value}</td></tr>
-            </table>
-            
-            <br><br><br>
-            <div style="display:flex; justify-content:space-between;">
-                <div><strong>Consulting Doctor Signature</strong></div>
-                <div><strong>Authorized Signatory</strong></div>
-            </div>
-            
-            <script>
-                window.onload = function() { window.print(); window.close(); }
-            </script>
-        </body>
-        </html>
-    `;
-    printWindow.document.write(html);
-    printWindow.document.close();
+    const printWin = window.open(`/discharge_summary.html?ipd_number=${encodeURIComponent(ipd_number)}&mode=readonly`, '_blank');
+    if (printWin) {
+        printWin.focus();
+    }
 }
 
 // In Patient Search Logic
@@ -708,28 +708,24 @@ async function loadDepartments() {
     try {
         const res = await fetch('/api/departments');
         const data = await res.json();
-        if (data.success) {
-            const selects = [document.getElementById('department_id'), document.getElementById('edit_department_id'), document.getElementById('t_new_department_id')];
+        if (data.success && Array.isArray(data.data)) {
+            const selects = [document.getElementById('department_id'), document.getElementById('edit_department_id'), document.getElementById('t_new_department_id')].filter(Boolean);
             const deptList = document.getElementById('edit_dept_list');
             const tDeptList = document.getElementById('t_dept_list');
-            if (deptList) deptList.innerHTML = '';
-            if (tDeptList) tDeptList.innerHTML = '';
-            
+
+            const optionsHtml = '<option value="">Select Department</option>' +
+                data.data.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+
             selects.forEach(select => {
-                if (select) select.innerHTML = '<option value="">Select Department</option>';
+                select.innerHTML = optionsHtml;
             });
 
-            data.data.forEach(d => {
-                selects.forEach(select => {
-                    if (select) select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
-                });
-                if (deptList) {
-                    deptList.innerHTML += `<div class="dept-item" id="dept_item_${d.id}">${d.name}</div>`;
-                }
-                if (tDeptList) {
-                    tDeptList.innerHTML += `<div class="dept-item" id="t_dept_item_${d.id}">${d.name}</div>`;
-                }
-            });
+            if (deptList) {
+                deptList.innerHTML = data.data.map(d => `<div class="dept-item" id="dept_item_${d.id}">${d.name}</div>`).join('');
+            }
+            if (tDeptList) {
+                tDeptList.innerHTML = data.data.map(d => `<div class="dept-item" id="t_dept_item_${d.id}">${d.name}</div>`).join('');
+            }
         }
     } catch (e) {
         console.error("Failed to load departments", e);
@@ -740,15 +736,13 @@ async function loadDoctors() {
     try {
         const res = await fetch('/api/doctors');
         const data = await res.json();
-        if (data.success) {
-            const selects = [document.getElementById('doctor_id'), document.getElementById('edit_doctor_id'), document.getElementById('t_new_doctor_id')];
+        if (data.success && Array.isArray(data.data)) {
+            const selects = [document.getElementById('doctor_id'), document.getElementById('edit_doctor_id'), document.getElementById('t_new_doctor_id')].filter(Boolean);
+            const optionsHtml = '<option value="">Select Doctor</option>' +
+                data.data.map(d => `<option value="${d.id}">${d.name} (${d.department})</option>`).join('');
+
             selects.forEach(select => {
-                if(select) select.innerHTML = '<option value="">Select Doctor</option>';
-            });
-            data.data.forEach(d => {
-                selects.forEach(select => {
-                    if(select) select.innerHTML += `<option value="${d.id}">${d.name} (${d.department})</option>`;
-                });
+                select.innerHTML = optionsHtml;
             });
         }
     } catch (e) {
@@ -1130,23 +1124,21 @@ async function openDepartmentWiseAdmissionReport() {
         const dRes = await fetch('/api/departments');
         const dData = await dRes.json();
         const dSelect = document.getElementById('dept_sort_dept');
-        dSelect.innerHTML = '<option value="">All Departments</option>';
-        if(dData.success) {
-            dData.data.forEach(d => {
-                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
-            });
+        if(dData.success && Array.isArray(dData.data)) {
+            dSelect.innerHTML = '<option value="">All Departments</option>' + dData.data.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+        } else {
+            dSelect.innerHTML = '<option value="">All Departments</option>';
         }
 
         // To populate wards, ideally we hit an endpoint. Since we don't have a /api/wards, we will hit /api/beds to extract unique wards.
         const bRes = await fetch('/api/beds');
         const bData = await bRes.json();
         const wSelect = document.getElementById('dept_sort_ward');
-        wSelect.innerHTML = '<option value="">All Wards</option>';
-        if(bData.success) {
+        if(bData.success && Array.isArray(bData.data)) {
             const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
-            uniqueWards.forEach(w => {
-                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
-            });
+            wSelect.innerHTML = '<option value="">All Wards</option>' + uniqueWards.map(w => `<option value="${w}">${w}</option>`).join('');
+        } else {
+            wSelect.innerHTML = '<option value="">All Wards</option>';
         }
     } catch(e) {
         console.error("Error populating dropdowns", e);
@@ -1547,22 +1539,20 @@ async function openPatientAdmitReport() {
         const dRes = await fetch('/api/departments');
         const dData = await dRes.json();
         const dSelect = document.getElementById('pa_department');
-        dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
-        if(dData.success) {
-            dData.data.forEach(d => {
-                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
-            });
+        if(dData.success && Array.isArray(dData.data)) {
+            dSelect.innerHTML = '<option value="All Departments">All Departments</option>' + dData.data.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+        } else {
+            dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
         }
 
         const bRes = await fetch('/api/beds');
         const bData = await bRes.json();
         const wSelect = document.getElementById('pa_ward');
-        wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
-        if(bData.success) {
+        if(bData.success && Array.isArray(bData.data)) {
             const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
-            uniqueWards.forEach(w => {
-                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
-            });
+            wSelect.innerHTML = '<option value="All Wards">All Wards</option>' + uniqueWards.map(w => `<option value="${w}">${w}</option>`).join('');
+        } else {
+            wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
         }
     } catch(e) {
         console.error("Error populating dropdowns", e);
@@ -1775,22 +1765,20 @@ async function openPatientTransferReport() {
         const dRes = await fetch('/api/departments');
         const dData = await dRes.json();
         const dSelect = document.getElementById('ptr_department');
-        dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
-        if(dData.success) {
-            dData.data.forEach(d => {
-                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
-            });
+        if(dData.success && Array.isArray(dData.data)) {
+            dSelect.innerHTML = '<option value="All Departments">All Departments</option>' + dData.data.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+        } else {
+            dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
         }
 
         const bRes = await fetch('/api/beds');
         const bData = await bRes.json();
         const wSelect = document.getElementById('ptr_ward');
-        wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
-        if(bData.success) {
+        if(bData.success && Array.isArray(bData.data)) {
             const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
-            uniqueWards.forEach(w => {
-                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
-            });
+            wSelect.innerHTML = '<option value="All Wards">All Wards</option>' + uniqueWards.map(w => `<option value="${w}">${w}</option>`).join('');
+        } else {
+            wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
         }
     } catch(e) {
         console.error("Error populating dropdowns", e);
@@ -2019,22 +2007,20 @@ async function openPatientDischargeReport() {
         const dRes = await fetch('/api/departments');
         const dData = await dRes.json();
         const dSelect = document.getElementById('pdr_department');
-        dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
-        if(dData.success) {
-            dData.data.forEach(d => {
-                dSelect.innerHTML += `<option value="${d.name}">${d.name}</option>`;
-            });
+        if(dData.success && Array.isArray(dData.data)) {
+            dSelect.innerHTML = '<option value="All Departments">All Departments</option>' + dData.data.map(d => `<option value="${d.name}">${d.name}</option>`).join('');
+        } else {
+            dSelect.innerHTML = '<option value="All Departments">All Departments</option>';
         }
 
         const bRes = await fetch('/api/beds');
         const bData = await bRes.json();
         const wSelect = document.getElementById('pdr_ward');
-        wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
-        if(bData.success) {
+        if(bData.success && Array.isArray(bData.data)) {
             const uniqueWards = [...new Set(bData.data.map(b => b.ward_name).filter(Boolean))];
-            uniqueWards.forEach(w => {
-                wSelect.innerHTML += `<option value="${w}">${w}</option>`;
-            });
+            wSelect.innerHTML = '<option value="All Wards">All Wards</option>' + uniqueWards.map(w => `<option value="${w}">${w}</option>`).join('');
+        } else {
+            wSelect.innerHTML = '<option value="All Wards">All Wards</option>';
         }
     } catch(e) {
         console.error("Error populating dropdowns", e);
@@ -2970,20 +2956,20 @@ let deathReportDataCache = [];
 function openPatientDeathReport() {
     openWindow('patientDeathReportWindow');
     const today = new Date().toISOString().split('T')[0];
-    document.getElementById('pdr_from_date').value = today;
-    document.getElementById('pdr_to_date').value = today;
-    document.getElementById('pdr_sort_by').value = 'date';
+    document.getElementById('pdth_from_date').value = today;
+    document.getElementById('pdth_to_date').value = today;
+    document.getElementById('pdth_sort_by').value = 'date';
     
     // Clear grid
-    document.getElementById('pdr_table').getElementsByTagName('tbody')[0].innerHTML = '';
+    document.getElementById('pdth_table').getElementsByTagName('tbody')[0].innerHTML = '';
     
     // Clear totals
-    document.getElementById('pdr_total_count').innerText = '0';
+    document.getElementById('pdth_total_count').innerText = '0';
 }
 
 async function fetchPatientDeathReport() {
-    const from_date = document.getElementById('pdr_from_date').value;
-    const to_date = document.getElementById('pdr_to_date').value;
+    const from_date = document.getElementById('pdth_from_date').value;
+    const to_date = document.getElementById('pdth_to_date').value;
     
     if (!from_date || !to_date) {
         alert("Please select both From Date and To Date.");
@@ -3014,7 +3000,7 @@ async function fetchPatientDeathReport() {
 }
 
 function renderPatientDeathReport() {
-    const sortBy = document.getElementById('pdr_sort_by').value;
+    const sortBy = document.getElementById('pdth_sort_by').value;
     let dataToRender = [...deathReportDataCache];
     
     if (sortBy === 'dept') {
@@ -3030,7 +3016,7 @@ function renderPatientDeathReport() {
         dataToRender.sort((a, b) => a.s_no - b.s_no);
     }
 
-    const tbody = document.getElementById('pdr_table').getElementsByTagName('tbody')[0];
+    const tbody = document.getElementById('pdth_table').getElementsByTagName('tbody')[0];
     tbody.innerHTML = '';
     
     if (dataToRender.length === 0) {
@@ -3057,7 +3043,7 @@ function renderPatientDeathReport() {
         });
     }
     
-    document.getElementById('pdr_total_count').innerText = dataToRender.length;
+    document.getElementById('pdth_total_count').innerText = dataToRender.length;
 }
 
 function printPatientDeathReport() {
@@ -3065,10 +3051,10 @@ function printPatientDeathReport() {
         alert("No records to print.");
         return;
     }
-    const from_date = document.getElementById('pdr_from_date').value;
-    const to_date = document.getElementById('pdr_to_date').value;
+    const from_date = document.getElementById('pdth_from_date').value;
+    const to_date = document.getElementById('pdth_to_date').value;
     
-    const sortBy = document.getElementById('pdr_sort_by').value;
+    const sortBy = document.getElementById('pdth_sort_by').value;
     let dataToRender = [...deathReportDataCache];
     
     if (sortBy === 'dept') {
@@ -3608,12 +3594,12 @@ function populateIPDBulkSummaryTable(departments) {
         return a.name.localeCompare(b.name);
     });
 
-    uniqueDepts.forEach((dept) => {
+    tbody.innerHTML = uniqueDepts.map((dept) => {
         let unitOptions = getDepartmentUnitOptions(dept.name);
         
         const isObGyn = (dept.name || '').toLowerCase().includes('obstetric') || (dept.name || '').toLowerCase().includes('gynaecolog') || (dept.name || '').toLowerCase().includes('gynecolog') || String(dept.id) === '4';
 
-        tbody.innerHTML += `
+        return `
             <tr data-dept-id="${dept.id}" data-dept-name="${dept.name}">
                 <td style="padding: 2px 5px; border: 1px solid #ccc;">${dept.name}</td>
                 <td style="padding: 2px 5px; text-align: center; border: 1px solid #ccc;">
@@ -3623,7 +3609,7 @@ function populateIPDBulkSummaryTable(departments) {
                 <td style="padding: 2px; text-align: center; border: 1px solid #ccc;"><input type="number" class="ib-new-f" min="0" value="0" style="width: 100%; text-align: center; box-sizing: border-box;"></td>
             </tr>
         `;
-    });
+    }).join('');
 }
 
 function toggleIpdBulkTopSelectAll(checkbox) {
@@ -4048,4 +4034,273 @@ async function pollIpdBulkJobStatus() {
 }
 
 function unlockIPDUI() {} // stub
+
+// ============================================================================
+// IPD DISCHARGE ADVICE MANAGEMENT MODULE (RECEPTION / IPD MODULE)
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+window.escapeHtml = escapeHtml;
+
+let daDepartmentsLoaded = false;
+let currentLoadedAdvice = null;
+
+async function loadDischargeAdviceList() {
+    const tbody = document.getElementById('dischargeAdviceTableBody');
+    const emptyState = document.getElementById('daEmptyState');
+    if (!tbody) return;
+
+    tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding:18px; color:#475569;">Loading discharge advice records...</td></tr>';
+    if (emptyState) emptyState.style.display = 'none';
+
+    // Populate department filter once
+    if (!daDepartmentsLoaded) {
+        try {
+            const deptRes = await fetch('/api/departments');
+            const deptData = await deptRes.json();
+            const deptSelect = document.getElementById('daDeptFilter');
+            const list = (deptData && (deptData.data || deptData.departments)) || [];
+            if (Array.isArray(list) && list.length > 0 && deptSelect) {
+                list.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.id;
+                    opt.textContent = d.name;
+                    deptSelect.appendChild(opt);
+                });
+                daDepartmentsLoaded = true;
+            }
+        } catch(e) {
+            console.error("Dept load error:", e);
+        }
+    }
+
+    const search = document.getElementById('daSearchInput')?.value.trim() || '';
+    const deptId = document.getElementById('daDeptFilter')?.value || '';
+    const status = document.getElementById('daStatusFilter')?.value || 'pending';
+    const fromDate = document.getElementById('daFromDate')?.value || '';
+    const toDate = document.getElementById('daToDate')?.value || '';
+
+    try {
+        const queryParams = new URLSearchParams({
+            search,
+            department_id: deptId,
+            status,
+            from_date: fromDate,
+            to_date: toDate,
+            limit: 100
+        });
+
+        const res = await fetch(`/api/ipd/discharge-advices?${queryParams.toString()}`, {
+            headers: getDischargeAuthHeaders()
+        });
+        if (res.status === 401) {
+            tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding:18px; color:#dc2626; font-weight:bold;">Session expired or login required. Please <a href="/login.html" style="color:#2563eb; text-decoration:underline;">log in</a> to view discharge advice records.</td></tr>';
+            return;
+        }
+        const data = await res.json();
+
+        if (data.success && data.advices && data.advices.length > 0) {
+            document.getElementById('daTotalCount').innerText = data.advices.length;
+            tbody.innerHTML = data.advices.map((a, idx) => {
+                const isAdmitted = (a.admission_status === 'Admitted');
+                const adviceIssued = (a.advice_status === 'ISSUED');
+
+                return `
+                    <tr style="border-bottom:1px solid #e2e8f0; ${idx % 2 === 1 ? 'background:#f8fafc;' : ''}">
+                        <td style="padding:6px 4px; text-align:center; font-weight:bold; color:#64748b;">${idx + 1}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#0f172a;">${a.ipd_number}</td>
+                        <td style="padding:6px 4px; color:#475569;">${a.uhid}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#004080;">${escapeHtml(a.patient_name || '--')}</td>
+                        <td style="padding:6px 4px;">${a.age || '--'} / ${a.gender || '--'}</td>
+                        <td style="padding:6px 4px;"><span style="background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:4px; font-size:11px;">${a.ward || 'General'}</span></td>
+                        <td style="padding:6px 4px; font-weight:bold;">${a.bed_number || '--'}</td>
+                        <td style="padding:6px 4px;">${a.department_name || '--'}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#1e293b;">${a.doctor_name || '--'}</td>
+                        <td style="padding:6px 4px; font-size:11.5px;">${a.issue_date || '--'}<br><small style="color:#64748b;">${a.issue_time || ''}</small></td>
+                        <td style="padding:6px 4px; text-align:center;">
+                            <span style="display:inline-block; padding:2px 6px; border-radius:4px; font-size:10.5px; font-weight:bold; ${
+                                a.summary_status === 'Issued' ? 'background:#dcfce7; color:#166534;' :
+                                (a.summary_status === 'Reviewed' ? 'background:#fef3c7; color:#92400e;' : 'background:#f1f5f9; color:#475569;')
+                            }">
+                                ${a.summary_status || 'Draft'}
+                            </span>
+                        </td>
+                        <td style="padding:6px 4px; text-align:center;">
+                            <span style="display:inline-block; padding:2px 6px; border-radius:4px; font-size:10.5px; font-weight:bold; ${
+                                a.advice_status === 'ISSUED' ? 'background:#dcfce7; color:#15803d; border:1px solid #bbf7d0;' : 'background:#fee2e2; color:#b91c1c;'
+                            }">
+                                ${a.advice_status || 'Pending'}
+                            </span>
+                        </td>
+                        <td style="padding:6px 4px; text-align:center;">
+                            <span style="display:inline-block; padding:2px 6px; border-radius:4px; font-size:10.5px; font-weight:bold; ${
+                                isAdmitted ? 'background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;' : 'background:#f1f5f9; color:#64748b;'
+                            }">
+                                ${a.admission_status || 'Admitted'}
+                            </span>
+                        </td>
+                        <td style="padding:6px 4px; text-align:center;">
+                            <div style="display:flex; flex-wrap:wrap; gap:3px; justify-content:center;">
+                                <button type="button" class="f-btn" style="padding:2px 5px; font-size:10.5px;" title="View Doctor's Discharge Order Slip" onclick="viewDischargeAdvice('${a.advice_no}')">
+                                    <i class="fa-solid fa-file-waveform"></i> Slip
+                                </button>
+                                <button type="button" class="f-btn" style="padding:2px 5px; font-size:10.5px; background:#0284c7;" title="View Full Discharge Summary" onclick="viewDischargeSummaryFromAdvice('${a.ipd_number}')">
+                                    <i class="fa-solid fa-file-lines"></i> Summary
+                                </button>
+                                <button type="button" class="f-btn light" style="padding:2px 5px; font-size:10.5px;" title="Print Discharge Summary" onclick="printDischargeSummaryFromAdvice('${a.ipd_number}')">
+                                    <i class="fa-solid fa-print"></i>
+                                </button>
+                                ${isAdmitted && adviceIssued ? `
+                                    <button type="button" class="f-btn" style="padding:2px 6px; font-size:10.5px; background:#16a34a; font-weight:bold;" title="Proceed to Final Administrative IPD Discharge" onclick="proceedToDischargeFromAdvice('${a.ipd_number}')">
+                                        <i class="fa-solid fa-arrow-right-from-bracket"></i> Discharge
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } else {
+            document.getElementById('daTotalCount').innerText = '0';
+            tbody.innerHTML = '';
+            if (emptyState) emptyState.style.display = 'block';
+        }
+    } catch (e) {
+        console.error("Load Discharge Advices Error:", e);
+        tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:red;">Failed to load discharge advices: ${e.message}</td></tr>`;
+    }
+}
+
+function resetDischargeAdviceFilters() {
+    const sInput = document.getElementById('daSearchInput');
+    const dFilter = document.getElementById('daDeptFilter');
+    const stFilter = document.getElementById('daStatusFilter');
+    const fDate = document.getElementById('daFromDate');
+    const tDate = document.getElementById('daToDate');
+
+    if (sInput) sInput.value = '';
+    if (dFilter) dFilter.value = '';
+    if (stFilter) stFilter.value = 'pending';
+    if (fDate) fDate.value = '';
+    if (tDate) tDate.value = '';
+
+    loadDischargeAdviceList();
+}
+
+async function viewDischargeAdvice(adviceNo) {
+    try {
+        const res = await fetch(`/api/ipd/discharge-advice/${encodeURIComponent(adviceNo)}`, {
+            headers: getDischargeAuthHeaders()
+        });
+        const data = await res.json();
+        if (!data.success || !data.advice) {
+            alert('Discharge advice slip details not found.');
+            return;
+        }
+
+        const a = data.advice;
+        currentLoadedAdvice = a;
+
+        document.getElementById('slipAdviceNo').innerText = a.advice_no || '--';
+        document.getElementById('slipDateTime').innerText = `${a.issue_date || '--'} ${a.issue_time || ''}`;
+        document.getElementById('slipIpdNumber').innerText = a.ipd_number || '--';
+        document.getElementById('slipUhid').innerText = a.uhid || '--';
+        document.getElementById('slipPatientName').innerText = a.patient_name || '--';
+        document.getElementById('slipAgeSex').innerText = `${a.age || '--'} / ${a.gender || '--'}`;
+        document.getElementById('slipWardBed').innerText = `${a.ward || 'General'} / ${a.bed_number || '--'}`;
+        document.getElementById('slipAdmDate').innerText = a.admission_date || '--';
+        document.getElementById('slipDepartment').innerText = a.department_name || '--';
+        document.getElementById('slipDoctor').innerText = a.doctor_name || '--';
+        document.getElementById('slipDoctorSig').innerText = a.doctor_name || 'Authorized Doctor';
+
+        document.getElementById('slipDiagnosis').innerText = a.diagnosis || 'Clinical evaluation completed.';
+        document.getElementById('slipAdviceNotes').innerText = a.advice_notes || 'Patient clinically stable. Discharged on advised medications.';
+        document.getElementById('slipTreatmentAdvised').innerText = a.treatment_advised || 'Continue medications as advised in discharge summary.';
+        document.getElementById('slipFollowUp').innerText = a.follow_up_details || 'Review in OPD after 7 days or seek emergency care if warning signs appear.';
+
+        openWindow('viewDischargeAdviceModal');
+    } catch (e) {
+        console.error("View Advice Error:", e);
+        alert("Error loading advice slip: " + e.message);
+    }
+}
+
+function printDischargeAdviceSlipDirect() {
+    const slipArea = document.getElementById('printAdviceSlipArea');
+    if (!slipArea) return;
+
+    const printWin = window.open('', '_blank', 'width=800,height=900');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Discharge Advice Slip - MGU Hospital</title>
+            <style>
+                body { font-family: Cambria, Georgia, serif; padding: 20px; color: #000; line-height: 1.3; }
+                table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
+                td, th { padding: 4px 8px; font-size: 13px; }
+                @media print {
+                    @page { size: A4; margin: 0.3in; }
+                }
+            </style>
+        </head>
+        <body>
+            ${slipArea.innerHTML}
+            <script>
+                window.onload = function() { window.print(); window.close(); };
+            </script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
+function printDischargeAdviceSlip(adviceNo) {
+    viewDischargeAdvice(adviceNo).then(() => {
+        setTimeout(printDischargeAdviceSlipDirect, 300);
+    });
+}
+
+function viewDischargeSummaryFromAdvice(ipdNo) {
+    const iframe = document.getElementById('viewDischargeSummaryIframe');
+    if (iframe) {
+        iframe.src = `/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNo)}&mode=readonly`;
+    }
+    openWindow('viewDischargeSummaryModal');
+}
+
+function printDischargeSummaryFromAdvice(ipdNo) {
+    const printWin = window.open(`/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNo)}&mode=readonly`, '_blank');
+    if (printWin) {
+        printWin.focus();
+    }
+}
+
+function printDischargeSummaryIframe() {
+    const iframe = document.getElementById('viewDischargeSummaryIframe');
+    if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.print();
+    }
+}
+
+function proceedToDischargeFromAdvice(ipdNo) {
+    // 1. Verify admission is current
+    closeWindow('dischargeAdviceWindow');
+    // 2. Open existing Discharge Window and pre-fill search IPD number
+    openWindow('dischargeWindow');
+    const inputSearch = document.getElementById('d_search_ipd_number');
+    if (inputSearch) {
+        inputSearch.value = ipdNo;
+        // Trigger existing searchDischargePatient function
+        if (typeof searchDischargePatient === 'function') {
+            searchDischargePatient('discharge');
+        }
+    }
+}
 

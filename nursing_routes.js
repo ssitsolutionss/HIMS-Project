@@ -1,4 +1,5 @@
 const express = require('express');
+const { getPatientClinicalSummary } = require('./clinical_summary_service');
 
 function initNursingRoutes(app, getDb) {
     const router = express.Router();
@@ -91,6 +92,48 @@ function initNursingRoutes(app, getDb) {
             is_abnormal: flags.length > 0 ? 1 : 0,
             abnormal_flags: flags.join(', ')
         };
+    }
+
+    // Helper: Authoritatively validate admitted inpatient identity and status
+    async function validateAdmittedPatient(d, ipdNumber, uhid = null) {
+        if (!ipdNumber || !String(ipdNumber).trim()) {
+            return { valid: false, status: 400, message: 'IPD Number is required' };
+        }
+        const cleanIpd = String(ipdNumber).trim();
+        const adm = await d.get(`
+            SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.status as admission_status, a.doctor_id,
+                   a.admission_date, p.patient_name, p.gender, p.age, p.age_unit, p.phone, p.address,
+                   d.name as department_name, doc.name as doctor_name
+            FROM ipd_admissions a
+            JOIN patients p ON a.uhid = p.uhid
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?))
+        `, [cleanIpd]);
+
+        if (!adm) {
+            return {
+                valid: false,
+                status: 404,
+                message: 'No admitted patient found for this IPD Number. Please verify the IPD Number and try again.'
+            };
+        }
+        if (uhid && String(uhid).trim() && adm.uhid !== String(uhid).trim()) {
+            return {
+                valid: false,
+                status: 400,
+                message: `Patient identity mismatch: UHID ${uhid} does not match admission ${adm.ipd_number} (${adm.uhid}).`
+            };
+        }
+        if (adm.admission_status !== 'Admitted') {
+            return {
+                valid: false,
+                status: 400,
+                discharged: true,
+                message: `Patient ${adm.patient_name} (${adm.ipd_number}) has status "${adm.admission_status}". Active admission is required for this nursing task.`
+            };
+        }
+        return { valid: true, admission: adm };
     }
 
     // =========================================================================
@@ -285,6 +328,111 @@ function initNursingRoutes(app, getDb) {
         }
     });
 
+    // Centralized Patient Lookup for Nursing Tasks (Exact IPD Number, UHID, or Search query)
+    const handlePatientLookup = async (req, res) => {
+        try {
+            const d = db();
+            const rawQuery = (req.query.ipd_number || req.query.ipd || req.query.uhid || req.query.q || req.query.search || '').trim();
+            if (!rawQuery) {
+                return res.status(400).json({ success: false, message: 'Please enter an IPD Number to search.' });
+            }
+
+            const cleanQuery = rawQuery.replace(/\s+/g, ' ');
+
+            // 1. Try exact/trimmed IPD match or UHID match
+            let patient = await d.get(`
+                SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status as admission_status,
+                       a.doctor_id, a.department_id,
+                       p.patient_name, p.gender, p.age, p.age_unit, p.phone, p.address,
+                       d.name as department_name, doc.name as doctor_name
+                FROM ipd_admissions a
+                JOIN patients p ON a.uhid = p.uhid
+                LEFT JOIN departments d ON a.department_id = d.id
+                LEFT JOIN doctors doc ON a.doctor_id = doc.id
+                WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?))
+                   OR UPPER(TRIM(a.uhid)) = UPPER(TRIM(?))
+                ORDER BY CASE WHEN UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) THEN 1 ELSE 2 END, a.admission_date DESC
+                LIMIT 1
+            `, [cleanQuery, cleanQuery, cleanQuery]);
+
+            // 2. If not found, try partial IPD number or UHID if query has reasonable length
+            if (!patient && cleanQuery.length >= 3) {
+                patient = await d.get(`
+                    SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status as admission_status,
+                           a.doctor_id, a.department_id,
+                           p.patient_name, p.gender, p.age, p.age_unit, p.phone, p.address,
+                           d.name as department_name, doc.name as doctor_name
+                    FROM ipd_admissions a
+                    JOIN patients p ON a.uhid = p.uhid
+                    LEFT JOIN departments d ON a.department_id = d.id
+                    LEFT JOIN doctors doc ON a.doctor_id = doc.id
+                    WHERE a.ipd_number LIKE ? OR a.uhid LIKE ?
+                    ORDER BY a.admission_date DESC
+                    LIMIT 1
+                `, [`%${cleanQuery}%`, `%${cleanQuery}%`]);
+            }
+
+            if (!patient) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'No admitted patient found for this IPD Number. Please verify the IPD Number and try again.'
+                });
+            }
+
+            if (patient.admission_status !== 'Admitted') {
+                return res.status(400).json({
+                    success: false,
+                    discharged: true,
+                    status: patient.admission_status,
+                    patient: {
+                        ...patient,
+                        attending_doctor: patient.doctor_name || '',
+                        department: patient.department_name || ''
+                    },
+                    message: `Patient ${patient.patient_name} (${patient.ipd_number}) has status "${patient.admission_status}". Active admission is required for this nursing task.`
+                });
+            }
+
+            res.json({
+                success: true,
+                patient: {
+                    ...patient,
+                    attending_doctor: patient.doctor_name || '',
+                    department: patient.department_name || ''
+                }
+            });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    };
+
+
+    // Centralized Patient Clinical Summary Aggregator
+    const handlePatientClinicalSummary = async (req, res) => {
+        try {
+            const d = db();
+            const rawQuery = (req.query.ipd_number || req.query.ipd || req.query.uhid || req.query.q || req.query.search || '').trim();
+            const fromDate = (req.query.from_date || '').trim() || null;
+            const toDate = (req.query.to_date || '').trim() || null;
+
+            const result = await getPatientClinicalSummary(d, rawQuery, fromDate, toDate);
+            if (result.error) {
+                return res.status(result.status || 400).json({ success: false, message: result.error });
+            }
+            res.json(result);
+        } catch (err) {
+            console.error("Clinical Summary Error:", err);
+            res.status(500).json({ success: false, message: 'Server error compiling clinical summary: ' + err.message });
+        }
+    };
+
+    router.get('/patient-clinical-summary', handlePatientClinicalSummary);
+    router.get('/clinical-summary', handlePatientClinicalSummary);
+
+
+    router.get('/patient/lookup', handlePatientLookup);
+    router.get('/patients/lookup', handlePatientLookup);
+
     router.get('/patients/:ipd_number', async (req, res) => {
         try {
             const d = db();
@@ -298,7 +446,7 @@ function initNursingRoutes(app, getDb) {
                 JOIN patients p ON a.uhid = p.uhid
                 LEFT JOIN departments d ON a.department_id = d.id
                 LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                WHERE a.ipd_number = ?
+                WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?))
             `, [ipdNo]);
 
             if (!patient) return res.status(404).json({ success: false, message: 'Admitted patient not found' });
@@ -371,6 +519,12 @@ function initNursingRoutes(app, getDb) {
             if (!b.ipd_number || !b.uhid) {
                 return res.status(400).json({ success: false, message: 'IPD number and UHID are required' });
             }
+
+            const validation = await validateAdmittedPatient(d, b.ipd_number, b.uhid);
+            if (!validation.valid) {
+                return res.status(validation.status).json({ success: false, message: validation.message });
+            }
+            const adm = validation.admission;
 
             const asmNo = b.assessment_no || await getNextNursingNumber('MGU-NUR-ASM-', 'nursing_asm');
             const now = new Date();
@@ -473,8 +627,19 @@ function initNursingRoutes(app, getDb) {
             const d = db();
             const b = req.body;
 
-            if (!b.uhid) {
-                return res.status(400).json({ success: false, message: 'Patient UHID is required' });
+            if (!b.uhid && !b.ipd_number) {
+                return res.status(400).json({ success: false, message: 'Patient UHID or IPD number is required' });
+            }
+
+            let validatedIpd = b.ipd_number || null;
+            let validatedUhid = b.uhid;
+            if (b.ipd_number) {
+                const validation = await validateAdmittedPatient(d, b.ipd_number, b.uhid);
+                if (!validation.valid) {
+                    return res.status(validation.status).json({ success: false, message: validation.message });
+                }
+                validatedIpd = validation.admission.ipd_number;
+                validatedUhid = validation.admission.uhid;
             }
 
             const now = new Date();
@@ -492,7 +657,7 @@ function initNursingRoutes(app, getDb) {
                     is_abnormal, abnormal_flags, clinical_notes, recorded_by
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
-                b.ipd_number || null, b.opd_number || null, b.uhid, readDate, readTime,
+                validatedIpd, b.opd_number || null, validatedUhid, readDate, readTime,
                 b.blood_pressure_systolic ? parseInt(b.blood_pressure_systolic, 10) : null,
                 b.blood_pressure_diastolic ? parseInt(b.blood_pressure_diastolic, 10) : null,
                 b.pulse_rate ? parseInt(b.pulse_rate, 10) : null,
@@ -565,6 +730,12 @@ function initNursingRoutes(app, getDb) {
             if (!b.ipd_number || !b.uhid || !need || !b.goal) {
                 return res.status(400).json({ success: false, message: 'Patient, Identified Need, and Goal are required' });
             }
+
+            const validation = await validateAdmittedPatient(d, b.ipd_number, b.uhid);
+            if (!validation.valid) {
+                return res.status(validation.status).json({ success: false, message: validation.message });
+            }
+            const adm = validation.admission;
 
             const cpNo = await getNextNursingNumber('MGU-NUR-CP-', 'nursing_cp');
             const nowStr = new Date().toISOString().split('T')[0];
@@ -659,8 +830,11 @@ function initNursingRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'Patient, task type and description are required' });
             }
 
-            const patient = await d.get(`SELECT uhid, ward, bed_number FROM ipd_admissions WHERE ipd_number = ?`, [b.ipd_number]);
-            if (!patient) return res.status(404).json({ success: false, message: 'IPD admission not found' });
+            const validation = await validateAdmittedPatient(d, b.ipd_number, b.uhid);
+            if (!validation.valid) {
+                return res.status(validation.status).json({ success: false, message: validation.message });
+            }
+            const patient = validation.admission;
 
             const taskNo = await getNextNursingNumber('MGU-NUR-TSK-', 'nursing_task');
             const nowStr = new Date().toISOString().split('T')[0];
@@ -775,6 +949,118 @@ function initNursingRoutes(app, getDb) {
         }
     });
 
+    // Autocomplete Medicine Search with Authoritative Pharmacy Stock Availability
+    router.get('/medicines/search', async (req, res) => {
+        try {
+            const d = db();
+            const q = (req.query.q || '').trim();
+            const limit = Math.min(parseInt(req.query.limit, 10) || 25, 50);
+
+            let query = `
+                SELECT 
+                    m.id as medicine_id,
+                    m.medicine_code,
+                    m.name,
+                    m.generic_name,
+                    m.category_name,
+                    m.manufacturer_name as brand_name,
+                    m.strength,
+                    m.dosage_form,
+                    COALESCE(m.issue_unit, 'Tablet') as stock_unit,
+                    COALESCE(SUM(
+                        CASE 
+                            WHEN b.status = 'Active' 
+                                 AND date(b.expiry_date) >= date('now', 'localtime') 
+                            THEN MAX(0, b.current_stock - COALESCE(b.reserved_stock, 0))
+                            ELSE 0 
+                        END
+                    ), 0) as available_stock,
+                    COUNT(CASE 
+                        WHEN b.status = 'Active' 
+                             AND date(b.expiry_date) >= date('now', 'localtime') 
+                             AND b.current_stock > 0 
+                        THEN b.id 
+                    END) as active_batch_count,
+                    MIN(CASE 
+                        WHEN b.status = 'Active' 
+                             AND date(b.expiry_date) >= date('now', 'localtime') 
+                             AND b.current_stock > 0 
+                        THEN b.expiry_date 
+                    END) as nearest_expiry
+                FROM pharmacy_medicines m
+                LEFT JOIN pharmacy_batches b ON m.id = b.medicine_id
+                WHERE m.status = 'Active'
+            `;
+            const params = [];
+
+            if (q) {
+                const pattern = `%${q.toLowerCase()}%`;
+                const prefix = `${q.toLowerCase()}%`;
+                query += `
+                    AND (
+                        LOWER(m.name) LIKE ? 
+                        OR LOWER(m.generic_name) LIKE ? 
+                        OR LOWER(m.medicine_code) LIKE ? 
+                        OR LOWER(m.manufacturer_name) LIKE ? 
+                        OR LOWER(m.strength) LIKE ? 
+                        OR LOWER(m.dosage_form) LIKE ?
+                    )
+                    GROUP BY m.id
+                    ORDER BY 
+                        CASE 
+                            WHEN LOWER(m.name) LIKE ? THEN 1
+                            WHEN LOWER(m.name) LIKE ? THEN 2
+                            WHEN LOWER(m.generic_name) LIKE ? THEN 3
+                            ELSE 4
+                        END,
+                        m.name ASC
+                    LIMIT ?
+                `;
+                params.push(pattern, pattern, pattern, pattern, pattern, pattern, prefix, pattern, prefix, limit);
+            } else {
+                query += `
+                    GROUP BY m.id
+                    ORDER BY m.name ASC
+                    LIMIT ?
+                `;
+                params.push(limit);
+            }
+
+            const rows = await d.all(query, params);
+
+            const items = rows.map(r => ({
+                medicineId: r.medicine_id,
+                medicine_id: r.medicine_id,
+                medicineCode: r.medicine_code,
+                medicine_code: r.medicine_code,
+                name: r.name,
+                brandName: r.brand_name || '',
+                brand_name: r.brand_name || '',
+                genericName: r.generic_name || '',
+                generic_name: r.generic_name || '',
+                strength: r.strength || '',
+                dosageForm: r.dosage_form || 'Tablet',
+                dosage_form: r.dosage_form || 'Tablet',
+                availableStock: r.available_stock,
+                available_stock: r.available_stock,
+                stockUnit: r.stock_unit,
+                stock_unit: r.stock_unit,
+                status: r.available_stock > 0 ? 'Available' : 'Out of Stock',
+                activeBatchCount: r.active_batch_count,
+                nearestExpiry: r.nearest_expiry || null
+            }));
+
+            res.json({
+                success: true,
+                items,
+                total: items.length
+            });
+        } catch (e) {
+            console.error("Nursing medicine search error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     router.post('/medicine-requests', async (req, res) => {
         try {
             const d = db();
@@ -784,58 +1070,159 @@ function initNursingRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'IPD admission and at least one medicine item required' });
             }
 
-            const adm = await d.get(`
-                SELECT a.uhid, a.ward, a.bed_number, a.doctor_id, doc.name as doctor_name
-                FROM ipd_admissions a
-                LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                WHERE a.ipd_number = ?
-            `, [b.ipd_number]);
-            if (!adm) return res.status(404).json({ success: false, message: 'Admitted patient not found' });
+            const validation = await validateAdmittedPatient(d, b.ipd_number, b.uhid);
+            if (!validation.valid) {
+                return res.status(validation.status).json({ success: false, message: validation.message });
+            }
+            const adm = validation.admission;
+
+            const status = b.status || 'Submitted'; // 'Draft' or 'Submitted'
+
+            // Validate all medicine items
+            const validatedItems = [];
+            const seenMedIds = new Set();
+            for (let i = 0; i < b.items.length; i++) {
+                const item = b.items[i];
+                if (!item.medicine_name || !item.medicine_name.trim()) {
+                    return res.status(400).json({ success: false, message: `Item #${i + 1} has no medicine name specified` });
+                }
+
+                const rawQty = item.requested_quantity;
+                const qty = Number(rawQty);
+                if (!Number.isFinite(qty) || qty <= 0) {
+                    return res.status(400).json({ 
+                        success: false, 
+                        message: `Invalid requested quantity for "${item.medicine_name}". Quantity must be a valid number greater than zero.` 
+                    });
+                }
+
+                // Integer validation for discrete units
+                const discreteForms = ['Tablet', 'Capsule', 'Ampoule', 'Vial', 'Bottle'];
+                if (item.dosage_form && discreteForms.includes(item.dosage_form) && !Number.isInteger(qty)) {
+                    return res.status(400).json({ 
+                        success: false, 
+                        message: `Requested quantity for "${item.medicine_name}" (${item.dosage_form}) must be a whole unit (integer).` 
+                    });
+                }
+
+                // Revalidate medicine against Pharmacy Medicine Master
+                let med = null;
+                if (item.medicine_id) {
+                    med = await d.get('SELECT * FROM pharmacy_medicines WHERE id = ?', [item.medicine_id]);
+                }
+                if (!med && item.medicine_name) {
+                    med = await d.get('SELECT * FROM pharmacy_medicines WHERE name = ? COLLATE NOCASE', [item.medicine_name.trim()]);
+                }
+                if (!med && item.medicine_name) {
+                    med = await d.get('SELECT * FROM pharmacy_medicines WHERE name LIKE ? COLLATE NOCASE', [`%${item.medicine_name.trim()}%`]);
+                }
+
+                if (!med) {
+                    return res.status(400).json({ 
+                        success: false, 
+                        message: `Medicine "${item.medicine_name}" was not found in the Pharmacy Medicine Master. Please select a valid medicine from autocomplete suggestions.` 
+                    });
+                }
+
+                // Check for duplicate medicine in request
+                if (seenMedIds.has(med.id)) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Duplicate medicine detected in request: "${med.name}" is already included. Please combine the quantities into a single item.`
+                    });
+                }
+                seenMedIds.add(med.id);
+
+                // Revalidate real-time eligible stock
+                const stockRow = await d.get(`
+                    SELECT COALESCE(SUM(
+                        CASE 
+                            WHEN status = 'Active' AND date(expiry_date) >= date('now', 'localtime') 
+                            THEN MAX(0, current_stock - COALESCE(reserved_stock, 0)) 
+                            ELSE 0 
+                        END
+                    ), 0) as available_stock
+                    FROM pharmacy_batches 
+                    WHERE medicine_id = ?
+                `, [med.id]);
+
+                const availableStock = stockRow ? stockRow.available_stock : 0;
+
+                // For Submitted requests, validate that stock is sufficient
+                if (status === 'Submitted' && qty > availableStock) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Available stock has changed or is insufficient for ${med.name}. Current available stock: ${availableStock}. Requested quantity: ${qty}. Please revise the request.`
+                    });
+                }
+
+                validatedItems.push({
+                    medicine_id: med.id,
+                    medicine_name: med.name,
+                    medicine_code: med.medicine_code,
+                    strength: item.strength || med.strength || '',
+                    dosage_form: item.dosage_form || med.dosage_form || 'Tablet',
+                    requested_quantity: qty,
+                    unit: item.unit || med.issue_unit || 'Tablet',
+                    instructions: (item.instructions || '').trim(),
+                    available_stock: availableStock
+                });
+            }
 
             const reqNo = await getNextNursingNumber('MGU-MED-REQ-', 'med_req');
             const now = new Date();
             const reqDate = now.toISOString().split('T')[0];
             const reqTime = now.toLocaleTimeString('en-US', { hour12: false });
             const nurse = b.requested_by || 'STAFF NURSE';
-            const status = b.status || 'Submitted'; // 'Draft' or 'Submitted'
 
-            const insRes = await d.run(`
-                INSERT INTO nursing_medicine_requests (
-                    request_number, ipd_number, uhid, ward, bed_number,
-                    attending_doctor_id, attending_doctor_name, request_date, request_time,
-                    requested_by, priority, reason_notes, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, [
-                reqNo, b.ipd_number, adm.uhid, adm.ward || '', adm.bed_number || '',
-                adm.doctor_id || null, adm.doctor_name || 'Attending Physician',
-                reqDate, reqTime, nurse, b.priority || 'Routine', b.reason_notes || '', status
-            ]);
-
-            const reqId = insRes.lastID;
-
-            for (const item of b.items) {
-                await d.run(`
-                    INSERT INTO nursing_medicine_request_items (
-                        request_id, medicine_id, medicine_name, medicine_code,
-                        strength, dosage_form, requested_quantity, unit, instructions
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            await d.run('BEGIN TRANSACTION');
+            let reqId = null;
+            try {
+                const insRes = await d.run(`
+                    INSERT INTO nursing_medicine_requests (
+                        request_number, ipd_number, uhid, ward, bed_number,
+                        attending_doctor_id, attending_doctor_name, request_date, request_time,
+                        requested_by, priority, reason_notes, status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `, [
-                    reqId, item.medicine_id || null, item.medicine_name, item.medicine_code || '',
-                    item.strength || '', item.dosage_form || 'Tablet', parseInt(item.requested_quantity, 10) || 1,
-                    item.unit || 'Tablet', item.instructions || ''
+                    reqNo, b.ipd_number, adm.uhid, adm.ward || '', adm.bed_number || '',
+                    adm.doctor_id || null, adm.doctor_name || 'Attending Physician',
+                    reqDate, reqTime, nurse, b.priority || 'Routine', b.reason_notes || '', status
                 ]);
+
+                reqId = insRes.lastID;
+
+                for (const item of validatedItems) {
+                    await d.run(`
+                        INSERT INTO nursing_medicine_request_items (
+                            request_id, medicine_id, medicine_name, medicine_code,
+                            strength, dosage_form, requested_quantity, unit, instructions
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    `, [
+                        reqId, item.medicine_id, item.medicine_name, item.medicine_code,
+                        item.strength, item.dosage_form, item.requested_quantity,
+                        item.unit, item.instructions
+                    ]);
+                }
+
+                await d.run('COMMIT');
+            } catch (txErr) {
+                try { await d.run('ROLLBACK'); } catch(rbErr) {}
+                throw txErr;
             }
 
-            await logAudit(nurse, 'CREATE_MED_REQUEST', 'MED_REQUEST', reqId, reqNo, `Submitted medicine request for ${b.ipd_number} (${b.items.length} items)`);
+            await logAudit(nurse, 'CREATE_MED_REQUEST', 'MED_REQUEST', reqId, reqNo, `Submitted medicine request for ${b.ipd_number} (${validatedItems.length} items)`);
 
             res.json({
                 success: true,
                 message: `Medicine request ${status === 'Draft' ? 'saved as Draft' : 'submitted for Doctor review'}`,
                 id: reqId,
                 request_id: reqId,
-                request_number: reqNo
+                request_number: reqNo,
+                items_count: validatedItems.length
             });
         } catch (e) {
+            console.error("Save medicine request error:", e);
             res.status(500).json({ success: false, message: e.message });
         }
     });
@@ -883,13 +1270,11 @@ function initNursingRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'IPD number and reason required' });
             }
 
-            const adm = await d.get(`
-                SELECT a.uhid, a.ward, a.bed_number, a.doctor_id, doc.name as doctor_name
-                FROM ipd_admissions a
-                LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                WHERE a.ipd_number = ?
-            `, [b.ipd_number]);
-            if (!adm) return res.status(404).json({ success: false, message: 'Admitted patient not found' });
+            const validation = await validateAdmittedPatient(d, b.ipd_number, b.uhid);
+            if (!validation.valid) {
+                return res.status(validation.status).json({ success: false, message: validation.message });
+            }
+            const adm = validation.admission;
 
             const reqNo = await getNextNursingNumber('MGU-DOC-REV-', 'doc_rev');
             const nurse = b.requested_by || 'STAFF NURSE';

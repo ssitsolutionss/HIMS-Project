@@ -245,7 +245,15 @@ async function loadIpdPatients() {
                             ${p.latest_clinical_status || 'Stable'}
                         </span>
                     </td>
-                    <td>${p.last_round_time || 'None'}</td>
+                    <td>
+                        ${p.discharge_advice_status === 'ISSUED'
+                            ? `<span class="badge badge-warning" style="font-size:10.5px; background:#fef3c7; color:#b45309; border:1px solid #fde68a;" title="Advice #${p.discharge_advice_no || ''}"><i class="fas fa-file-signature"></i> Advice Issued</span>`
+                            : (p.discharge_summary_status && p.discharge_summary_status !== 'None'
+                                ? `<span class="badge badge-info" style="font-size:10.5px;"><i class="fas fa-file-alt"></i> ${p.discharge_summary_status}</span>`
+                                : `<span class="badge badge-secondary" style="font-size:10.5px; color:#64748b;">Not Issued</span>`
+                              )
+                        }
+                    </td>
                     <td>
                         <div style="display:flex; gap:4px;">
                             <button class="btn-action" style="padding:3px 7px; font-size:11px;" title="Daily Round" onclick="selectIpdForRound('${p.ipd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}', '${p.ward || ''}', '${p.bed_number || ''}')">
@@ -253,6 +261,9 @@ async function loadIpdPatients() {
                             </button>
                             <button class="btn-action btn-blue" style="padding:3px 7px; font-size:11px;" title="Prescribe" onclick="selectIpdForPrescription('${p.ipd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}')">
                                 <i class="fas fa-prescription"></i> Rx
+                            </button>
+                            <button class="btn-action btn-purple" style="padding:3px 7px; font-size:11px; background:#8b5cf6; color:white; border-color:#8b5cf6;" title="Discharge Summary & Advice" onclick="openDoctorDischargeSummaryModal('${p.ipd_number}', '${p.uhid}', '${p.doctor_id || ''}', '${escapeHtml(p.doctor_name || '')}')">
+                                <i class="fas fa-file-medical-alt"></i> Discharge
                             </button>
                         </div>
                     </td>
@@ -847,4 +858,44 @@ async function loadDoctorReports() {
 document.addEventListener('DOMContentLoaded', () => {
     loadDashboardStats();
     loadOpdPatients();
+});
+
+// ============================================================================
+// 10. DOCTOR IPD DISCHARGE SUMMARY & ADVICE INTEGRATION
+// ============================================================================
+function openDoctorDischargeSummaryModal(ipdNumber, uhid, doctorId, doctorName) {
+    const modal = document.getElementById('doctorDischargeSummaryModal');
+    const iframe = document.getElementById('doctorDischargeIframe');
+    if (!modal || !iframe) return;
+
+    let url = `/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNumber)}&uhid=${encodeURIComponent(uhid)}`;
+    if (doctorId) url += `&doctor_id=${encodeURIComponent(doctorId)}`;
+    if (doctorName) url += `&doctor_name=${encodeURIComponent(doctorName)}`;
+
+    iframe.src = url;
+    modal.style.display = 'flex';
+}
+
+function closeDoctorDischargeSummaryModal() {
+    const modal = document.getElementById('doctorDischargeSummaryModal');
+    const iframe = document.getElementById('doctorDischargeIframe');
+    if (modal) modal.style.display = 'none';
+    if (iframe) iframe.src = 'about:blank';
+    loadIpdPatients();
+}
+
+function printDoctorDischargeSummaryIframe() {
+    const iframe = document.getElementById('doctorDischargeIframe');
+    if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.print();
+    }
+}
+
+window.addEventListener('message', (event) => {
+    if (event.data && typeof event.data === 'object') {
+        if (event.data.action === 'closeDischargeModal' || event.data.action === 'dischargeAdviceIssued' || event.data.action === 'dischargeSummaryUpdated') {
+            closeDoctorDischargeSummaryModal();
+            loadIpdPatients();
+        }
+    }
 });

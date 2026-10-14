@@ -388,6 +388,10 @@
                 if (target) {
                     target.style.display = 'block';
                 }
+
+                if (sectionId === 'searchSection' && typeof onOpenEMRClinicalSummary === 'function') {
+                    onOpenEMRClinicalSummary();
+                }
             }
             
             // To ensure modals hide placeholders:
@@ -395,7 +399,7 @@
             window.openEMRWindow = function(id) {
                 document.querySelectorAll('.emr-section-placeholder').forEach(el => el.style.display = 'none');
                 const watermark = document.getElementById('emrWatermark');
-                if(watermark) watermark.style.display = 'block'; // Or keep it hidden, let's keep it hidden
+                if(watermark) watermark.style.display = 'none';
                 
                 document.querySelectorAll('.emr-modal').forEach(el => el.style.display = 'none');
                 const target = document.getElementById(id);
@@ -501,6 +505,654 @@
             .emr-grid th {
                 background: #e2e8f0;
                 color: #0f172a;
+            }
+
+            /* ========================================================================= */
+            /* PATIENT CLINICAL SUMMARY STYLES                                          */
+            /* ========================================================================= */
+            .emr-section-placeholder {
+                box-sizing: border-box;
+            }
+
+            .cs-search-container {
+                background: #ffffff;
+                border: 1px solid #cbd5e1;
+                border-radius: 8px;
+                padding: 16px 20px;
+                margin-bottom: 16px;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+            }
+            .cs-search-row {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                flex-wrap: wrap;
+            }
+            .cs-search-input-group {
+                display: flex;
+                align-items: center;
+                flex: 1;
+                min-width: 280px;
+                gap: 8px;
+            }
+            .cs-search-input-group input {
+                flex: 1;
+                padding: 9px 14px;
+                font-size: 14px;
+                font-weight: 600;
+                border: 1px solid #94a3b8;
+                border-radius: 6px;
+                text-transform: uppercase;
+            }
+            .cs-search-input-group input:focus {
+                border-color: #0284c7;
+                outline: none;
+                box-shadow: 0 0 0 2px rgba(2,132,199,0.2);
+            }
+            .cs-date-filter-group {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 13px;
+                color: #334155;
+                flex-wrap: wrap;
+            }
+            .cs-date-filter-group input {
+                padding: 7px 10px;
+                font-size: 13px;
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+            }
+            .cs-btn-action {
+                background: #0284c7;
+                color: white;
+                border: none;
+                padding: 8px 16px;
+                border-radius: 6px;
+                font-weight: 600;
+                font-size: 13px;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                transition: background 0.15s;
+            }
+            .cs-btn-action:hover {
+                background: #0369a1;
+            }
+            .cs-btn-secondary {
+                background: #f1f5f9;
+                color: #334155;
+                border: 1px solid #cbd5e1;
+            }
+            .cs-btn-secondary:hover {
+                background: #e2e8f0;
+                color: #0f172a;
+            }
+            .cs-patient-header-card {
+                background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+                border: 1px solid #cbd5e1;
+                border-radius: 8px;
+                padding: 16px 20px;
+                margin-bottom: 16px;
+                position: relative;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            }
+            .cs-patient-title-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: flex-start;
+                border-bottom: 1px solid #e2e8f0;
+                padding-bottom: 12px;
+                margin-bottom: 14px;
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+            .cs-patient-title-row h2 {
+                margin: 0;
+                font-size: 20px;
+                color: #0f172a;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+            .cs-demographics-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                gap: 12px 20px;
+                font-size: 13px;
+            }
+            .cs-demo-item label {
+                display: block;
+                font-size: 11px;
+                font-weight: 600;
+                text-transform: uppercase;
+                color: #64748b;
+                margin-bottom: 2px;
+            }
+            .cs-demo-item .val {
+                font-weight: 600;
+                color: #1e293b;
+            }
+            .cs-kpi-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                gap: 12px;
+                margin-bottom: 18px;
+            }
+            .cs-kpi-card {
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                padding: 12px 14px;
+                cursor: pointer;
+                transition: all 0.2s;
+                box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+            }
+            .cs-kpi-card:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 4px 6px -1px rgba(0,0,0,0.08);
+                border-color: #0284c7;
+            }
+            .cs-kpi-card .cs-kpi-lbl {
+                font-size: 11.5px;
+                font-weight: 600;
+                color: #64748b;
+                margin-bottom: 6px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .cs-kpi-card .cs-kpi-val {
+                font-size: 18px;
+                font-weight: 700;
+                color: #0f172a;
+            }
+            .emr-cs-subtabs-bar {
+                display: flex;
+                background: #f1f5f9;
+                border: 1px solid #cbd5e1;
+                border-radius: 8px;
+                padding: 4px;
+                gap: 4px;
+                overflow-x: auto;
+                margin-bottom: 16px;
+            }
+            .emr-cs-subtab-btn {
+                background: transparent;
+                border: none;
+                outline: none;
+                padding: 8px 14px;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: #475569;
+                border-radius: 6px;
+                cursor: pointer;
+                white-space: nowrap;
+                transition: all 0.2s;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .emr-cs-subtab-btn:hover {
+                color: #0284c7;
+                background: rgba(255,255,255,0.6);
+            }
+            .emr-cs-subtab-btn.active {
+                background: #0284c7;
+                color: #ffffff;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            }
+            .emr-cs-subview {
+                animation: csFadeIn 0.25s ease-out;
+            }
+            @keyframes csFadeIn {
+                from { opacity: 0; transform: translateY(4px); }
+                to { opacity: 1; transform: translateY(0); }
+            }
+            .card-panel {
+                background: white;
+                border-radius: 8px;
+                border: 1px solid #e2e8f0;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+                padding: 16px;
+                margin-bottom: 14px;
+            }
+            .panel-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 12px;
+                padding-bottom: 8px;
+                border-bottom: 1px solid #f1f5f9;
+            }
+            .panel-header h3 {
+                margin: 0;
+                font-size: 15px;
+                font-weight: 600;
+                color: #0f172a;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }
+            .table-responsive {
+                overflow-x: auto;
+                width: 100%;
+            }
+            .data-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 13px;
+                text-align: left;
+            }
+            .data-table th, .data-table td {
+                padding: 9px 12px;
+                border-bottom: 1px solid #f1f5f9;
+            }
+            .data-table th {
+                background: #f8fafc;
+                color: #475569;
+                font-weight: 600;
+                font-size: 12px;
+                text-transform: uppercase;
+                letter-spacing: 0.3px;
+                border-top: 1px solid #e2e8f0;
+            }
+            .data-table tbody tr:hover {
+                background: #f8fafc;
+            }
+            .badge, .cs-badge {
+                display: inline-block;
+                padding: 3px 8px;
+                border-radius: 4px;
+                font-size: 11.5px;
+                font-weight: 600;
+            }
+            .badge-success, .cs-badge-success { background: #dcfce7; color: #166534; }
+            .badge-danger, .cs-badge-danger { background: #fee2e2; color: #991b1b; }
+            .badge-warning, .cs-badge-warning { background: #fef3c7; color: #92400e; }
+            .badge-info, .cs-badge-info { background: #e0f2fe; color: #075985; }
+            .badge-secondary, .cs-badge-secondary { background: #f1f5f9; color: #475569; }
+            .cs-timeline-stream {
+                position: relative;
+                padding-left: 28px;
+                margin: 16px 0;
+            }
+            .cs-timeline-stream::before {
+                content: '';
+                position: absolute;
+                top: 10px;
+                bottom: 10px;
+                left: 12px;
+                width: 3px;
+                background: #e2e8f0;
+                border-radius: 2px;
+            }
+            .cs-timeline-item {
+                position: relative;
+                margin-bottom: 18px;
+            }
+            .cs-timeline-marker {
+                position: absolute;
+                left: -28px;
+                top: 14px;
+                width: 26px;
+                height: 26px;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 11px;
+                color: white;
+                box-shadow: 0 0 0 3px #ffffff, 0 1px 3px rgba(0,0,0,0.15);
+                z-index: 2;
+            }
+            .cs-timeline-card {
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                padding: 14px 18px;
+                box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+                transition: all 0.2s;
+            }
+            .cs-timeline-card:hover {
+                border-color: #94a3b8;
+                box-shadow: 0 3px 6px -1px rgba(0,0,0,0.06);
+            }
+            .cs-timeline-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 8px;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .cs-timeline-title {
+                font-size: 14px;
+                font-weight: 700;
+                color: #1e293b;
+            }
+            .cs-timeline-body {
+                font-size: 13px;
+                color: #334155;
+                line-height: 1.5;
+                margin-bottom: 10px;
+            }
+            .cs-timeline-footer {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                border-top: 1px solid #f1f5f9;
+                padding-top: 8px;
+                font-size: 12px;
+                color: #64748b;
+            }
+
+            /* ========================================================================= */
+            /* PRINTABLE EMR REPORT & PDF STYLES                                         */
+            /* ========================================================================= */
+            .emr-report-wrapper {
+                background: #ffffff;
+                color: #0f172a;
+                font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                margin: 0 auto;
+                max-width: 900px;
+                padding: 28px;
+                border: 1px solid #cbd5e1;
+                border-radius: 8px;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+            }
+            .emr-report-header {
+                border-bottom: 2px solid #0284c7;
+                padding-bottom: 12px;
+                margin-bottom: 16px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .emr-report-header-left {
+                display: flex;
+                align-items: center;
+                gap: 14px;
+            }
+            .emr-report-logo {
+                width: 52px;
+                height: 52px;
+                background: #0284c7;
+                color: white;
+                border-radius: 8px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 24px;
+                font-weight: 800;
+            }
+            .emr-report-hospital-title {
+                font-size: 18px;
+                font-weight: 800;
+                color: #0369a1;
+                letter-spacing: 0.5px;
+                margin: 0;
+            }
+            .emr-report-hospital-sub {
+                font-size: 11px;
+                color: #475569;
+                margin-top: 2px;
+            }
+            .emr-report-doc-title {
+                text-align: right;
+            }
+            .emr-report-doc-title h2 {
+                margin: 0;
+                font-size: 15px;
+                color: #0f172a;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.5px;
+            }
+            .emr-report-doc-title div {
+                font-size: 11px;
+                color: #64748b;
+                margin-top: 3px;
+            }
+            .emr-report-box {
+                border: 1px solid #cbd5e1;
+                border-radius: 6px;
+                padding: 12px 14px;
+                margin-bottom: 16px;
+                background: #f8fafc;
+            }
+            .emr-report-box-title {
+                font-size: 12px;
+                font-weight: 700;
+                text-transform: uppercase;
+                color: #0369a1;
+                border-bottom: 1px solid #e2e8f0;
+                padding-bottom: 4px;
+                margin-bottom: 8px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .emr-report-grid-4 {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 8px 12px;
+                font-size: 12px;
+            }
+            .emr-report-grid-3 {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px 12px;
+                font-size: 12px;
+            }
+            .emr-report-grid-2 {
+                display: grid;
+                grid-template-columns: repeat(2, 1fr);
+                gap: 8px 12px;
+                font-size: 12px;
+            }
+            .emr-report-lbl {
+                font-size: 10px;
+                font-weight: 600;
+                color: #64748b;
+                text-transform: uppercase;
+                margin-bottom: 1px;
+            }
+            .emr-report-val {
+                font-weight: 600;
+                color: #0f172a;
+            }
+            .emr-report-section {
+                margin-bottom: 20px;
+            }
+            .emr-report-section-heading {
+                font-size: 12.5px;
+                font-weight: 700;
+                color: #0f172a;
+                background: #f1f5f9;
+                border-left: 4px solid #0284c7;
+                padding: 6px 10px;
+                margin-bottom: 10px;
+                text-transform: uppercase;
+                letter-spacing: 0.3px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .emr-report-table {
+                width: 100%;
+                border-collapse: collapse;
+                margin-bottom: 12px;
+                font-size: 11.5px;
+            }
+            .emr-report-table th, .emr-report-table td {
+                border: 1px solid #cbd5e1;
+                padding: 6px 8px;
+                text-align: left;
+                vertical-align: top;
+            }
+            .emr-report-table th {
+                background: #f1f5f9;
+                font-weight: 700;
+                color: #334155;
+                font-size: 11px;
+                text-transform: uppercase;
+            }
+            .emr-report-sign-area {
+                display: flex;
+                justify-content: space-between;
+                margin-top: 30px;
+                padding-top: 14px;
+                border-top: 1px dashed #cbd5e1;
+                font-size: 12px;
+            }
+            .emr-report-sign-block {
+                text-align: center;
+                min-width: 200px;
+            }
+            .emr-report-sign-line {
+                border-bottom: 1px solid #0f172a;
+                height: 40px;
+                margin-bottom: 6px;
+            }
+            .emr-report-disclaimer {
+                font-size: 10px;
+                color: #64748b;
+                border-top: 1px solid #e2e8f0;
+                padding-top: 8px;
+                margin-top: 14px;
+                line-height: 1.4;
+            }
+            .emr-report-running-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                font-size: 10px;
+                color: #64748b;
+                border-bottom: 1px solid #cbd5e1;
+                padding-bottom: 5px;
+                margin-bottom: 12px;
+                text-transform: uppercase;
+                letter-spacing: 0.3px;
+            }
+            .emr-report-running-footer {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                font-size: 9.5px;
+                color: #94a3b8;
+                border-top: 1px solid #e2e8f0;
+                padding-top: 5px;
+                margin-top: 16px;
+            }
+
+            /* PRINT SPECIFIC RULES */
+            @media print {
+                @page {
+                    size: A4 portrait;
+                    margin: 12mm 15mm 15mm 15mm;
+                }
+                body, html, .workspace {
+                    height: auto !important;
+                    overflow: visible !important;
+                    background: #ffffff !important;
+                    background-image: none !important;
+                    color: #000000 !important;
+                    font-size: 11pt !important;
+                }
+                /* Hide everything non-report */
+                .top-menu, .status-bar, .modal-overlay, .emr-modal,
+                .workspace > *:not(#searchSection),
+                #searchSection > .cs-search-container,
+                .emr-cs-subtabs-bar, .cs-kpi-grid,
+                #emrCsPatientHeaderCard,
+                #emrCsActiveWorkspace > .emr-cs-subview:not(#emrCsViewPrintReport),
+                #emrCsInitialEmptyState,
+                #emrCsRecordDetailModal,
+                #emrCsToast,
+                .no-print {
+                    display: none !important;
+                }
+
+                #searchSection {
+                    position: static !important;
+                    display: block !important;
+                    width: 100% !important;
+                    height: auto !important;
+                    overflow: visible !important;
+                    padding: 0 !important;
+                    background: transparent !important;
+                }
+
+                #emrCsActiveWorkspace {
+                    display: block !important;
+                }
+
+                #emrCsViewPrintReport {
+                    display: block !important;
+                }
+
+                #emrPrintableReportContainer {
+                    display: block !important;
+                    width: 100% !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                }
+
+                .emr-report-wrapper {
+                    border: none !important;
+                    box-shadow: none !important;
+                    padding: 0 !important;
+                    max-width: 100% !important;
+                }
+
+                .emr-report-page {
+                    page-break-after: always;
+                    break-after: page;
+                    padding-bottom: 20px;
+                }
+
+                .emr-report-page:last-child {
+                    page-break-after: auto;
+                    break-after: auto;
+                }
+
+                .emr-report-section {
+                    break-inside: avoid;
+                    page-break-inside: avoid;
+                }
+
+                .emr-report-table thead {
+                    display: table-header-group;
+                }
+
+                .emr-report-table tr {
+                    break-inside: avoid;
+                    page-break-inside: avoid;
+                }
+
+                .emr-report-table th {
+                    background: #f1f5f9 !important;
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
+                }
+
+                .emr-report-section-heading {
+                    background: #f1f5f9 !important;
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
+                }
+
+                .emr-report-logo {
+                    background: #0284c7 !important;
+                    color: white !important;
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
+                }
             }
         </style>
 
@@ -2134,11 +2786,1046 @@
                     <tbody id="ipd_diag_tbody"></tbody>
                 </table>
             </div>
-            
             <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px; gap: 15px;">
                 <button onclick="printReport('ipd_diag_printable', 'Diagnosis Wise Report')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- PATIENT SEARCH & COMPLETE CLINICAL SUMMARY SECTION                         -->
+    <!-- Dedicated full-page clinical workspace inside EMR                          -->
+    <!-- ========================================================================= -->
+    <div id="searchSection" class="emr-section-placeholder" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; background:#f8fafc; z-index:150; overflow-y:auto; padding:16px 20px; box-sizing:border-box;">
+        
+        <!-- 1. Search Bar & Date Filter Toolbar -->
+        <div class="cs-search-container">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; border-bottom:1px solid #f1f5f9; padding-bottom:8px; flex-wrap:wrap; gap:10px;">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <button type="button" class="cs-btn-action cs-btn-secondary" onclick="closeEMRSearchSection()" title="Return to EMR Workspace">
+                        <i class="fa-solid fa-arrow-left"></i> Back to EMR
+                    </button>
+                    <h3 style="margin:0; font-size:16px; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                        <i class="fa-solid fa-file-medical" style="color:#0284c7;"></i> PATIENT MEDICAL RECORD &amp; EMR REPORT
+                    </h3>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" class="cs-btn-action" id="emrCsGenerateReportBtn" onclick="generateEMRReport()" style="padding:6px 14px; font-size:12.5px; background:#0284c7;" disabled>
+                        <i class="fa-solid fa-file-medical"></i> Generate EMR Report
+                    </button>
+                    <button type="button" class="cs-btn-action cs-btn-secondary" id="emrCsViewReportBtn" onclick="viewEMRReport()" style="padding:6px 14px; font-size:12.5px;" disabled>
+                        <i class="fa-solid fa-file-lines"></i> View EMR Report
+                    </button>
+                    <button type="button" class="cs-btn-action cs-btn-secondary" id="emrCsPrintBtn" onclick="printEMRReport()" style="padding:6px 14px; font-size:12.5px;" disabled>
+                        <i class="fa-solid fa-print"></i> Print EMR Report
+                    </button>
+                    <button type="button" class="cs-btn-action cs-btn-secondary" id="emrCsSavePdfBtn" onclick="saveEMRReportAsPDF()" style="padding:6px 14px; font-size:12.5px;" disabled>
+                        <i class="fa-solid fa-file-pdf" style="color:#dc2626;"></i> Save as PDF
+                    </button>
+                </div>
+            </div>
+
+            <div class="cs-search-row">
+                <div class="cs-search-input-group" style="flex:2; min-width:320px;">
+                    <!-- Search Type Dropdown (Section 3) -->
+                    <select id="emrCsSearchType" onchange="onEMRSearchTypeChange(this.value)" style="padding:8px 10px; font-size:13px; font-weight:600; border:1px solid #94a3b8; border-radius:6px; background:#ffffff; color:#1e293b; max-width:200px;">
+                        <option value="IPD">IPD Number</option>
+                        <option value="OPD">OPD Registration Number</option>
+                        <option value="UHID">UHID / Patient ID</option>
+                        <option value="AUTO">Auto-Detect</option>
+                    </select>
+
+                    <input type="text" id="emrCsSearchInput" placeholder="Enter IPD Number / OPD Number / UHID (e.g. IPD-1064, 001313, 001023)..." autocomplete="off" onkeydown="if(event.key==='Enter') onEMRClinicalSummarySearchClick()">
+                    
+                    <button type="button" class="cs-btn-action" id="emrCsSearchBtn" onclick="onEMRClinicalSummarySearchClick()">
+                        <i class="fa-solid fa-magnifying-glass"></i> Search
+                    </button>
+                    <button type="button" class="cs-btn-action cs-btn-secondary" id="emrCsClearBtn" onclick="clearEMRClinicalSummarySearch()" title="Clear Search">
+                        <i class="fa-solid fa-xmark"></i> Clear
+                    </button>
+                </div>
+
+                <div class="cs-date-filter-group">
+                    <label style="font-weight:600;">From:</label>
+                    <input type="date" id="emrCsFromDate">
+                    <label style="font-weight:600;">To:</label>
+                    <input type="date" id="emrCsToDate">
+                    <button type="button" class="cs-btn-action cs-btn-secondary" onclick="applyEMRClinicalSummaryDateFilter()" style="padding:6px 10px; font-size:12px;">
+                        <i class="fa-solid fa-filter"></i> Filter
+                    </button>
+                    <button type="button" class="cs-btn-action cs-btn-secondary" onclick="resetEMRClinicalSummaryDateFilter()" style="padding:6px 8px; font-size:12px;" title="Reset Dates">
+                        <i class="fa-solid fa-rotate"></i>
+                    </button>
+
+                    <!-- Optional Include Previous OPD History (Section 6) -->
+                    <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:#334155; font-weight:600; cursor:pointer; margin-left:6px; background:#f1f5f9; padding:5px 8px; border-radius:4px; border:1px solid #cbd5e1;" title="Include previous OPD visits in historical section">
+                        <input type="checkbox" id="emrIncludePrevOpdCheckbox" onchange="onToggleIncludePrevOpd(this.checked)">
+                        Include Previous OPD History
+                    </label>
+                </div>
+            </div>
+
+            <!-- Loading Indicator -->
+            <div id="emrCsLoadingIndicator" style="display:none; text-align:center; padding:16px; color:#0284c7; font-weight:600; margin-top:10px;">
+                <i class="fa-solid fa-spinner fa-spin fa-lg"></i> Loading comprehensive medical record from hospital database...
+            </div>
+
+            <!-- Alert / Error Box -->
+            <div id="emrCsAlertBox" style="display:none; background:#fef2f2; border:1px solid #fecaca; border-radius:6px; padding:12px 16px; margin-top:12px; color:#991b1b; font-size:13.5px; align-items:center; gap:10px;">
+                <i class="fa-solid fa-triangle-exclamation fa-lg" style="color:#dc2626;"></i>
+                <span id="emrCsAlertMessage">No patient or admission found for this identifier.</span>
+            </div>
+        </div>
+
+        <!-- Initial Empty State -->
+        <div id="emrCsInitialEmptyState" style="text-align:center; padding:60px 20px; background:#ffffff; border:1px dashed #cbd5e1; border-radius:8px;">
+            <i class="fa-solid fa-folder-open" style="font-size:48px; color:#94a3b8; margin-bottom:14px; display:block;"></i>
+            <h3 style="color:#334155; margin-bottom:6px;">No Patient Medical Record Selected</h3>
+            <p style="color:#64748b; font-size:13.5px; max-width:550px; margin:0 auto;">
+                Search by <strong>IPD Number</strong> (e.g. <code>IPD-1064</code>, <code>IP26-220901</code>), <strong>OPD Registration Number</strong> (e.g. <code>001313</code>, <code>001025</code>), or <strong>UHID</strong> (e.g. <code>001310</code>, <code>001023</code>) to retrieve the complete electronic medical record.
+            </p>
+        </div>
+
+        <!-- Active Patient Summary Workspace -->
+        <div id="emrCsActiveWorkspace" style="display:none;">
+
+            <!-- 2. Patient Information Header -->
+            <div class="cs-patient-header-card" id="emrCsPatientHeaderCard">
+                <div class="cs-patient-title-row">
+                    <div>
+                        <h2>
+                            <i class="fa-solid fa-circle-user" style="color:#0284c7;"></i>
+                            <span id="emrCsPatName">--</span>
+                            <span style="font-size:14px; font-weight:500; color:#64748b;" id="emrCsPatGenderAge">(--)</span>
+                        </h2>
+                        <div style="font-size:12px; color:#475569; margin-top:4px;">
+                            UHID: <strong id="emrCsPatUHID" style="color:#0284c7;">--</strong> &nbsp;|&nbsp;
+                            OPD No: <strong id="emrCsPatOPD" style="color:#0369a1;">--</strong> &nbsp;|&nbsp;
+                            IPD No: <strong id="emrCsPatIPD" style="color:#0f172a;">--</strong> &nbsp;|&nbsp;
+                            Phone: <span id="emrCsPatPhone">--</span>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                        <span class="cs-badge cs-badge-success" id="emrCsAdmStatusBadge" style="font-size:13px; padding:4px 10px;">Admitted</span>
+                        
+                        <!-- Visit / Admission Selection (Section 3) -->
+                        <div id="emrCsEncounterSwitcherContainer" style="display:flex; align-items:center; gap:6px;">
+                            <label style="font-size:11.5px; font-weight:600; color:#475569;">Visit / Admission:</label>
+                            <select id="emrCsEncounterSelector" onchange="onEMREncounterSelectedChange(this.value)" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:4px; font-weight:600; max-width:280px;">
+                                <option value="">Select Visit / Admission</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="cs-demographics-grid">
+                    <div class="cs-demo-item">
+                        <label id="emrCsEncounterDateLabel">Admission Date &amp; Time</label>
+                        <div class="val" id="emrCsAdmDateTime">--</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label>Department</label>
+                        <div class="val" id="emrCsAdmDept">--</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label>Consultant Doctor</label>
+                        <div class="val" id="emrCsAdmDoctor" style="color:#0369a1;">--</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label id="emrCsWardBedLabel">Ward &amp; Bed</label>
+                        <div class="val" id="emrCsAdmWardBed" style="color:#15803d;">--</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label id="emrCsDiagnosisLabel">Provisional Diagnosis</label>
+                        <div class="val" id="emrCsAdmDiagnosis">--</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label>Known Allergies</label>
+                        <div class="val" id="emrCsAdmAllergies" style="color:#dc2626;">None recorded</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label>Blood Group</label>
+                        <div class="val" id="emrCsAdmBloodGroup">Not recorded</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label id="emrCsDischargeDateLabel">Discharge Date</label>
+                        <div class="val" id="emrCsAdmDischargeDate">--</div>
+                    </div>
+                    <div class="cs-demo-item" style="grid-column: span 2;">
+                        <label>Address</label>
+                        <div class="val" id="emrCsPatAddress">--</div>
+                    </div>
+                    <div class="cs-demo-item">
+                        <label>Guardian</label>
+                        <div class="val" id="emrCsPatGuardian">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Summary KPI Cards (Section 5) -->
+            <div class="cs-kpi-grid">
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('ipd')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-bed-pulse" style="color:#0284c7;"></i> Admission Status</div>
+                    <div class="cs-kpi-val" id="emrCsKpiAdmStatus">--</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('vitals')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-heart-pulse" style="color:#dc2626;"></i> Latest Vital Signs</div>
+                    <div class="cs-kpi-val" id="emrCsKpiLatestVitals" style="font-size:13px; font-weight:600;">--</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('doctor')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-user-doctor" style="color:#7c3aed;"></i> Doctor Notes</div>
+                    <div class="cs-kpi-val" id="emrCsKpiDoctorNotes">0</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('nursing')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-user-nurse" style="color:#0284c7;"></i> Nursing Notes</div>
+                    <div class="cs-kpi-val" id="emrCsKpiNursingNotes">0</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('lab')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-hourglass-half" style="color:#d97706;"></i> Pending Lab Tests</div>
+                    <div class="cs-kpi-val" id="emrCsKpiPendingLab">0</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('lab')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-flask" style="color:#16a34a;"></i> Completed Lab Tests</div>
+                    <div class="cs-kpi-val" id="emrCsKpiCompletedLab">0</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('medications')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-prescription" style="color:#0891b2;"></i> Active Prescriptions</div>
+                    <div class="cs-kpi-val" id="emrCsKpiActiveRx">0</div>
+                </div>
+                <div class="cs-kpi-card" onclick="switchEMRCsSubTab('medications')">
+                    <div class="cs-kpi-lbl"><i class="fa-solid fa-pills" style="color:#b45309;"></i> Pending Med Requests</div>
+                    <div class="cs-kpi-val" id="emrCsKpiPendingMedReqs">0</div>
+                </div>
+            </div>
+
+            <!-- 4. Subtabs Bar (15 Sections) -->
+            <div class="emr-cs-subtabs-bar">
+                <button type="button" class="emr-cs-subtab-btn active" id="btnEmrCsOverview" onclick="switchEMRCsSubTab('overview')">
+                    <i class="fa-solid fa-table-columns"></i> Overview
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsPrintReport" onclick="switchEMRCsSubTab('printReport')">
+                    <i class="fa-solid fa-file-medical"></i> Consolidated EMR Report
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsTimeline" onclick="switchEMRCsSubTab('timeline')">
+                    <i class="fa-solid fa-timeline"></i> Clinical Timeline
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsOpd" onclick="switchEMRCsSubTab('opd')">
+                    <i class="fa-solid fa-stethoscope"></i> OPD History
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsIpd" onclick="switchEMRCsSubTab('ipd')">
+                    <i class="fa-solid fa-bed-pulse"></i> IPD History
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsDoctor" onclick="switchEMRCsSubTab('doctor')">
+                    <i class="fa-solid fa-user-doctor"></i> Doctor Notes
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsNursing" onclick="switchEMRCsSubTab('nursing')">
+                    <i class="fa-solid fa-user-nurse"></i> Nursing Notes
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsVitals" onclick="switchEMRCsSubTab('vitals')">
+                    <i class="fa-solid fa-heart-pulse"></i> Vital Signs
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsAssessments" onclick="switchEMRCsSubTab('assessments')">
+                    <i class="fa-solid fa-clipboard-check"></i> Assessments
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsCarePlans" onclick="switchEMRCsSubTab('carePlans')">
+                    <i class="fa-solid fa-notes-medical"></i> Care Plans
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsMedications" onclick="switchEMRCsSubTab('medications')">
+                    <i class="fa-solid fa-pills"></i> Medication History
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsLab" onclick="switchEMRCsSubTab('lab')">
+                    <i class="fa-solid fa-flask"></i> Laboratory Reports
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsRad" onclick="switchEMRCsSubTab('rad')">
+                    <i class="fa-solid fa-xray"></i> Radiology Reports
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsProcedures" onclick="switchEMRCsSubTab('procedures')">
+                    <i class="fa-solid fa-syringe"></i> Procedure / OT
+                </button>
+                <button type="button" class="emr-cs-subtab-btn" id="btnEmrCsOther" onclick="switchEMRCsSubTab('other')">
+                    <i class="fa-solid fa-receipt"></i> Other Records
+                </button>
+            </div>
+
+            <!-- 5. Subview 1: Overview -->
+            <div id="emrCsViewOverview" class="emr-cs-subview">
+                <div class="card-panel" style="margin-bottom:14px; background:linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%); border-left: 4px solid #16a34a;">
+                    <div class="panel-header">
+                        <h3 style="color:#166534;"><i class="fa-solid fa-stethoscope"></i> Current Clinical Status & Highlights</h3>
+                        <span class="cs-badge cs-badge-success" id="emrCsOvAdmStatusBadge" style="font-size:12px;">Currently Admitted</span>
+                    </div>
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:14px; font-size:13px;">
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Primary / Provisional Diagnosis</span>
+                            <strong id="emrCsOvDiagnosis" style="color:#0f172a; font-size:14px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Admitted Location</span>
+                            <strong id="emrCsOvWardBed" style="color:#15803d; font-size:14px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Attending Consultant Doctor</span>
+                            <strong id="emrCsOvDoctor" style="color:#0369a1; font-size:14px;">--</strong>
+                        </div>
+                        <div>
+                            <span style="color:#64748b; font-size:11.5px; display:block;">Known Allergies</span>
+                            <strong id="emrCsOvAllergies" style="color:#dc2626; font-size:14px;">None recorded</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap:14px; margin-bottom:14px;">
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fa-solid fa-heart-pulse" style="color:#dc2626;"></i> Latest Recorded Vitals</h3>
+                            <button type="button" class="cs-btn-action cs-btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchEMRCsSubTab('vitals')">
+                                Full Vitals <i class="fa-solid fa-arrow-right"></i>
+                            </button>
+                        </div>
+                        <div id="emrCsOverviewVitalsCard" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; text-align:center; padding:6px 0;">
+                            <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <div style="font-size:10.5px; color:#64748b; font-weight:600;">BP</div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;" id="emrCsOvBP">--</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <div style="font-size:10.5px; color:#64748b; font-weight:600;">PULSE</div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;" id="emrCsOvPulse">--</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <div style="font-size:10.5px; color:#64748b; font-weight:600;">TEMP</div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;" id="emrCsOvTemp">--</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <div style="font-size:10.5px; color:#64748b; font-weight:600;">SpO2</div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;" id="emrCsOvSpO2">--</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <div style="font-size:10.5px; color:#64748b; font-weight:600;">RESP. RATE</div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;" id="emrCsOvRR">--</div>
+                            </div>
+                            <div style="background:#f8fafc; padding:8px; border-radius:6px; border:1px solid #e2e8f0;">
+                                <div style="font-size:10.5px; color:#64748b; font-weight:600;">SUGAR</div>
+                                <div style="font-size:15px; font-weight:700; color:#0f172a;" id="emrCsOvSugar">--</div>
+                            </div>
+                        </div>
+                        <div id="emrCsOvVitalsTimestamp" style="font-size:11.5px; color:#64748b; margin-top:8px; text-align:right;">--</div>
+                    </div>
+
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fa-solid fa-pills" style="color:#0891b2;"></i> Active Doctor Prescriptions</h3>
+                            <button type="button" class="cs-btn-action cs-btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchEMRCsSubTab('medications')">
+                                All Medications <i class="fa-solid fa-arrow-right"></i>
+                            </button>
+                        </div>
+                        <div id="emrCsOvActiveRxContainer" style="max-height:160px; overflow-y:auto; font-size:12.5px;">
+                            <div style="color:#64748b; text-align:center; padding:16px;">Loading prescriptions...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap:14px; margin-bottom:14px;">
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fa-solid fa-user-nurse" style="color:#0284c7;"></i> Latest Nursing Assessment & Notes</h3>
+                            <button type="button" class="cs-btn-action cs-btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchEMRCsSubTab('nursing')">
+                                Nursing Notes <i class="fa-solid fa-arrow-right"></i>
+                            </button>
+                        </div>
+                        <div id="emrCsOvNursingNotesCard" style="font-size:13px; line-height:1.5;">
+                            <div style="color:#64748b;">Loading latest nursing assessment...</div>
+                        </div>
+                    </div>
+
+                    <div class="card-panel">
+                        <div class="panel-header">
+                            <h3><i class="fa-solid fa-user-doctor" style="color:#7c3aed;"></i> Latest Doctor Round / Progress Note</h3>
+                            <button type="button" class="cs-btn-action cs-btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchEMRCsSubTab('doctor')">
+                                Doctor Notes <i class="fa-solid fa-arrow-right"></i>
+                            </button>
+                        </div>
+                        <div id="emrCsOvDoctorNotesCard" style="font-size:13px; line-height:1.5;">
+                            <div style="color:#64748b;">Loading latest doctor progress note...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-clock-rotate-left" style="color:#0284c7;"></i> Recent Clinical Activity</h3>
+                        <button type="button" class="cs-btn-action cs-btn-secondary" style="padding:2px 8px; font-size:11px;" onclick="switchEMRCsSubTab('timeline')">
+                            Full Timeline <i class="fa-solid fa-arrow-right"></i>
+                        </button>
+                    </div>
+                    <div id="emrCsOvRecentActivityContainer"></div>
+                </div>
+            </div>
+
+            <!-- 6. Subview 2: Clinical Timeline -->
+            <div id="emrCsViewTimeline" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel">
+                    <div class="panel-header" style="flex-wrap:wrap; gap:10px;">
+                        <h3 style="margin:0;"><i class="fa-solid fa-timeline" style="color:#0284c7;"></i> Chronological Clinical Timeline</h3>
+                        <div style="display:flex; align-items:center; gap:10px; font-size:12.5px; flex-wrap:wrap;">
+                            <label style="font-weight:600; color:#475569;">Filter Type:</label>
+                            <select id="emrCsTimelineTypeFilter" onchange="filterEMRTimeline()" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px;">
+                                <option value="ALL">All Records</option>
+                                <option value="OPD_VISIT">OPD Visits</option>
+                                <option value="IPD_ADMISSION">IPD Admissions & Transfers</option>
+                                <option value="DOCTOR_NOTE">Doctor Notes</option>
+                                <option value="NURSING_NOTE">Nursing Notes</option>
+                                <option value="VITAL_SIGNS">Vital Signs</option>
+                                <option value="NURSING_ASSESSMENT">Assessments</option>
+                                <option value="CARE_PLAN">Care Plans</option>
+                                <option value="NURSING_TASK">Nursing Tasks</option>
+                                <option value="MEDICATION">Medication</option>
+                                <option value="LABORATORY_REPORT">Laboratory</option>
+                                <option value="RADIOLOGY_REPORT">Radiology</option>
+                                <option value="PROCEDURE_OT">Procedures / OT</option>
+                                <option value="OTHER">Other Clinical Records</option>
+                            </select>
+                            <label style="font-weight:600; color:#475569;">Sort:</label>
+                            <select id="emrCsTimelineSort" onchange="filterEMRTimeline()" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:4px;">
+                                <option value="DESC">Newest First</option>
+                                <option value="ASC">Oldest First</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="emrCsTimelineContainer" class="cs-timeline-stream"></div>
+                    <div id="emrCsTimelineEmptyMessage" style="display:none; text-align:center; padding:30px; color:#64748b;">
+                        No clinical timeline records found matching the selected criteria.
+                    </div>
+                </div>
+            </div>
+
+            <!-- 7. Subview 3: OPD History -->
+            <div id="emrCsViewOpd" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-stethoscope" style="color:#0284c7;"></i> Out Patient Department (OPD) Visits</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>OPD No</th>
+                                    <th>Visit Date & Time</th>
+                                    <th>Department</th>
+                                    <th>Doctor</th>
+                                    <th>Unit</th>
+                                    <th>Diagnosis</th>
+                                    <th>Investigation</th>
+                                    <th>Fee</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsOpdTableBody">
+                                <tr><td colspan="10" style="text-align:center; color:#64748b;">No OPD visits recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8. Subview 4: IPD History -->
+            <div id="emrCsViewIpd" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-bed-pulse" style="color:#0284c7;"></i> Inpatient Admissions (IPD) History</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>IPD No</th>
+                                    <th>Admission Date & Time</th>
+                                    <th>Department</th>
+                                    <th>Consultant Doctor</th>
+                                    <th>Ward & Bed</th>
+                                    <th>Diagnosis</th>
+                                    <th>Discharge Date</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsIpdAdmissionsTableBody">
+                                <tr><td colspan="9" style="text-align:center; color:#64748b;">No IPD admissions recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-right-left" style="color:#0891b2;"></i> Ward / Bed Transfer History</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Transfer Date & Time</th>
+                                    <th>From Ward / Bed</th>
+                                    <th>To Ward / Bed</th>
+                                    <th>Reason / Notes</th>
+                                    <th>Transferred By</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsIpdTransfersTableBody">
+                                <tr><td colspan="5" style="text-align:center; color:#64748b;">No bed transfers recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel" id="emrCsIpdDischargeDetails"></div>
+            </div>
+
+            <!-- 9. Subview 5: Doctor Notes -->
+            <div id="emrCsViewDoctor" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-user-doctor" style="color:#7c3aed;"></i> Daily Doctor Rounds & Progress Notes</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Round Date & Time</th>
+                                    <th>Doctor Name</th>
+                                    <th>Clinical Status</th>
+                                    <th>Progress Notes / Observations</th>
+                                    <th>Treatment Plan</th>
+                                    <th>Nurse Instructions</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsDoctorRoundsTableBody">
+                                <tr><td colspan="7" style="text-align:center; color:#64748b;">No doctor rounds recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-comments" style="color:#2563eb;"></i> Clinical Consultations & Assessments</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Date & Time</th>
+                                    <th>Department</th>
+                                    <th>Consultant</th>
+                                    <th>Diagnosis / Findings</th>
+                                    <th>Treatment Plan</th>
+                                    <th>Follow-up Instructions</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsDoctorConsultTableBody">
+                                <tr><td colspan="7" style="text-align:center; color:#64748b;">No clinical consultations recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-calendar-check" style="color:#059669;"></i> Doctor Follow-up Orders & Instructions</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Follow-up Date</th>
+                                    <th>Doctor Name</th>
+                                    <th>Instructions</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsDoctorFollowUpsTableBody">
+                                <tr><td colspan="4" style="text-align:center; color:#64748b;">No doctor follow-ups recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 10. Subview 6: Nursing Notes -->
+            <div id="emrCsViewNursing" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-user-nurse" style="color:#0284c7;"></i> Nursing Notes & Clinical Observations</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Date & Time</th>
+                                    <th>Note Type</th>
+                                    <th>Nursing Note / Observation Summary</th>
+                                    <th>Nurse Name</th>
+                                    <th>Ward / Bed</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsNursingNotesTableBody">
+                                <tr><td colspan="6" style="text-align:center; color:#64748b;">No nursing notes recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-arrow-right-arrow-left" style="color:#d97706;"></i> Ward Shift Handovers (Admitted Ward Context)</h3>
+                        <span class="cs-badge cs-badge-info">Ward-Level Shift Summary</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Shift Date & Shift</th>
+                                    <th>Ward</th>
+                                    <th>Handing Over Nurse</th>
+                                    <th>Taking Over Nurse</th>
+                                    <th>Handover Notes / Summary</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsHandoversTableBody">
+                                <tr><td colspan="6" style="text-align:center; color:#64748b;">No ward handovers recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 11. Subview 7: Vital Signs -->
+            <div id="emrCsViewVitals" class="emr-cs-subview" style="display:none;">
+                <!-- Latest Vitals Cards -->
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-heart-pulse" style="color:#dc2626;"></i> Latest Vital Signs Snapshot</h3>
+                        <span id="emrCsLatestVitalsTimestamp" style="font-size:12px; color:#64748b;">--</span>
+                    </div>
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:12px; text-align:center;">
+                        <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:11px; color:#64748b; font-weight:600;">BLOOD PRESSURE</div>
+                            <div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsVitBP">--</div>
+                            <div style="font-size:10px; color:#94a3b8;">mmHg</div>
+                        </div>
+                        <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:11px; color:#64748b; font-weight:600;">PULSE RATE</div>
+                            <div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsVitPulse">--</div>
+                            <div style="font-size:10px; color:#94a3b8;">bpm</div>
+                        </div>
+                        <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:11px; color:#64748b; font-weight:600;">TEMPERATURE</div>
+                            <div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsVitTemp">--</div>
+                            <div style="font-size:10px; color:#94a3b8;">°F</div>
+                        </div>
+                        <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:11px; color:#64748b; font-weight:600;">RESP. RATE</div>
+                            <div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsVitRR">--</div>
+                            <div style="font-size:10px; color:#94a3b8;">/min</div>
+                        </div>
+                        <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:11px; color:#64748b; font-weight:600;">SpO2</div>
+                            <div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsVitSpO2">--</div>
+                            <div style="font-size:10px; color:#94a3b8;">%</div>
+                        </div>
+                        <div style="background:#f8fafc; padding:12px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <div style="font-size:11px; color:#64748b; font-weight:600;">BLOOD SUGAR</div>
+                            <div style="font-size:18px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsVitSugar">--</div>
+                            <div style="font-size:10px; color:#94a3b8;">mg/dL</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Vitals Trends Chart (Chart.js) -->
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-chart-line" style="color:#0284c7;"></i> Vital Signs Trends Chart</h3>
+                    </div>
+                    <div style="position:relative; height:260px; width:100%;">
+                        <canvas id="emrCsVitalsChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Historical Table -->
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-list-ol" style="color:#475569;"></i> Complete Recorded Vital Signs History</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Date & Time</th>
+                                    <th>BP (mmHg)</th>
+                                    <th>Pulse (bpm)</th>
+                                    <th>Temp (°F)</th>
+                                    <th>Resp. Rate</th>
+                                    <th>SpO2 (%)</th>
+                                    <th>Blood Sugar</th>
+                                    <th>Weight (kg)</th>
+                                    <th>Recorded By</th>
+                                    <th>Notes</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsVitalsTableBody">
+                                <tr><td colspan="11" style="text-align:center; color:#64748b;">No vital signs recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 12. Subview 8: Nursing Assessments -->
+            <div id="emrCsViewAssessments" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-clipboard-check" style="color:#2563eb;"></i> Nursing Assessments History</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Assessment No</th>
+                                    <th>Date & Time</th>
+                                    <th>Type</th>
+                                    <th>Complaints</th>
+                                    <th>Pain Score</th>
+                                    <th>Fall Risk</th>
+                                    <th>Mobility</th>
+                                    <th>Allergies</th>
+                                    <th>Staff Nurse</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsAssessmentsTableBody">
+                                <tr><td colspan="11" style="text-align:center; color:#64748b;">No nursing assessments recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 13. Subview 9: Care Plans -->
+            <div id="emrCsViewCarePlans" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-notes-medical" style="color:#0284c7;"></i> Nursing Care Plans</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Plan No</th>
+                                    <th>Identified Problem / Need</th>
+                                    <th>Care Goal</th>
+                                    <th>Interventions</th>
+                                    <th>Start Date</th>
+                                    <th>Review Date</th>
+                                    <th>Status</th>
+                                    <th>Created By</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsCarePlansTableBody">
+                                <tr><td colspan="9" style="text-align:center; color:#64748b;">No care plans created.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-list-check" style="color:#059669;"></i> Scheduled Nursing Tasks</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Task No</th>
+                                    <th>Description</th>
+                                    <th>Due Date & Time</th>
+                                    <th>Priority</th>
+                                    <th>Assigned Nurse</th>
+                                    <th>Status</th>
+                                    <th>Completion Notes</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsTasksTableBody">
+                                <tr><td colspan="8" style="text-align:center; color:#64748b;">No nursing tasks scheduled.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 14. Subview 10: Medication History -->
+            <div id="emrCsViewMedications" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-prescription" style="color:#0891b2;"></i> Category A: Doctor Prescriptions</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Prescription No</th>
+                                    <th>Date</th>
+                                    <th>Doctor Name</th>
+                                    <th>Prescribed Medicines & Dosages</th>
+                                    <th>General Instructions</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsPrescriptionsTableBody">
+                                <tr><td colspan="7" style="text-align:center; color:#64748b;">No doctor prescriptions on record.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-pills" style="color:#d97706;"></i> Category B & C: Nursing Medicine Requests & Doctor Approvals</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Request No</th>
+                                    <th>Date & Time</th>
+                                    <th>Medicine Name</th>
+                                    <th>Dosage / Frequency</th>
+                                    <th>Requested By</th>
+                                    <th>Status</th>
+                                    <th>Doctor Review</th>
+                                    <th>Review Date</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsMedRequestsTableBody">
+                                <tr><td colspan="9" style="text-align:center; color:#64748b;">No nursing medicine requests on record.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel" style="margin-bottom:14px;">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-cart-shopping" style="color:#16a34a;"></i> Category D: Pharmacy Dispensing History</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Bill No</th>
+                                    <th>Dispensed Date</th>
+                                    <th>Dispensed Medicines & Quantities</th>
+                                    <th>Total Amount</th>
+                                    <th>Payment Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsPharmacySalesTableBody">
+                                <tr><td colspan="6" style="text-align:center; color:#64748b;">No pharmacy dispensing transactions recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="card-panel" style="background:#f8fafc; border:1px dashed #cbd5e1;">
+                    <h4 style="margin:0 0 6px 0; color:#334155; font-size:13px;"><i class="fa-solid fa-circle-info" style="color:#0284c7;"></i> Category E: Medication Administration Records (MAR)</h4>
+                    <p style="margin:0; font-size:12px; color:#64748b;">
+                        Live bedside medication administration logging is integrated through Nursing Medicine Requests and Doctor Prescriptions above. A dedicated standalone MAR barcode administration table is not currently configured in this HIMS installation.
+                    </p>
+                </div>
+            </div>
+
+            <!-- 15. Subview 11: Laboratory Reports -->
+            <div id="emrCsViewLab" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-flask" style="color:#16a34a;"></i> Laboratory Investigations (LIS)</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Service / Order Date</th>
+                                    <th>Investigation Name</th>
+                                    <th>Department</th>
+                                    <th>Rate (₹)</th>
+                                    <th>Qty</th>
+                                    <th>Total (₹)</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsLabTableBody">
+                                <tr><td colspan="8" style="text-align:center; color:#64748b;">No laboratory investigations on record.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 16. Subview 12: Radiology Reports -->
+            <div id="emrCsViewRad" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-x-ray" style="color:#0284c7;"></i> Radiology & Imaging Studies (RIS)</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Study Date</th>
+                                    <th>Investigation Name</th>
+                                    <th>Department</th>
+                                    <th>Rate (₹)</th>
+                                    <th>Qty</th>
+                                    <th>Total (₹)</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsRadTableBody">
+                                <tr><td colspan="8" style="text-align:center; color:#64748b;">No radiology studies on record.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 17. Subview 13: Procedure / OT Records -->
+            <div id="emrCsViewProcedures" class="emr-cs-subview" style="display:none;">
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-syringe" style="color:#7c3aed;"></i> Surgical Procedures & Operation Theatre (OT) Records</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>OT Reg No</th>
+                                    <th>Operation Date</th>
+                                    <th>Procedure / Surgery Name</th>
+                                    <th>Surgeon</th>
+                                    <th>Anaesthetist</th>
+                                    <th>OT Room</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsProceduresTableBody">
+                                <tr><td colspan="8" style="text-align:center; color:#64748b;">No OT surgical procedures on record.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 18. Subview 14: Other Available Clinical Records -->
+            <div id="emrCsViewOther" class="emr-cs-subview" style="display:none;">
+                <!-- Billing Summary Cards -->
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:14px;">
+                    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px; text-align:center;">
+                        <div style="font-size:11.5px; color:#64748b; font-weight:600;">TOTAL BILLED</div>
+                        <div style="font-size:20px; font-weight:700; color:#0f172a; margin-top:4px;" id="emrCsBillTotalBilled">₹0</div>
+                    </div>
+                    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px; text-align:center;">
+                        <div style="font-size:11.5px; color:#64748b; font-weight:600;">TOTAL PAID</div>
+                        <div style="font-size:20px; font-weight:700; color:#16a34a; margin-top:4px;" id="emrCsBillTotalPaid">₹0</div>
+                    </div>
+                    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px; text-align:center;">
+                        <div style="font-size:11.5px; color:#64748b; font-weight:600;">BALANCE OUTSTANDING</div>
+                        <div style="font-size:20px; font-weight:700; color:#dc2626; margin-top:4px;" id="emrCsBillOutstanding">₹0</div>
+                    </div>
+                </div>
+
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-receipt" style="color:#b45309;"></i> Inpatient Billable Services & Charges</h3>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Service Date</th>
+                                    <th>Service Type</th>
+                                    <th>Description / Item</th>
+                                    <th>Qty</th>
+                                    <th>Rate (₹)</th>
+                                    <th>Total (₹)</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emrCsBillingServicesTableBody">
+                                <tr><td colspan="7" style="text-align:center; color:#64748b;">No billing service charges recorded.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 19. Subview: Consolidated EMR Report (Print / PDF View) -->
+            <div id="emrCsViewPrintReport" class="emr-cs-subview" style="display:none;">
+                <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; background:#e0f2fe; border:1px solid #bae6fd; padding:10px 16px; border-radius:6px;">
+                    <div style="font-size:13px; color:#0369a1; font-weight:600;">
+                        <i class="fa-solid fa-file-pdf"></i> Consolidated Printable EMR Report &amp; Patient Medical Record
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="cs-btn-action" onclick="printEMRReport()" style="padding:5px 12px; font-size:12px;">
+                            <i class="fa-solid fa-print"></i> Print Report
+                        </button>
+                        <button type="button" class="cs-btn-action cs-btn-secondary" onclick="saveEMRReportAsPDF()" style="padding:5px 12px; font-size:12px;">
+                            <i class="fa-solid fa-file-arrow-down"></i> Save as PDF
+                        </button>
+                    </div>
+                </div>
+                <div id="emrPrintableReportContainer">
+                    <!-- Compiled dynamically by renderPrintableEMRReport(data) -->
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 19. Record Detail Modal (Single Centralized Modal) -->
+        <div id="emrCsRecordDetailModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
+            <div style="background:#ffffff; border-radius:8px; width:90%; max-width:650px; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 10px 25px rgba(0,0,0,0.2); overflow:hidden;">
+                <div style="background:#0284c7; color:#ffffff; padding:12px 18px; display:flex; justify-content:space-between; align-items:center;">
+                    <h3 style="margin:0; font-size:15px; font-weight:600;" id="emrCsRecordModalTitle">Clinical Record Details</h3>
+                    <i class="fa-solid fa-xmark" style="cursor:pointer; font-size:16px;" onclick="closeEMRRecordDetailModal()"></i>
+                </div>
+                <div style="padding:8px 18px; background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:12px; color:#475569;" id="emrCsRecordModalMeta">
+                    <!-- Date, author, department -->
+                </div>
+                <div style="padding:16px 18px; overflow-y:auto; flex:1; font-size:13px; line-height:1.5; color:#1e293b;" id="emrCsRecordModalBody">
+                    <!-- Content -->
+                </div>
+                <div style="padding:10px 18px; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="button" class="cs-btn-action cs-btn-secondary" onclick="closeEMRRecordDetailModal()">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast Notification Element -->
+        <div id="emrCsToast" style="display:none; position:fixed; bottom:20px; right:20px; background:#1e293b; color:#ffffff; padding:10px 16px; border-radius:6px; font-size:13px; z-index:99999; box-shadow:0 4px 12px rgba(0,0,0,0.2);"></div>
+
     </div>
 
 </div>
@@ -2152,6 +3839,7 @@
 
     <script src="js/opd.js"></script>
     <script src="js/emr_new.js"></script>
+    <script src="js/emr_clinical_summary.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="js/global_date.js"></script>

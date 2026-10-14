@@ -718,7 +718,7 @@
                                 <th>Bed</th>
                                 <th>Admission Date</th>
                                 <th>Clinical Status</th>
-                                <th>Last Round</th>
+                                <th>Discharge Status</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
@@ -1171,6 +1171,23 @@
                 <button class="btn-action btn-purple" onclick="submitNurseReqReview('Clarification Requested')"><i class="fas fa-question-circle"></i> Request Clarification</button>
                 <button class="btn-action btn-danger" onclick="submitNurseReqReview('Reject')"><i class="fas fa-times-circle"></i> Reject Request</button>
                 <button class="btn-action btn-success" onclick="submitNurseReqReview('Approve')"><i class="fas fa-check-circle"></i> Authorize & Approve</button>
+            </div>
+        </div>
+    </div>
+    <!-- MODAL 5: DISCHARGE SUMMARY & ADVICE -->
+    <div id="doctorDischargeSummaryModal" class="modal-overlay" style="display:none;">
+        <div class="modal-container" style="max-width:1150px; width:95vw; height:94vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
+            <div class="modal-header" style="padding:10px 16px; background:#0f172a; color:#fff; border-bottom:1px solid #334155;">
+                <h3 style="margin:0; font-size:15px; display:flex; align-items:center; gap:8px;">
+                    <i class="fas fa-file-medical-alt" style="color:#38bdf8;"></i> MGU Hospital IPD Discharge Summary & Discharge Advice
+                </h3>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <button class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="printDoctorDischargeSummaryIframe()"><i class="fas fa-print"></i> Print</button>
+                    <button class="modal-close-btn" style="color:#fff;" onclick="closeDoctorDischargeSummaryModal()">&times;</button>
+                </div>
+            </div>
+            <div class="modal-body" style="padding:0; flex:1; overflow:hidden; position:relative;">
+                <iframe id="doctorDischargeIframe" src="" style="width:100%; height:100%; border:none;"></iframe>
             </div>
         </div>
     </div>

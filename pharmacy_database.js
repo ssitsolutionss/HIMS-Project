@@ -657,7 +657,10 @@ async function initPharmacyDB(db) {
         ['MED0011', '8901001011', 'Cetzine 10', 'Cetirizine Hydrochloride', 'Tablet', 'Dr. Reddy\'s Laboratories', '10 mg', 'Tablet', 10, 'Strip', 'Tablet', 10, '3004', 12.0, 40, 600, 80, 'Rack-C1', 'Store in dry place', 0],
         ['MED0012', '8901001012', 'Atorva 10', 'Atorvastatin', 'Tablet', 'Zydus / Sun Pharma', '10 mg', 'Tablet', 15, 'Strip', 'Tablet', 15, '3004', 12.0, 30, 400, 60, 'Rack-C2', 'Store below 25°C', 1],
         ['MED0013', '8901001013', 'Amlong 5', 'Amlodipine', 'Tablet', 'Micro Labs / Cipla', '5 mg', 'Tablet', 15, 'Strip', 'Tablet', 15, '3004', 12.0, 30, 400, 60, 'Rack-C3', 'Store below 25°C', 1],
-        ['MED0014', '8901001014', 'Human Actrapid 100IU', 'Insulin Regular Human', 'Injection', 'Novo Nordisk / Abbott', '100 IU/ml', 'Vial', 1, 'Vial', 'Vial', 1, '3004', 5.0, 20, 200, 40, 'Fridge-F1', 'Store between 2°C to 8°C', 1]
+        ['MED0014', '8901001014', 'Human Actrapid 100IU', 'Insulin Regular Human', 'Injection', 'Novo Nordisk / Abbott', '100 IU/ml', 'Vial', 1, 'Vial', 'Vial', 1, '3004', 5.0, 20, 200, 40, 'Fridge-F1', 'Store between 2°C to 8°C', 1],
+        ['MED0015', '8901001015', 'Tramadol 50mg Injection', 'Tramadol', 'Injection', 'Cipla Ltd.', '50 mg / 1ml', 'Ampoule', 1, 'Ampoule', 'Ampoule', 1, '3004', 12.0, 20, 300, 50, 'Rack-INJ4', 'Store below 25°C', 1],
+        ['MED0016', '8901001016', 'Paracetamol 650 mg', 'Paracetamol', 'Tablet', 'Apex Laboratories', '650 mg', 'Tablet', 10, 'Strip', 'Tablet', 10, '3004', 12.0, 100, 1200, 200, 'Rack-A4', 'Store in cool dry place', 0],
+        ['MED0017', '8901001017', 'Paracetamol 500mg', 'Paracetamol', 'Tablet', 'Cipla Ltd.', '500 mg', 'Tablet', 10, 'Strip', 'Tablet', 10, '3004', 12.0, 100, 1000, 200, 'Rack-A5', 'Store in cool dry place', 0]
     ];
 
     for (const [code, bar, name, gen, cat, mfg, str, dose, psize, pu, iu, conv, hsn, gst, min, max, reorder, rack, stor, rx] of medicines) {
@@ -666,6 +669,26 @@ async function initPharmacyDB(db) {
             (medicine_code, barcode, name, generic_name, category_name, manufacturer_name, strength, dosage_form, pack_size, purchase_unit, issue_unit, conversion_factor, hsn_code, gst_rate, min_stock, max_stock, reorder_level, rack_number, storage_instructions, prescription_required, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active')
         `, [code, bar, name, gen, cat, mfg, str, dose, psize, pu, iu, conv, hsn, gst, min, max, reorder, rack, stor, rx]);
+    }
+
+    // Ensure batches for standard medicines exist
+    const extraBatches = [
+        { code: 'MED0015', batch: 'TRA-101', exp: '2028-12-31', pr: 15.00, mrp: 28.00, sale: 25.00, stock: 150 },
+        { code: 'MED0016', batch: 'PCM-650', exp: '2028-12-31', pr: 1.20, mrp: 2.20, sale: 2.00, stock: 300 },
+        { code: 'MED0017', batch: 'PCM-500', exp: '2028-12-31', pr: 1.00, mrp: 1.80, sale: 1.60, stock: 250 }
+    ];
+    for (const eb of extraBatches) {
+        const mRow = await db.get('SELECT id FROM pharmacy_medicines WHERE medicine_code = ?', [eb.code]);
+        if (mRow) {
+            const bRow = await db.get('SELECT id FROM pharmacy_batches WHERE medicine_id = ? AND batch_number = ?', [mRow.id, eb.batch]);
+            if (!bRow) {
+                await db.run(`
+                    INSERT INTO pharmacy_batches
+                    (medicine_id, batch_number, mfg_date, expiry_date, purchase_rate_per_unit, mrp_per_unit, sale_rate_per_unit, current_stock, status)
+                    VALUES (?, ?, '2024-05-01', ?, ?, ?, ?, ?, 'Active')
+                `, [mRow.id, eb.batch, eb.exp, eb.pr, eb.mrp, eb.sale, eb.stock]);
+            }
+        }
     }
 
     // Seed Batches and Stock if none exist

@@ -58,6 +58,7 @@ function switchTab(viewId) {
     else if (viewId === 'medicineRequestsView') loadMedicineRequests();
     else if (viewId === 'shiftHandoverView') loadShiftHandovers();
     else if (viewId === 'reportsView') loadActivityReports();
+    else if (viewId === 'clinicalSummaryView') onOpenClinicalSummaryView();
 }
 
 // Modal Helpers
@@ -68,6 +69,278 @@ function openModal(id) {
 function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
+    if (id === 'medRequestModal') {
+        closeMedDropdown();
+    }
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+// ============================================================================
+// CENTRALIZED PATIENT SELECTION SYSTEM
+// ============================================================================
+let pendingPatientSelection = null;
+let activePatientSelectionContext = null;
+
+/**
+ * Open centralized patient selection dialog for any patient-specific nursing task.
+ * @param {Object} options
+ * @param {string} options.taskType - 'assessment' | 'vitals' | 'care_plan' | 'task' | 'medicine_request'
+ * @param {string} [options.taskTitle] - Human readable title of the requested nursing task
+ * @param {string} [options.prefillIpd] - Optional IPD Number to prefill and immediately verify
+ * @param {Function} options.onPatientConfirmed - Callback invoked when user clicks [Confirm Patient]
+ * @param {Function} [options.onCancel] - Optional callback when selection is cancelled
+ */
+function openPatientSelection({ taskType, taskTitle = 'Nursing Task', prefillIpd = '', onPatientConfirmed, onCancel }) {
+    activePatientSelectionContext = {
+        taskType,
+        taskTitle,
+        onPatientConfirmed,
+        onCancel
+    };
+    pendingPatientSelection = null;
+
+    const titleEl = document.getElementById('patientSelectModalTitle');
+    if (titleEl) {
+        titleEl.innerHTML = `<i class="fas fa-user-check"></i> Select Patient for ${escapeHtml(taskTitle)}`;
+    }
+
+    const input = document.getElementById('patientSelectIpdInput');
+    const loading = document.getElementById('patientSelectLoading');
+    const errorBox = document.getElementById('patientSelectError');
+    const card = document.getElementById('patientSelectCard');
+    const confirmBtn = document.getElementById('patientSelectConfirmBtn');
+    const changeBtn = document.getElementById('patientSelectChangeBtn');
+
+    if (loading) loading.style.display = 'none';
+    if (errorBox) errorBox.style.display = 'none';
+    if (card) card.style.display = 'none';
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (changeBtn) changeBtn.style.display = 'none';
+
+    if (input) {
+        input.value = prefillIpd ? prefillIpd.trim().toUpperCase() : '';
+        input.disabled = false;
+    }
+
+    openModal('patientSelectModal');
+
+    // Ensure Enter key listener is bound
+    if (input && !input.dataset.boundEnter) {
+        input.dataset.boundEnter = 'true';
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                onPatientSelectSearchClick();
+            }
+        });
+    }
+
+    if (prefillIpd && prefillIpd.trim()) {
+        searchPatientForSelection(prefillIpd.trim());
+    } else if (input) {
+        setTimeout(() => input.focus(), 100);
+    }
+}
+
+function onPatientSelectSearchClick() {
+    const input = document.getElementById('patientSelectIpdInput');
+    const query = input ? input.value.trim() : '';
+    if (!query) {
+        showPatientSelectError('Please enter an IPD Number to search.');
+        if (input) input.focus();
+        return;
+    }
+    searchPatientForSelection(query);
+}
+
+async function searchPatientForSelection(query) {
+    const cleanQuery = query.trim().toUpperCase();
+    const loading = document.getElementById('patientSelectLoading');
+    const errorBox = document.getElementById('patientSelectError');
+    const card = document.getElementById('patientSelectCard');
+    const confirmBtn = document.getElementById('patientSelectConfirmBtn');
+    const changeBtn = document.getElementById('patientSelectChangeBtn');
+
+    if (loading) loading.style.display = 'block';
+    if (errorBox) errorBox.style.display = 'none';
+    if (card) card.style.display = 'none';
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (changeBtn) changeBtn.style.display = 'none';
+    pendingPatientSelection = null;
+
+    try {
+        const res = await fetch(`/api/nursing/patient/lookup?ipd=${encodeURIComponent(cleanQuery)}`);
+        const data = await res.json();
+
+        if (loading) loading.style.display = 'none';
+
+        if (!res.ok || !data.success || !data.patient) {
+            const errorMsg = data.message || 'No admitted patient found for this IPD Number. Please verify the IPD Number and try again.';
+            showPatientSelectError(errorMsg);
+            return;
+        }
+
+        const pat = data.patient;
+        pendingPatientSelection = pat;
+
+        // Populate Inpatient Verification Card
+        document.getElementById('cardPatName').innerText = pat.patient_name || '--';
+        document.getElementById('cardPatUHID').innerText = pat.uhid || '--';
+        document.getElementById('cardPatIPD').innerText = pat.ipd_number || '--';
+        document.getElementById('cardPatAgeGender').innerText = `${pat.age || '--'} ${pat.age_unit || 'Yrs'} / ${pat.gender || '--'}`;
+        document.getElementById('cardPatDept').innerText = pat.department || pat.department_name || '--';
+        document.getElementById('cardPatWard').innerText = pat.ward || 'General Ward';
+        document.getElementById('cardPatBed').innerText = pat.bed_number ? `Bed ${pat.bed_number}` : '--';
+        document.getElementById('cardPatAdmDate').innerText = pat.admission_date || '--';
+        document.getElementById('cardPatDoctor').innerText = pat.attending_doctor || pat.doctor_name || 'Attending Physician';
+
+        const badge = document.getElementById('cardPatStatusBadge');
+        if (badge) {
+            badge.innerText = pat.admission_status || 'Admitted';
+            badge.className = pat.admission_status === 'Admitted' ? 'badge badge-success' : 'badge badge-warning';
+        }
+
+        if (card) card.style.display = 'block';
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.focus();
+        }
+        if (changeBtn) changeBtn.style.display = 'inline-flex';
+
+    } catch (err) {
+        if (loading) loading.style.display = 'none';
+        showPatientSelectError(`Failed to search patient records: ${err.message}`);
+    }
+}
+
+function showPatientSelectError(msg) {
+    const errorBox = document.getElementById('patientSelectError');
+    const errorText = document.getElementById('patientSelectErrorText');
+    const card = document.getElementById('patientSelectCard');
+    const confirmBtn = document.getElementById('patientSelectConfirmBtn');
+    const changeBtn = document.getElementById('patientSelectChangeBtn');
+
+    if (errorText) errorText.innerText = msg;
+    if (errorBox) errorBox.style.display = 'flex';
+    if (card) card.style.display = 'none';
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (changeBtn) changeBtn.style.display = 'none';
+    pendingPatientSelection = null;
+}
+
+function resetPatientSelectionInput() {
+    const input = document.getElementById('patientSelectIpdInput');
+    const card = document.getElementById('patientSelectCard');
+    const errorBox = document.getElementById('patientSelectError');
+    const confirmBtn = document.getElementById('patientSelectConfirmBtn');
+    const changeBtn = document.getElementById('patientSelectChangeBtn');
+
+    if (card) card.style.display = 'none';
+    if (errorBox) errorBox.style.display = 'none';
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (changeBtn) changeBtn.style.display = 'none';
+    pendingPatientSelection = null;
+
+    if (input) {
+        input.disabled = false;
+        input.value = '';
+        input.focus();
+    }
+}
+
+function confirmPatientSelection() {
+    if (!pendingPatientSelection) {
+        showPatientSelectError('Please search and verify an admitted patient first.');
+        return;
+    }
+
+    const confirmedPatient = { ...pendingPatientSelection };
+    currentSelectedPatient = confirmedPatient;
+    closeModal('patientSelectModal');
+
+    if (activePatientSelectionContext && typeof activePatientSelectionContext.onPatientConfirmed === 'function') {
+        activePatientSelectionContext.onPatientConfirmed(confirmedPatient);
+    }
+}
+
+function cancelPatientSelection() {
+    closeModal('patientSelectModal');
+    pendingPatientSelection = null;
+    if (activePatientSelectionContext && typeof activePatientSelectionContext.onCancel === 'function') {
+        activePatientSelectionContext.onCancel();
+    }
+    activePatientSelectionContext = null;
+}
+
+function changePatientForCurrentTask(taskType) {
+    let hasUnsavedData = false;
+
+    if (taskType === 'assessment') {
+        const cc = document.getElementById('asmChiefComplaint')?.value.trim();
+        const nh = document.getElementById('asmNursingHistory')?.value.trim();
+        const cn = document.getElementById('asmCareNotes')?.value.trim();
+        hasUnsavedData = !!(cc || nh || cn);
+    } else if (taskType === 'vitals') {
+        const bp = document.getElementById('vitSys')?.value.trim();
+        const notes = document.getElementById('vitNotes')?.value.trim();
+        hasUnsavedData = !!(bp || notes);
+    } else if (taskType === 'care_plan') {
+        const need = document.getElementById('cpNeed')?.value.trim();
+        const goal = document.getElementById('cpGoal')?.value.trim();
+        hasUnsavedData = !!(need || goal);
+    } else if (taskType === 'task') {
+        const desc = document.getElementById('tskDesc')?.value.trim();
+        hasUnsavedData = !!desc;
+    } else if (taskType === 'medicine_request') {
+        const rows = document.querySelectorAll('#medItemsTableBody tr');
+        for (const r of rows) {
+            const name = r.querySelector('.med-name')?.value.trim();
+            if (name) { hasUnsavedData = true; break; }
+        }
+    }
+
+    if (hasUnsavedData) {
+        if (!confirm('Changing patient will reset unsaved inputs in this form. Are you sure you want to proceed?')) {
+            return;
+        }
+    }
+
+    if (taskType === 'assessment') { closeModal('assessmentModal'); document.getElementById('assessmentForm')?.reset(); }
+    else if (taskType === 'vitals') { closeModal('vitalsModal'); document.getElementById('vitalsForm')?.reset(); }
+    else if (taskType === 'care_plan') { closeModal('carePlanModal'); document.getElementById('carePlanForm')?.reset(); }
+    else if (taskType === 'task') { closeModal('taskModal'); document.getElementById('taskForm')?.reset(); }
+    else if (taskType === 'medicine_request') { closeModal('medRequestModal'); }
+
+    const taskTitles = {
+        assessment: 'Nursing Assessment',
+        vitals: 'Record Vital Signs',
+        care_plan: 'Nursing Care Plan',
+        task: 'Create Nursing Task',
+        medicine_request: 'Nursing Medicine Request'
+    };
+
+    const taskCallbacks = {
+        assessment: populateAndOpenAssessmentModal,
+        vitals: populateAndOpenVitalsModal,
+        care_plan: populateAndOpenCarePlanModal,
+        task: populateAndOpenTaskModal,
+        medicine_request: populateAndOpenMedRequestModal
+    };
+
+    openPatientSelection({
+        taskType,
+        taskTitle: taskTitles[taskType] || 'Nursing Task',
+        onPatientConfirmed: taskCallbacks[taskType]
+    });
 }
 
 // ============================================================================
@@ -240,33 +513,39 @@ function getPatientByIpd(ipd) {
 // ============================================================================
 // 3. NURSING ASSESSMENTS
 // ============================================================================
-function selectPatientForAssessment(ipd) {
-    const pat = getPatientByIpd(ipd);
+function populateAndOpenAssessmentModal(pat) {
     if (!pat) return;
     currentSelectedPatient = pat;
 
-    document.getElementById('asmPatName').innerText = pat.patient_name;
-    document.getElementById('asmPatUHID').innerText = pat.uhid;
-    document.getElementById('asmPatIPD').innerText = pat.ipd_number;
-    document.getElementById('asmPatWard').innerText = `${pat.ward || ''} (Bed ${pat.bed_number || ''})`;
+    document.getElementById('asmPatName').innerText = pat.patient_name || '--';
+    document.getElementById('asmPatUHID').innerText = pat.uhid || '--';
+    document.getElementById('asmPatIPD').innerText = pat.ipd_number || '--';
+    document.getElementById('asmPatWard').innerText = `${pat.ward || 'General'} (Bed ${pat.bed_number || '--'})`;
 
-    document.getElementById('asmUHID').value = pat.uhid;
-    document.getElementById('asmIPD').value = pat.ipd_number;
-    document.getElementById('asmDoctor').value = pat.attending_doctor || '';
-    document.getElementById('asmDept').value = pat.department || '';
+    document.getElementById('asmUHID').value = pat.uhid || '';
+    document.getElementById('asmIPD').value = pat.ipd_number || '';
+    document.getElementById('asmDoctor').value = pat.attending_doctor || pat.doctor_name || '';
+    document.getElementById('asmDept').value = pat.department || pat.department_name || '';
     document.getElementById('asmDate').value = new Date().toISOString().split('T')[0];
 
     openModal('assessmentModal');
 }
 
+function selectPatientForAssessment(ipd) {
+    openPatientSelection({
+        taskType: 'assessment',
+        taskTitle: 'Nursing Assessment',
+        prefillIpd: ipd,
+        onPatientConfirmed: populateAndOpenAssessmentModal
+    });
+}
+
 function openNewAssessmentModal() {
-    if (allIpdPatients.length > 0 && !currentSelectedPatient) {
-        selectPatientForAssessment(allIpdPatients[0].ipd_number);
-    } else if (currentSelectedPatient) {
-        selectPatientForAssessment(currentSelectedPatient.ipd_number);
-    } else {
-        showToast('Please load patients first', 'error');
-    }
+    openPatientSelection({
+        taskType: 'assessment',
+        taskTitle: 'Nursing Assessment',
+        onPatientConfirmed: populateAndOpenAssessmentModal
+    });
 }
 
 async function saveAssessment(status) {
@@ -274,8 +553,8 @@ async function saveAssessment(status) {
     const ipd = document.getElementById('asmIPD').value;
     const chiefComplaint = document.getElementById('asmChiefComplaint').value.trim();
 
-    if (!uhid || !ipd) {
-        showToast('Please select a patient first', 'error');
+    if (!currentSelectedPatient || !uhid || !ipd) {
+        showToast('Please select and confirm an admitted patient first', 'error');
         return;
     }
     if (!chiefComplaint) {
@@ -347,7 +626,7 @@ async function loadAssessments() {
                     <td>${a.assessment_date} ${a.assessment_time}</td>
                     <td>${a.chief_complaint?.substring(0, 30) || '--'}...</td>
                     <td><span class="badge ${a.pain_score > 6 ? 'badge-danger' : (a.pain_score > 3 ? 'badge-warning' : 'badge-success')}">${a.pain_score}/10</span></td>
-                    <td><span class="badge ${a.fall_risk_assessment === 'High Risk' ? 'badge-danger' : 'badge-info'}">${a.fall_risk_assessment || 'Low'}</span></td>
+                    <td><span class="badge ${(a.fall_risk_level || a.fall_risk_assessment) === 'High Risk' ? 'badge-danger' : 'badge-info'}">${a.fall_risk_level || a.fall_risk_assessment || 'Low'}</span></td>
                     <td>${a.nurse_name}</td>
                     <td><span class="badge ${a.status === 'Submitted' ? 'badge-success' : 'badge-warning'}">${a.status}</span></td>
                     <td>
@@ -370,37 +649,43 @@ function printAssessment(id) {
 // ============================================================================
 // 4. VITAL SIGNS MANAGEMENT
 // ============================================================================
-function selectPatientForVitals(ipd) {
-    const pat = getPatientByIpd(ipd);
+function populateAndOpenVitalsModal(pat) {
     if (!pat) return;
     currentSelectedPatient = pat;
 
-    document.getElementById('vitPatName').innerText = pat.patient_name;
-    document.getElementById('vitPatUHID').innerText = pat.uhid;
-    document.getElementById('vitPatIPD').innerText = pat.ipd_number;
+    document.getElementById('vitPatName').innerText = pat.patient_name || '--';
+    document.getElementById('vitPatUHID').innerText = pat.uhid || '--';
+    document.getElementById('vitPatIPD').innerText = pat.ipd_number || '--';
 
-    document.getElementById('vitUHID').value = pat.uhid;
-    document.getElementById('vitIPD').value = pat.ipd_number;
+    document.getElementById('vitUHID').value = pat.uhid || '';
+    document.getElementById('vitIPD').value = pat.ipd_number || '';
 
     openModal('vitalsModal');
 }
 
+function selectPatientForVitals(ipd) {
+    openPatientSelection({
+        taskType: 'vitals',
+        taskTitle: 'Record Vital Signs',
+        prefillIpd: ipd,
+        onPatientConfirmed: populateAndOpenVitalsModal
+    });
+}
+
 function openNewVitalsModal() {
-    if (allIpdPatients.length > 0 && !currentSelectedPatient) {
-        selectPatientForVitals(allIpdPatients[0].ipd_number);
-    } else if (currentSelectedPatient) {
-        selectPatientForVitals(currentSelectedPatient.ipd_number);
-    } else {
-        showToast('Please load patients first', 'error');
-    }
+    openPatientSelection({
+        taskType: 'vitals',
+        taskTitle: 'Record Vital Signs',
+        onPatientConfirmed: populateAndOpenVitalsModal
+    });
 }
 
 async function saveVitalSigns() {
     const uhid = document.getElementById('vitUHID').value;
     const ipd = document.getElementById('vitIPD').value;
 
-    if (!uhid || !ipd) {
-        showToast('Patient selection missing', 'error');
+    if (!currentSelectedPatient || !uhid || !ipd) {
+        showToast('Please select and confirm an admitted patient first', 'error');
         return;
     }
 
@@ -459,7 +744,7 @@ async function loadVitals() {
         if (data.success && data.vital_signs && data.vital_signs.length > 0) {
             tbody.innerHTML = data.vital_signs.map(v => `
                 <tr style="${v.is_abnormal ? 'background:#fff1f2;' : ''}">
-                    <td><strong>${v.recorded_date} ${v.recorded_time}</strong></td>
+                    <td><strong>${v.reading_date || v.recorded_date || (v.created_at ? v.created_at.split(' ')[0] : '')} ${v.reading_time || v.recorded_time || (v.created_at ? v.created_at.split(' ')[1] : '')}</strong></td>
                     <td>${v.patient_name || 'N/A'}</td>
                     <td>${v.uhid}</td>
                     <td>${v.ipd_number}</td>
@@ -484,30 +769,36 @@ async function loadVitals() {
 // ============================================================================
 // 5. NURSING CARE PLANS
 // ============================================================================
-function selectPatientForCarePlan(ipd) {
-    const pat = getPatientByIpd(ipd);
+function populateAndOpenCarePlanModal(pat) {
     if (!pat) return;
     currentSelectedPatient = pat;
 
-    document.getElementById('cpPatName').innerText = pat.patient_name;
-    document.getElementById('cpPatUHID').innerText = pat.uhid;
-    document.getElementById('cpPatIPD').innerText = pat.ipd_number;
+    document.getElementById('cpPatName').innerText = pat.patient_name || '--';
+    document.getElementById('cpPatUHID').innerText = pat.uhid || '--';
+    document.getElementById('cpPatIPD').innerText = pat.ipd_number || '--';
 
-    document.getElementById('cpUHID').value = pat.uhid;
-    document.getElementById('cpIPD').value = pat.ipd_number;
+    document.getElementById('cpUHID').value = pat.uhid || '';
+    document.getElementById('cpIPD').value = pat.ipd_number || '';
     document.getElementById('cpStartDate').value = new Date().toISOString().split('T')[0];
 
     openModal('carePlanModal');
 }
 
+function selectPatientForCarePlan(ipd) {
+    openPatientSelection({
+        taskType: 'care_plan',
+        taskTitle: 'Nursing Care Plan',
+        prefillIpd: ipd,
+        onPatientConfirmed: populateAndOpenCarePlanModal
+    });
+}
+
 function openNewCarePlanModal() {
-    if (allIpdPatients.length > 0 && !currentSelectedPatient) {
-        selectPatientForCarePlan(allIpdPatients[0].ipd_number);
-    } else if (currentSelectedPatient) {
-        selectPatientForCarePlan(currentSelectedPatient.ipd_number);
-    } else {
-        showToast('Please load patients first', 'error');
-    }
+    openPatientSelection({
+        taskType: 'care_plan',
+        taskTitle: 'Nursing Care Plan',
+        onPatientConfirmed: populateAndOpenCarePlanModal
+    });
 }
 
 async function saveCarePlan() {
@@ -516,6 +807,11 @@ async function saveCarePlan() {
     const need = document.getElementById('cpNeed').value.trim();
     const goal = document.getElementById('cpGoal').value.trim();
     const intervention = document.getElementById('cpIntervention').value.trim();
+
+    if (!currentSelectedPatient || !uhid || !ipd) {
+        showToast('Please select and confirm an admitted patient first', 'error');
+        return;
+    }
 
     if (!need || !goal || !intervention) {
         showToast('Please fill all mandatory fields for Care Plan', 'error');
@@ -570,7 +866,7 @@ async function loadCarePlans() {
                     <td>${cp.patient_name || 'N/A'}</td>
                     <td>${cp.uhid}</td>
                     <td>${cp.ipd_number}</td>
-                    <td><strong>${cp.nursing_need}</strong></td>
+                    <td><strong>${cp.identified_need || cp.nursing_need || '--'}</strong></td>
                     <td>${cp.goal}</td>
                     <td>${cp.planned_intervention}</td>
                     <td>${cp.frequency}</td>
@@ -609,17 +905,16 @@ async function updateCarePlanStatus(id, newStatus) {
 // ============================================================================
 // 6. NURSING TASKS
 // ============================================================================
-function selectPatientForTask(ipd) {
-    const pat = getPatientByIpd(ipd);
+function populateAndOpenTaskModal(pat) {
     if (!pat) return;
     currentSelectedPatient = pat;
 
-    document.getElementById('tskPatName').innerText = pat.patient_name;
-    document.getElementById('tskPatIPD').innerText = pat.ipd_number;
-    document.getElementById('tskPatWardBed').innerText = `${pat.ward || ''} - Bed ${pat.bed_number || ''}`;
+    document.getElementById('tskPatName').innerText = pat.patient_name || '--';
+    document.getElementById('tskPatIPD').innerText = pat.ipd_number || '--';
+    document.getElementById('tskPatWardBed').innerText = `${pat.ward || 'General'} - Bed ${pat.bed_number || '--'}`;
 
-    document.getElementById('tskUHID').value = pat.uhid;
-    document.getElementById('tskIPD').value = pat.ipd_number;
+    document.getElementById('tskUHID').value = pat.uhid || '';
+    document.getElementById('tskIPD').value = pat.ipd_number || '';
     document.getElementById('tskWard').value = pat.ward || '';
     document.getElementById('tskBed').value = pat.bed_number || '';
 
@@ -630,20 +925,32 @@ function selectPatientForTask(ipd) {
     openModal('taskModal');
 }
 
+function selectPatientForTask(ipd) {
+    openPatientSelection({
+        taskType: 'task',
+        taskTitle: 'Create Nursing Task',
+        prefillIpd: ipd,
+        onPatientConfirmed: populateAndOpenTaskModal
+    });
+}
+
 function openNewTaskModal() {
-    if (allIpdPatients.length > 0 && !currentSelectedPatient) {
-        selectPatientForTask(allIpdPatients[0].ipd_number);
-    } else if (currentSelectedPatient) {
-        selectPatientForTask(currentSelectedPatient.ipd_number);
-    } else {
-        showToast('Please load patients first', 'error');
-    }
+    openPatientSelection({
+        taskType: 'task',
+        taskTitle: 'Create Nursing Task',
+        onPatientConfirmed: populateAndOpenTaskModal
+    });
 }
 
 async function saveTask() {
     const uhid = document.getElementById('tskUHID').value;
     const ipd = document.getElementById('tskIPD').value;
     const desc = document.getElementById('tskDesc').value.trim();
+
+    if (!currentSelectedPatient || !uhid || !ipd) {
+        showToast('Please select and confirm an admitted patient first', 'error');
+        return;
+    }
 
     if (!desc) {
         showToast('Task description is required', 'error');
@@ -740,60 +1047,519 @@ async function updateTaskStatus(id, newStatus) {
 }
 
 // ============================================================================
-// 7. MEDICINE REQUEST MANAGEMENT
+// 7. MEDICINE REQUEST MANAGEMENT (WITH LIVE PHARMACY AUTOCOMPLETE & STOCK)
 // ============================================================================
-function selectPatientForMedRequest(ipd) {
-    const pat = getPatientByIpd(ipd);
+
+// Autocomplete State
+let medAutocompleteEl = null;
+let currentActiveMedInput = null;
+let currentSuggestions = [];
+let currentHighlightedIndex = -1;
+let medSearchDebounceTimer = null;
+let medSearchAbortController = null;
+let latestSearchQuery = '';
+
+function initMedAutocompleteDropdown() {
+    if (medAutocompleteEl) return medAutocompleteEl;
+
+    medAutocompleteEl = document.createElement('div');
+    medAutocompleteEl.id = 'medAutocompleteDropdown';
+    medAutocompleteEl.className = 'med-autocomplete-dropdown';
+    document.body.appendChild(medAutocompleteEl);
+
+    // Global listeners to close dropdown on outside click or window resize
+    document.addEventListener('click', (e) => {
+        if (!medAutocompleteEl.contains(e.target) && (!currentActiveMedInput || e.target !== currentActiveMedInput)) {
+            closeMedDropdown();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (medAutocompleteEl.style.display === 'block') {
+            repositionMedDropdown();
+        }
+    });
+
+    // Global capture scroll listener so scrolling ANY element (modal body, table, window) repositions accurately
+    window.addEventListener('scroll', () => {
+        if (medAutocompleteEl && medAutocompleteEl.style.display === 'block') {
+            repositionMedDropdown();
+        }
+    }, true);
+
+    return medAutocompleteEl;
+}
+
+function repositionMedDropdown() {
+    if (!currentActiveMedInput || !medAutocompleteEl) return;
+    const rect = currentActiveMedInput.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0 || rect.bottom < 0 || rect.top > window.innerHeight) {
+        closeMedDropdown();
+        return;
+    }
+
+    const dropdownWidth = Math.max(rect.width, 420);
+    const spaceBelow = window.innerHeight - rect.bottom - 10;
+    const spaceAbove = rect.top - 10;
+
+    // Open above if not enough space below and more space above
+    const shouldOpenAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+
+    let top;
+    let maxHeight;
+    if (shouldOpenAbove) {
+        maxHeight = Math.min(320, spaceAbove);
+        top = Math.max(10, rect.top - maxHeight - 4);
+    } else {
+        maxHeight = Math.min(320, spaceBelow);
+        top = rect.bottom + 4;
+    }
+
+    const left = Math.max(10, Math.min(rect.left, window.innerWidth - dropdownWidth - 10));
+
+    medAutocompleteEl.style.top = `${top}px`;
+    medAutocompleteEl.style.left = `${left}px`;
+    medAutocompleteEl.style.width = `${dropdownWidth}px`;
+    medAutocompleteEl.style.maxHeight = `${maxHeight}px`;
+}
+
+function closeMedDropdown() {
+    if (medAutocompleteEl) {
+        medAutocompleteEl.style.display = 'none';
+        medAutocompleteEl.innerHTML = '';
+    }
+    currentSuggestions = [];
+    currentHighlightedIndex = -1;
+}
+
+function handleMedFocus(e) {
+    const input = e.target;
+    currentActiveMedInput = input;
+    const val = input.value.trim();
+    if (val.length >= 1) {
+        triggerMedSearch(val, input);
+    }
+}
+
+function handleMedInput(e) {
+    const input = e.target;
+    currentActiveMedInput = input;
+    const tr = input.closest('tr');
+
+    // If user modifies text, reset previously selected medicine link
+    input.dataset.medicineId = '';
+    input.dataset.medicineCode = '';
+    input.dataset.availableStock = '';
+    input.dataset.stockUnit = '';
+
+    if (tr) {
+        const idInput = tr.querySelector('.med-id');
+        const codeInput = tr.querySelector('.med-code');
+        const infoDiv = tr.querySelector('.med-selected-info');
+        const badgeContainer = tr.querySelector('.med-stock-container');
+
+        if (idInput) idInput.value = '';
+        if (codeInput) codeInput.value = '';
+        if (infoDiv) infoDiv.style.display = 'none';
+        if (badgeContainer) {
+            badgeContainer.innerHTML = `<span class="stock-badge-live stock-badge-unselected"><i class="fas fa-search"></i> Select Med</span>`;
+        }
+    }
+
+    const val = input.value.trim();
+    if (val.length < 1) {
+        closeMedDropdown();
+        return;
+    }
+
+    clearTimeout(medSearchDebounceTimer);
+    medSearchDebounceTimer = setTimeout(() => {
+        triggerMedSearch(val, input);
+    }, 250);
+}
+
+async function triggerMedSearch(query, input) {
+    initMedAutocompleteDropdown();
+    currentActiveMedInput = input;
+    latestSearchQuery = query;
+
+    repositionMedDropdown();
+    medAutocompleteEl.style.display = 'block';
+    medAutocompleteEl.innerHTML = `
+        <div class="med-suggest-loading">
+            <i class="fas fa-spinner fa-spin"></i> Searching Pharmacy Medicine Master for "${escapeHtml(query)}"...
+        </div>
+    `;
+
+    if (medSearchAbortController) {
+        medSearchAbortController.abort();
+    }
+    medSearchAbortController = new AbortController();
+
+    try {
+        const res = await fetch(`/api/pharmacy/medicines/search?q=${encodeURIComponent(query)}&limit=25`, {
+            signal: medSearchAbortController.signal
+        });
+        const data = await res.json();
+
+        // Check if query is still current
+        if (latestSearchQuery !== query) return;
+
+        if (!data.success || !data.items || data.items.length === 0) {
+            currentSuggestions = [];
+            currentHighlightedIndex = -1;
+            medAutocompleteEl.innerHTML = `
+                <div class="med-suggest-empty">
+                    <i class="fas fa-prescription-bottle-alt" style="font-size:20px; display:block; margin-bottom:6px; color:#94a3b8;"></i>
+                    No matching medicines found in Pharmacy Master for "<strong>${escapeHtml(query)}</strong>"
+                </div>
+            `;
+            return;
+        }
+
+        currentSuggestions = data.items;
+        currentHighlightedIndex = 0;
+        renderSuggestionsList(data.items);
+
+    } catch (err) {
+        if (err.name === 'AbortError') return;
+        console.error("Medicine search fetch error:", err);
+        medAutocompleteEl.innerHTML = `
+            <div class="med-suggest-error">
+                <i class="fas fa-exclamation-triangle"></i> Failed to retrieve Pharmacy stock data
+            </div>
+        `;
+    }
+}
+
+function renderSuggestionsList(items) {
+    medAutocompleteEl.innerHTML = items.map((item, idx) => {
+        const isAvail = item.availableStock > 0;
+        const statusBadgeClass = isAvail ? 'stock-badge-available' : 'stock-badge-out';
+        const stockTagClass = isAvail ? 'in-stock' : 'out-stock';
+        const statusText = item.status || (isAvail ? 'Available' : 'Out of Stock');
+
+        // Format brand & generic name
+        let namesDisplay = '';
+        if (item.genericName && item.brandName && item.genericName.toLowerCase() !== item.brandName.toLowerCase()) {
+            namesDisplay = `${escapeHtml(item.genericName)} (${escapeHtml(item.brandName)})`;
+        } else {
+            namesDisplay = escapeHtml(item.genericName || item.brandName || 'Pharmacy Item');
+        }
+
+        return `
+            <div class="med-suggest-item ${idx === currentHighlightedIndex ? 'highlighted' : ''}" data-index="${idx}">
+                <div class="med-suggest-header">
+                    <span class="med-suggest-name">${escapeHtml(item.name)}</span>
+                    <span class="stock-badge-live ${statusBadgeClass}">${statusText}</span>
+                </div>
+                <div class="med-suggest-meta">
+                    <span>${namesDisplay}</span>
+                    ${item.strength ? ` &bull; <strong>${escapeHtml(item.strength)}</strong>` : ''}
+                    ${item.dosageForm ? ` &bull; <span>${escapeHtml(item.dosageForm)}</span>` : ''}
+                </div>
+                <div class="med-suggest-footer">
+                    <span class="med-stock-tag ${stockTagClass}">
+                        <i class="fas fa-boxes"></i> Available Stock: <strong>${item.availableStock} ${escapeHtml(item.stockUnit || 'Units')}</strong>
+                    </span>
+                    <button type="button" class="med-select-btn" onclick="event.stopPropagation(); selectMedicineSuggestion(${idx});">
+                        Select
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    // Attach item click and mouseover handlers
+    const itemEls = medAutocompleteEl.querySelectorAll('.med-suggest-item');
+    itemEls.forEach((el, idx) => {
+        el.addEventListener('mouseenter', () => {
+            currentHighlightedIndex = idx;
+            updateHighlightedItemVisual();
+        });
+        el.addEventListener('click', () => {
+            selectMedicineSuggestion(idx);
+        });
+    });
+
+    scrollHighlightedIntoView();
+}
+
+function updateHighlightedItemVisual() {
+    const itemEls = medAutocompleteEl.querySelectorAll('.med-suggest-item');
+    itemEls.forEach((el, idx) => {
+        if (idx === currentHighlightedIndex) {
+            el.classList.add('highlighted');
+        } else {
+            el.classList.remove('highlighted');
+        }
+    });
+}
+
+function scrollHighlightedIntoView() {
+    const itemEls = medAutocompleteEl.querySelectorAll('.med-suggest-item');
+    if (itemEls[currentHighlightedIndex]) {
+        itemEls[currentHighlightedIndex].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+}
+
+function handleMedKeydown(e) {
+    if (!medAutocompleteEl || medAutocompleteEl.style.display !== 'block' || currentSuggestions.length === 0) {
+        if (e.key === 'Escape') closeMedDropdown();
+        return;
+    }
+
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        currentHighlightedIndex = (currentHighlightedIndex + 1) % currentSuggestions.length;
+        updateHighlightedItemVisual();
+        scrollHighlightedIntoView();
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        currentHighlightedIndex = (currentHighlightedIndex - 1 + currentSuggestions.length) % currentSuggestions.length;
+        updateHighlightedItemVisual();
+        scrollHighlightedIntoView();
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (currentHighlightedIndex >= 0 && currentHighlightedIndex < currentSuggestions.length) {
+            selectMedicineSuggestion(currentHighlightedIndex);
+        }
+    } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMedDropdown();
+    } else if (e.key === 'Tab') {
+        if (currentHighlightedIndex >= 0 && currentHighlightedIndex < currentSuggestions.length) {
+            selectMedicineSuggestion(currentHighlightedIndex);
+        } else {
+            closeMedDropdown();
+        }
+    }
+}
+
+function selectMedicineSuggestion(index) {
+    const item = currentSuggestions[index];
+    if (!item || !currentActiveMedInput) return;
+
+    const tr = currentActiveMedInput.closest('tr');
+    if (!tr) return;
+
+    // Populate medicine name input
+    currentActiveMedInput.value = item.name;
+    currentActiveMedInput.dataset.medicineId = item.medicineId;
+    currentActiveMedInput.dataset.medicineCode = item.medicineCode;
+    currentActiveMedInput.dataset.availableStock = item.availableStock;
+    currentActiveMedInput.dataset.stockUnit = item.stockUnit;
+
+    // Populate hidden inputs
+    const idInput = tr.querySelector('.med-id');
+    const codeInput = tr.querySelector('.med-code');
+    if (idInput) idInput.value = item.medicineId;
+    if (codeInput) codeInput.value = item.medicineCode;
+
+    // Populate strength and form
+    const strengthInput = tr.querySelector('.med-strength');
+    if (strengthInput && item.strength) strengthInput.value = item.strength;
+
+    const formSelect = tr.querySelector('.med-form');
+    if (formSelect && item.dosageForm) {
+        let optExists = false;
+        for (let i = 0; i < formSelect.options.length; i++) {
+            if (formSelect.options[i].value.toLowerCase() === item.dosageForm.toLowerCase()) {
+                formSelect.selectedIndex = i;
+                optExists = true;
+                break;
+            }
+        }
+        if (!optExists) {
+            const opt = new Option(item.dosageForm, item.dosageForm, true, true);
+            formSelect.add(opt);
+        }
+    }
+
+    // Populate verified medicine subtext
+    const infoDiv = tr.querySelector('.med-selected-info');
+    if (infoDiv) {
+        infoDiv.innerHTML = `
+            <small style="color:#0369a1; font-weight:600;">
+                <i class="fas fa-check-circle text-success"></i> ${escapeHtml(item.medicineCode)} &bull; ${escapeHtml(item.genericName || item.brandName || '')}
+            </small>
+        `;
+        infoDiv.style.display = 'block';
+    }
+
+    // Update live stock badge
+    const badgeContainer = tr.querySelector('.med-stock-container');
+    const qtyInput = tr.querySelector('.med-qty');
+    updateRowStockBadge(tr, item.availableStock, item.stockUnit);
+
+    closeMedDropdown();
+
+    // Auto-focus quantity input for rapid nurse data entry
+    if (qtyInput) {
+        qtyInput.focus();
+        qtyInput.select();
+    }
+}
+
+function updateRowStockBadge(tr, availableStock, unit = 'Tablet') {
+    const badgeContainer = tr.querySelector('.med-stock-container');
+    const qtyInput = tr.querySelector('.med-qty');
+    if (!badgeContainer) return;
+
+    const requestedQty = parseFloat(qtyInput ? qtyInput.value : 1) || 1;
+
+    if (availableStock === null || availableStock === undefined || availableStock === '') {
+        badgeContainer.innerHTML = `<span class="stock-badge-live stock-badge-unselected"><i class="fas fa-search"></i> Select Med</span>`;
+        return;
+    }
+
+    const avail = parseInt(availableStock, 10);
+
+    if (avail === 0) {
+        badgeContainer.innerHTML = `
+            <span class="stock-badge-live stock-badge-out" title="Available Stock: 0 | Status: Out of Stock">
+                <i class="fas fa-times-circle"></i> Available: 0 | Out of Stock
+            </span>
+        `;
+        if (qtyInput) qtyInput.style.borderColor = '#dc2626';
+    } else if (requestedQty > avail) {
+        badgeContainer.innerHTML = `
+            <span class="stock-badge-live stock-badge-low" title="Available Stock: ${avail} | Requested: ${requestedQty} | Status: Insufficient Stock">
+                <i class="fas fa-exclamation-triangle"></i> Avail: ${avail} | Insufficient Stock
+            </span>
+        `;
+        if (qtyInput) qtyInput.style.borderColor = '#ea580c';
+    } else {
+        badgeContainer.innerHTML = `
+            <span class="stock-badge-live stock-badge-available" title="Available: ${avail} ${escapeHtml(unit)} | Requested: ${requestedQty} | Status: Available">
+                <i class="fas fa-check-circle"></i> Avail: ${avail} ${escapeHtml(unit)} (Available)
+            </span>
+        `;
+        if (qtyInput) qtyInput.style.borderColor = '#cbd5e1';
+    }
+}
+
+function handleQtyInput(e) {
+    const qtyInput = e.target;
+    const tr = qtyInput.closest('tr');
+    if (!tr) return;
+
+    const nameInput = tr.querySelector('.med-name');
+    const availStock = nameInput && nameInput.dataset.availableStock !== '' ? parseInt(nameInput.dataset.availableStock, 10) : null;
+    const unit = nameInput ? nameInput.dataset.stockUnit || 'Tablet' : 'Tablet';
+
+    const val = parseInt(qtyInput.value, 10);
+    if (isNaN(val) || val <= 0) {
+        qtyInput.style.borderColor = '#dc2626';
+    } else {
+        qtyInput.style.borderColor = '#cbd5e1';
+    }
+
+    if (availStock !== null) {
+        updateRowStockBadge(tr, availStock, unit);
+    }
+}
+
+function populateAndOpenMedRequestModal(pat) {
     if (!pat) return;
     currentSelectedPatient = pat;
 
-    document.getElementById('medPatName').innerText = pat.patient_name;
-    document.getElementById('medPatUHID').innerText = pat.uhid;
-    document.getElementById('medPatIPD').innerText = pat.ipd_number;
-    document.getElementById('medPatWard').innerText = `${pat.ward || ''} - Bed ${pat.bed_number || ''}`;
+    document.getElementById('medPatName').innerText = pat.patient_name || '--';
+    document.getElementById('medPatUHID').innerText = pat.uhid || '--';
+    document.getElementById('medPatIPD').innerText = pat.ipd_number || '--';
+    document.getElementById('medPatWard').innerText = `${pat.ward || 'General'} - Bed ${pat.bed_number || '--'}`;
 
     // Reset table rows
     document.getElementById('medItemsTableBody').innerHTML = '';
-    addMedRow(); // Add first default row
+    addMedRow();
 
     openModal('medRequestModal');
 }
 
-function openNewMedRequestModal() {
-    if (allIpdPatients.length > 0 && !currentSelectedPatient) {
-        selectPatientForMedRequest(allIpdPatients[0].ipd_number);
-    } else if (currentSelectedPatient) {
-        selectPatientForMedRequest(currentSelectedPatient.ipd_number);
-    } else {
-        showToast('Please load patients first', 'error');
-    }
+function selectPatientForMedRequest(ipd) {
+    openPatientSelection({
+        taskType: 'medicine_request',
+        taskTitle: 'Nursing Medicine Request',
+        prefillIpd: ipd,
+        onPatientConfirmed: populateAndOpenMedRequestModal
+    });
 }
 
-function addMedRow(name = 'Paracetamol 500mg', strength = '500 mg', form = 'Tablet', qty = 10, inst = '1 Tablet TDS after food') {
+function openNewMedRequestModal() {
+    openPatientSelection({
+        taskType: 'medicine_request',
+        taskTitle: 'Nursing Medicine Request',
+        onPatientConfirmed: populateAndOpenMedRequestModal
+    });
+}
+
+function addMedRow(name = '', strength = '', form = 'Tablet', qty = 1, inst = '1 Tablet TDS after food', medId = null, availableStock = null, unit = 'Tablet', code = '', generic = '') {
     const tbody = document.getElementById('medItemsTableBody');
     const row = document.createElement('tr');
+    row.className = 'med-item-row';
+
     row.innerHTML = `
-        <td><input type="text" class="med-name" value="${name}" style="width:100%; padding:4px 6px;" placeholder="Medicine Name" required></td>
-        <td><input type="text" class="med-strength" value="${strength}" style="width:100px; padding:4px 6px;"></td>
+        <td style="position: relative;">
+            <input type="text" class="med-name" value="${escapeHtml(name)}" data-medicine-id="${medId || ''}" data-medicine-code="${code || ''}" data-available-stock="${availableStock !== null ? availableStock : ''}" data-stock-unit="${unit || 'Tablet'}" placeholder="Type 1–2 letters to search..." autocomplete="off" style="width:100%; padding:5px 7px; font-weight:600; font-size:12.5px;" required>
+            <input type="hidden" class="med-id" value="${medId || ''}">
+            <input type="hidden" class="med-code" value="${code || ''}">
+            <div class="med-selected-info" style="${medId ? 'display:block;' : 'display:none;'} font-size:11px; margin-top:2px;">
+                <small style="color:#0369a1; font-weight:600;">
+                    <i class="fas fa-check-circle text-success"></i> ${escapeHtml(code || '')} ${generic ? `&bull; ${escapeHtml(generic)}` : ''}
+                </small>
+            </div>
+        </td>
+        <td><input type="text" class="med-strength" value="${escapeHtml(strength)}" style="width:100%; padding:5px 6px;" placeholder="Strength"></td>
         <td>
-            <select class="med-form" style="padding:4px 6px;">
+            <select class="med-form" style="width:100%; padding:5px 6px;">
                 <option value="Tablet" ${form === 'Tablet' ? 'selected' : ''}>Tablet</option>
                 <option value="Capsule" ${form === 'Capsule' ? 'selected' : ''}>Capsule</option>
                 <option value="Injection" ${form === 'Injection' ? 'selected' : ''}>Injection</option>
+                <option value="Ampoule" ${form === 'Ampoule' ? 'selected' : ''}>Ampoule</option>
+                <option value="Vial" ${form === 'Vial' ? 'selected' : ''}>Vial</option>
+                <option value="Bottle" ${form === 'Bottle' ? 'selected' : ''}>Bottle</option>
                 <option value="Syrup" ${form === 'Syrup' ? 'selected' : ''}>Syrup</option>
                 <option value="IV Fluid" ${form === 'IV Fluid' ? 'selected' : ''}>IV Fluid</option>
+                <option value="Ointment" ${form === 'Ointment' ? 'selected' : ''}>Ointment</option>
             </select>
         </td>
-        <td><input type="number" class="med-qty" value="${qty}" min="1" style="width:70px; padding:4px 6px;"></td>
-        <td><input type="text" class="med-inst" value="${inst}" style="width:100%; padding:4px 6px;"></td>
-        <td><button type="button" class="btn-action btn-danger" style="padding:2px 6px;" onclick="this.closest('tr').remove()"><i class="fas fa-trash"></i></button></td>
+        <td>
+            <div class="med-stock-container">
+                <span class="stock-badge-live ${availableStock !== null ? (availableStock > 0 ? 'stock-badge-available' : 'stock-badge-out') : 'stock-badge-unselected'}">
+                    ${availableStock !== null ? (availableStock > 0 ? `<i class="fas fa-check-circle"></i> ${availableStock} ${unit}` : `<i class="fas fa-times-circle"></i> Out of Stock`) : `<i class="fas fa-search"></i> Select Med`}
+                </span>
+            </div>
+        </td>
+        <td><input type="number" class="med-qty" value="${qty}" min="1" step="1" style="width:100%; padding:5px 6px;" required></td>
+        <td><input type="text" class="med-inst" value="${escapeHtml(inst)}" style="width:100%; padding:5px 6px;" placeholder="Dosage / instructions"></td>
+        <td style="text-align:center;"><button type="button" class="btn-action btn-danger" style="padding:4px 8px;" onclick="removeMedRow(this)" title="Remove medicine"><i class="fas fa-trash"></i></button></td>
     `;
+
     tbody.appendChild(row);
+
+    // Event Listeners for Autocomplete and Stock
+    const nameInput = row.querySelector('.med-name');
+    nameInput.addEventListener('input', handleMedInput);
+    nameInput.addEventListener('focus', handleMedFocus);
+    nameInput.addEventListener('keydown', handleMedKeydown);
+
+    const qtyInput = row.querySelector('.med-qty');
+    qtyInput.addEventListener('input', handleQtyInput);
+    qtyInput.addEventListener('change', handleQtyInput);
+
+    initMedAutocompleteDropdown();
+}
+
+function removeMedRow(btn) {
+    const tr = btn.closest('tr');
+    if (tr) tr.remove();
+    closeMedDropdown();
 }
 
 async function saveMedicineRequest(status) {
     if (!currentSelectedPatient) {
-        showToast('Please select a patient', 'error');
+        showToast('Please select an admitted patient first', 'error');
         return;
     }
 
@@ -804,21 +1570,79 @@ async function saveMedicineRequest(status) {
     }
 
     const items = [];
-    rows.forEach(r => {
-        const name = r.querySelector('.med-name').value.trim();
-        if (name) {
-            items.push({
-                medicine_name: name,
-                strength: r.querySelector('.med-strength').value.trim(),
-                dosage_form: r.querySelector('.med-form').value,
-                requested_quantity: parseInt(r.querySelector('.med-qty').value, 10) || 1,
-                instructions: r.querySelector('.med-inst').value.trim()
-            });
+    const seenMedIds = new Set();
+    const discreteForms = ['Tablet', 'Capsule', 'Ampoule', 'Vial', 'Bottle'];
+
+    for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const nameInput = r.querySelector('.med-name');
+        const name = nameInput ? nameInput.value.trim() : '';
+        const medId = nameInput ? nameInput.dataset.medicineId : '';
+        const medCode = nameInput ? nameInput.dataset.medicineCode : '';
+        const availStockStr = nameInput ? nameInput.dataset.availableStock : '';
+        const unit = nameInput ? nameInput.dataset.stockUnit || 'Tablet' : 'Tablet';
+        const dosageForm = r.querySelector('.med-form') ? r.querySelector('.med-form').value : 'Tablet';
+
+        if (!name) {
+            showToast(`Row #${i + 1}: Please enter or search a medicine name`, 'error');
+            if (nameInput) nameInput.focus();
+            return;
         }
-    });
+
+        // Enforce selection from Pharmacy Medicine Master
+        if (!medId) {
+            showToast(`Row #${i + 1}: "${name}" must be selected from the Pharmacy autocomplete suggestions`, 'error');
+            if (nameInput) {
+                nameInput.focus();
+                triggerMedSearch(name, nameInput);
+            }
+            return;
+        }
+
+        // Enforce no duplicate medicines in the same request
+        if (seenMedIds.has(medId)) {
+            showToast(`Row #${i + 1}: Duplicate medicine "${name}" detected. Please combine quantities into a single row or choose a different medicine.`, 'error');
+            if (nameInput) nameInput.focus();
+            return;
+        }
+        seenMedIds.add(medId);
+
+        const rawQty = r.querySelector('.med-qty').value;
+        const qtyVal = Number(rawQty);
+        if (isNaN(qtyVal) || qtyVal <= 0) {
+            showToast(`Row #${i + 1}: Quantity for "${name}" must be a valid number greater than zero`, 'error');
+            r.querySelector('.med-qty').focus();
+            return;
+        }
+
+        // Validate whole unit for discrete dosage forms
+        if (discreteForms.includes(dosageForm) && !Number.isInteger(qtyVal)) {
+            showToast(`Row #${i + 1}: Requested quantity for "${name}" (${dosageForm}) must be a whole unit (integer).`, 'error');
+            r.querySelector('.med-qty').focus();
+            return;
+        }
+
+        const availStock = availStockStr !== '' ? parseInt(availStockStr, 10) : null;
+        if (status === 'Submitted' && availStock !== null && qtyVal > availStock) {
+            showToast(`Row #${i + 1}: Requested quantity (${qtyVal}) exceeds available stock (${availStock}) for "${name}". Please adjust quantity.`, 'error');
+            r.querySelector('.med-qty').focus();
+            return;
+        }
+
+        items.push({
+            medicine_id: parseInt(medId, 10),
+            medicine_name: name,
+            medicine_code: medCode,
+            strength: r.querySelector('.med-strength').value.trim(),
+            dosage_form: dosageForm,
+            requested_quantity: qtyVal,
+            unit: unit,
+            instructions: r.querySelector('.med-inst').value.trim()
+        });
+    }
 
     if (items.length === 0) {
-        showToast('Please enter medicine names', 'error');
+        showToast('Please enter valid medicines', 'error');
         return;
     }
 
@@ -832,7 +1656,7 @@ async function saveMedicineRequest(status) {
         priority: document.getElementById('medReqPriority').value,
         reason_notes: document.getElementById('medReqReason').value,
         status: status,
-        requested_by: 'Duty Nurse',
+        requested_by: 'Staff Nurse',
         items: items
     };
 
@@ -844,12 +1668,12 @@ async function saveMedicineRequest(status) {
         });
         const d = await res.json();
         if (d.success) {
-            showToast(`Medicine request ${d.request_number} ${status.toLowerCase()} successfully!`, 'success');
+            showToast(`Medicine request ${d.request_number} ${status === 'Draft' ? 'saved as Draft' : 'submitted to Doctor'} successfully!`, 'success');
             closeModal('medRequestModal');
             loadMedicineRequests();
             loadDashboardStats();
         } else {
-            showToast(`Failed: ${d.message}`, 'error');
+            showToast(`Request Failed: ${d.message}`, 'error');
         }
     } catch (e) {
         showToast(`Server error: ${e.message}`, 'error');
@@ -1037,8 +1861,1261 @@ async function loadActivityReports() {
     }
 }
 
+// =========================================================================
+// PATIENT CLINICAL SUMMARY MODULE LOGIC
+// =========================================================================
+
+let currentClinicalSummaryData = null;
+
+function onOpenClinicalSummaryView() {
+    const input = document.getElementById('csSearchInput');
+    if (input) {
+        // If a patient is already selected elsewhere and no summary loaded, suggest pre-filling
+        if (!currentClinicalSummaryData && window.selectedPatientState && window.selectedPatientState.ipd_number) {
+            input.value = window.selectedPatientState.ipd_number;
+            searchPatientClinicalSummary(window.selectedPatientState.ipd_number);
+        } else {
+            input.focus();
+        }
+    }
+}
+
+function onClinicalSummarySearchClick() {
+    const input = document.getElementById('csSearchInput');
+    const query = input ? input.value.trim() : '';
+    if (!query) {
+        showToast('Please enter an IPD Number or UHID to search', 'warning');
+        if (input) input.focus();
+        return;
+    }
+    const fromDate = document.getElementById('csFromDate')?.value || '';
+    const toDate = document.getElementById('csToDate')?.value || '';
+    searchPatientClinicalSummary(query, fromDate, toDate);
+}
+
+async function searchPatientClinicalSummary(query, fromDate = '', toDate = '') {
+    const loading = document.getElementById('csLoadingIndicator');
+    const alertBox = document.getElementById('csAlertBox');
+    const alertMsg = document.getElementById('csAlertMessage');
+    const emptyState = document.getElementById('csInitialEmptyState');
+    const workspace = document.getElementById('csActiveWorkspace');
+    const printBtn = document.getElementById('csPrintBtn');
+
+    if (loading) loading.style.display = 'block';
+    if (alertBox) alertBox.style.display = 'none';
+
+    try {
+        let url = `/api/nursing/patient-clinical-summary?ipd=${encodeURIComponent(query)}`;
+        if (fromDate) url += `&from_date=${encodeURIComponent(fromDate)}`;
+        if (toDate) url += `&to_date=${encodeURIComponent(toDate)}`;
+
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (loading) loading.style.display = 'none';
+
+        if (!res.ok || !data.success) {
+            currentClinicalSummaryData = null;
+            if (emptyState) emptyState.style.display = 'block';
+            if (workspace) workspace.style.display = 'none';
+            if (printBtn) printBtn.disabled = true;
+
+            const errMsg = data.message || 'No patient or admission found for the entered identifier.';
+            if (alertMsg) alertMsg.textContent = errMsg;
+            if (alertBox) alertBox.style.display = 'flex';
+            showToast(errMsg, 'error');
+            return;
+        }
+
+        // Search successful
+        currentClinicalSummaryData = data;
+        if (emptyState) emptyState.style.display = 'none';
+        if (workspace) workspace.style.display = 'block';
+        if (printBtn) printBtn.disabled = false;
+
+        renderClinicalSummary(data);
+
+    } catch (err) {
+        console.error("Clinical Summary Fetch Error:", err);
+        if (loading) loading.style.display = 'none';
+        if (alertMsg) alertMsg.textContent = 'Server error communicating with HIMS clinical records: ' + err.message;
+        if (alertBox) alertBox.style.display = 'flex';
+        showToast('Error loading clinical summary', 'error');
+    }
+}
+
+function clearClinicalSummarySearch() {
+    const input = document.getElementById('csSearchInput');
+    const fromDate = document.getElementById('csFromDate');
+    const toDate = document.getElementById('csToDate');
+    const alertBox = document.getElementById('csAlertBox');
+    const emptyState = document.getElementById('csInitialEmptyState');
+    const workspace = document.getElementById('csActiveWorkspace');
+    const printBtn = document.getElementById('csPrintBtn');
+
+    if (input) input.value = '';
+    if (fromDate) fromDate.value = '';
+    if (toDate) toDate.value = '';
+    if (alertBox) alertBox.style.display = 'none';
+    if (emptyState) emptyState.style.display = 'block';
+    if (workspace) workspace.style.display = 'none';
+    if (printBtn) printBtn.disabled = true;
+
+    currentClinicalSummaryData = null;
+}
+
+function applyClinicalSummaryDateFilter() {
+    if (!currentClinicalSummaryData || !currentClinicalSummaryData.admission) {
+        showToast('Please search for a patient first before filtering dates', 'warning');
+        return;
+    }
+    const fromDate = document.getElementById('csFromDate')?.value || '';
+    const toDate = document.getElementById('csToDate')?.value || '';
+    searchPatientClinicalSummary(currentClinicalSummaryData.admission.ipd_number, fromDate, toDate);
+}
+
+function resetClinicalSummaryDateFilter() {
+    const fromDate = document.getElementById('csFromDate');
+    const toDate = document.getElementById('csToDate');
+    if (fromDate) fromDate.value = '';
+    if (toDate) toDate.value = '';
+    if (currentClinicalSummaryData && currentClinicalSummaryData.admission) {
+        searchPatientClinicalSummary(currentClinicalSummaryData.admission.ipd_number, '', '');
+    }
+}
+
+function onAdmissionSelectedChange(selectedIpd) {
+    if (!selectedIpd) return;
+    const fromDate = document.getElementById('csFromDate')?.value || '';
+    const toDate = document.getElementById('csToDate')?.value || '';
+    const input = document.getElementById('csSearchInput');
+    if (input) input.value = selectedIpd;
+    searchPatientClinicalSummary(selectedIpd, fromDate, toDate);
+}
+
+function renderClinicalSummary(data) {
+    const pat = data.patient || {};
+    const adm = data.admission || {};
+    const sc = data.summaryCards || {};
+
+    // 1. Patient Identification Header
+    document.getElementById('csPatName').textContent = pat.patient_name || '--';
+    document.getElementById('csPatGenderAge').textContent = `(${pat.gender || '--'}, ${pat.age || '--'} ${pat.age_unit || 'Yrs'})`;
+    document.getElementById('csPatUHID').textContent = pat.uhid || '--';
+    document.getElementById('csPatIPD').textContent = adm.ipd_number || '--';
+    document.getElementById('csPatPhone').textContent = pat.phone || '--';
+
+    document.getElementById('csAdmDateTime').textContent = adm.admission_date || '--';
+    document.getElementById('csAdmDept').textContent = adm.department_name || '--';
+    document.getElementById('csAdmDoctor').textContent = adm.doctor_name || '--';
+    document.getElementById('csAdmWardBed').textContent = `${adm.ward || '--'} / Bed ${adm.bed_number || '--'}`;
+    document.getElementById('csAdmDiagnosis').textContent = adm.provisional_diagnosis || 'None recorded';
+    document.getElementById('csAdmAllergies').textContent = pat.known_allergies || 'None recorded';
+    document.getElementById('csAdmBloodGroup').textContent = pat.blood_group || 'Not recorded';
+    document.getElementById('csAdmDischargeDate').textContent = adm.discharge_date || (data.discharge?.discharge_date || '--');
+
+    // Status Badge
+    const badge = document.getElementById('csAdmStatusBadge');
+    if (badge) {
+        const st = (adm.status || 'Admitted').toLowerCase();
+        if (st === 'admitted') {
+            badge.className = 'cs-badge cs-badge-success';
+            badge.textContent = 'Currently Admitted';
+        } else if (st === 'discharged') {
+            badge.className = 'cs-badge cs-badge-warning';
+            badge.textContent = 'Discharged';
+        } else if (st === 'transferred') {
+            badge.className = 'cs-badge cs-badge-info';
+            badge.textContent = 'Transferred';
+        } else {
+            badge.className = 'cs-badge cs-badge-secondary';
+            badge.textContent = adm.status || 'Inpatient';
+        }
+    }
+
+    // Multi-admission Switcher
+    const switcher = document.getElementById('csAdmissionSelector');
+    if (switcher) {
+        if (data.allAdmissions && data.allAdmissions.length > 0) {
+            switcher.innerHTML = data.allAdmissions.map(a => `
+                <option value="${a.ipd_number}" ${a.ipd_number === adm.ipd_number ? 'selected' : ''}>
+                    ${a.ipd_number} (${a.admission_date ? a.admission_date.split(' ')[0] : '--'} - ${a.status || 'Admitted'})
+                </option>
+            `).join('');
+        } else {
+            switcher.innerHTML = `<option value="${adm.ipd_number}" selected>${adm.ipd_number} (Current)</option>`;
+        }
+    }
+
+    // 2. Summary KPI Cards
+    document.getElementById('csKpiTimelineCount').textContent = (data.timeline || []).length;
+    
+    const vitalsKpi = document.getElementById('csKpiLatestVitals');
+    if (sc.latestVitals) {
+        const isAbn = sc.latestVitals.is_abnormal;
+        vitalsKpi.innerHTML = `${isAbn ? '<span style="color:#dc2626;">⚠️ </span>' : ''}${sc.latestVitals.bp} | ${sc.latestVitals.pulse}`;
+    } else {
+        vitalsKpi.textContent = 'Not Recorded';
+    }
+
+    document.getElementById('csKpiActiveRx').textContent = sc.activePrescriptionsCount || 0;
+    document.getElementById('csKpiPendingMedReqs').textContent = sc.pendingMedRequestsCount || 0;
+    document.getElementById('csKpiAssessmentsCount').textContent = sc.assessmentsCount || 0;
+    document.getElementById('csKpiDoctorNotesCount').textContent = sc.doctorNotesCount || 0;
+    document.getElementById('csKpiInvestigationsCount').textContent = sc.investigationsCount || 0;
+    document.getElementById('csKpiBillingBalance').textContent = `₹${Number(sc.billingBalance || 0).toLocaleString('en-IN')}`;
+
+    // 3. Render Sub-Tabs
+    renderOverviewSubTab(data);
+    renderClinicalTimeline(data.timeline || []);
+    renderNursingSubTab(data);
+    renderVitalsSubTab(data.vitalSigns || [], sc.latestVitals);
+    renderVitalsChart(data.vitalSigns || []);
+    renderMedicationsSubTab(data.prescriptions || [], data.medicineRequests || [], data.pharmacySales || []);
+    renderDoctorNotesSubTab(data.doctorNotes || {}, data.doctorFollowUps || []);
+    renderInvestigationsSubTab(data.labReports || [], data.radiologyReports || []);
+    renderProceduresSubTab(data.otProcedures || []);
+    renderBillingSubTab(data.billingSummary || {});
+
+    // Ensure default sub-tab is Overview
+    switchCsSubTab('overview');
+}
+
+let csVitalsChartInstance = null;
+
+function renderVitalsChart(vitals) {
+    const canvas = document.getElementById('csVitalsChart');
+    if (!canvas) return;
+
+    if (csVitalsChartInstance) {
+        csVitalsChartInstance.destroy();
+        csVitalsChartInstance = null;
+    }
+
+    if (!window.Chart) {
+        console.warn("Chart.js is not loaded");
+        return;
+    }
+
+    if (!vitals || vitals.length === 0) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+    }
+
+    // Chronological order for chart trend
+    const chronologicalVitals = [...vitals].sort((a, b) => {
+        const d1 = `${a.reading_date} ${a.reading_time || '00:00:00'}`;
+        const d2 = `${b.reading_date} ${b.reading_time || '00:00:00'}`;
+        return d1.localeCompare(d2);
+    });
+
+    const labels = chronologicalVitals.map(v => `${v.reading_date} ${v.reading_time || ''}`.trim());
+    const systolic = chronologicalVitals.map(v => v.blood_pressure_systolic ?? null);
+    const diastolic = chronologicalVitals.map(v => v.blood_pressure_diastolic ?? null);
+    const pulse = chronologicalVitals.map(v => v.pulse_rate ?? null);
+    const temp = chronologicalVitals.map(v => v.temperature ?? null);
+    const spo2 = chronologicalVitals.map(v => v.spo2 ?? null);
+
+    csVitalsChartInstance = new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'BP Systolic (mmHg)',
+                    data: systolic,
+                    borderColor: '#ef4444',
+                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                    tension: 0.25,
+                    borderWidth: 2,
+                    pointRadius: 4
+                },
+                {
+                    label: 'BP Diastolic (mmHg)',
+                    data: diastolic,
+                    borderColor: '#f97316',
+                    backgroundColor: 'rgba(249, 115, 22, 0.1)',
+                    tension: 0.25,
+                    borderWidth: 2,
+                    pointRadius: 4
+                },
+                {
+                    label: 'Pulse (bpm)',
+                    data: pulse,
+                    borderColor: '#0284c7',
+                    backgroundColor: 'rgba(2, 132, 199, 0.1)',
+                    tension: 0.25,
+                    borderWidth: 2,
+                    pointRadius: 4
+                },
+                {
+                    label: 'Temp (°F)',
+                    data: temp,
+                    borderColor: '#8b5cf6',
+                    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                    tension: 0.25,
+                    borderWidth: 2,
+                    pointRadius: 4
+                },
+                {
+                    label: 'SpO2 (%)',
+                    data: spo2,
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                    tension: 0.25,
+                    borderWidth: 2,
+                    pointRadius: 4
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false
+            },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        boxWidth: 12,
+                        font: { size: 11 }
+                    }
+                },
+                tooltip: {
+                    backgroundColor: '#1e293b'
+                }
+            },
+            scales: {
+                y: {
+                    beginAtZero: false,
+                    grid: {
+                        color: '#f1f5f9'
+                    }
+                },
+                x: {
+                    grid: {
+                        color: '#f8fafc'
+                    },
+                    ticks: {
+                        font: { size: 10 }
+                    }
+                }
+            }
+        }
+    });
+}
+
+function renderOverviewSubTab(data) {
+    const pat = data.patient || {};
+    const adm = data.admission || {};
+    const sc = data.summaryCards || {};
+
+    // 1. Status banner
+    const ovAdmStatus = document.getElementById('csOverviewAdmStatus');
+    if (ovAdmStatus) {
+        ovAdmStatus.textContent = adm.status === 'Admitted' ? 'Currently Admitted' : (adm.status || 'Admitted');
+        ovAdmStatus.className = adm.status === 'Admitted' ? 'cs-badge cs-badge-success' : 'cs-badge cs-badge-secondary';
+    }
+    const ovDiag = document.getElementById('csOverviewDiagnosis');
+    if (ovDiag) ovDiag.textContent = adm.provisional_diagnosis || 'None recorded';
+
+    const ovWardBed = document.getElementById('csOverviewWardBed');
+    if (ovWardBed) ovWardBed.textContent = `${adm.ward || '--'} / Bed ${adm.bed_number || '--'}`;
+
+    const ovDoctor = document.getElementById('csOverviewDoctor');
+    if (ovDoctor) ovDoctor.textContent = adm.doctor_name || '--';
+
+    const ovAllergies = document.getElementById('csOverviewAllergies');
+    if (ovAllergies) ovAllergies.textContent = pat.known_allergies || 'None recorded';
+
+    // 2. Latest Vitals Snapshot
+    const lv = sc.latestVitals;
+    const ovBp = document.getElementById('csOvBP');
+    const ovPulse = document.getElementById('csOvPulse');
+    const ovTemp = document.getElementById('csOvTemp');
+    const ovSpO2 = document.getElementById('csOvSpO2');
+    const ovRR = document.getElementById('csOvRR');
+    const ovSugar = document.getElementById('csOvSugar');
+    const ovTime = document.getElementById('csOvVitalsTimestamp');
+
+    if (ovBp) ovBp.textContent = lv ? (lv.bp || '--') : '--';
+    if (ovPulse) ovPulse.textContent = lv ? (lv.pulse || '--') : '--';
+    if (ovTemp) ovTemp.textContent = lv ? (lv.temp || '--') : '--';
+    if (ovSpO2) ovSpO2.textContent = lv ? (lv.spo2 || '--') : '--';
+    if (ovRR) ovRR.textContent = lv && lv.details?.respiratory_rate ? `${lv.details.respiratory_rate}/min` : '--';
+    if (ovSugar) ovSugar.textContent = lv && lv.details?.blood_sugar ? `${lv.details.blood_sugar} mg/dL` : '--';
+    if (ovTime) ovTime.textContent = lv ? `Recorded: ${lv.date || ''} ${lv.time || ''}` : 'No vitals recorded';
+
+    // 3. Active Prescriptions Snapshot
+    const rxContainer = document.getElementById('csOverviewActiveRxContainer');
+    if (rxContainer) {
+        const pres = data.prescriptions || [];
+        if (pres.length > 0) {
+            rxContainer.innerHTML = pres.map(p => {
+                const meds = (p.items || []).map(i => `<strong>${i.medicine_name}</strong> (${i.dosage || ''} ${i.frequency || ''} ${i.duration || ''})`).join('<br>');
+                return `
+                    <div style="border-bottom:1px solid #e2e8f0; padding:6px 0; margin-bottom:6px;">
+                        <div style="display:flex; justify-content:space-between; font-weight:600; color:#0369a1;">
+                            <span>${p.prescription_number || 'Rx'} (Dr. ${p.doctor_name || '--'})</span>
+                            <span style="font-size:11px; color:#64748b;">${p.prescription_date}</span>
+                        </div>
+                        <div style="font-size:12px; color:#1e293b; margin-top:2px;">${meds || 'Medications prescribed'}</div>
+                    </div>
+                `;
+            }).join('');
+        } else {
+            rxContainer.innerHTML = '<div style="color:#64748b; padding:10px; text-align:center;">No doctor prescriptions on record.</div>';
+        }
+    }
+
+    // 4. Latest Nursing Assessment & Notes Card
+    const nursingNotesCard = document.getElementById('csOverviewNursingNotesCard');
+    if (nursingNotesCard) {
+        const asms = data.nursingAssessments || [];
+        const notes = data.nursingNotes || [];
+        if (asms.length > 0 || notes.length > 0) {
+            let html = '';
+            if (asms.length > 0) {
+                const latestAsm = asms[0];
+                html += `
+                    <div style="margin-bottom:8px;">
+                        <div style="font-weight:600; color:#0f172a;">${latestAsm.assessment_type || 'General'} Assessment (${latestAsm.assessment_no || '--'})</div>
+                        <div style="font-size:12px; color:#475569; margin:2px 0;">
+                            <strong>Complaints:</strong> ${latestAsm.chief_complaint || 'None'} | <strong>Pain:</strong> ${latestAsm.pain_score ?? 0}/10 | <strong>Fall Risk:</strong> ${latestAsm.fall_risk_level || 'Low'}
+                        </div>
+                        <div style="font-size:11px; color:#64748b;">${latestAsm.assessment_date} ${latestAsm.assessment_time || ''} | Nurse: ${latestAsm.nurse_name || 'Staff Nurse'}</div>
+                    </div>
+                `;
+            }
+            if (notes.length > 0) {
+                const latestNote = notes[0];
+                html += `
+                    <div style="border-top:1px dashed #cbd5e1; padding-top:6px; margin-top:6px;">
+                        <div style="font-size:12px; font-weight:600; color:#0369a1;">Latest Note: ${latestNote.note_type}</div>
+                        <div style="font-size:12px; color:#334155;">${latestNote.note_content}</div>
+                        <div style="font-size:11px; color:#64748b; margin-top:2px;">${latestNote.date_time} | ${latestNote.nurse_name}</div>
+                    </div>
+                `;
+            }
+            nursingNotesCard.innerHTML = html;
+        } else {
+            nursingNotesCard.innerHTML = '<div style="color:#64748b;">No nursing assessments or notes recorded.</div>';
+        }
+    }
+
+    // 5. Latest Doctor Round / Progress Note Card
+    const doctorNotesCard = document.getElementById('csOverviewDoctorNotesCard');
+    if (doctorNotesCard) {
+        const rounds = (data.doctorNotes && data.doctorNotes.rounds) || [];
+        const consults = (data.doctorNotes && data.doctorNotes.consultations) || [];
+        if (rounds.length > 0) {
+            const lr = rounds[0];
+            doctorNotesCard.innerHTML = `
+                <div>
+                    <div style="font-weight:600; color:#0f172a;">Dr. ${lr.doctor_name || '--'} (${lr.round_no || 'Round'})</div>
+                    <div style="font-size:12px; color:#475569; margin:3px 0;">
+                        <strong>Status:</strong> <span class="badge ${lr.clinical_status === 'Critical' ? 'badge-danger' : 'badge-success'}">${lr.clinical_status || 'Stable'}</span>
+                        &nbsp;|&nbsp; <strong>Plan:</strong> ${lr.treatment_plan || 'Continue treatment'}
+                    </div>
+                    <div style="font-size:12px; color:#334155; margin-bottom:4px;">
+                        <strong>Instructions for Nurse:</strong> ${lr.instructions_for_nurse || 'Monitor vitals'}
+                    </div>
+                    <div style="font-size:11px; color:#64748b;">${lr.round_date} ${lr.round_time || ''}</div>
+                </div>
+            `;
+        } else if (consults.length > 0) {
+            const lc = consults[0];
+            doctorNotesCard.innerHTML = `
+                <div>
+                    <div style="font-weight:600; color:#0f172a;">Dr. ${lc.doctor_name || '--'} (${lc.department_name || 'Consultation'})</div>
+                    <div style="font-size:12px; color:#475569; margin:3px 0;">
+                        <strong>Diagnosis:</strong> ${lc.diagnosis_description || lc.chief_complaint || '--'}
+                    </div>
+                    <div style="font-size:12px; color:#334155;"><strong>Plan:</strong> ${lc.treatment_plan || '--'}</div>
+                    <div style="font-size:11px; color:#64748b; margin-top:3px;">${lc.consultation_date} ${lc.consultation_time || ''}</div>
+                </div>
+            `;
+        } else {
+            doctorNotesCard.innerHTML = '<div style="color:#64748b;">No doctor daily progress notes recorded.</div>';
+        }
+    }
+
+    // 6. Recent Clinical Activity Stream (top 5 from timeline)
+    const recentActivityContainer = document.getElementById('csOverviewRecentActivityContainer');
+    if (recentActivityContainer) {
+        const top5 = (data.timeline || []).slice(0, 5);
+        if (top5.length > 0) {
+            recentActivityContainer.innerHTML = top5.map(item => `
+                <div style="display:flex; align-items:flex-start; gap:12px; padding:10px 0; border-bottom:1px solid #f1f5f9;">
+                    <div style="width:32px; height:32px; border-radius:50%; background:${item.icon_color || '#0284c7'}15; color:${item.icon_color || '#0284c7'}; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                        <i class="fas ${item.icon || 'fa-notes-medical'}"></i>
+                    </div>
+                    <div style="flex:1; min-width:0;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <strong style="font-size:13px; color:#0f172a;">${item.title}</strong>
+                            <span style="font-size:11.5px; color:#64748b;"><i class="far fa-clock"></i> ${item.date_display}</span>
+                        </div>
+                        <div style="font-size:12px; color:#475569; margin:2px 0;">${item.summary}</div>
+                        <div style="font-size:11px; color:#64748b;">Recorded by: ${item.author} (${item.department || '--'})</div>
+                    </div>
+                    <button type="button" class="btn-action btn-secondary" style="padding:2px 8px; font-size:11px; align-self:center;" onclick="showClinicalRecordDetails('${item.id}')">
+                        Details
+                    </button>
+                </div>
+            `).join('');
+        } else {
+            recentActivityContainer.innerHTML = '<div style="color:#64748b; text-align:center; padding:12px;">No recent clinical activities.</div>';
+        }
+    }
+}
+
+function renderNursingSubTab(data) {
+    // 1. Nursing Notes History (Section 5)
+    const notesBody = document.getElementById('csNursingNotesTableBody');
+    if (notesBody) {
+        const notes = data.nursingNotes || [];
+        if (notes.length > 0) {
+            notesBody.innerHTML = notes.map(n => `
+                <tr>
+                    <td><strong>${n.date_time || n.date}</strong></td>
+                    <td><span class="badge badge-info">${n.note_type}</span></td>
+                    <td style="font-size:12.5px;">${n.note_content}</td>
+                    <td>${n.nurse_name || 'Staff Nurse'}</td>
+                    <td>${n.ward || '--'} / Bed ${n.bed_number || '--'}</td>
+                    <td><span style="font-size:11.5px; color:#64748b;">${n.related_record || '--'}</span></td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showGenericRecordModal('Nursing Note', ${JSON.stringify(n).replace(/"/g, '&quot;')})">
+                            <i class="fas fa-eye"></i> Full Note
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            notesBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No nursing notes recorded.</td></tr>';
+        }
+    }
+
+    // 2. Assessments (Section 7)
+    renderAssessmentsSubTab(data.nursingAssessments || []);
+
+    // 3. Care Plans (Section 8) & Tasks (Section 9)
+    renderCarePlansSubTab(data.carePlans || [], data.nursingTasks || []);
+
+    // 4. Ward Shift Handovers (Section 9)
+    const handoversBody = document.getElementById('csHandoversTableBody');
+    if (handoversBody) {
+        const handovers = data.wardShiftHandovers || [];
+        if (handovers.length > 0) {
+            handoversBody.innerHTML = handovers.map(h => `
+                <tr style="background:#f8fafc;">
+                    <td><strong>${h.handover_no || '--'}</strong></td>
+                    <td>${h.handover_date}</td>
+                    <td><span class="badge badge-info">${h.outgoing_shift || '--'}</span></td>
+                    <td><span class="badge badge-success">${h.incoming_shift || '--'}</span></td>
+                    <td>${h.handed_over_by || 'Staff Nurse'}</td>
+                    <td>${h.bed_occupancy || h.total_patients || '--'}</td>
+                    <td style="font-size:12px;">${h.general_observations || h.pending_tasks || '--'}</td>
+                    <td><span class="badge badge-secondary">${h.status || 'Completed'}</span></td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showGenericRecordModal('Ward Shift Handover', ${JSON.stringify(h).replace(/"/g, '&quot;')})">
+                            <i class="fas fa-eye"></i> Details
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            handoversBody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#64748b;">No ward handovers recorded for this ward.</td></tr>';
+        }
+    }
+}
+
+function switchCsSubTab(tabName) {
+    document.querySelectorAll('.cs-subtab-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.cs-subview').forEach(view => view.style.display = 'none');
+
+    const tabMap = {
+        'overview': { btn: 'btnCsSubOverview', view: 'csSubViewOverview' },
+        'timeline': { btn: 'btnCsSubTimeline', view: 'csSubViewTimeline' },
+        'nursing': { btn: 'btnCsSubNursing', view: 'csSubViewNursing' },
+        'assessments': { btn: 'btnCsSubNursing', view: 'csSubViewNursing', scrollTo: 'csAssessmentsSection' },
+        'carePlans': { btn: 'btnCsSubNursing', view: 'csSubViewNursing', scrollTo: 'csCarePlansSection' },
+        'tasks': { btn: 'btnCsSubNursing', view: 'csSubViewNursing', scrollTo: 'csTasksSection' },
+        'vitals': { btn: 'btnCsSubVitals', view: 'csSubViewVitals' },
+        'medications': { btn: 'btnCsSubMedications', view: 'csSubViewMedications' },
+        'doctor': { btn: 'btnCsSubDoctor', view: 'csSubViewDoctor' },
+        'investigations': { btn: 'btnCsSubInvestigations', view: 'csSubViewInvestigations' },
+        'procedures': { btn: 'btnCsSubProcedures', view: 'csSubViewProcedures' },
+        'billing': { btn: 'btnCsSubBilling', view: 'csSubViewBilling' }
+    };
+
+    const target = tabMap[tabName] || tabMap['overview'];
+    const btnEl = document.getElementById(target.btn);
+    const viewEl = document.getElementById(target.view);
+    if (btnEl) btnEl.classList.add('active');
+    if (viewEl) viewEl.style.display = 'block';
+
+    if (target.scrollTo) {
+        setTimeout(() => {
+            const el = document.getElementById(target.scrollTo);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+    }
+
+    if (tabName === 'vitals' && currentClinicalSummaryData) {
+        setTimeout(() => {
+            renderVitalsChart(currentClinicalSummaryData.vitalSigns || []);
+        }, 50);
+    }
+}
+
+function filterSummaryTimeline() {
+    if (!currentClinicalSummaryData || !currentClinicalSummaryData.timeline) return;
+
+    const typeFilter = document.getElementById('csTimelineTypeFilter')?.value || 'ALL';
+    const sortOrder = document.getElementById('csTimelineSort')?.value || 'DESC';
+
+    let filtered = [...currentClinicalSummaryData.timeline];
+
+    if (typeFilter !== 'ALL') {
+        filtered = filtered.filter(item => {
+            if (typeFilter === 'NURSING_NOTE') {
+                return item.type === 'NURSING_NOTE' || (item.id && item.id.startsWith('note-'));
+            }
+            if (typeFilter === 'VITAL_SIGNS') {
+                return item.type === 'VITAL_SIGNS';
+            }
+            if (typeFilter === 'NURSING_ASSESSMENT') {
+                return item.type === 'NURSING_ASSESSMENT';
+            }
+            if (typeFilter === 'CARE_PLAN') {
+                return item.type === 'CARE_PLAN';
+            }
+            if (typeFilter === 'NURSING_TASK') {
+                return item.type === 'NURSING_TASK';
+            }
+            if (typeFilter === 'MEDICATION') {
+                return item.type === 'PRESCRIPTION' || item.type === 'MEDICINE_REQUEST' || item.type === 'PHARMACY_DISPENSED';
+            }
+            if (typeFilter === 'DOCTOR_NOTE') {
+                return item.type === 'DOCTOR_ROUND' || item.type === 'DOCTOR_CONSULTATION' || item.type === 'DOCTOR_FOLLOWUP';
+            }
+            if (typeFilter === 'LABORATORY_REPORT') {
+                return item.type === 'LABORATORY_REPORT';
+            }
+            if (typeFilter === 'RADIOLOGY_REPORT') {
+                return item.type === 'RADIOLOGY_REPORT';
+            }
+            if (typeFilter === 'PROCEDURE_OT') {
+                return item.type === 'PROCEDURE_OT';
+            }
+            if (typeFilter === 'OTHER') {
+                return ['ADMISSION', 'DISCHARGE', 'BED_TRANSFER'].includes(item.type);
+            }
+            return item.type === typeFilter;
+        });
+    }
+
+    filtered.sort((a, b) => {
+        const comp = (b.timestamp || '').localeCompare(a.timestamp || '');
+        return sortOrder === 'ASC' ? -comp : comp;
+    });
+
+    renderClinicalTimeline(filtered);
+}
+
+function renderClinicalTimeline(items) {
+    const container = document.getElementById('csTimelineContainer');
+    const emptyMsg = document.getElementById('csTimelineEmptyMessage');
+    if (!container) return;
+
+    if (!items || items.length === 0) {
+        container.innerHTML = '';
+        if (emptyMsg) emptyMsg.style.display = 'block';
+        return;
+    }
+
+    if (emptyMsg) emptyMsg.style.display = 'none';
+
+    container.innerHTML = items.map(item => `
+        <div class="cs-timeline-item" id="${item.id}">
+            <div class="cs-timeline-marker" style="background:${item.icon_color || '#0284c7'};">
+                <i class="fas ${item.icon || 'fa-notes-medical'}"></i>
+            </div>
+            <div class="cs-timeline-card">
+                <div class="cs-timeline-header">
+                    <div class="cs-timeline-title">
+                        <span style="color:${item.icon_color || '#0284c7'}; margin-right:6px;"><i class="fas ${item.icon}"></i></span>
+                        ${item.title}
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="cs-badge ${item.status_class || 'cs-badge-info'}">${item.status || 'Recorded'}</span>
+                        <span style="font-size:12px; font-weight:600; color:#64748b;"><i class="far fa-clock"></i> ${item.date_display}</span>
+                    </div>
+                </div>
+                <div class="cs-timeline-body">
+                    ${item.summary || '--'}
+                </div>
+                <div class="cs-timeline-footer">
+                    <div>
+                        <strong>Recorded By:</strong> ${item.author || 'Staff'} &nbsp;|&nbsp;
+                        <strong>Department/Ward:</strong> ${item.department || '--'}
+                    </div>
+                    <div>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 10px; font-size:11.5px;" onclick="showClinicalRecordDetails('${item.id}')">
+                            <i class="fas fa-eye"></i> View Details
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function renderDoctorNotesSubTab(doctorNotes, followUps = []) {
+    const roundsBody = document.getElementById('csDoctorRoundsTableBody');
+    const rounds = (doctorNotes && doctorNotes.rounds) || [];
+    if (roundsBody) {
+        if (rounds.length > 0) {
+            roundsBody.innerHTML = rounds.map(r => `
+                <tr>
+                    <td><strong>${r.round_date}</strong> ${r.round_time || ''}</td>
+                    <td><span class="badge badge-info">${r.round_no || 'Round'}</span></td>
+                    <td>Dr. ${r.doctor_name || '--'}</td>
+                    <td><span class="badge ${r.clinical_status === 'Critical' ? 'badge-danger' : 'badge-success'}">${r.clinical_status || 'Stable'}</span></td>
+                    <td>${r.notes || r.clinical_examination || '--'}</td>
+                    <td>${r.treatment_plan || '--'}</td>
+                    <td>${r.instructions_for_nurse || '--'}</td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('rnd-${r.id}')">
+                            <i class="fas fa-eye"></i> Full Note
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            roundsBody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b;">No doctor daily rounds recorded.</td></tr>';
+        }
+    }
+
+    const consultBody = document.getElementById('csDoctorConsultTableBody');
+    const consults = (doctorNotes && doctorNotes.consultations) || [];
+    if (consultBody) {
+        if (consults.length > 0) {
+            consultBody.innerHTML = consults.map(c => `
+                <tr>
+                    <td><strong>${c.consultation_date}</strong> ${c.consultation_time || ''}</td>
+                    <td><strong>${c.consultation_no || '--'}</strong></td>
+                    <td>Dr. ${c.doctor_name || '--'}</td>
+                    <td>${c.department_name || '--'}</td>
+                    <td>${c.diagnosis_description || c.chief_complaint || '--'}</td>
+                    <td>${c.treatment_plan || '--'}</td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('cns-${c.id}')">
+                            <i class="fas fa-eye"></i> Full Note
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            consultBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No doctor consultations recorded.</td></tr>';
+        }
+    }
+
+    const fuBody = document.getElementById('csDoctorFollowUpsTableBody');
+    if (fuBody) {
+        if (followUps && followUps.length > 0) {
+            fuBody.innerHTML = followUps.map(f => `
+                <tr>
+                    <td><strong>${f.follow_up_date}</strong></td>
+                    <td>Dr. ${f.doctor_name || '--'}</td>
+                    <td>${f.instructions || '--'}</td>
+                    <td><span class="badge badge-info">${f.status || 'Active'}</span></td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('fu-${f.id}')">
+                            <i class="fas fa-eye"></i> Full Note
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            fuBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No doctor follow-ups recorded.</td></tr>';
+        }
+    }
+}
+
+function renderAssessmentsSubTab(assessments) {
+    const tbody = document.getElementById('csAssessmentsTableBody');
+    if (!tbody) return;
+    if (assessments && assessments.length > 0) {
+        tbody.innerHTML = assessments.map(a => `
+            <tr>
+                <td><strong>${a.assessment_no || '--'}</strong></td>
+                <td>${a.assessment_date} ${a.assessment_time || ''}</td>
+                <td><span class="badge badge-info">${a.assessment_type || 'General'}</span></td>
+                <td>${a.chief_complaint || '--'}</td>
+                <td><strong>${a.pain_score ?? 0}</strong>/10</td>
+                <td><span class="badge ${a.fall_risk_level === 'High Risk' ? 'badge-danger' : 'badge-success'}">${a.fall_risk_level || 'Low'}</span></td>
+                <td>${a.mobility_status || 'Independent'}</td>
+                <td><span style="color:${a.allergies ? '#dc2626' : '#64748b'};">${a.allergies || 'None'}</span></td>
+                <td>${a.nurse_name || 'Staff Nurse'}</td>
+                <td><span class="badge badge-success">${a.status || 'Submitted'}</span></td>
+                <td>
+                    <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('asm-${a.id}')">
+                        <i class="fas fa-eye"></i> Details
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+    } else {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No nursing assessments recorded.</td></tr>';
+    }
+}
+
+function renderVitalsSubTab(vitals, latestVitals) {
+    // Top card
+    const cardBp = document.getElementById('csVitBP');
+    const cardPulse = document.getElementById('csVitPulse');
+    const cardTemp = document.getElementById('csVitTemp');
+    const cardRR = document.getElementById('csVitRR');
+    const cardSpO2 = document.getElementById('csVitSpO2');
+    const cardSugar = document.getElementById('csVitSugar');
+    const timestamp = document.getElementById('csLatestVitalsTimestamp');
+
+    if (latestVitals) {
+        if (cardBp) cardBp.textContent = latestVitals.bp || '--';
+        if (cardPulse) cardPulse.textContent = latestVitals.pulse || '--';
+        if (cardTemp) cardTemp.textContent = latestVitals.temp || '--';
+        if (cardRR) cardRR.textContent = latestVitals.details?.respiratory_rate ? `${latestVitals.details.respiratory_rate}/min` : '--';
+        if (cardSpO2) cardSpO2.textContent = latestVitals.spo2 || '--';
+        if (cardSugar) cardSugar.textContent = latestVitals.details?.blood_sugar ? `${latestVitals.details.blood_sugar} mg/dL` : '--';
+        if (timestamp) timestamp.textContent = `Recorded: ${latestVitals.date || ''} ${latestVitals.time || ''}`;
+    } else {
+        if (cardBp) cardBp.textContent = '--';
+        if (cardPulse) cardPulse.textContent = '--';
+        if (cardTemp) cardTemp.textContent = '--';
+        if (cardRR) cardRR.textContent = '--';
+        if (cardSpO2) cardSpO2.textContent = '--';
+        if (cardSugar) cardSugar.textContent = '--';
+        if (timestamp) timestamp.textContent = 'No vitals recorded';
+    }
+
+    // Historical table
+    const tbody = document.getElementById('csVitalsTableBody');
+    if (!tbody) return;
+    if (vitals && vitals.length > 0) {
+        tbody.innerHTML = vitals.map(v => `
+            <tr style="${v.is_abnormal ? 'background-color:#fff5f5;' : ''}">
+                <td><strong>${v.reading_date}</strong> ${v.reading_time || ''}</td>
+                <td><strong>${v.blood_pressure_systolic ?? '--'}/${v.blood_pressure_diastolic ?? '--'}</strong></td>
+                <td>${v.pulse_rate ? v.pulse_rate + ' bpm' : '--'}</td>
+                <td>${v.temperature ? v.temperature + ' °F' : '--'}</td>
+                <td>${v.respiratory_rate ? v.respiratory_rate + '/min' : '--'}</td>
+                <td>${v.spo2 ? v.spo2 + '%' : '--'}</td>
+                <td>${v.blood_sugar ? v.blood_sugar + ' mg/dL' : '--'}</td>
+                <td>${v.weight ? v.weight + ' kg' : '--'}</td>
+                <td>
+                    ${v.is_abnormal ? '<span class="badge badge-danger">Critical Alert</span>' : '<span class="badge badge-success">Normal</span>'}
+                </td>
+                <td>${v.recorded_by || 'Staff Nurse'}</td>
+                <td>
+                    <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('vit-${v.id}')">
+                        <i class="fas fa-eye"></i> Details
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+    } else {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No vital signs recorded.</td></tr>';
+    }
+}
+
+function renderCarePlansSubTab(carePlans, tasks) {
+    const cpBody = document.getElementById('csCarePlansTableBody');
+    if (cpBody) {
+        if (carePlans && carePlans.length > 0) {
+            cpBody.innerHTML = carePlans.map(cp => `
+                <tr>
+                    <td><strong>${cp.plan_no || '--'}</strong></td>
+                    <td>${cp.identified_need || cp.nursing_need || '--'}</td>
+                    <td>${cp.care_goal || '--'}</td>
+                    <td>${cp.planned_interventions || '--'}</td>
+                    <td>${cp.start_date || '--'}</td>
+                    <td>${cp.review_date || '--'}</td>
+                    <td><span class="badge ${cp.status === 'Active' ? 'badge-success' : 'badge-secondary'}">${cp.status || 'Active'}</span></td>
+                    <td>${cp.created_by || 'Staff Nurse'}</td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showGenericRecordModal('Care Plan', ${JSON.stringify(cp).replace(/"/g, '&quot;')})">
+                            <i class="fas fa-eye"></i> Details
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            cpBody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#64748b;">No care plans created.</td></tr>';
+        }
+    }
+
+    const tskBody = document.getElementById('csTasksTableBody');
+    if (tskBody) {
+        if (tasks && tasks.length > 0) {
+            tskBody.innerHTML = tasks.map(t => `
+                <tr>
+                    <td><strong>${t.task_no || '--'}</strong></td>
+                    <td>${t.task_description || '--'}</td>
+                    <td>${t.due_date} ${t.due_time || ''}</td>
+                    <td><span class="badge ${t.priority === 'High' ? 'badge-danger' : 'badge-info'}">${t.priority || 'Routine'}</span></td>
+                    <td>${t.assigned_nurse || 'Staff Nurse'}</td>
+                    <td><span class="badge ${t.status === 'Completed' ? 'badge-success' : 'badge-warning'}">${t.status || 'Pending'}</span></td>
+                    <td>${t.completion_notes || '--'}</td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showGenericRecordModal('Nursing Task', ${JSON.stringify(t).replace(/"/g, '&quot;')})">
+                            <i class="fas fa-eye"></i> Details
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            tskBody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b;">No nursing tasks scheduled.</td></tr>';
+        }
+    }
+}
+
+function renderMedicationsSubTab(prescriptions, medRequests, pharmacySales) {
+    // A. Doctor Prescriptions
+    const rxBody = document.getElementById('csPrescriptionsTableBody');
+    if (rxBody) {
+        if (prescriptions && prescriptions.length > 0) {
+            rxBody.innerHTML = prescriptions.map(p => {
+                const meds = (p.items || []).map(i => `${i.medicine_name} (${i.dosage || ''} ${i.frequency || ''} ${i.duration || ''})`).join('<br>');
+                return `
+                    <tr>
+                        <td><strong>${p.prescription_number || '--'}</strong></td>
+                        <td>${p.prescription_date}</td>
+                        <td>Dr. ${p.doctor_name || '--'}</td>
+                        <td style="font-size:12.5px;">${meds || 'No items'}</td>
+                        <td>${p.advice_instructions || '--'}</td>
+                        <td><span class="badge badge-success">${p.status || 'Active'}</span></td>
+                        <td>
+                            <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('rx-${p.id}')">
+                                <i class="fas fa-eye"></i> View Rx
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } else {
+            rxBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No doctor prescriptions on record.</td></tr>';
+        }
+    }
+
+    // B. Nursing Medicine Requests
+    const reqBody = document.getElementById('csMedRequestsTableBody');
+    if (reqBody) {
+        if (medRequests && medRequests.length > 0) {
+            reqBody.innerHTML = medRequests.map(m => {
+                const items = (m.items || []).map(i => `${i.medicine_name} [Req: ${i.requested_quantity} ${i.unit || ''}]`).join(', ');
+                return `
+                    <tr>
+                        <td><strong>${m.request_number || '--'}</strong></td>
+                        <td>${m.request_date} ${m.request_time || ''}</td>
+                        <td>${m.requested_by || 'Staff Nurse'}</td>
+                        <td><span class="badge ${m.priority === 'Stat / Emergency' ? 'badge-danger' : 'badge-info'}">${m.priority || 'Routine'}</span></td>
+                        <td style="font-size:12.5px;">${items || 'No items'}</td>
+                        <td>${m.reason_notes || '--'}</td>
+                        <td><span class="badge ${m.status === 'Approved' ? 'badge-success' : (m.status === 'Submitted' ? 'badge-warning' : 'badge-secondary')}">${m.status || 'Submitted'}</span></td>
+                        <td>
+                            <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('medreq-${m.id}')">
+                                <i class="fas fa-eye"></i> View Request
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } else {
+            reqBody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#64748b;">No nursing medicine requests on record.</td></tr>';
+        }
+    }
+
+    // C. Pharmacy Dispensing History
+    const phmBody = document.getElementById('csPharmacySalesTableBody');
+    if (phmBody) {
+        if (pharmacySales && pharmacySales.length > 0) {
+            phmBody.innerHTML = pharmacySales.map(s => {
+                const items = (s.items || []).map(i => `${i.medicine_name} (Qty: ${i.quantity})`).join(', ');
+                return `
+                    <tr>
+                        <td><strong>${s.invoice_number || '--'}</strong></td>
+                        <td>${(s.sale_date || s.created_at || '').substring(0, 19).replace('T', ' ')}</td>
+                        <td>${s.billed_by || 'Pharmacist'}</td>
+                        <td style="font-size:12.5px;">${items || 'Medicines dispensed'}</td>
+                        <td><strong>₹${Number(s.net_amount || 0).toLocaleString('en-IN')}</strong></td>
+                        <td><span class="badge badge-success">${s.status || 'Completed'}</span></td>
+                        <td>
+                            <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('phm-${s.id}')">
+                                <i class="fas fa-eye"></i> Details
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } else {
+            phmBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No pharmacy dispensing transactions recorded.</td></tr>';
+        }
+    }
+}
+
+function renderInvestigationsSubTab(labReports, radiologyReports) {
+    const labBody = document.getElementById('csLabTableBody');
+    if (labBody) {
+        if (labReports && labReports.length > 0) {
+            labBody.innerHTML = labReports.map(l => `
+                <tr>
+                    <td><strong>${l.order_number}</strong></td>
+                    <td><strong>${l.investigation_name}</strong></td>
+                    <td>${l.service_date}</td>
+                    <td><span class="badge badge-info">Laboratory</span></td>
+                    <td>₹${Number(l.amount || 0).toLocaleString('en-IN')}</td>
+                    <td><span class="badge badge-success">${l.status || 'Completed'}</span></td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('inv-${l.id}')">
+                            <i class="fas fa-eye"></i> Report
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            labBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No laboratory investigations recorded.</td></tr>';
+        }
+    }
+
+    const radBody = document.getElementById('csRadTableBody');
+    if (radBody) {
+        if (radiologyReports && radiologyReports.length > 0) {
+            radBody.innerHTML = radiologyReports.map(r => `
+                <tr>
+                    <td><strong>${r.order_number}</strong></td>
+                    <td><strong>${r.investigation_name}</strong></td>
+                    <td>${r.service_date}</td>
+                    <td><span class="badge badge-info">Radiology</span></td>
+                    <td>₹${Number(r.amount || 0).toLocaleString('en-IN')}</td>
+                    <td><span class="badge badge-success">${r.status || 'Completed'}</span></td>
+                    <td>
+                        <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('inv-${r.id}')">
+                            <i class="fas fa-eye"></i> Report
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        } else {
+            radBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No radiology reports recorded.</td></tr>';
+        }
+    }
+}
+
+function renderProceduresSubTab(otProcedures) {
+    const tbody = document.getElementById('csProceduresTableBody');
+    if (!tbody) return;
+    if (otProcedures && otProcedures.length > 0) {
+        tbody.innerHTML = otProcedures.map(ot => `
+            <tr>
+                <td><strong>${ot.ot_no}</strong></td>
+                <td>${ot.ot_date} ${ot.ot_time || ''}</td>
+                <td><strong>${ot.operation_name || 'Surgical Procedure'}</strong></td>
+                <td>${ot.surgeon_name ? 'Dr. ' + ot.surgeon_name : 'Surgeon'}</td>
+                <td>${ot.room_name || 'OT Room'}</td>
+                <td><span class="badge badge-info">${ot.operation_type || 'Elective'}</span></td>
+                <td>${ot.diagnosis || '--'}</td>
+                <td><span class="badge badge-warning">${ot.status || 'Scheduled'}</span></td>
+                <td>
+                    <button type="button" class="btn-action btn-secondary" style="padding:3px 8px; font-size:11px;" onclick="showClinicalRecordDetails('ot-${ot.ot_no}')">
+                        <i class="fas fa-eye"></i> Details
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+    } else {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#64748b;">No surgical/OT procedures recorded.</td></tr>';
+    }
+}
+
+function renderBillingSubTab(billing) {
+    const totalBilled = Number(billing.total_billed || 0);
+    const totalPaid = Number(billing.total_paid || 0);
+    const balance = Number(billing.outstanding_balance || 0);
+
+    document.getElementById('csBillTotalBilled').textContent = `₹${totalBilled.toLocaleString('en-IN')}`;
+    document.getElementById('csBillTotalPaid').textContent = `₹${totalPaid.toLocaleString('en-IN')}`;
+    document.getElementById('csBillOutstanding').textContent = `₹${balance.toLocaleString('en-IN')}`;
+
+    const tbody = document.getElementById('csBillingServicesTableBody');
+    const services = billing.services || [];
+    if (tbody) {
+        if (services.length > 0) {
+            tbody.innerHTML = services.map(s => `
+                <tr>
+                    <td>${s.service_date}</td>
+                    <td><strong>${s.service_name}</strong></td>
+                    <td><span class="badge badge-info">${s.service_type || 'Service'}</span></td>
+                    <td>₹${Number(s.amount || 0).toLocaleString('en-IN')}</td>
+                    <td>₹${Number(s.paid_amount || 0).toLocaleString('en-IN')}</td>
+                    <td><span class="badge ${s.status === 'Paid' ? 'badge-success' : 'badge-warning'}">${s.status || 'Billed'}</span></td>
+                </tr>
+            `).join('');
+        } else {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#64748b;">No services billed for this admission.</td></tr>';
+        }
+    }
+}
+
+function showClinicalRecordDetails(recordId) {
+    if (!currentClinicalSummaryData) return;
+    let item = (currentClinicalSummaryData.timeline || []).find(t => t.id === recordId);
+    if (!item && currentClinicalSummaryData.nursingNotes) {
+        const note = currentClinicalSummaryData.nursingNotes.find(n => n.id === recordId);
+        if (note) {
+            item = {
+                title: note.note_type,
+                date_display: note.date_time,
+                author: note.nurse_name,
+                department: `${note.ward || ''} / Bed ${note.bed_number || ''}`,
+                status: 'Recorded',
+                status_class: 'badge-info',
+                summary: note.note_content,
+                icon: 'fa-user-nurse',
+                icon_color: '#0284c7',
+                details: note
+            };
+        }
+    }
+    if (!item && currentClinicalSummaryData.doctorFollowUps) {
+        const fu = currentClinicalSummaryData.doctorFollowUps.find(f => `fu-${f.id}` === recordId || f.id === recordId);
+        if (fu) {
+            item = {
+                title: 'Doctor Follow-up Instructions',
+                date_display: fu.follow_up_date,
+                author: fu.doctor_name ? `Dr. ${fu.doctor_name}` : 'Consultant Doctor',
+                department: 'Clinical Department',
+                status: fu.status || 'Active',
+                status_class: 'badge-info',
+                summary: `Instructions: ${fu.instructions || 'Review in OPD/Ward'}`,
+                icon: 'fa-calendar-check',
+                icon_color: '#8b5cf6',
+                details: fu
+            };
+        }
+    }
+    if (!item) return;
+
+    const modalTitle = document.getElementById('clinicalDetailModalTitle');
+    const modalMeta = document.getElementById('clinicalDetailModalMeta');
+    const modalBody = document.getElementById('clinicalDetailModalBody');
+
+    if (modalTitle) {
+        modalTitle.innerHTML = `<i class="fas ${item.icon || 'fa-file-medical'}" style="color:${item.icon_color || '#0284c7'}; margin-right:8px;"></i> ${item.title}`;
+    }
+    if (modalMeta) {
+        modalMeta.textContent = `Timestamp: ${item.date_display} | Author: ${item.author} | Dept: ${item.department}`;
+    }
+
+    if (modalBody) {
+        const details = item.details || {};
+        let detailsHtml = `
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px 16px; margin-bottom:14px;">
+                <div style="font-size:14px; font-weight:700; color:#1e293b; margin-bottom:4px;">${item.title}</div>
+                <div style="font-size:12.5px; color:#64748b;">
+                    <strong>Recorded Date/Time:</strong> ${item.date_display} &nbsp;|&nbsp;
+                    <strong>Recorded By:</strong> ${item.author} &nbsp;|&nbsp;
+                    <strong>Department:</strong> ${item.department} &nbsp;|&nbsp;
+                    <strong>Status:</strong> <span class="cs-badge ${item.status_class || 'cs-badge-info'}">${item.status}</span>
+                </div>
+            </div>
+            <div style="margin-bottom:14px; font-size:13.5px; line-height:1.6; color:#1e293b; padding:10px; background:#ffffff; border:1px solid #cbd5e1; border-radius:6px;">
+                <strong>Clinical Summary:</strong><br>${item.summary}
+            </div>
+        `;
+
+        // If items list exists (prescription or request items)
+        if (details.items && details.items.length > 0) {
+            detailsHtml += `
+                <div style="margin-top:14px;">
+                    <h4 style="margin:0 0 8px 0; font-size:13px; color:#334155; text-transform:uppercase;">Included Items</h4>
+                    <table class="data-table" style="font-size:12px;">
+                        <thead>
+                            <tr>
+                                <th>Medicine Name</th>
+                                <th>Strength / Form</th>
+                                <th>Quantity / Unit</th>
+                                <th>Instructions / Advice</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${details.items.map(it => `
+                                <tr>
+                                    <td><strong>${it.medicine_name || '--'}</strong></td>
+                                    <td>${it.strength || ''} ${it.dosage_form || ''}</td>
+                                    <td>${it.requested_quantity || it.quantity || '--'} ${it.unit || ''}</td>
+                                    <td>${it.instructions || it.dosage || it.frequency || '--'}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        modalBody.innerHTML = detailsHtml;
+    }
+
+    openModal('clinicalDetailModal');
+}
+
+function showGenericRecordModal(title, recordObj) {
+    const modalTitle = document.getElementById('clinicalDetailModalTitle');
+    const modalMeta = document.getElementById('clinicalDetailModalMeta');
+    const modalBody = document.getElementById('clinicalDetailModalBody');
+
+    if (modalTitle) modalTitle.innerHTML = `<i class="fas fa-info-circle" style="color:#0284c7; margin-right:8px;"></i> ${title} Details`;
+    if (modalMeta) modalMeta.textContent = 'Record Details';
+
+    if (modalBody) {
+        modalBody.innerHTML = `
+            <div style="max-height:400px; overflow-y:auto;">
+                <table class="data-table" style="font-size:12.5px;">
+                    <tbody>
+                        ${Object.entries(recordObj).map(([k, v]) => `
+                            <tr>
+                                <td style="width:35%; font-weight:600; color:#475569; text-transform:capitalize;">${k.replace(/_/g, ' ')}</td>
+                                <td style="color:#0f172a;">${v !== null && v !== undefined ? String(v) : '--'}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    }
+
+    openModal('clinicalDetailModal');
+}
+
+function printClinicalSummary() {
+    window.print();
+}
+
 // Auto Initialize
 document.addEventListener('DOMContentLoaded', () => {
     loadDashboardStats();
     loadIpdPatients();
+
+    const csInput = document.getElementById('csSearchInput');
+    if (csInput) {
+        csInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                onClinicalSummarySearchClick();
+            }
+        });
+    }
 });
