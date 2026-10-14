@@ -4629,6 +4629,179 @@ app.get('/api/dashboard/stats', async (req, res) => {
     }
 });
 
+// ============================================================
+// RIS RADIOLOGY REPORT APIs
+// ============================================================
+
+// Next Report Number Generator
+app.get('/api/ris/next-report-no', async (req, res) => {
+    try {
+        const yr = new Date().getFullYear();
+        const prefix = `RAD-${yr}-`;
+        const lastRec = await db.get(`SELECT report_no FROM radiology_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1`, [`${prefix}%`]);
+        let nextSeq = 1;
+        if (lastRec && lastRec.report_no) {
+            const parts = lastRec.report_no.split('-');
+            const lastNum = parseInt(parts[parts.length - 1], 10);
+            if (!isNaN(lastNum)) nextSeq = lastNum + 1;
+        }
+        res.json({ success: true, report_no: `${prefix}${String(nextSeq).padStart(4, '0')}` });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Search Patient for RIS by UHID / Name / Phone
+app.get('/api/ris/search-patient', async (req, res) => {
+    try {
+        const query = (req.query.q || '').trim();
+        if (!query) return res.json({ success: true, patients: [] });
+        const patients = await db.all(`
+            SELECT uhid, patient_name, age, gender, phone, city, address
+            FROM patients
+            WHERE uhid LIKE ? OR patient_name LIKE ? OR phone LIKE ?
+            ORDER BY created_at DESC LIMIT 15
+        `, [`%${query}%`, `%${query}%`, `%${query}%`]);
+        res.json({ success: true, patients });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Create / Save Radiology Report
+app.post('/api/ris/reports', async (req, res) => {
+    try {
+        const {
+            report_no,
+            uhid,
+            patient_name,
+            age,
+            gender,
+            modality,
+            study_name,
+            referring_doctor,
+            radiologist,
+            findings,
+            impression,
+            clinical_history,
+            report_date,
+            status
+        } = req.body;
+
+        if (!uhid || !patient_name || !modality || !study_name) {
+            return res.status(400).json({ success: false, error: 'Patient, Modality, and Study Name are required' });
+        }
+
+        let finalReportNo = report_no;
+        if (!finalReportNo) {
+            const yr = new Date().getFullYear();
+            const prefix = `RAD-${yr}-`;
+            const lastRec = await db.get(`SELECT report_no FROM radiology_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1`, [`${prefix}%`]);
+            let nextSeq = 1;
+            if (lastRec && lastRec.report_no) {
+                const parts = lastRec.report_no.split('-');
+                const lastNum = parseInt(parts[parts.length - 1], 10);
+                if (!isNaN(lastNum)) nextSeq = lastNum + 1;
+            }
+            finalReportNo = `${prefix}${String(nextSeq).padStart(4, '0')}`;
+        }
+
+        const dateStr = report_date || new Date().toISOString().split('T')[0];
+
+        const result = await db.run(`
+            INSERT INTO radiology_reports (
+                report_no, uhid, patient_name, age, gender, modality,
+                study_name, referring_doctor, radiologist, findings,
+                impression, clinical_history, report_date, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            finalReportNo,
+            uhid,
+            patient_name,
+            age || null,
+            gender || 'Other',
+            modality,
+            study_name,
+            referring_doctor || '',
+            radiologist || 'Dr. Consultant Radiologist',
+            findings || '',
+            impression || '',
+            clinical_history || '',
+            dateStr,
+            status || 'Completed'
+        ]);
+
+        const savedReport = await db.get(`SELECT * FROM radiology_reports WHERE id = ?`, [result.lastID]);
+        res.json({ success: true, report: savedReport, message: 'Report created successfully' });
+    } catch (err) {
+        console.error('Error saving radiology report:', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Get / Search Created Radiology Reports (for Print Report module)
+app.get('/api/ris/reports', async (req, res) => {
+    try {
+        const { search, modality, from_date, to_date, status } = req.query;
+        let query = `SELECT * FROM radiology_reports WHERE 1=1`;
+        const params = [];
+
+        if (search && search.trim()) {
+            const s = `%${search.trim()}%`;
+            query += ` AND (report_no LIKE ? OR uhid LIKE ? OR patient_name LIKE ? OR study_name LIKE ? OR referring_doctor LIKE ?)`;
+            params.push(s, s, s, s, s);
+        }
+
+        if (modality && modality !== 'ALL') {
+            query += ` AND modality = ?`;
+            params.push(modality);
+        }
+
+        if (status && status !== 'ALL') {
+            query += ` AND status = ?`;
+            params.push(status);
+        }
+
+        if (from_date) {
+            query += ` AND report_date >= ?`;
+            params.push(from_date);
+        }
+
+        if (to_date) {
+            query += ` AND report_date <= ?`;
+            params.push(to_date);
+        }
+
+        query += ` ORDER BY id DESC LIMIT 100`;
+
+        const reports = await db.all(query, params);
+        res.json({ success: true, reports });
+    } catch (err) {
+        console.error('Error fetching radiology reports:', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Get Single Radiology Report by ID or Report Number
+app.get('/api/ris/reports/:id', async (req, res) => {
+    try {
+        const param = req.params.id;
+        let report;
+        if (!isNaN(param)) {
+            report = await db.get(`SELECT * FROM radiology_reports WHERE id = ?`, [param]);
+        }
+        if (!report) {
+            report = await db.get(`SELECT * FROM radiology_reports WHERE report_no = ?`, [param]);
+        }
+        if (!report) {
+            return res.status(404).json({ success: false, error: 'Report not found' });
+        }
+        res.json({ success: true, report });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // Start Server
 
 app.listen(PORT, () => {

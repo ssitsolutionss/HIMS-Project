@@ -617,6 +617,27 @@ async function initDB() {
             session_id TEXT UNIQUE,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        -- Radiology Reports
+        CREATE TABLE IF NOT EXISTS radiology_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_no TEXT UNIQUE NOT NULL,
+            uhid TEXT NOT NULL,
+            patient_name TEXT NOT NULL,
+            age INTEGER,
+            gender TEXT,
+            modality TEXT NOT NULL,
+            study_name TEXT NOT NULL,
+            referring_doctor TEXT,
+            radiologist TEXT,
+            findings TEXT,
+            impression TEXT,
+            clinical_history TEXT,
+            report_date TEXT NOT NULL,
+            status TEXT DEFAULT 'Completed',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
     `);
 
     // Safe column additions for source tracking & diagnosis
