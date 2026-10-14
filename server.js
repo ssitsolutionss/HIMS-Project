@@ -5014,3 +5014,342 @@ setInterval(async () => {
         ipdBulkJobWorkerRunning = false;
     }
 }, 1000);
+
+// ==========================================
+// RADIOLOGY / RIS MODULE ENDPOINTS
+// ==========================================
+
+// Get next R. No. (Radiology Report Number)
+app.get('/api/ris/next-report-no', async (req, res) => {
+    try {
+        const modality = (req.query.modality || 'XR').toUpperCase();
+        const prefix = modality.startsWith('XR') ? 'XR' : modality.substring(0, 3);
+        const yr = new Date().getFullYear();
+        
+        await db.run(`CREATE TABLE IF NOT EXISTS ris_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_no TEXT UNIQUE,
+            modality TEXT,
+            patient_from TEXT,
+            cr_no TEXT,
+            uhid TEXT,
+            report_date TEXT,
+            report_time TEXT,
+            patient_name TEXT,
+            guardian_name TEXT,
+            ip_no TEXT,
+            address TEXT,
+            state TEXT,
+            room_no TEXT,
+            age TEXT,
+            sex TEXT,
+            contact TEXT,
+            source TEXT,
+            ref_by TEXT,
+            dept TEXT,
+            cons_by TEXT,
+            study_name TEXT,
+            group_name TEXT,
+            findings TEXT,
+            impression TEXT,
+            status TEXT DEFAULT 'Completed',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_by TEXT
+        )`);
+
+        const lastRow = await db.get("SELECT report_no FROM ris_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1", [`${prefix}-${yr}-%`]);
+        let nextSeq = 1;
+        if (lastRow && lastRow.report_no) {
+            const parts = lastRow.report_no.split('-');
+            if (parts.length === 3) {
+                const parsed = parseInt(parts[2], 10);
+                if (!isNaN(parsed)) nextSeq = parsed + 1;
+            }
+        }
+        const reportNo = `${prefix}-${yr}-${String(nextSeq).padStart(5, '0')}`;
+        res.json({ success: true, report_no: reportNo });
+    } catch (err) {
+        console.error("Error generating RIS report number:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Search Patient for RIS by Bill No / OPD No / IPD No / UHID / Mobile
+app.get('/api/ris/search-patient', async (req, res) => {
+    try {
+        const query = (req.query.query || '').trim();
+        if (!query) return res.json({ success: false, message: 'Query parameter required' });
+
+        let patient = null;
+        let activeIpd = null;
+        let opdInfo = null;
+
+        // 1. Search in opd_patient_services (OPD Investigation / Service Bill No / OPD No)
+        const opdService = await db.get(`
+            SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            FROM opd_patient_services s
+            LEFT JOIN patients p ON s.uhid = p.uhid
+            WHERE s.id = ? OR s.opd_number = ? OR s.uhid = ?
+            ORDER BY s.id DESC LIMIT 1
+        `, [query, query, query]);
+
+        // 2. Search in ipd_patient_services (IPD Investigation / Service Bill No / IPD No)
+        const ipdService = await db.get(`
+            SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source,
+                   a.ward, a.bed_number, a.department_id, a.doctor_id, a.status as ipd_status
+            FROM ipd_patient_services s
+            LEFT JOIN patients p ON s.uhid = p.uhid
+            LEFT JOIN ipd_admissions a ON s.ipd_number = a.ipd_number
+            WHERE s.id = ? OR s.ipd_number = ? OR s.uhid = ?
+            ORDER BY s.id DESC LIMIT 1
+        `, [query, query, query]);
+
+        // 3. Search directly in opd_visits
+        opdInfo = await db.get(`
+            SELECT v.opd_number, v.uhid, v.unit, v.created_at,
+                   d.name as dept_name, doc.name as doctor_name,
+                   p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            FROM opd_visits v
+            LEFT JOIN patients p ON v.uhid = p.uhid
+            LEFT JOIN departments d ON v.department_id = d.id
+            LEFT JOIN doctors doc ON v.doctor_id = doc.id
+            WHERE v.opd_number = ? OR v.uhid = ?
+            ORDER BY v.created_at DESC LIMIT 1
+        `, [query, query]);
+
+        // 4. Search in ipd_admissions directly
+        activeIpd = await db.get(`
+            SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.unit, a.status as ipd_status,
+                   d.name as dept_name, doc.name as doctor_name,
+                   p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            FROM ipd_admissions a
+            LEFT JOIN patients p ON a.uhid = p.uhid
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE a.ipd_number = ? OR a.uhid = ?
+            ORDER BY a.created_at DESC LIMIT 1
+        `, [query, query]);
+
+        // 5. Search in patients table directly (by UHID, Phone, Name)
+        if (!opdService && !ipdService && !opdInfo && !activeIpd) {
+            patient = await db.get(`
+                SELECT uhid, patient_name, guardian_name, age, gender as sex, phone as contact, address, state, area_village, source
+                FROM patients
+                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
+                ORDER BY created_at DESC LIMIT 1
+            `, [query, query, `%${query}%`]);
+        }
+
+        // Determine target UHID
+        const targetUhid = (opdService && opdService.uhid) || 
+                           (ipdService && ipdService.uhid) || 
+                           (activeIpd && activeIpd.uhid) || 
+                           (opdInfo && opdInfo.uhid) || 
+                           (patient && patient.uhid);
+
+        if (!targetUhid) {
+            return res.json({ success: false, message: 'No patient record found for: ' + query });
+        }
+
+        // Fetch master patient record if needed
+        const masterPatient = await db.get(`SELECT * FROM patients WHERE uhid = ?`, [targetUhid]) || {};
+
+        // Check if patient currently has an active admission in IPD
+        const currentIpd = await db.get(`
+            SELECT a.ipd_number, a.ward, a.bed_number, a.unit, a.status,
+                   d.name as dept_name, doc.name as doctor_name
+            FROM ipd_admissions a
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE a.uhid = ? AND (a.status = 'Admitted' OR a.discharge_date IS NULL)
+            ORDER BY a.created_at DESC LIMIT 1
+        `, [targetUhid]);
+
+        // If no active IPD, check any IPD admission
+        const anyIpd = currentIpd || await db.get(`
+            SELECT a.ipd_number, a.ward, a.bed_number, a.unit, a.status,
+                   d.name as dept_name, doc.name as doctor_name
+            FROM ipd_admissions a
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE a.uhid = ?
+            ORDER BY a.created_at DESC LIMIT 1
+        `, [targetUhid]);
+
+        // Fetch latest OPD visit if available
+        const latestOpd = opdInfo || await db.get(`
+            SELECT v.opd_number, v.unit, d.name as dept_name, doc.name as doctor_name
+            FROM opd_visits v
+            LEFT JOIN departments d ON v.department_id = d.id
+            LEFT JOIN doctors doc ON v.doctor_id = doc.id
+            WHERE v.uhid = ?
+            ORDER BY v.created_at DESC LIMIT 1
+        `, [targetUhid]);
+
+        // Determine whether patient is IPD or OPD:
+        // If query was an IPD bill or patient is currently Admitted in IPD => 'IPD', else => 'OPD'
+        let patientFrom = 'OPD';
+        if (ipdService || (currentIpd && currentIpd.status === 'Admitted')) {
+            patientFrom = 'IPD';
+        } else if (anyIpd && (!latestOpd || anyIpd.ipd_number === query)) {
+            patientFrom = 'IPD';
+        }
+
+        // Bill / Reference number
+        let billNo = query;
+        if (opdService) billNo = opdService.id;
+        else if (ipdService) billNo = ipdService.id;
+
+        const resolvedDept = (patientFrom === 'IPD' && anyIpd && anyIpd.dept_name) ? anyIpd.dept_name : ((latestOpd && latestOpd.dept_name) || 'General Medicine');
+        const resolvedDoctor = (patientFrom === 'IPD' && anyIpd && anyIpd.doctor_name) ? anyIpd.doctor_name : ((latestOpd && latestOpd.doctor_name) || '');
+
+        res.json({
+            success: true,
+            patient: {
+                bill_no: billNo,
+                uhid: targetUhid,
+                cr_no: targetUhid,
+                patient_from: patientFrom,
+                name: masterPatient.patient_name || (opdInfo && opdInfo.patient_name) || (activeIpd && activeIpd.patient_name) || '',
+                guardian: masterPatient.guardian_name || '',
+                ip_no: (patientFrom === 'IPD' && anyIpd) ? anyIpd.ipd_number : '',
+                room_no: (patientFrom === 'IPD' && anyIpd) ? `${anyIpd.ward || ''} / ${anyIpd.bed_number || ''}`.trim() : '',
+                age: masterPatient.age || '',
+                sex: masterPatient.gender || '',
+                contact: masterPatient.phone || '',
+                address: masterPatient.address || masterPatient.area_village || '',
+                state: masterPatient.state || 'Madhya Pradesh',
+                source: masterPatient.source || 'Hospital Direct',
+                dept: resolvedDept,
+                ref_by: resolvedDoctor
+            }
+        });
+    } catch (err) {
+        console.error("Error in RIS patient search:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Save or Update Radiology Report
+app.post('/api/ris/reports', async (req, res) => {
+    try {
+        const d = req.body;
+        if (!d.report_no) {
+            return res.status(400).json({ success: false, message: 'Report Number is required' });
+        }
+
+        await db.run(`CREATE TABLE IF NOT EXISTS ris_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_no TEXT UNIQUE,
+            modality TEXT,
+            patient_from TEXT,
+            cr_no TEXT,
+            uhid TEXT,
+            report_date TEXT,
+            report_time TEXT,
+            patient_name TEXT,
+            guardian_name TEXT,
+            ip_no TEXT,
+            address TEXT,
+            state TEXT,
+            room_no TEXT,
+            age TEXT,
+            sex TEXT,
+            contact TEXT,
+            source TEXT,
+            ref_by TEXT,
+            dept TEXT,
+            cons_by TEXT,
+            study_name TEXT,
+            group_name TEXT,
+            findings TEXT,
+            impression TEXT,
+            status TEXT DEFAULT 'Completed',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_by TEXT
+        )`);
+
+        const existing = await db.get("SELECT id FROM ris_reports WHERE report_no = ?", [d.report_no]);
+        if (existing) {
+            await db.run(`
+                UPDATE ris_reports SET
+                    modality = ?, patient_from = ?, cr_no = ?, uhid = ?, report_date = ?, report_time = ?,
+                    patient_name = ?, guardian_name = ?, ip_no = ?, address = ?, state = ?, room_no = ?,
+                    age = ?, sex = ?, contact = ?, source = ?, ref_by = ?, dept = ?, cons_by = ?,
+                    study_name = ?, group_name = ?, findings = ?, impression = ?, status = ?
+                WHERE report_no = ?
+            `, [
+                d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
+                d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
+                d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
+                d.study_name, d.group_name, d.findings, d.impression || '', d.status || 'Completed',
+                d.report_no
+            ]);
+            return res.json({ success: true, message: 'Report updated successfully', report_no: d.report_no });
+        } else {
+            await db.run(`
+                INSERT INTO ris_reports (
+                    report_no, modality, patient_from, cr_no, uhid, report_date, report_time,
+                    patient_name, guardian_name, ip_no, address, state, room_no,
+                    age, sex, contact, source, ref_by, dept, cons_by,
+                    study_name, group_name, findings, impression, status, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                d.report_no, d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
+                d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
+                d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
+                d.study_name, d.group_name, d.findings, d.impression || '', d.status || 'Completed', d.created_by || 'Radiologist'
+            ]);
+            return res.json({ success: true, message: 'Report saved successfully', report_no: d.report_no });
+        }
+    } catch (err) {
+        console.error("Error saving RIS report:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Get a single report by report_no
+app.get('/api/ris/reports/:report_no', async (req, res) => {
+    try {
+        const report = await db.get("SELECT * FROM ris_reports WHERE report_no = ?", [req.params.report_no]);
+        if (report) {
+            res.json({ success: true, report });
+        } else {
+            res.status(404).json({ success: false, message: 'Report not found' });
+        }
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// List reports
+app.get('/api/ris/reports', async (req, res) => {
+    try {
+        const { modality, from_date, to_date, search } = req.query;
+        let sql = 'SELECT * FROM ris_reports WHERE 1=1';
+        const params = [];
+        if (modality) {
+            sql += ' AND modality = ?';
+            params.push(modality);
+        }
+        if (from_date) {
+            sql += ' AND report_date >= ?';
+            params.push(from_date);
+        }
+        if (to_date) {
+            sql += ' AND report_date <= ?';
+            params.push(to_date);
+        }
+        if (search) {
+            sql += ' AND (report_no LIKE ? OR patient_name LIKE ? OR cr_no LIKE ?)';
+            const q = `%${search}%`;
+            params.push(q, q, q);
+        }
+        sql += ' ORDER BY id DESC LIMIT 100';
+        const reports = await db.all(sql, params);
+        res.json({ success: true, reports });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
