@@ -656,15 +656,41 @@
                 </div>
 
                 <div class="filter-toolbar">
-                    <input type="text" id="opdSearchInput" placeholder="Search OPD No / UHID / Name / Phone..." style="width:250px;" oninput="loadOpdPatients()">
-                    <select id="opdDeptFilter" onchange="loadOpdPatients()">
+                    <input type="text" id="opdSearchInput" placeholder="Search OPD No / UHID / Name / Phone..." style="width:230px;" oninput="onOpdSearchInput()">
+                    <select id="opdDeptFilter" onchange="onOpdDeptChange()" style="min-width:160px;">
                         <option value="">All Departments</option>
                     </select>
-                    <select id="opdStatusFilter" onchange="loadOpdPatients()">
+                    <select id="opdUnitFilter" onchange="onOpdUnitChange()" style="min-width:120px;">
+                        <option value="">All Units</option>
+                    </select>
+                    <select id="opdStatusFilter" onchange="onOpdStatusChange()">
                         <option value="">All Statuses</option>
                         <option value="Pending" selected>Pending Consultation</option>
                         <option value="Completed">Completed</option>
                     </select>
+                    <select id="opdDatePreset" onchange="onOpdDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="opdFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="opdFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="opdFromDate" style="width:130px;" onchange="onOpdCustomDateChange()">
+                    </div>
+                    <div id="opdToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="opdToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="opdToDate" style="width:130px;" onchange="onOpdCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="opdApplyFiltersBtn" onclick="loadOpdPatients()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="opdResetBtn" onclick="resetOpdFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="opdRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 patients</span>
                 </div>
 
                 <div class="table-responsive">
@@ -700,10 +726,36 @@
                 </div>
 
                 <div class="filter-toolbar">
-                    <input type="text" id="ipdSearchInput" placeholder="Search IPD No / UHID / Name..." style="width:240px;" oninput="loadIpdPatients()">
-                    <select id="ipdWardFilter" onchange="loadIpdPatients()">
+                    <input type="text" id="ipdSearchInput" placeholder="Search IPD No / UHID / Name..." style="width:220px;" oninput="onIpdSearchInput()">
+                    <select id="ipdDeptFilter" onchange="onIpdDeptChange()" style="min-width:160px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="ipdWardFilter" onchange="onIpdWardChange()" style="min-width:140px;">
                         <option value="">All Wards</option>
                     </select>
+                    <select id="ipdDatePreset" onchange="onIpdDatePresetChange()" style="min-width:140px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="ipdFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="ipdFromDate" style="font-size:12px; color:#475569; font-weight:600;">Adm From:</label>
+                        <input type="date" id="ipdFromDate" style="width:130px;" onchange="onIpdCustomDateChange()">
+                    </div>
+                    <div id="ipdToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="ipdToDate" style="font-size:12px; color:#475569; font-weight:600;">Adm To:</label>
+                        <input type="date" id="ipdToDate" style="width:130px;" onchange="onIpdCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="ipdApplyFiltersBtn" onclick="loadIpdPatients()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="ipdResetBtn" onclick="resetIpdFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="ipdRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 patients</span>
                 </div>
 
                 <div class="table-responsive">
@@ -735,10 +787,40 @@
             <div class="card-panel">
                 <div class="panel-header">
                     <h3><i class="fas fa-stethoscope" style="color:#16a34a;"></i> Recorded Consultations History</h3>
+                    <button class="btn-action btn-secondary" onclick="loadConsultations()"><i class="fas fa-sync"></i> Refresh</button>
                 </div>
 
                 <div class="filter-toolbar">
-                    <input type="text" id="conSearchInput" placeholder="Search Consultation No / UHID / Diagnosis..." style="width:260px;" oninput="loadConsultations()">
+                    <input type="text" id="conSearchInput" placeholder="Search Consultation No / UHID / Patient Name / Diagnosis..." style="width:230px;" oninput="onConSearchInput()">
+                    <select id="conDeptFilter" onchange="onConDeptChange()" style="min-width:160px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="conWardFilter" onchange="onConWardChange()" style="min-width:140px;">
+                        <option value="">All Wards</option>
+                    </select>
+                    <select id="conDatePreset" onchange="onConDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="conFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="conFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="conFromDate" style="width:130px;" onchange="onConCustomDateChange()">
+                    </div>
+                    <div id="conToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="conToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="conToDate" style="width:130px;" onchange="onConCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="conApplyFiltersBtn" onclick="loadConsultations()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="conResetBtn" onclick="resetConsultationFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="conRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 consultations</span>
                 </div>
 
                 <div class="table-responsive">
@@ -775,13 +857,44 @@
                 </div>
 
                 <div class="filter-toolbar">
-                    <input type="text" id="rxSearchInput" placeholder="Search Rx No / Patient / UHID / Diagnosis..." style="width:260px;" oninput="loadPrescriptions()">
-                    <select id="rxStatusFilter" onchange="loadPrescriptions()">
+                    <input type="text" id="rxSearchInput" placeholder="Search Rx No / Patient / UHID / Diagnosis..." style="width:230px;" oninput="onRxSearchInput()">
+                    <select id="rxDeptFilter" onchange="onRxDeptChange()" style="min-width:150px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="rxWardFilter" onchange="onRxWardChange()" style="min-width:140px;">
+                        <option value="">All Wards</option>
+                    </select>
+                    <select id="rxDatePreset" onchange="onRxDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="rxFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="rxFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="rxFromDate" style="width:130px;" onchange="onRxCustomDateChange()">
+                    </div>
+                    <div id="rxToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="rxToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="rxToDate" style="width:130px;" onchange="onRxCustomDateChange()">
+                    </div>
+                    <select id="rxStatusFilter" onchange="loadPrescriptions()" style="min-width:120px;">
                         <option value="">All Statuses</option>
                         <option value="Submitted">Submitted</option>
                         <option value="Draft">Draft</option>
                         <option value="Cancelled">Cancelled</option>
+                        <option value="Partially Dispensed">Partially Dispensed</option>
+                        <option value="Fully Dispensed">Fully Dispensed</option>
                     </select>
+                    <button type="button" class="btn-action" id="rxApplyFiltersBtn" onclick="loadPrescriptions()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="rxResetBtn" onclick="resetPrescriptionFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="rxRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 prescriptions</span>
                 </div>
 
                 <div class="table-responsive">
@@ -817,6 +930,7 @@
                 </div>
 
                 <div class="filter-toolbar">
+                    <input type="text" id="nurseReqSearchInput" placeholder="Search Request No / Patient / UHID..." style="width:230px;" oninput="onNurseReqSearchInput()">
                     <select id="nurseReqStatusFilter" onchange="loadDoctorNursingRequests()">
                         <option value="">All Requests</option>
                         <option value="Submitted" selected>Pending Review (Submitted)</option>
@@ -824,6 +938,29 @@
                         <option value="Rejected">Rejected</option>
                         <option value="Clarification Requested">Clarification Requested</option>
                     </select>
+                    <select id="nurseReqDatePreset" onchange="onNurseReqDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="nurseReqFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="nurseReqFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="nurseReqFromDate" style="width:130px;" onchange="onNurseReqCustomDateChange()">
+                    </div>
+                    <div id="nurseReqToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="nurseReqToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="nurseReqToDate" style="width:130px;" onchange="onNurseReqCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="nurseReqApplyFiltersBtn" onclick="loadDoctorNursingRequests()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="nurseReqResetBtn" onclick="resetNurseReqFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="nurseReqRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 requests</span>
                 </div>
 
                 <div class="table-responsive">
@@ -855,6 +992,47 @@
             <div class="card-panel">
                 <div class="panel-header">
                     <h3><i class="fas fa-calendar-check" style="color:#16a34a;"></i> Scheduled Patient Follow-ups</h3>
+                    <button class="btn-action btn-secondary" onclick="loadFollowUps()"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="followUpSearchInput" placeholder="Search Patient Name / UHID..." style="width:230px;" oninput="onFollowUpSearchInput()">
+                    <select id="followUpDeptFilter" onchange="onFollowUpDeptChange()" style="min-width:150px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="followUpUnitFilter" onchange="onFollowUpUnitChange()" style="min-width:130px;">
+                        <option value="">All Units</option>
+                    </select>
+                    <select id="followUpDatePreset" onchange="onFollowUpDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Tomorrow">Tomorrow</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Next 7 Days">Next 7 Days</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="followUpFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="followUpFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="followUpFromDate" style="width:130px;" onchange="onFollowUpCustomDateChange()">
+                    </div>
+                    <div id="followUpToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="followUpToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="followUpToDate" style="width:130px;" onchange="onFollowUpCustomDateChange()">
+                    </div>
+                    <select id="followUpStatusFilter" onchange="loadFollowUps()" style="min-width:120px;">
+                        <option value="">All Statuses</option>
+                        <option value="Scheduled">Scheduled</option>
+                        <option value="Attended">Attended</option>
+                        <option value="Missed">Missed</option>
+                    </select>
+                    <button type="button" class="btn-action" id="followUpApplyFiltersBtn" onclick="loadFollowUps()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="followUpResetBtn" onclick="resetFollowUpFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="followUpRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 follow-ups</span>
                 </div>
 
                 <div class="table-responsive">
@@ -881,14 +1059,63 @@
         <!-- TAB 8: REPORTS -->
         <div id="reportsView" class="tab-view">
             <div class="card-panel">
-                <div class="panel-header">
-                    <h3><i class="fas fa-file-medical-alt" style="color:#16a34a;"></i> Doctor Activity & Prescription Reports</h3>
-                    <button class="btn-action btn-secondary" onclick="window.print()"><i class="fas fa-print"></i> Print Report</button>
+                <div class="panel-header" style="flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <h3 style="margin:0;"><i class="fas fa-file-medical-alt" style="color:#16a34a;"></i> Doctor Desk Activity & Clinical Reports</h3>
+                        <div id="reportPrintSubtitle" style="font-size:12px; color:#64748b; margin-top:3px;">
+                            <span>Report: <strong id="reportPrintTypeLabel">Doctor Activity & Audit Log</strong> | Date Filter: <strong id="reportPrintFilterLabel">Today</strong></span>
+                        </div>
+                    </div>
+                    <button class="btn-action btn-secondary" onclick="printDoctorReport()"><i class="fas fa-print"></i> Print Report</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="reportSearchInput" placeholder="Search Doctor / Reference No / UHID..." style="width:230px;" oninput="onDoctorReportSearchInput()">
+                    <select id="reportDeptFilter" onchange="onDoctorReportDeptChange()" style="min-width:150px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="reportUnitFilter" onchange="onDoctorReportUnitChange()" style="min-width:130px;">
+                        <option value="">All Units</option>
+                    </select>
+                    <select id="reportDatePreset" onchange="onDoctorReportDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="reportFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="reportFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="reportFromDate" style="width:130px;" onchange="onDoctorReportCustomDateChange()">
+                    </div>
+                    <div id="reportToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="reportToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="reportToDate" style="width:130px;" onchange="onDoctorReportCustomDateChange()">
+                    </div>
+                    <select id="reportActionTypeFilter" onchange="loadDoctorReports()" style="min-width:150px;">
+                        <option value="">All Actions</option>
+                    </select>
+                    <select id="reportTypeFilter" onchange="onReportTypeChange()" style="min-width:160px; font-weight:600; color:#1e3a5f;">
+                        <option value="activity" selected>Doctor Activity & Audit Log</option>
+                        <option value="consultations">Consultations Report</option>
+                        <option value="prescriptions">Prescriptions Report</option>
+                        <option value="nursing_requests">Nursing Requests Review Report</option>
+                        <option value="follow_ups">Patient Follow-ups Report</option>
+                        <option value="discharge_activity">Discharge Activity Report</option>
+                    </select>
+                    <button type="button" class="btn-action" id="reportApplyFiltersBtn" onclick="loadDoctorReports()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="reportResetBtn" onclick="resetDoctorReportFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="reportRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 records</span>
                 </div>
 
                 <div class="table-responsive">
                     <table class="data-table" id="activityReportTable">
-                        <thead>
+                        <thead id="doctorReportTableHead">
                             <tr>
                                 <th>Doctor</th>
                                 <th>Action</th>

@@ -5,14 +5,93 @@ function initNursingRoutes(app, getDb) {
     const router = express.Router();
     const db = () => getDb();
 
+    // Helper: Local Hospital Date & Time (prevents UTC off-by-one errors in IST/local time)
+    const pad = n => String(n).padStart(2, '0');
+    const getHospitalLocalDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const getHospitalLocalTime = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const getHospitalLocalDateTime = (d = new Date()) => `${getHospitalLocalDate(d)} ${getHospitalLocalTime(d)}`;
+
+    // Helper: Centralized Date Range & Filtering Helper (Hospital Local Timezone)
+    function computeDateRange(preset, fromDate, toDate, options = {}) {
+        const now = new Date();
+        const todayStr = getHospitalLocalDate(now);
+        const yDate = new Date(now);
+        yDate.setDate(yDate.getDate() - 1);
+        const yesterdayStr = getHospitalLocalDate(yDate);
+
+        // If Custom Date Range was explicitly selected or custom dates passed
+        if (preset === 'Custom Date Range' || (!preset && (fromDate || toDate))) {
+            return {
+                from: fromDate || null,
+                to: toDate || null,
+                isInverted: !!(fromDate && toDate && fromDate > toDate)
+            };
+        }
+
+        const effectivePreset = preset || 'Today';
+
+        let computedFrom = todayStr;
+        let computedTo = todayStr;
+
+        if (effectivePreset === 'Today') {
+            computedFrom = todayStr;
+            computedTo = todayStr;
+        } else if (effectivePreset === 'Tomorrow') {
+            const tmr = new Date(now);
+            tmr.setDate(tmr.getDate() + 1);
+            const tmrStr = getHospitalLocalDate(tmr);
+            computedFrom = tmrStr;
+            computedTo = tmrStr;
+        } else if (effectivePreset === 'Yesterday') {
+            computedFrom = yesterdayStr;
+            computedTo = yesterdayStr;
+        } else if (effectivePreset === 'Next 7 Days') {
+            const n7 = new Date(now);
+            n7.setDate(n7.getDate() + 6);
+            computedFrom = todayStr;
+            computedTo = getHospitalLocalDate(n7);
+        } else if (effectivePreset === 'Last 7 Days') {
+            const d7 = new Date(now);
+            d7.setDate(d7.getDate() - 6);
+            computedFrom = getHospitalLocalDate(d7);
+            computedTo = todayStr;
+        } else if (effectivePreset === 'Last 30 Days') {
+            const d30 = new Date(now);
+            d30.setDate(d30.getDate() - 29);
+            computedFrom = getHospitalLocalDate(d30);
+            computedTo = todayStr;
+        } else if (effectivePreset === 'Current Month') {
+            computedFrom = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+            if (options.futureMonth) {
+                const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+                computedTo = getHospitalLocalDate(endOfMonth);
+            } else {
+                computedTo = todayStr;
+            }
+        } else if (effectivePreset === 'All Dates' || effectivePreset === 'All' || effectivePreset === 'ALL') {
+            // "All Dates" is removed per standardization rules. Default to Today.
+            computedFrom = todayStr;
+            computedTo = todayStr;
+        } else {
+            // Default to Today for any unspecified preset
+            computedFrom = todayStr;
+            computedTo = todayStr;
+        }
+
+        const isInverted = !!(computedFrom && computedTo && computedFrom > computedTo);
+
+        return {
+            from: computedFrom,
+            to: computedTo,
+            isInverted
+        };
+    }
+
     // Helper: Generate unique sequence numbers
     async function getNextNursingNumber(prefix, key) {
         const d = db();
         const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const dd = String(now.getDate()).padStart(2, '0');
-        const dateStr = `${yyyy}${mm}${dd}`;
+        const dateStr = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
         const seqKey = `${key}_${dateStr}`;
 
         let seqVal = 1;
@@ -173,13 +252,20 @@ function initNursingRoutes(app, getDb) {
             const todayAssessments = todayAsmRes ? todayAsmRes.c : 0;
             const pendingAssessments = Math.max(0, totalAdmitted - todayAssessments);
 
-            // 5. Tasks Stats
-            const pendingTasksRes = await d.get(`SELECT COUNT(*) as c FROM nursing_tasks WHERE status IN ('Pending', 'In Progress')`);
+            // 5. Tasks Stats (matching Active Tasks list for currently admitted patients)
+            const pendingTasksRes = await d.get(`
+                SELECT COUNT(*) as c 
+                FROM nursing_tasks t
+                JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted' AND t.status IN ('Pending', 'In Progress')
+            `);
             const pendingTasks = pendingTasksRes ? pendingTasksRes.c : 0;
 
             const completedTasksRes = await d.get(`
-                SELECT COUNT(*) as c FROM nursing_tasks 
-                WHERE status = 'Completed' AND date(completed_at) = date('now', 'localtime')
+                SELECT COUNT(*) as c 
+                FROM nursing_tasks t
+                JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted' AND t.status = 'Completed' AND date(t.completed_at) = date('now', 'localtime')
             `);
             const completedTasks = completedTasksRes ? completedTasksRes.c : 0;
 
@@ -277,15 +363,84 @@ function initNursingRoutes(app, getDb) {
     // 2. PATIENTS & ADMISSIONS APIS
     // =========================================================================
 
+    // Departments list for Nursing filters
+    router.get('/departments', async (req, res) => {
+        try {
+            const d = db();
+            const rows = await d.all(`
+                SELECT id, name 
+                FROM departments 
+                ORDER BY name ASC
+            `);
+            res.json({ success: true, departments: rows, data: rows });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Wards list for Nursing filters (optionally filtered by department_id or department name)
+    router.get('/wards', async (req, res) => {
+        try {
+            const d = db();
+            const { department_id, department } = req.query;
+
+            let query = `
+                SELECT DISTINCT ward 
+                FROM (
+                    SELECT department_id, ward FROM ipd_admissions WHERE ward IS NOT NULL AND TRIM(ward) != ''
+                    UNION
+                    SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND TRIM(new_ward) != ''
+                )
+            `;
+            let params = [];
+
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                query = `
+                    SELECT DISTINCT w.ward
+                    FROM (
+                        SELECT department_id, ward FROM ipd_admissions WHERE ward IS NOT NULL AND TRIM(ward) != ''
+                        UNION
+                        SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND TRIM(new_ward) != ''
+                    ) w
+                    LEFT JOIN departments d ON w.department_id = d.id
+                    WHERE (w.department_id = ? OR d.name = ?)
+                `;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                query = `
+                    SELECT DISTINCT w.ward
+                    FROM (
+                        SELECT department_id, ward FROM ipd_admissions WHERE ward IS NOT NULL AND TRIM(ward) != ''
+                        UNION
+                        SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND TRIM(new_ward) != ''
+                    ) w
+                    LEFT JOIN departments d ON w.department_id = d.id
+                    WHERE (w.department_id = ? OR d.name = ?)
+                `;
+                params.push(department, department);
+            }
+
+            query += ` ORDER BY ward ASC`;
+
+            const rows = await d.all(query, params);
+            const wards = rows.map(r => r.ward).filter(Boolean);
+            res.json({ success: true, wards, data: wards });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     router.get('/patients', async (req, res) => {
         try {
             const d = db();
-            const { search, ward, department_id, status = 'Admitted', page = 1, limit = 50 } = req.query;
+            const { search, ward, department_id, department, status = 'Admitted', page = 1, limit = 100 } = req.query;
 
             let query = `
                 SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status as admission_status,
+                       a.doctor_id, a.department_id,
                        p.patient_name, p.gender, p.age, p.age_unit, p.phone,
-                       d.name as department_name, doc.name as doctor_name,
+                       d.name as department_name, d.name as department,
+                       doc.name as doctor_name, doc.name as attending_doctor,
                        npa.nurse_name as assigned_nurse
                 FROM ipd_admissions a
                 JOIN patients p ON a.uhid = p.uhid
@@ -301,14 +456,17 @@ function initNursingRoutes(app, getDb) {
                 params.push(status);
             }
 
-            if (ward) {
+            if (ward && ward !== 'All Wards' && ward !== 'ALL') {
                 query += ` AND a.ward = ?`;
                 params.push(ward);
             }
 
-            if (department_id) {
-                query += ` AND a.department_id = ?`;
-                params.push(department_id);
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                query += ` AND (a.department_id = ? OR d.name = ?)`;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                query += ` AND (a.department_id = ? OR d.name = ?)`;
+                params.push(department, department);
             }
 
             if (search && search.trim()) {
@@ -479,13 +637,27 @@ function initNursingRoutes(app, getDb) {
     router.get('/assessments', async (req, res) => {
         try {
             const d = db();
-            const { ipd_number, search, status } = req.query;
+            const {
+                ipd_number,
+                uhid,
+                search,
+                status,
+                department_id,
+                department,
+                ward,
+                date_preset,
+                from_date,
+                to_date,
+                limit = 200
+            } = req.query;
 
             let query = `
-                SELECT asm.*, p.patient_name, a.ward, a.bed_number
+                SELECT asm.*, p.patient_name, a.ward, a.bed_number, a.department_id,
+                       d.name as department_name, d.name as department
                 FROM nursing_assessments asm
                 JOIN ipd_admissions a ON asm.ipd_number = a.ipd_number
                 JOIN patients p ON asm.uhid = p.uhid
+                LEFT JOIN departments d ON a.department_id = d.id
                 WHERE 1=1
             `;
             const params = [];
@@ -494,18 +666,58 @@ function initNursingRoutes(app, getDb) {
                 query += ` AND asm.ipd_number = ?`;
                 params.push(ipd_number);
             }
-            if (status) {
+            if (uhid) {
+                query += ` AND asm.uhid = ?`;
+                params.push(uhid);
+            }
+            if (status && status !== 'All Statuses' && status !== 'All' && status !== '') {
                 query += ` AND asm.status = ?`;
                 params.push(status);
             }
-            if (search) {
-                query += ` AND (p.patient_name LIKE ? OR asm.assessment_no LIKE ? OR asm.uhid LIKE ?)`;
-                params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+
+            // Department filter
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL' && department_id !== '') {
+                query += ` AND (a.department_id = ? OR d.name = ?)`;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL' && department !== '') {
+                query += ` AND (d.name = ? OR a.department_id = ?)`;
+                params.push(department, department);
             }
 
-            query += ` ORDER BY asm.id DESC LIMIT 100`;
+            // Ward filter
+            if (ward && ward !== 'All Wards' && ward !== 'ALL' && ward !== '') {
+                query += ` AND a.ward = ?`;
+                params.push(ward);
+            }
+
+            // Date Preset & Custom Date Range filtering (hospital local time)
+            const dateRange = computeDateRange(date_preset, from_date, to_date);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, assessments: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
+
+            if (computedFrom) {
+                query += ` AND date(COALESCE(asm.assessment_date, asm.created_at)) >= date(?)`;
+                params.push(computedFrom);
+            }
+            if (computedTo) {
+                query += ` AND date(COALESCE(asm.assessment_date, asm.created_at)) <= date(?)`;
+                params.push(computedTo);
+            }
+
+            if (search && search.trim()) {
+                const s = `%${search.trim()}%`;
+                query += ` AND (p.patient_name LIKE ? OR asm.assessment_no LIKE ? OR asm.uhid LIKE ? OR asm.ipd_number LIKE ? OR asm.chief_complaint LIKE ?)`;
+                params.push(s, s, s, s, s);
+            }
+
+            query += ` ORDER BY asm.assessment_date DESC, COALESCE(asm.assessment_time, '00:00') DESC, asm.id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 200);
+
             const rows = await d.all(query, params);
-            res.json({ success: true, assessments: rows });
+            res.json({ success: true, count: rows.length, total: rows.length, assessments: rows });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -528,8 +740,8 @@ function initNursingRoutes(app, getDb) {
 
             const asmNo = b.assessment_no || await getNextNursingNumber('MGU-NUR-ASM-', 'nursing_asm');
             const now = new Date();
-            const asmDate = b.assessment_date || now.toISOString().split('T')[0];
-            const asmTime = b.assessment_time || now.toLocaleTimeString('en-US', { hour12: false });
+            const asmDate = b.assessment_date || getHospitalLocalDate(now);
+            const asmTime = b.assessment_time || getHospitalLocalTime(now);
             const nurse = b.nurse_name || 'STAFF NURSE';
             const status = b.status || 'Submitted';
 
@@ -588,13 +800,27 @@ function initNursingRoutes(app, getDb) {
     const handleGetVitals = async (req, res) => {
         try {
             const d = db();
-            const { ipd_number, uhid, is_abnormal } = req.query;
+            const {
+                ipd_number,
+                uhid,
+                is_abnormal,
+                search,
+                department_id,
+                department,
+                ward,
+                date_preset,
+                from_date,
+                to_date,
+                limit = 200
+            } = req.query;
 
             let query = `
-                SELECT v.*, p.patient_name, a.ward, a.bed_number
+                SELECT v.*, p.patient_name, a.ward, a.bed_number, a.department_id,
+                       d.name as department_name, d.name as department
                 FROM nursing_vital_signs v
                 JOIN patients p ON v.uhid = p.uhid
                 LEFT JOIN ipd_admissions a ON v.ipd_number = a.ipd_number
+                LEFT JOIN departments d ON a.department_id = d.id
                 WHERE 1=1
             `;
             const params = [];
@@ -607,14 +833,54 @@ function initNursingRoutes(app, getDb) {
                 query += ` AND v.uhid = ?`;
                 params.push(uhid);
             }
-            if (is_abnormal !== undefined && is_abnormal !== '') {
+            if (is_abnormal !== undefined && is_abnormal !== '' && is_abnormal !== 'All' && is_abnormal !== 'All Readings') {
                 query += ` AND v.is_abnormal = ?`;
                 params.push(parseInt(is_abnormal, 10));
             }
 
-            query += ` ORDER BY v.id DESC LIMIT 100`;
+            // Department filter
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL' && department_id !== '') {
+                query += ` AND (a.department_id = ? OR d.name = ?)`;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL' && department !== '') {
+                query += ` AND (d.name = ? OR a.department_id = ?)`;
+                params.push(department, department);
+            }
+
+            // Ward filter
+            if (ward && ward !== 'All Wards' && ward !== 'ALL' && ward !== '') {
+                query += ` AND a.ward = ?`;
+                params.push(ward);
+            }
+
+            // Date Preset & Custom Date Range filtering (hospital local time)
+            const dateRange = computeDateRange(date_preset, from_date, to_date);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, vitals: [], vital_signs: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
+
+            if (computedFrom) {
+                query += ` AND date(COALESCE(v.reading_date, v.created_at)) >= date(?)`;
+                params.push(computedFrom);
+            }
+            if (computedTo) {
+                query += ` AND date(COALESCE(v.reading_date, v.created_at)) <= date(?)`;
+                params.push(computedTo);
+            }
+
+            if (search && search.trim()) {
+                const s = `%${search.trim()}%`;
+                query += ` AND (p.patient_name LIKE ? OR v.uhid LIKE ? OR v.ipd_number LIKE ? OR v.abnormal_flags LIKE ? OR v.recorded_by LIKE ?)`;
+                params.push(s, s, s, s, s);
+            }
+
+            query += ` ORDER BY COALESCE(v.reading_date, date(v.created_at)) DESC, COALESCE(v.reading_time, '00:00') DESC, v.id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 200);
+
             const rows = await d.all(query, params);
-            res.json({ success: true, vitals: rows, vital_signs: rows });
+            res.json({ success: true, count: rows.length, total: rows.length, vitals: rows, vital_signs: rows });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -643,8 +909,8 @@ function initNursingRoutes(app, getDb) {
             }
 
             const now = new Date();
-            const readDate = b.reading_date || now.toISOString().split('T')[0];
-            const readTime = b.reading_time || now.toLocaleTimeString('en-US', { hour12: false });
+            const readDate = b.reading_date || getHospitalLocalDate(now);
+            const readTime = b.reading_time || getHospitalLocalTime(now);
             const nurse = b.recorded_by || 'STAFF NURSE';
 
             const evalResult = evaluateVitals(b);
@@ -673,12 +939,77 @@ function initNursingRoutes(app, getDb) {
 
             await logAudit(nurse, 'RECORD_VITALS', 'VITALS', insRes.lastID, b.ipd_number || b.uhid, `Recorded vitals. Abnormal: ${evalResult.is_abnormal ? evalResult.abnormal_flags : 'Normal'}`);
 
+            // Automatic Task Completion: check whether this reading satisfies an associated task
+            let completedTask = null;
+            try {
+                let candidateTask = null;
+                if (b.task_id) {
+                    candidateTask = await d.get(`
+                        SELECT id, task_no, task_type, ipd_number, status
+                        FROM nursing_tasks
+                        WHERE id = ? AND ipd_number = ? AND status != 'Completed'
+                          AND (
+                              LOWER(task_type) LIKE '%vital%' OR
+                              LOWER(task_description) LIKE '%vital%'
+                          )
+                    `, [b.task_id, validatedIpd]);
+                } else if (validatedIpd) {
+                    // Match earliest pending vitals task for this patient encounter
+                    candidateTask = await d.get(`
+                        SELECT id, task_no, task_type, ipd_number, status
+                        FROM nursing_tasks
+                        WHERE ipd_number = ?
+                          AND status = 'Pending'
+                          AND (
+                              LOWER(task_type) LIKE '%vital%' OR
+                              LOWER(task_description) LIKE '%vital%'
+                          )
+                        ORDER BY due_date ASC, COALESCE(due_time, '00:00') ASC, id ASC
+                        LIMIT 1
+                    `, [validatedIpd]);
+                }
+
+                if (candidateTask) {
+                    const completedTimestamp = getHospitalLocalDateTime();
+                    const autoNote = `Automatically completed upon recording vital signs (Vitals ID: ${insRes.lastID})`;
+                    await d.run(`
+                        UPDATE nursing_tasks SET
+                            status = 'Completed',
+                            completed_at = COALESCE(completed_at, ?),
+                            completed_by = COALESCE(completed_by, ?),
+                            completion_notes = CASE 
+                                WHEN completion_notes IS NOT NULL AND completion_notes != '' 
+                                THEN completion_notes || '; ' || ? 
+                                ELSE ? 
+                            END,
+                            related_record_id = ?,
+                            related_record_type = 'VITALS'
+                        WHERE id = ? AND status != 'Completed'
+                    `, [
+                        completedTimestamp, nurse, autoNote, autoNote, insRes.lastID, candidateTask.id
+                    ]);
+
+                    await logAudit(nurse, 'AUTO_COMPLETE_TASK', 'TASK', candidateTask.id, candidateTask.task_no,
+                        `Task auto-completed by vital signs record #${insRes.lastID}`);
+
+                    completedTask = {
+                        id: candidateTask.id,
+                        task_no: candidateTask.task_no,
+                        task_type: candidateTask.task_type
+                    };
+                }
+            } catch (taskErr) {
+                console.error("Auto-complete task error on vitals save:", taskErr.message);
+            }
+
             res.json({
                 success: true,
                 message: evalResult.is_abnormal ? `Vital signs recorded. ⚠️ ALERT: ${evalResult.abnormal_flags}` : 'Vital signs recorded successfully',
                 id: insRes.lastID,
                 is_abnormal: evalResult.is_abnormal,
-                abnormal_flags: evalResult.abnormal_flags
+                abnormal_flags: evalResult.abnormal_flags,
+                task_completed: !!completedTask,
+                completed_task: completedTask
             });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
@@ -694,13 +1025,27 @@ function initNursingRoutes(app, getDb) {
     router.get('/care-plans', async (req, res) => {
         try {
             const d = db();
-            const { ipd_number, status } = req.query;
+            const {
+                ipd_number,
+                uhid,
+                status,
+                search,
+                department_id,
+                department,
+                ward,
+                date_preset,
+                from_date,
+                to_date,
+                limit = 200
+            } = req.query;
 
             let query = `
-                SELECT cp.*, p.patient_name, a.ward, a.bed_number
+                SELECT cp.*, p.patient_name, a.ward, a.bed_number, a.department_id,
+                       d.name as department_name, d.name as department
                 FROM nursing_care_plans cp
                 JOIN ipd_admissions a ON cp.ipd_number = a.ipd_number
                 JOIN patients p ON cp.uhid = p.uhid
+                LEFT JOIN departments d ON a.department_id = d.id
                 WHERE 1=1
             `;
             const params = [];
@@ -709,14 +1054,58 @@ function initNursingRoutes(app, getDb) {
                 query += ` AND cp.ipd_number = ?`;
                 params.push(ipd_number);
             }
-            if (status) {
+            if (uhid) {
+                query += ` AND cp.uhid = ?`;
+                params.push(uhid);
+            }
+            if (status && status !== 'All' && status !== 'All Statuses' && status !== '') {
                 query += ` AND cp.status = ?`;
                 params.push(status);
             }
 
-            query += ` ORDER BY cp.id DESC`;
+            // Department filter
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL' && department_id !== '') {
+                query += ` AND (a.department_id = ? OR d.name = ?)`;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL' && department !== '') {
+                query += ` AND (d.name = ? OR a.department_id = ?)`;
+                params.push(department, department);
+            }
+
+            // Ward filter
+            if (ward && ward !== 'All Wards' && ward !== 'ALL' && ward !== '') {
+                query += ` AND a.ward = ?`;
+                params.push(ward);
+            }
+
+            // Date Preset & Custom Date Range filtering (hospital local time)
+            const dateRange = computeDateRange(date_preset, from_date, to_date, { futureMonth: true });
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, care_plans: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
+
+            if (computedFrom) {
+                query += ` AND date(COALESCE(cp.start_date, cp.created_at)) >= date(?)`;
+                params.push(computedFrom);
+            }
+            if (computedTo) {
+                query += ` AND date(COALESCE(cp.start_date, cp.created_at)) <= date(?)`;
+                params.push(computedTo);
+            }
+
+            if (search && search.trim()) {
+                const s = `%${search.trim()}%`;
+                query += ` AND (cp.care_plan_no LIKE ? OR p.patient_name LIKE ? OR cp.uhid LIKE ? OR cp.ipd_number LIKE ? OR cp.identified_need LIKE ? OR cp.goal LIKE ? OR cp.planned_intervention LIKE ?)`;
+                params.push(s, s, s, s, s, s, s);
+            }
+
+            query += ` ORDER BY COALESCE(cp.start_date, date(cp.created_at)) DESC, cp.id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 200);
+
             const rows = await d.all(query, params);
-            res.json({ success: true, care_plans: rows });
+            res.json({ success: true, count: rows.length, total: rows.length, care_plans: rows });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -738,7 +1127,7 @@ function initNursingRoutes(app, getDb) {
             const adm = validation.admission;
 
             const cpNo = await getNextNursingNumber('MGU-NUR-CP-', 'nursing_cp');
-            const nowStr = new Date().toISOString().split('T')[0];
+            const nowStr = getHospitalLocalDate();
             const nurse = b.created_by || 'STAFF NURSE';
 
             const insRes = await d.run(`
@@ -761,7 +1150,7 @@ function initNursingRoutes(app, getDb) {
         }
     });
 
-    router.put('/care-plans/:id/status', async (req, res) => {
+    const handleCarePlanStatusUpdate = async (req, res) => {
         try {
             const d = db();
             const { status, evaluation_notes, username } = req.body;
@@ -776,19 +1165,57 @@ function initNursingRoutes(app, getDb) {
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
-    });
+    };
+    router.put('/care-plans/:id/status', handleCarePlanStatusUpdate);
+    router.put('/care-plans/:id', handleCarePlanStatusUpdate);
 
     // =========================================================================
     // 6. NURSING TASKS APIS
     // =========================================================================
 
+    router.get('/task-types', async (req, res) => {
+        try {
+            const d = db();
+            const rows = await d.all(`
+                SELECT DISTINCT task_type 
+                FROM nursing_tasks 
+                WHERE task_type IS NOT NULL AND TRIM(task_type) != ''
+                ORDER BY task_type ASC
+            `);
+            const defaultTypes = [
+                'Vitals Monitoring',
+                'Medication Administration',
+                'Wound Dressing',
+                'Doctor Round Order',
+                'IV Cannula Care',
+                'Catheter Care',
+                'Hygiene / Sponge',
+                'Specimen Collection',
+                'Patient Positioning'
+            ];
+            const existing = rows.map(r => r.task_type);
+            const allTypes = [...new Set([...existing, ...defaultTypes])].sort();
+            res.json({ success: true, task_types: allTypes });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     router.get('/tasks', async (req, res) => {
         try {
             const d = db();
-            const { ipd_number, status, assigned_nurse, priority } = req.query;
+            const {
+                ipd_number, status, assigned_nurse, priority,
+                task_type, search,
+                date_preset, from_date, to_date,
+                scope = 'active', // 'active' (currently admitted) or 'all' (history)
+                patient_status,
+                include_discharged,
+                limit = 200
+            } = req.query;
 
             let query = `
-                SELECT t.*, p.patient_name, a.ward, a.bed_number
+                SELECT t.*, p.patient_name, a.ward, a.bed_number, a.status as admission_status
                 FROM nursing_tasks t
                 JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
                 JOIN patients p ON t.uhid = p.uhid
@@ -796,24 +1223,83 @@ function initNursingRoutes(app, getDb) {
             `;
             const params = [];
 
+            // 1. Admission Status Filter: Default to active (currently admitted) patients
+            const showAllAdmissions = (scope === 'all' || patient_status === 'all' || include_discharged === 'true');
+            if (!showAllAdmissions) {
+                query += ` AND a.status = 'Admitted'`;
+            }
+
+            // 2. Specific IPD Number
             if (ipd_number) {
                 query += ` AND t.ipd_number = ?`;
                 params.push(ipd_number);
             }
-            if (status) {
-                query += ` AND t.status = ?`;
-                params.push(status);
+
+            // 3. Status Filter
+            if (status && status !== 'All' && status !== 'All Statuses' && status !== '') {
+                if (status === 'Overdue') {
+                    // Task is overdue if not completed or cancelled, and due date/time is in the past
+                    query += `
+                        AND t.status NOT IN ('Completed', 'Cancelled')
+                        AND (
+                            date(t.due_date) < date('now', 'localtime')
+                            OR (date(t.due_date) = date('now', 'localtime') AND time(COALESCE(t.due_time, '23:59')) < time('now', 'localtime'))
+                        )
+                    `;
+                } else {
+                    query += ` AND t.status = ?`;
+                    params.push(status);
+                }
             }
+
+            // 4. Task Type Filter
+            if (task_type && task_type !== 'All' && task_type !== 'All Task Types' && task_type !== '') {
+                query += ` AND t.task_type = ?`;
+                params.push(task_type);
+            }
+
+            // 5. Date Preset & Date Range Filter (using local hospital time)
+            const dateRange = computeDateRange(date_preset, from_date, to_date);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, tasks: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
+
+            const allowedDateFields = ['due_date', 'created_at', 'completed_at'];
+            const targetDateField = allowedDateFields.includes(req.query.date_field) ? req.query.date_field : 'due_date';
+
+            if (computedFrom) {
+                query += ` AND date(t.${targetDateField}) >= date(?)`;
+                params.push(computedFrom);
+            }
+            if (computedTo) {
+                query += ` AND date(t.${targetDateField}) <= date(?)`;
+                params.push(computedTo);
+            }
+
+            // 6. Assigned Nurse Filter
             if (assigned_nurse) {
                 query += ` AND (t.assigned_nurse = ? OR t.assigned_nurse LIKE ?)`;
                 params.push(assigned_nurse, `%${assigned_nurse}%`);
             }
+
+            // 7. Priority Filter
             if (priority) {
                 query += ` AND t.priority = ?`;
                 params.push(priority);
             }
 
-            query += ` ORDER BY CASE t.priority WHEN 'Urgent' THEN 1 WHEN 'High' THEN 2 WHEN 'Normal' THEN 3 ELSE 4 END, t.due_date ASC, t.id DESC LIMIT 150`;
+            // 8. Search query (IPD No / Patient Name / UHID / Task No / Description)
+            if (search && search.trim()) {
+                const s = `%${search.trim()}%`;
+                query += ` AND (t.ipd_number LIKE ? OR t.uhid LIKE ? OR p.patient_name LIKE ? OR t.task_no LIKE ? OR t.task_description LIKE ?)`;
+                params.push(s, s, s, s, s);
+            }
+
+            query += ` ORDER BY CASE t.priority WHEN 'Urgent' THEN 1 WHEN 'High' THEN 2 WHEN 'Normal' THEN 3 ELSE 4 END, t.due_date ASC, COALESCE(t.due_time, '00:00') ASC, t.id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 200);
+
             const rows = await d.all(query, params);
             res.json({ success: true, tasks: rows });
         } catch (e) {
@@ -837,7 +1323,7 @@ function initNursingRoutes(app, getDb) {
             const patient = validation.admission;
 
             const taskNo = await getNextNursingNumber('MGU-NUR-TSK-', 'nursing_task');
-            const nowStr = new Date().toISOString().split('T')[0];
+            const nowStr = getHospitalLocalDate();
             const nurse = b.created_by || 'STAFF NURSE';
 
             const insRes = await d.run(`
@@ -863,14 +1349,14 @@ function initNursingRoutes(app, getDb) {
         try {
             const d = db();
             const { status, completion_notes, completed_by } = req.body;
-            const now = new Date().toISOString();
+            const now = getHospitalLocalDateTime();
 
             await d.run(`
                 UPDATE nursing_tasks SET
                     status = ?,
                     completion_notes = COALESCE(?, completion_notes),
-                    completed_by = CASE WHEN ? = 'Completed' THEN ? ELSE completed_by END,
-                    completed_at = CASE WHEN ? = 'Completed' THEN ? ELSE completed_at END
+                    completed_by = CASE WHEN ? = 'Completed' THEN COALESCE(completed_by, ?) ELSE completed_by END,
+                    completed_at = CASE WHEN ? = 'Completed' THEN COALESCE(completed_at, ?) ELSE completed_at END
                 WHERE id = ?
             `, [
                 status, completion_notes || null, status, completed_by || 'STAFF NURSE',
@@ -891,12 +1377,40 @@ function initNursingRoutes(app, getDb) {
     router.get('/medicine-requests', async (req, res) => {
         try {
             const d = db();
-            const { ipd_number, status } = req.query;
+            const {
+                search,
+                department_id,
+                department,
+                ward,
+                date_preset,
+                from_date,
+                to_date,
+                startDate,
+                endDate,
+                ipd_number,
+                status,
+                limit = 200
+            } = req.query;
+
+            // Date computation using hospital local time
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, requests: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
 
             let query = `
-                SELECT r.*, COALESCE(r.reviewed_by_doctor_name, '') as approved_by, p.patient_name
+                SELECT r.*,
+                       COALESCE(r.reviewed_by_doctor_name, '') as approved_by,
+                       p.patient_name,
+                       a.department_id,
+                       d.name as department_name,
+                       d.name as department
                 FROM nursing_medicine_requests r
                 JOIN patients p ON r.uhid = p.uhid
+                LEFT JOIN ipd_admissions a ON r.ipd_number = a.ipd_number
+                LEFT JOIN departments d ON a.department_id = d.id
                 WHERE 1=1
             `;
             const params = [];
@@ -905,22 +1419,67 @@ function initNursingRoutes(app, getDb) {
                 query += ` AND r.ipd_number = ?`;
                 params.push(ipd_number);
             }
-            if (status) {
+
+            if (status && status !== 'All' && status !== 'All Statuses' && status !== '') {
                 query += ` AND r.status = ?`;
                 params.push(status);
             }
 
-            query += ` ORDER BY r.id DESC LIMIT 100`;
+            // Department filter
+            const deptParam = (department_id || department || '').trim();
+            if (deptParam && deptParam !== 'All Departments' && deptParam !== 'ALL' && deptParam !== '') {
+                query += ` AND (a.department_id = ? OR d.name = ?)`;
+                params.push(deptParam, deptParam);
+            }
+
+            // Ward filter
+            if (ward && ward !== 'All Wards' && ward !== 'ALL' && ward !== '') {
+                query += ` AND (r.ward = ? OR a.ward = ?)`;
+                params.push(ward, ward);
+            }
+
+            // Date filter
+            if (computedFrom) {
+                query += ` AND date(COALESCE(r.request_date, r.created_at)) >= date(?)`;
+                params.push(computedFrom);
+            }
+            if (computedTo) {
+                query += ` AND date(COALESCE(r.request_date, r.created_at)) <= date(?)`;
+                params.push(computedTo);
+            }
+
+            // Search filter (Request No, Patient Name, UHID, IPD Number, Medicine Name)
+            const searchTerm = (search || '').trim();
+            if (searchTerm) {
+                const sLike = `%${searchTerm}%`;
+                query += ` AND (
+                    r.request_number LIKE ? OR
+                    p.patient_name LIKE ? OR
+                    r.uhid LIKE ? OR
+                    r.ipd_number LIKE ? OR
+                    r.id IN (SELECT request_id FROM nursing_medicine_request_items WHERE medicine_name LIKE ?)
+                )`;
+                params.push(sLike, sLike, sLike, sLike, sLike);
+            }
+
+            query += ` ORDER BY r.request_date DESC, r.id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 200);
+
             const rows = await d.all(query, params);
 
-            // Attach item counts or items
+            // Attach item counts and items
             for (const r of rows) {
                 const items = await d.all(`SELECT * FROM nursing_medicine_request_items WHERE request_id = ?`, [r.id]);
                 r.items = items;
                 r.item_count = items.length;
             }
 
-            res.json({ success: true, requests: rows });
+            res.json({
+                success: true,
+                count: rows.length,
+                total: rows.length,
+                requests: rows
+            });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -1171,8 +1730,8 @@ function initNursingRoutes(app, getDb) {
 
             const reqNo = await getNextNursingNumber('MGU-MED-REQ-', 'med_req');
             const now = new Date();
-            const reqDate = now.toISOString().split('T')[0];
-            const reqTime = now.toLocaleTimeString('en-US', { hour12: false });
+            const reqDate = getHospitalLocalDate(now);
+            const reqTime = getHospitalLocalTime(now);
             const nurse = b.requested_by || 'STAFF NURSE';
 
             await d.run('BEGIN TRANSACTION');
@@ -1304,23 +1863,72 @@ function initNursingRoutes(app, getDb) {
     router.get('/handovers', async (req, res) => {
         try {
             const d = db();
-            const { ward, date } = req.query;
+            const {
+                department_id,
+                department,
+                ward,
+                date_preset,
+                from_date,
+                to_date,
+                startDate,
+                endDate,
+                date,
+                limit = 200
+            } = req.query;
+
+            // Date computation using hospital local time
+            const dateRange = computeDateRange(date_preset, from_date || startDate || date, to_date || endDate || date);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, handovers: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
 
             let query = `SELECT * FROM nursing_shift_handovers WHERE 1=1`;
             const params = [];
 
-            if (ward) {
+            // Department filter (linked via ward and ipd_admissions / ipd_transfer_history)
+            const deptParam = (department_id || department || '').trim();
+            if (deptParam && deptParam !== 'All Departments' && deptParam !== 'ALL' && deptParam !== '') {
+                query += ` AND ward IN (
+                    SELECT DISTINCT w.ward
+                    FROM (
+                        SELECT department_id, ward FROM ipd_admissions WHERE ward IS NOT NULL AND TRIM(ward) != ''
+                        UNION
+                        SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND TRIM(new_ward) != ''
+                    ) w
+                    LEFT JOIN departments d ON w.department_id = d.id
+                    WHERE (w.department_id = ? OR d.name = ?)
+                )`;
+                params.push(deptParam, deptParam);
+            }
+
+            // Ward filter
+            if (ward && ward !== 'All Wards' && ward !== 'ALL' && ward !== '') {
                 query += ` AND ward = ?`;
                 params.push(ward);
             }
-            if (date) {
-                query += ` AND handover_date = ?`;
-                params.push(date);
+
+            // Date filtering
+            if (computedFrom) {
+                query += ` AND date(COALESCE(handover_date, created_at)) >= date(?)`;
+                params.push(computedFrom);
+            }
+            if (computedTo) {
+                query += ` AND date(COALESCE(handover_date, created_at)) <= date(?)`;
+                params.push(computedTo);
             }
 
-            query += ` ORDER BY id DESC LIMIT 50`;
+            query += ` ORDER BY handover_date DESC, id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 200);
+
             const rows = await d.all(query, params);
-            res.json({ success: true, handovers: rows });
+            res.json({
+                success: true,
+                count: rows.length,
+                total: rows.length,
+                handovers: rows
+            });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -1336,7 +1944,7 @@ function initNursingRoutes(app, getDb) {
             }
 
             const hoNo = await getNextNursingNumber('MGU-SFT-HO-', 'shift_ho');
-            const nowStr = new Date().toISOString().split('T')[0];
+            const nowStr = getHospitalLocalDate();
             const nurse = b.handed_over_by || 'STAFF NURSE';
 
             const insRes = await d.run(`
@@ -1388,25 +1996,122 @@ function initNursingRoutes(app, getDb) {
     router.get('/reports/activity', async (req, res) => {
         try {
             const d = db();
-            const { startDate, endDate, ward } = req.query;
+            const {
+                date_preset,
+                from_date,
+                to_date,
+                startDate,
+                endDate,
+                activity_type,
+                type,
+                ward,
+                limit = 500
+            } = req.query;
 
-            let query = `
-                SELECT 'Assessment' as activity_type, assessment_no as ref_no, assessment_date as activity_date,
-                       nurse_name as staff_name, ipd_number, status, chief_complaint as summary
-                FROM nursing_assessments
-                UNION ALL
-                SELECT 'Task' as activity_type, task_no as ref_no, due_date as activity_date,
-                       assigned_nurse as staff_name, ipd_number, status, task_description as summary
-                FROM nursing_tasks
-                UNION ALL
-                SELECT 'Medicine Request' as activity_type, request_number as ref_no, request_date as activity_date,
-                       requested_by as staff_name, ipd_number, status, reason_notes as summary
-                FROM nursing_medicine_requests
-                ORDER BY activity_date DESC LIMIT 100
-            `;
+            // Date computation using hospital local time
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, count: 0, total: 0, activities: [] });
+            }
+            const computedFrom = dateRange.from;
+            const computedTo = dateRange.to;
 
-            const rows = await d.all(query);
-            res.json({ success: true, activities: rows });
+            const requestedType = (activity_type || type || '').trim();
+            const typeNorm = requestedType.toLowerCase();
+
+            const includeAssessments = !requestedType || typeNorm === 'all' || typeNorm === 'all activities' || typeNorm === 'assessment';
+            const includeTasks = !requestedType || typeNorm === 'all' || typeNorm === 'all activities' || typeNorm === 'nursing task' || typeNorm === 'task';
+            const includeMedRequests = !requestedType || typeNorm === 'all' || typeNorm === 'all activities' || typeNorm === 'medicine request' || typeNorm === 'medicine_request';
+
+            const subqueries = [];
+            const params = [];
+
+            if (includeAssessments) {
+                let q = `
+                    SELECT 'Assessment' as activity_type,
+                           assessment_no as ref_no,
+                           assessment_date as activity_date,
+                           assessment_time as activity_time,
+                           nurse_name as staff_name,
+                           ipd_number,
+                           status,
+                           chief_complaint as summary
+                    FROM nursing_assessments
+                    WHERE 1=1
+                `;
+                if (computedFrom) {
+                    q += ` AND date(COALESCE(assessment_date, created_at)) >= date(?)`;
+                    params.push(computedFrom);
+                }
+                if (computedTo) {
+                    q += ` AND date(COALESCE(assessment_date, created_at)) <= date(?)`;
+                    params.push(computedTo);
+                }
+                subqueries.push(q);
+            }
+
+            if (includeTasks) {
+                let q = `
+                    SELECT 'Nursing Task' as activity_type,
+                           task_no as ref_no,
+                           due_date as activity_date,
+                           due_time as activity_time,
+                           assigned_nurse as staff_name,
+                           ipd_number,
+                           status,
+                           task_description as summary
+                    FROM nursing_tasks
+                    WHERE 1=1
+                `;
+                if (computedFrom) {
+                    q += ` AND date(COALESCE(due_date, created_at)) >= date(?)`;
+                    params.push(computedFrom);
+                }
+                if (computedTo) {
+                    q += ` AND date(COALESCE(due_date, created_at)) <= date(?)`;
+                    params.push(computedTo);
+                }
+                subqueries.push(q);
+            }
+
+            if (includeMedRequests) {
+                let q = `
+                    SELECT 'Medicine Request' as activity_type,
+                           request_number as ref_no,
+                           request_date as activity_date,
+                           request_time as activity_time,
+                           requested_by as staff_name,
+                           ipd_number,
+                           status,
+                           reason_notes as summary
+                    FROM nursing_medicine_requests
+                    WHERE 1=1
+                `;
+                if (computedFrom) {
+                    q += ` AND date(COALESCE(request_date, created_at)) >= date(?)`;
+                    params.push(computedFrom);
+                }
+                if (computedTo) {
+                    q += ` AND date(COALESCE(request_date, created_at)) <= date(?)`;
+                    params.push(computedTo);
+                }
+                subqueries.push(q);
+            }
+
+            if (subqueries.length === 0) {
+                return res.json({ success: true, count: 0, total: 0, activities: [] });
+            }
+
+            let fullQuery = subqueries.join(' UNION ALL ') + ` ORDER BY activity_date DESC, ref_no DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 500);
+
+            const rows = await d.all(fullQuery, params);
+            res.json({
+                success: true,
+                count: rows.length,
+                total: rows.length,
+                activities: rows
+            });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }

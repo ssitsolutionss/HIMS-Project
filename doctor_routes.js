@@ -53,6 +53,85 @@ function initDoctorRoutes(app, getDb) {
         }
     }
 
+    // Date Range & Filtering Helper (Hospital Local Timezone)
+    const pad = n => String(n).padStart(2, '0');
+    const getHospitalLocalDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+    function computeDateRange(preset, fromDate, toDate, options = {}) {
+        const now = new Date();
+        const todayStr = getHospitalLocalDate(now);
+        const yDate = new Date(now);
+        yDate.setDate(yDate.getDate() - 1);
+        const yesterdayStr = getHospitalLocalDate(yDate);
+
+        // If Custom Date Range was explicitly selected or custom dates passed
+        if (preset === 'Custom Date Range' || (!preset && (fromDate || toDate))) {
+            return {
+                from: fromDate || null,
+                to: toDate || null,
+                isInverted: !!(fromDate && toDate && fromDate > toDate)
+            };
+        }
+
+        const effectivePreset = preset || 'Today';
+
+        let computedFrom = todayStr;
+        let computedTo = todayStr;
+
+        if (effectivePreset === 'Today') {
+            computedFrom = todayStr;
+            computedTo = todayStr;
+        } else if (effectivePreset === 'Tomorrow') {
+            const tmr = new Date(now);
+            tmr.setDate(tmr.getDate() + 1);
+            const tmrStr = getHospitalLocalDate(tmr);
+            computedFrom = tmrStr;
+            computedTo = tmrStr;
+        } else if (effectivePreset === 'Yesterday') {
+            computedFrom = yesterdayStr;
+            computedTo = yesterdayStr;
+        } else if (effectivePreset === 'Next 7 Days') {
+            const n7 = new Date(now);
+            n7.setDate(n7.getDate() + 6);
+            computedFrom = todayStr;
+            computedTo = getHospitalLocalDate(n7);
+        } else if (effectivePreset === 'Last 7 Days') {
+            const d7 = new Date(now);
+            d7.setDate(d7.getDate() - 6);
+            computedFrom = getHospitalLocalDate(d7);
+            computedTo = todayStr;
+        } else if (effectivePreset === 'Last 30 Days') {
+            const d30 = new Date(now);
+            d30.setDate(d30.getDate() - 29);
+            computedFrom = getHospitalLocalDate(d30);
+            computedTo = todayStr;
+        } else if (effectivePreset === 'Current Month') {
+            computedFrom = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+            if (options.futureMonth) {
+                const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+                computedTo = getHospitalLocalDate(endOfMonth);
+            } else {
+                computedTo = todayStr;
+            }
+        } else if (effectivePreset === 'All Dates' || effectivePreset === 'All' || effectivePreset === 'ALL') {
+            // "All Dates" is removed per standardization rules. Default to Today.
+            computedFrom = todayStr;
+            computedTo = todayStr;
+        } else {
+            // Default to Today for any unspecified preset
+            computedFrom = todayStr;
+            computedTo = todayStr;
+        }
+
+        const isInverted = !!(computedFrom && computedTo && computedFrom > computedTo);
+
+        return {
+            from: computedFrom,
+            to: computedTo,
+            isInverted
+        };
+    }
+
     // =========================================================================
     // 1. DOCTOR DASHBOARD APIS
     // =========================================================================
@@ -191,20 +270,36 @@ function initDoctorRoutes(app, getDb) {
     router.get('/patients/opd', async (req, res) => {
         try {
             const d = db();
-            const { search, department_id, doctor_id, visit_date, consultation_status, page = 1, limit = 20 } = req.query;
+            const { search, department_id, department, unit, doctor_id, visit_date, consultation_status, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 50 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({
+                    success: true,
+                    patients: [],
+                    pagination: { total: 0, page: parseInt(page, 10), limit: parseInt(limit, 10), pages: 0 }
+                });
+            }
 
             let whereClauses = ['1=1'];
             let params = [];
 
-            if (search) {
+            if (search && search.trim() !== '') {
                 whereClauses.push('(ov.opd_number LIKE ? OR ov.uhid LIKE ? OR p.patient_name LIKE ? OR p.phone LIKE ?)');
-                const term = `%${search}%`;
+                const term = `%${search.trim()}%`;
                 params.push(term, term, term, term);
             }
-            if (department_id) {
-                whereClauses.push('ov.department_id = ?');
-                params.push(department_id);
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                whereClauses.push('(ov.department_id = ? OR dept.name = ?)');
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                whereClauses.push('(ov.department_id = ? OR dept.name = ?)');
+                params.push(department, department);
+            }
+            if (unit && unit !== 'All Units' && unit !== 'ALL') {
+                whereClauses.push('(ov.unit = ? OR ov.unit = REPLACE(?, " ", "-") OR REPLACE(ov.unit, "-", " ") = ?)');
+                params.push(unit, unit, unit);
             }
             if (doctor_id) {
                 whereClauses.push('ov.doctor_id = ?');
@@ -213,6 +308,15 @@ function initDoctorRoutes(app, getDb) {
             if (visit_date) {
                 whereClauses.push('ov.visit_date = ?');
                 params.push(visit_date);
+            } else {
+                if (dateRange.from) {
+                    whereClauses.push('ov.visit_date >= ?');
+                    params.push(dateRange.from);
+                }
+                if (dateRange.to) {
+                    whereClauses.push('ov.visit_date <= ?');
+                    params.push(dateRange.to);
+                }
             }
             if (consultation_status === 'Completed') {
                 whereClauses.push('dc.id IS NOT NULL');
@@ -263,12 +367,106 @@ function initDoctorRoutes(app, getDb) {
         }
     });
 
+    // =========================================================================
+    // 2. DOCTOR PATIENT LISTS (OPD & IPD) & FILTER METADATA
+    // =========================================================================
+
+    // Available Departments for Doctor Module Filtering
+    router.get('/departments', async (req, res) => {
+        try {
+            const d = db();
+            const departments = await d.all('SELECT id, name FROM departments ORDER BY name ASC');
+            res.json({ success: true, departments, data: departments });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Available Units for Doctor OPD Module (Optionally filtered by department_id or department name)
+    router.get('/units', async (req, res) => {
+        try {
+            const d = db();
+            const { department_id, department } = req.query;
+
+            let query = `
+                SELECT DISTINCT u.unit 
+                FROM (
+                    SELECT ov.unit, ov.department_id FROM opd_visits ov WHERE ov.unit IS NOT NULL AND TRIM(ov.unit) != ''
+                    UNION
+                    SELECT ia.unit, ia.department_id FROM ipd_admissions ia WHERE ia.unit IS NOT NULL AND TRIM(ia.unit) != ''
+                ) u
+                LEFT JOIN departments dept ON u.department_id = dept.id 
+                WHERE 1=1
+            `;
+            let params = [];
+
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                query += ` AND (u.department_id = ? OR dept.name = ?)`;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                query += ` AND (u.department_id = ? OR dept.name = ?)`;
+                params.push(department, department);
+            }
+
+            query += ` ORDER BY u.unit ASC`;
+
+            const rows = await d.all(query, params);
+            const units = rows.map(r => r.unit).filter(Boolean);
+            res.json({ success: true, units, data: units });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Available Wards (Optionally filtered by department_id or department name)
+    router.get('/wards', async (req, res) => {
+        try {
+            const d = db();
+            const { department_id, department } = req.query;
+
+            let query = `
+                SELECT DISTINCT ward 
+                FROM (
+                    SELECT department_id, ward FROM ipd_admissions WHERE ward IS NOT NULL AND TRIM(ward) != ''
+                    UNION
+                    SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND TRIM(new_ward) != ''
+                )
+            `;
+            let params = [];
+
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                query += ` WHERE department_id = ? OR department_id = (SELECT id FROM departments WHERE name = ?)`;
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                query += ` WHERE department_id = (SELECT id FROM departments WHERE name = ?) OR department_id = ?`;
+                params.push(department, department);
+            }
+
+            query += ` ORDER BY ward ASC`;
+
+            const rows = await d.all(query, params);
+            const wards = rows.map(r => r.ward).filter(Boolean);
+            res.json({ success: true, wards, data: wards });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     // IPD Patients for Doctor Rounds
     router.get('/patients/ipd', async (req, res) => {
         try {
             const d = db();
-            const { search, ward, department_id, doctor_id, status = 'Admitted', page = 1, limit = 20 } = req.query;
+            const { search, ward, department_id, department, doctor_id, status = 'Admitted', date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({
+                    success: true,
+                    patients: [],
+                    pagination: { total: 0, page: parseInt(page, 10), limit: parseInt(limit, 10), pages: 0 }
+                });
+            }
 
             let whereClauses = ['1=1'];
             let params = [];
@@ -277,22 +475,33 @@ function initDoctorRoutes(app, getDb) {
                 whereClauses.push('ia.status = ?');
                 params.push(status);
             }
-            if (search) {
+            if (search && search.trim() !== '') {
                 whereClauses.push('(ia.ipd_number LIKE ? OR ia.uhid LIKE ? OR p.patient_name LIKE ?)');
-                const term = `%${search}%`;
+                const term = `%${search.trim()}%`;
                 params.push(term, term, term);
             }
-            if (ward) {
+            if (ward && ward !== 'All Wards' && ward !== 'ALL') {
                 whereClauses.push('ia.ward = ?');
                 params.push(ward);
             }
-            if (department_id) {
-                whereClauses.push('ia.department_id = ?');
-                params.push(department_id);
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                whereClauses.push('(ia.department_id = ? OR dpt.name = ?)');
+                params.push(department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                whereClauses.push('(ia.department_id = ? OR dpt.name = ?)');
+                params.push(department, department);
             }
             if (doctor_id) {
                 whereClauses.push('ia.doctor_id = ?');
                 params.push(doctor_id);
+            }
+            if (dateRange.from) {
+                whereClauses.push('date(ia.admission_date) >= date(?)');
+                params.push(dateRange.from);
+            }
+            if (dateRange.to) {
+                whereClauses.push('date(ia.admission_date) <= date(?)');
+                params.push(dateRange.to);
             }
 
             const whereSql = whereClauses.join(' AND ');
@@ -311,7 +520,10 @@ function initDoctorRoutes(app, getDb) {
                        ia.provisional_diagnosis as admission_diagnosis,
                        p.patient_name, p.age, p.gender, p.phone,
                        ia.ward, ia.bed_number,
-                       dpt.name as department, doc.name as attending_doctor,
+                       ia.department_id,
+                       dpt.name as department, dpt.name as department_name,
+                       ia.doctor_id,
+                       doc.name as attending_doctor, doc.name as doctor_name,
                        (SELECT round_date || ' ' || round_time FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as last_round_time,
                        (SELECT clinical_status FROM doctor_progress_notes WHERE ipd_number = ia.ipd_number ORDER BY round_date DESC, round_time DESC LIMIT 1) as latest_clinical_status,
                        (SELECT status FROM ipd_discharge_summaries WHERE ipd_number = ia.ipd_number ORDER BY id DESC LIMIT 1) as discharge_summary_status,
@@ -385,8 +597,17 @@ function initDoctorRoutes(app, getDb) {
     router.get('/consultations', async (req, res) => {
         try {
             const d = db();
-            const { uhid, opd_number, doctor_id, status, search, page = 1, limit = 20 } = req.query;
+            const { uhid, opd_number, doctor_id, status, search, department_id, department, ward, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({
+                    success: true,
+                    consultations: [],
+                    pagination: { total: 0, page: parseInt(page, 10), limit: parseInt(limit, 10), pages: 0 }
+                });
+            }
 
             let whereClauses = ['1=1'];
             let params = [];
@@ -395,10 +616,29 @@ function initDoctorRoutes(app, getDb) {
             if (opd_number) { whereClauses.push('dc.opd_number = ?'); params.push(opd_number); }
             if (doctor_id) { whereClauses.push('dc.doctor_id = ?'); params.push(doctor_id); }
             if (status) { whereClauses.push('dc.status = ?'); params.push(status); }
-            if (search) {
+            if (search && search.trim() !== '') {
                 whereClauses.push('(dc.consultation_no LIKE ? OR dc.uhid LIKE ? OR p.patient_name LIKE ? OR dc.diagnosis_description LIKE ?)');
-                const term = `%${search}%`;
+                const term = `%${search.trim()}%`;
                 params.push(term, term, term, term);
+            }
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                whereClauses.push('(dept.id = ? OR dc.department_id = ? OR ov.department_id = ? OR ia.department_id = ? OR dept.name = ? OR dc.department_name = ?)');
+                params.push(department_id, department_id, department_id, department_id, department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                whereClauses.push('(dept.name = ? OR dc.department_name = ?)');
+                params.push(department, department);
+            }
+            if (ward && ward !== 'All Wards' && ward !== 'ALL') {
+                whereClauses.push('ia.ward = ?');
+                params.push(ward);
+            }
+            if (dateRange.from) {
+                whereClauses.push('dc.consultation_date >= ?');
+                params.push(dateRange.from);
+            }
+            if (dateRange.to) {
+                whereClauses.push('dc.consultation_date <= ?');
+                params.push(dateRange.to);
             }
 
             const whereSql = whereClauses.join(' AND ');
@@ -407,13 +647,34 @@ function initDoctorRoutes(app, getDb) {
                 SELECT COUNT(*) as total 
                 FROM doctor_consultations dc
                 JOIN patients p ON dc.uhid = p.uhid
+                LEFT JOIN opd_visits ov ON dc.opd_number = ov.opd_number
+                LEFT JOIN ipd_admissions ia ON (
+                    (dc.ipd_number IS NOT NULL AND dc.ipd_number = ia.ipd_number)
+                    OR (dc.patient_type = 'IPD' AND dc.ipd_number IS NULL AND dc.uhid = ia.uhid AND ia.status = 'Admitted')
+                )
+                LEFT JOIN departments dept ON (
+                    dept.id = COALESCE(dc.department_id, ov.department_id, ia.department_id)
+                    OR (COALESCE(dc.department_id, ov.department_id, ia.department_id) IS NULL AND dept.name = dc.department_name)
+                )
                 WHERE ${whereSql}
             `, params);
 
             const consultations = await d.all(`
-                SELECT dc.*, p.patient_name, p.age, p.gender, p.phone
+                SELECT dc.*, p.patient_name, p.age, p.gender, p.phone,
+                       COALESCE(dept.name, dc.department_name) as department_name,
+                       COALESCE(dept.id, dc.department_id, ov.department_id, ia.department_id) as department_id,
+                       ia.ward as ward
                 FROM doctor_consultations dc
                 JOIN patients p ON dc.uhid = p.uhid
+                LEFT JOIN opd_visits ov ON dc.opd_number = ov.opd_number
+                LEFT JOIN ipd_admissions ia ON (
+                    (dc.ipd_number IS NOT NULL AND dc.ipd_number = ia.ipd_number)
+                    OR (dc.patient_type = 'IPD' AND dc.ipd_number IS NULL AND dc.uhid = ia.uhid AND ia.status = 'Admitted')
+                )
+                LEFT JOIN departments dept ON (
+                    dept.id = COALESCE(dc.department_id, ov.department_id, ia.department_id)
+                    OR (COALESCE(dc.department_id, ov.department_id, ia.department_id) IS NULL AND dept.name = dc.department_name)
+                )
                 WHERE ${whereSql}
                 ORDER BY dc.consultation_date DESC, dc.consultation_time DESC
                 LIMIT ? OFFSET ?
@@ -706,8 +967,17 @@ function initDoctorRoutes(app, getDb) {
     router.get('/prescriptions', async (req, res) => {
         try {
             const d = db();
-            const { uhid, encounter_type, doctor_id, status, search, page = 1, limit = 20 } = req.query;
+            const { uhid, encounter_type, doctor_id, status, search, department_id, department, ward, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({
+                    success: true,
+                    prescriptions: [],
+                    pagination: { total: 0, page: parseInt(page, 10), limit: parseInt(limit, 10), pages: 0 }
+                });
+            }
 
             let whereClauses = ['1=1'];
             let params = [];
@@ -715,21 +985,65 @@ function initDoctorRoutes(app, getDb) {
             if (uhid) { whereClauses.push('dp.uhid = ?'); params.push(uhid); }
             if (encounter_type) { whereClauses.push('dp.encounter_type = ?'); params.push(encounter_type); }
             if (doctor_id) { whereClauses.push('dp.doctor_id = ?'); params.push(doctor_id); }
-            if (status) { whereClauses.push('dp.status = ?'); params.push(status); }
-            if (search) {
+            if (status && status !== 'All Statuses' && status !== 'ALL') { whereClauses.push('dp.status = ?'); params.push(status); }
+            if (search && search.trim() !== '') {
                 whereClauses.push('(dp.prescription_number LIKE ? OR dp.uhid LIKE ? OR dp.patient_name LIKE ? OR dp.diagnosis LIKE ?)');
-                const term = `%${search}%`;
+                const term = `%${search.trim()}%`;
                 params.push(term, term, term, term);
+            }
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                whereClauses.push('(dept.id = ? OR dp.department_id = ? OR ov.department_id = ? OR ia.department_id = ? OR dept.name = ? OR dp.department_name = ?)');
+                params.push(department_id, department_id, department_id, department_id, department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                whereClauses.push('(dept.name = ? OR dp.department_name = ?)');
+                params.push(department, department);
+            }
+            if (ward && ward !== 'All Wards' && ward !== 'ALL') {
+                whereClauses.push('ia.ward = ?');
+                params.push(ward);
+            }
+            if (dateRange.from) {
+                whereClauses.push('dp.prescription_date >= ?');
+                params.push(dateRange.from);
+            }
+            if (dateRange.to) {
+                whereClauses.push('dp.prescription_date <= ?');
+                params.push(dateRange.to);
             }
 
             const whereSql = whereClauses.join(' AND ');
 
-            const countRow = await d.get(`SELECT COUNT(*) as total FROM doctor_prescriptions dp WHERE ${whereSql}`, params);
+            const countRow = await d.get(`
+                SELECT COUNT(*) as total 
+                FROM doctor_prescriptions dp
+                LEFT JOIN opd_visits ov ON dp.opd_number = ov.opd_number
+                LEFT JOIN ipd_admissions ia ON (
+                    (dp.ipd_number IS NOT NULL AND dp.ipd_number = ia.ipd_number)
+                    OR (dp.encounter_type = 'IPD' AND dp.ipd_number IS NULL AND dp.uhid = ia.uhid AND ia.status = 'Admitted')
+                )
+                LEFT JOIN departments dept ON (
+                    dept.id = COALESCE(dp.department_id, ov.department_id, ia.department_id)
+                    OR (COALESCE(dp.department_id, ov.department_id, ia.department_id) IS NULL AND dept.name = dp.department_name)
+                )
+                WHERE ${whereSql}
+            `, params);
 
             const prescriptions = await d.all(`
                 SELECT dp.*, 
+                       COALESCE(dept.name, dp.department_name) as department_name,
+                       COALESCE(dept.id, dp.department_id, ov.department_id, ia.department_id) as department_id,
+                       ia.ward as ward,
                        (SELECT COUNT(*) FROM doctor_prescription_items WHERE prescription_id = dp.id) as item_count
                 FROM doctor_prescriptions dp
+                LEFT JOIN opd_visits ov ON dp.opd_number = ov.opd_number
+                LEFT JOIN ipd_admissions ia ON (
+                    (dp.ipd_number IS NOT NULL AND dp.ipd_number = ia.ipd_number)
+                    OR (dp.encounter_type = 'IPD' AND dp.ipd_number IS NULL AND dp.uhid = ia.uhid AND ia.status = 'Admitted')
+                )
+                LEFT JOIN departments dept ON (
+                    dept.id = COALESCE(dp.department_id, ov.department_id, ia.department_id)
+                    OR (COALESCE(dp.department_id, ov.department_id, ia.department_id) IS NULL AND dept.name = dp.department_name)
+                )
                 WHERE ${whereSql}
                 ORDER BY dp.prescription_date DESC, dp.id DESC
                 LIMIT ? OFFSET ?
@@ -754,9 +1068,22 @@ function initDoctorRoutes(app, getDb) {
         try {
             const d = db();
             const rx = await d.get(`
-                SELECT dp.*, p.age, p.gender, p.phone
+                SELECT dp.*, 
+                       COALESCE(dept.name, dp.department_name) as department_name,
+                       COALESCE(dept.id, dp.department_id, ov.department_id, ia.department_id) as department_id,
+                       ia.ward as ward,
+                       p.age, p.gender, p.phone
                 FROM doctor_prescriptions dp
                 JOIN patients p ON dp.uhid = p.uhid
+                LEFT JOIN opd_visits ov ON dp.opd_number = ov.opd_number
+                LEFT JOIN ipd_admissions ia ON (
+                    (dp.ipd_number IS NOT NULL AND dp.ipd_number = ia.ipd_number)
+                    OR (dp.encounter_type = 'IPD' AND dp.ipd_number IS NULL AND dp.uhid = ia.uhid AND ia.status = 'Admitted')
+                )
+                LEFT JOIN departments dept ON (
+                    dept.id = COALESCE(dp.department_id, ov.department_id, ia.department_id)
+                    OR (COALESCE(dp.department_id, ov.department_id, ia.department_id) IS NULL AND dept.name = dp.department_name)
+                )
                 WHERE dp.id = ? OR dp.prescription_number = ?
             `, [req.params.id, req.params.id]);
 
@@ -888,8 +1215,17 @@ function initDoctorRoutes(app, getDb) {
     router.get('/nursing-requests', async (req, res) => {
         try {
             const d = db();
-            const { status, ward, search, page = 1, limit = 20 } = req.query;
+            const { status, ward, search, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({
+                    success: true,
+                    requests: [],
+                    pagination: { total: 0, page: parseInt(page, 10), limit: parseInt(limit, 10), pages: 0 }
+                });
+            }
 
             let whereClauses = ['1=1'];
             let params = [];
@@ -906,6 +1242,14 @@ function initDoctorRoutes(app, getDb) {
                 whereClauses.push('(nmr.request_number LIKE ? OR nmr.uhid LIKE ? OR nmr.patient_name LIKE ?)');
                 const term = `%${search}%`;
                 params.push(term, term, term);
+            }
+            if (dateRange.from) {
+                whereClauses.push('nmr.request_date >= ?');
+                params.push(dateRange.from);
+            }
+            if (dateRange.to) {
+                whereClauses.push('nmr.request_date <= ?');
+                params.push(dateRange.to);
             }
 
             const whereSql = whereClauses.join(' AND ');
@@ -1011,30 +1355,64 @@ function initDoctorRoutes(app, getDb) {
     router.get('/follow-ups', async (req, res) => {
         try {
             const d = db();
-            const { doctor_id, follow_up_date, status, search } = req.query;
+            const { doctor_id, follow_up_date, status, search, department_id, department, unit, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 100 } = req.query;
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate, { futureMonth: true });
+            if (dateRange.isInverted) {
+                return res.json({ success: true, follow_ups: [] });
+            }
 
             let whereClauses = ['1=1'];
             let params = [];
 
             if (doctor_id) { whereClauses.push('df.doctor_id = ?'); params.push(doctor_id); }
-            if (follow_up_date) { whereClauses.push('df.follow_up_date = ?'); params.push(follow_up_date); }
-            if (status) { whereClauses.push('df.status = ?'); params.push(status); }
-            if (search) {
+            if (status && status !== 'All Statuses' && status !== 'ALL') { whereClauses.push('df.status = ?'); params.push(status); }
+            if (search && search.trim() !== '') {
                 whereClauses.push('(df.uhid LIKE ? OR p.patient_name LIKE ?)');
-                const term = `%${search}%`;
+                const term = `%${search.trim()}%`;
                 params.push(term, term);
+            }
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL') {
+                whereClauses.push('(dept.id = ? OR ov.department_id = ? OR ia.department_id = ? OR dept.name = ?)');
+                params.push(department_id, department_id, department_id, department_id);
+            } else if (department && department !== 'All Departments' && department !== 'ALL') {
+                whereClauses.push('dept.name = ?');
+                params.push(department);
+            }
+            if (unit && unit !== 'All Units' && unit !== 'ALL') {
+                whereClauses.push('(COALESCE(ov.unit, ia.unit) = ? OR COALESCE(ov.unit, ia.unit) = REPLACE(?, " ", "-") OR REPLACE(COALESCE(ov.unit, ia.unit), "-", " ") = ?)');
+                params.push(unit, unit, unit);
+            }
+            if (follow_up_date) {
+                whereClauses.push('df.follow_up_date = ?');
+                params.push(follow_up_date);
+            } else {
+                if (dateRange.from) {
+                    whereClauses.push('df.follow_up_date >= ?');
+                    params.push(dateRange.from);
+                }
+                if (dateRange.to) {
+                    whereClauses.push('df.follow_up_date <= ?');
+                    params.push(dateRange.to);
+                }
             }
 
             const whereSql = whereClauses.join(' AND ');
 
             const followUps = await d.all(`
-                SELECT df.*, p.patient_name, p.phone, p.gender, p.age
+                SELECT df.*, p.patient_name, p.phone, p.gender, p.age,
+                       COALESCE(dept.name, '') as department_name,
+                       COALESCE(dept.id, ov.department_id, ia.department_id) as department_id,
+                       COALESCE(ov.unit, ia.unit, '') as unit
                 FROM doctor_follow_ups df
                 JOIN patients p ON df.uhid = p.uhid
+                LEFT JOIN opd_visits ov ON (df.opd_number IS NOT NULL AND df.opd_number = ov.opd_number)
+                LEFT JOIN ipd_admissions ia ON (df.ipd_number IS NOT NULL AND df.ipd_number = ia.ipd_number)
+                LEFT JOIN departments dept ON (dept.id = COALESCE(ov.department_id, ia.department_id))
                 WHERE ${whereSql}
-                ORDER BY df.follow_up_date ASC
-                LIMIT 50
-            `, params);
+                ORDER BY df.follow_up_date ASC, df.id ASC
+                LIMIT ?
+            `, [...params, parseInt(limit, 10) || 100]);
 
             res.json({ success: true, follow_ups: followUps });
         } catch (e) {
@@ -1090,23 +1468,39 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/consultations', async (req, res) => {
         try {
             const d = db();
-            const { startDate, endDate } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
 
-            let where = '1=1';
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, report: [], consultations: [] });
+            }
+
+            let whereClauses = ['1=1'];
             let params = [];
-            if (startDate) { where += ' AND consultation_date >= ?'; params.push(startDate); }
-            if (endDate) { where += ' AND consultation_date <= ?'; params.push(endDate); }
+            if (dateRange.from) { whereClauses.push('dc.consultation_date >= ?'); params.push(dateRange.from); }
+            if (dateRange.to) { whereClauses.push('dc.consultation_date <= ?'); params.push(dateRange.to); }
+
+            const whereSql = whereClauses.join(' AND ');
 
             const summary = await d.all(`
-                SELECT doctor_name, department_name, COUNT(*) as total_consultations,
-                       COUNT(DISTINCT uhid) as unique_patients
-                FROM doctor_consultations
-                WHERE ${where}
-                GROUP BY doctor_name, department_name
+                SELECT dc.doctor_name, dc.department_name, COUNT(*) as total_consultations,
+                       COUNT(DISTINCT dc.uhid) as unique_patients
+                FROM doctor_consultations dc
+                WHERE ${whereSql}
+                GROUP BY dc.doctor_name, dc.department_name
                 ORDER BY total_consultations DESC
             `, params);
 
-            res.json({ success: true, report: summary });
+            const detailed = await d.all(`
+                SELECT dc.*, p.patient_name, p.gender, p.age, p.phone
+                FROM doctor_consultations dc
+                JOIN patients p ON dc.uhid = p.uhid
+                WHERE ${whereSql}
+                ORDER BY dc.consultation_date DESC, dc.consultation_time DESC
+                LIMIT 200
+            `, params);
+
+            res.json({ success: true, report: summary, consultations: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -1115,14 +1509,50 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/prescriptions', async (req, res) => {
         try {
             const d = db();
-            const topMeds = await d.all(`
-                SELECT medicine_name, dosage_form, COUNT(*) as prescription_count
-                FROM doctor_prescription_items
-                GROUP BY medicine_name, dosage_form
-                ORDER BY prescription_count DESC LIMIT 20
-            `);
+            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
 
-            res.json({ success: true, top_medicines: topMeds });
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, top_medicines: [], prescriptions: [] });
+            }
+
+            let whereClauses = ['1=1'];
+            let params = [];
+            if (dateRange.from) { whereClauses.push('dp.prescription_date >= ?'); params.push(dateRange.from); }
+            if (dateRange.to) { whereClauses.push('dp.prescription_date <= ?'); params.push(dateRange.to); }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const topMeds = await d.all(`
+                SELECT dpi.medicine_name, dpi.dosage_form, COUNT(*) as prescription_count
+                FROM doctor_prescription_items dpi
+                JOIN doctor_prescriptions dp ON dpi.prescription_id = dp.id
+                WHERE ${whereSql}
+                GROUP BY dpi.medicine_name, dpi.dosage_form
+                ORDER BY prescription_count DESC LIMIT 20
+            `, params);
+
+            const detailed = await d.all(`
+                SELECT dp.*, 
+                       (SELECT COUNT(*) FROM doctor_prescription_items WHERE prescription_id = dp.id) as item_count
+                FROM doctor_prescriptions dp
+                WHERE ${whereSql}
+                ORDER BY dp.prescription_date DESC, dp.id DESC
+                LIMIT 200
+            `, params);
+
+            res.json({ success: true, top_medicines: topMeds, prescriptions: detailed, rows: detailed });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/reports/action-types', async (req, res) => {
+        try {
+            const d = db();
+            const rows = await d.all('SELECT DISTINCT action FROM doctor_audit_logs WHERE action IS NOT NULL AND TRIM(action) != "" ORDER BY action ASC');
+            const actionTypes = rows.map(r => r.action);
+            res.json({ success: true, action_types: actionTypes, data: actionTypes });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -1131,12 +1561,236 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/activity', async (req, res) => {
         try {
             const d = db();
-            const rows = await d.all(`
+            const { date_preset, from_date, to_date, startDate, endDate, action_type, action, search, department_id, department, unit, limit = 500 } = req.query;
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, activities: [], rows: [] });
+            }
+
+            let whereClauses = ['1=1'];
+            let params = [];
+
+            if (dateRange.from) {
+                whereClauses.push('date(created_at) >= date(?)');
+                params.push(dateRange.from);
+            }
+            if (dateRange.to) {
+                whereClauses.push('date(created_at) <= date(?)');
+                params.push(dateRange.to);
+            }
+
+            const effAction = action_type || action;
+            if (effAction && effAction !== 'All Actions' && effAction !== 'ALL' && effAction !== 'all') {
+                whereClauses.push('action = ?');
+                params.push(effAction);
+            }
+
+            if (department_id && department_id !== 'All Departments' && department_id !== 'ALL' && department_id !== 'all') {
+                whereClauses.push('(CAST(department_id AS TEXT) = ? OR department_name = ?)');
+                params.push(String(department_id), String(department_id));
+            } else if (department && department !== 'All Departments' && department !== 'ALL' && department !== 'all') {
+                whereClauses.push('(CAST(department_id AS TEXT) = ? OR department_name = ?)');
+                params.push(String(department), String(department));
+            }
+
+            if (unit && unit !== 'All Units' && unit !== 'ALL' && unit !== 'all') {
+                whereClauses.push('(REPLACE(LOWER(unit), " ", "-") = REPLACE(LOWER(?), " ", "-") OR unit = ?)');
+                params.push(unit, unit);
+            }
+
+            if (search && search.trim() !== '') {
+                const term = `%${search.trim()}%`;
+                whereClauses.push('(doctor_name LIKE ? OR reference_no LIKE ? OR uhid LIKE ? OR details LIKE ?)');
+                params.push(term, term, term, term);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const query = `
+                WITH enriched_audit AS (
+                  SELECT 
+                    al.id, al.username as doctor_name, al.action, al.entity_type, al.reference_no, al.details, al.created_at,
+                    COALESCE(dc.uhid, dp.uhid, dpn.uhid, da.uhid, ds.uhid, mr.uhid, ia_ref.uhid) as uhid,
+                    COALESCE(
+                      dc.department_id, 
+                      dp.department_id, 
+                      da.department_id, 
+                      ds.department_id, 
+                      ia_pn.department_id, 
+                      ia_mr.department_id,
+                      ov_con.department_id,
+                      ov_rx.department_id,
+                      ia_ref.department_id
+                    ) as department_id,
+                    COALESCE(
+                      dept_con.name,
+                      dept_rx.name,
+                      dept_da.name,
+                      dept_ds.name,
+                      dept_iapn.name,
+                      dept_iamr.name,
+                      dept_ovcon.name,
+                      dept_ovrx.name,
+                      dept_iaref.name,
+                      dc.department_name,
+                      dp.department_name,
+                      da.department_name,
+                      ds.department_name
+                    ) as department_name,
+                    COALESCE(
+                      ds.unit,
+                      ov_con.unit,
+                      ov_rx.unit,
+                      ia_pn.unit,
+                      ia_mr.unit,
+                      ia_da.unit,
+                      ia_con.unit,
+                      ia_rx.unit,
+                      ia_ref.unit
+                    ) as unit
+                  FROM doctor_audit_logs al
+                  LEFT JOIN ipd_admissions ia_ref ON (al.entity_type LIKE 'IPD%' OR al.action LIKE 'DISCHARGE%') AND al.reference_no = ia_ref.ipd_number
+                  LEFT JOIN departments dept_iaref ON ia_ref.department_id = dept_iaref.id
+
+                  LEFT JOIN doctor_consultations dc ON al.entity_type = 'CONSULTATION' AND (al.entity_id = CAST(dc.id AS TEXT) OR al.reference_no = dc.consultation_no)
+                  LEFT JOIN opd_visits ov_con ON dc.opd_number = ov_con.opd_number
+                  LEFT JOIN ipd_admissions ia_con ON dc.ipd_number = ia_con.ipd_number
+                  LEFT JOIN departments dept_con ON dc.department_id = dept_con.id
+                  LEFT JOIN departments dept_ovcon ON ov_con.department_id = dept_ovcon.id
+
+                  LEFT JOIN doctor_prescriptions dp ON al.entity_type = 'PRESCRIPTION' AND (al.entity_id = CAST(dp.id AS TEXT) OR al.reference_no = dp.prescription_number)
+                  LEFT JOIN opd_visits ov_rx ON dp.opd_number = ov_rx.opd_number
+                  LEFT JOIN ipd_admissions ia_rx ON dp.ipd_number = ia_rx.ipd_number
+                  LEFT JOIN departments dept_rx ON dp.department_id = dept_rx.id
+                  LEFT JOIN departments dept_ovrx ON ov_rx.department_id = dept_ovrx.id
+
+                  LEFT JOIN doctor_progress_notes dpn ON al.entity_type = 'PROGRESS_NOTE' AND al.entity_id = CAST(dpn.id AS TEXT)
+                  LEFT JOIN ipd_admissions ia_pn ON dpn.ipd_number = ia_pn.ipd_number
+                  LEFT JOIN departments dept_iapn ON ia_pn.department_id = dept_iapn.id
+
+                  LEFT JOIN ipd_discharge_advices da ON al.entity_type = 'IPD_DISCHARGE_ADVICE' AND (al.entity_id = da.advice_no OR al.reference_no = da.ipd_number)
+                  LEFT JOIN ipd_admissions ia_da ON da.ipd_number = ia_da.ipd_number
+                  LEFT JOIN departments dept_da ON COALESCE(da.department_id, ia_da.department_id) = dept_da.id
+
+                  LEFT JOIN ipd_discharge_summaries ds ON al.entity_type = 'IPD_DISCHARGE_SUMMARY' AND (al.entity_id = CAST(ds.id AS TEXT) OR al.reference_no = ds.ipd_number)
+                  LEFT JOIN departments dept_ds ON ds.department_id = dept_ds.id
+
+                  LEFT JOIN nursing_medicine_requests mr ON al.entity_type = 'MEDICINE_REQUEST' AND (al.entity_id = CAST(mr.id AS TEXT) OR al.reference_no = mr.request_number)
+                  LEFT JOIN ipd_admissions ia_mr ON mr.ipd_number = ia_mr.ipd_number
+                  LEFT JOIN departments dept_iamr ON ia_mr.department_id = dept_iamr.id
+                )
+                SELECT * FROM enriched_audit
+                WHERE ${whereSql}
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+            `;
+            params.push(parseInt(limit, 10) || 500);
+
+            const rows = await d.all(query, params);
+            res.json({ success: true, activities: rows, rows: rows });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/reports/nursing-requests', async (req, res) => {
+        try {
+            const d = db();
+            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, requests: [] });
+            }
+
+            let whereClauses = ['1=1'];
+            let params = [];
+            if (dateRange.from) { whereClauses.push('nmr.request_date >= ?'); params.push(dateRange.from); }
+            if (dateRange.to) { whereClauses.push('nmr.request_date <= ?'); params.push(dateRange.to); }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const detailed = await d.all(`
+                SELECT nmr.*,
+                       (SELECT COUNT(*) FROM nursing_medicine_request_items WHERE request_id = nmr.id) as item_count
+                FROM nursing_medicine_requests nmr
+                WHERE ${whereSql}
+                ORDER BY nmr.request_date DESC, nmr.id DESC
+                LIMIT 200
+            `, params);
+
+            res.json({ success: true, requests: detailed, rows: detailed });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/reports/follow-ups', async (req, res) => {
+        try {
+            const d = db();
+            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, follow_ups: [] });
+            }
+
+            let whereClauses = ['1=1'];
+            let params = [];
+            if (dateRange.from) { whereClauses.push('df.follow_up_date >= ?'); params.push(dateRange.from); }
+            if (dateRange.to) { whereClauses.push('df.follow_up_date <= ?'); params.push(dateRange.to); }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const detailed = await d.all(`
+                SELECT df.*, p.patient_name, p.phone, p.gender, p.age
+                FROM doctor_follow_ups df
+                JOIN patients p ON df.uhid = p.uhid
+                WHERE ${whereSql}
+                ORDER BY df.follow_up_date ASC
+                LIMIT 200
+            `, params);
+
+            res.json({ success: true, follow_ups: detailed, rows: detailed });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    router.get('/reports/discharge-activity', async (req, res) => {
+        try {
+            const d = db();
+            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            if (dateRange.isInverted) {
+                return res.json({ success: true, discharge_activities: [] });
+            }
+
+            let whereClauses = ["(action LIKE '%DISCHARGE%' OR entity_type = 'DISCHARGE_SUMMARY' OR entity_type = 'DISCHARGE_ADVICE')"];
+            let params = [];
+
+            if (dateRange.from) {
+                whereClauses.push('date(created_at) >= date(?)');
+                params.push(dateRange.from);
+            }
+            if (dateRange.to) {
+                whereClauses.push('date(created_at) <= date(?)');
+                params.push(dateRange.to);
+            }
+
+            const whereSql = whereClauses.join(' AND ');
+
+            const detailed = await d.all(`
                 SELECT username as doctor_name, action, entity_type, reference_no, details, created_at
                 FROM doctor_audit_logs
-                ORDER BY created_at DESC LIMIT 100
-            `);
-            res.json({ success: true, activities: rows });
+                WHERE ${whereSql}
+                ORDER BY created_at DESC
+                LIMIT 200
+            `, params);
+
+            res.json({ success: true, discharge_activities: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }

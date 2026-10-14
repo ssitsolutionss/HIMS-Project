@@ -152,6 +152,14 @@ async function initNursingDB(db) {
         CREATE INDEX IF NOT EXISTS idx_nur_task_status ON nursing_tasks(status);
     `);
 
+    // Migration for nursing_tasks columns
+    try {
+        await db.exec(`ALTER TABLE nursing_tasks ADD COLUMN related_record_id INTEGER;`);
+    } catch (e) {}
+    try {
+        await db.exec(`ALTER TABLE nursing_tasks ADD COLUMN related_record_type TEXT;`);
+    } catch (e) {}
+
     // 6. Nursing Medicine Requests (Bridge to Doctor Approval & future Pharmacy)
     await db.exec(`
         CREATE TABLE IF NOT EXISTS nursing_medicine_requests (

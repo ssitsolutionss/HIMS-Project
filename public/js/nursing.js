@@ -6,6 +6,88 @@ let currentSelectedPatient = null;
 let allIpdPatients = [];
 let wardChartInstance = null;
 
+// ============================================================================
+// GLOBAL DATE FILTER STANDARDIZATION HELPERS (MGU Hospital Local Time)
+// ============================================================================
+function getHospitalLocalDate(d = new Date()) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+// Local Date Formatting Helper (avoids UTC off-by-one errors)
+function getLocalDateString(d = new Date()) {
+    return getHospitalLocalDate(d);
+}
+
+function calculateDatePresetBounds(preset, isFutureModule = false) {
+    const now = new Date();
+    const todayStr = getHospitalLocalDate(now);
+    if (!preset || preset === 'Today' || preset === 'All Dates') {
+        return { from: todayStr, to: todayStr };
+    } else if (preset === 'Tomorrow') {
+        const tmr = new Date(now);
+        tmr.setDate(tmr.getDate() + 1);
+        return { from: getHospitalLocalDate(tmr), to: getHospitalLocalDate(tmr) };
+    } else if (preset === 'Yesterday') {
+        const y = new Date(now);
+        y.setDate(y.getDate() - 1);
+        const yStr = getHospitalLocalDate(y);
+        return { from: yStr, to: yStr };
+    } else if (preset === 'Next 7 Days') {
+        const next7 = new Date(now);
+        next7.setDate(next7.getDate() + 6);
+        return { from: todayStr, to: getHospitalLocalDate(next7) };
+    } else if (preset === 'Last 7 Days') {
+        const past = new Date(now);
+        past.setDate(past.getDate() - 6);
+        return { from: getHospitalLocalDate(past), to: todayStr };
+    } else if (preset === 'Last 30 Days') {
+        const past = new Date(now);
+        past.setDate(past.getDate() - 29);
+        return { from: getHospitalLocalDate(past), to: todayStr };
+    } else if (preset === 'Current Month') {
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        if (isFutureModule) {
+            const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+            return { from: getHospitalLocalDate(startOfMonth), to: getHospitalLocalDate(endOfMonth) };
+        }
+        return { from: getHospitalLocalDate(startOfMonth), to: todayStr };
+    } else if (preset === 'Custom Date Range') {
+        return { from: '', to: '' };
+    }
+    return { from: todayStr, to: todayStr };
+}
+
+function initNursingDateFilter(presetId, fromId, toId) {
+    const presetEl = document.getElementById(presetId);
+    const fromEl = document.getElementById(fromId);
+    const toEl = document.getElementById(toId);
+    const todayStr = getHospitalLocalDate(new Date());
+
+    if (presetEl && (!presetEl.value || presetEl.value === 'All Dates')) {
+        presetEl.value = 'Today';
+    }
+    if (fromEl && (!fromEl.value || !presetEl || presetEl.value === 'Today')) {
+        fromEl.value = todayStr;
+    }
+    if (toEl && (!toEl.value || !presetEl || presetEl.value === 'Today')) {
+        toEl.value = todayStr;
+    }
+}
+
+function resetNursingDateFilter(presetId, fromId, toId) {
+    const presetEl = document.getElementById(presetId);
+    const fromEl = document.getElementById(fromId);
+    const toEl = document.getElementById(toId);
+    const todayStr = getHospitalLocalDate(new Date());
+
+    if (presetEl) presetEl.value = 'Today';
+    if (fromEl) fromEl.value = todayStr;
+    if (toEl) toEl.value = todayStr;
+}
+
 // Clock Display
 function updateClock() {
     const el = document.getElementById('liveClockDisplay');
@@ -51,13 +133,35 @@ function switchTab(viewId) {
     // Trigger data fetch based on tab
     if (viewId === 'dashboardView') loadDashboardStats();
     else if (viewId === 'patientsView') loadIpdPatients();
-    else if (viewId === 'assessmentsView') loadAssessments();
-    else if (viewId === 'vitalsView') loadVitals();
-    else if (viewId === 'carePlansView') loadCarePlans();
-    else if (viewId === 'tasksView') loadTasks();
-    else if (viewId === 'medicineRequestsView') loadMedicineRequests();
-    else if (viewId === 'shiftHandoverView') loadShiftHandovers();
-    else if (viewId === 'reportsView') loadActivityReports();
+    else if (viewId === 'assessmentsView') {
+        initAssessmentFilters();
+        loadAssessments();
+    }
+    else if (viewId === 'vitalsView') {
+        initVitalsFilters();
+        loadVitals();
+    }
+    else if (viewId === 'carePlansView') {
+        initCarePlanFilters();
+        loadCarePlans();
+    }
+    else if (viewId === 'tasksView') {
+        initTaskFilters();
+        loadTaskTypes();
+        loadTasks();
+    }
+    else if (viewId === 'medicineRequestsView') {
+        initMedicineRequestFilters();
+        loadMedicineRequests();
+    }
+    else if (viewId === 'shiftHandoverView') {
+        initShiftHandoverFilters();
+        loadShiftHandovers();
+    }
+    else if (viewId === 'reportsView') {
+        initReportFilters();
+        loadActivityReports();
+    }
     else if (viewId === 'clinicalSummaryView') onOpenClinicalSummaryView();
 }
 
@@ -423,17 +527,79 @@ function renderWardChart(wardDist) {
 // ============================================================================
 // 2. INPATIENT MANAGEMENT
 // ============================================================================
+// 2. PATIENT QUEUE & ADMITTED INPATIENTS FILTERING
+// ============================================================================
+
+async function initNursingFilters() {
+    await loadNursingDepartments();
+    await loadNursingWards();
+}
+
+async function loadNursingDepartments() {
+    const deptSelect = document.getElementById('patientDeptFilter');
+    if (!deptSelect) return;
+    try {
+        const res = await fetch('/api/nursing/departments');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.departments)) {
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                data.departments.map(d => `<option value="${d.id}" data-name="${d.name}">${d.name}</option>`).join('');
+        }
+    } catch (e) {
+        console.error("Error loading nursing departments:", e);
+    }
+}
+
+async function loadNursingWards(deptId = '') {
+    const wardSelect = document.getElementById('patientWardFilter');
+    if (!wardSelect) return;
+    try {
+        let url = '/api/nursing/wards';
+        if (deptId && deptId !== 'All Departments') {
+            url += `?department_id=${encodeURIComponent(deptId)}`;
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        const wards = (data.success && Array.isArray(data.wards)) ? data.wards : [];
+        wardSelect.innerHTML = '<option value="">All Wards</option>' +
+            wards.map(w => `<option value="${w}">${w}</option>`).join('');
+    } catch (e) {
+        console.error("Error loading nursing wards:", e);
+        wardSelect.innerHTML = '<option value="">All Wards</option>';
+    }
+}
+
+async function onNursingDeptChange() {
+    const deptSelect = document.getElementById('patientDeptFilter');
+    const wardSelect = document.getElementById('patientWardFilter');
+    const deptVal = deptSelect ? deptSelect.value : '';
+
+    // Reload the Ward dropdown filtered by selected department
+    await loadNursingWards(deptVal);
+
+    // Reset previous Ward selection to All Wards
+    if (wardSelect) {
+        wardSelect.value = '';
+    }
+
+    // Refresh the patient list according to selected filters
+    filterPatients();
+}
+
+function onNursingWardChange() {
+    filterPatients();
+}
+
 async function loadIpdPatients() {
     try {
         const tbody = document.getElementById('ipdPatientsTableBody');
         tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:15px;">Loading admitted patients...</td></tr>';
 
-        const res = await fetch('/api/nursing/patients?limit=100');
+        const res = await fetch('/api/nursing/patients?limit=500');
         const data = await res.json();
         if (data.success && data.patients) {
             allIpdPatients = data.patients;
-            populateFilterDropdowns(allIpdPatients);
-            renderIpdPatientsTable(allIpdPatients);
+            filterPatients();
         } else {
             tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:#dc2626;">Failed to load patients</td></tr>';
         }
@@ -443,28 +609,46 @@ async function loadIpdPatients() {
 }
 
 function populateFilterDropdowns(patients) {
-    const wardSelect = document.getElementById('patientWardFilter');
     const deptSelect = document.getElementById('patientDeptFilter');
-
-    const wards = [...new Set(patients.map(p => p.ward).filter(Boolean))];
-    const depts = [...new Set(patients.map(p => p.department).filter(Boolean))];
-
-    wardSelect.innerHTML = '<option value="">All Wards</option>' + wards.map(w => `<option value="${w}">${w}</option>`).join('');
-    deptSelect.innerHTML = '<option value="">All Departments</option>' + depts.map(d => `<option value="${d}">${d}</option>`).join('');
+    if (deptSelect && deptSelect.options.length <= 1) {
+        initNursingFilters();
+    }
 }
 
 function filterPatients() {
-    const search = document.getElementById('patientSearchInput').value.toLowerCase();
-    const ward = document.getElementById('patientWardFilter').value;
-    const dept = document.getElementById('patientDeptFilter').value;
+    const searchInput = document.getElementById('patientSearchInput');
+    const wardSelect = document.getElementById('patientWardFilter');
+    const deptSelect = document.getElementById('patientDeptFilter');
+
+    const search = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    const ward = wardSelect ? wardSelect.value : '';
+    const deptVal = deptSelect ? deptSelect.value : '';
+
+    let selectedDeptName = '';
+    if (deptSelect && deptSelect.selectedIndex >= 0) {
+        const opt = deptSelect.options[deptSelect.selectedIndex];
+        selectedDeptName = (opt && opt.getAttribute('data-name')) ? opt.getAttribute('data-name').toLowerCase() : (opt ? opt.text.toLowerCase() : '');
+        if (selectedDeptName === 'all departments') selectedDeptName = '';
+    }
 
     const filtered = allIpdPatients.filter(p => {
         const matchesSearch = !search ||
             (p.patient_name && p.patient_name.toLowerCase().includes(search)) ||
             (p.uhid && p.uhid.toLowerCase().includes(search)) ||
-            (p.ipd_number && p.ipd_number.toLowerCase().includes(search));
-        const matchesWard = !ward || p.ward === ward;
-        const matchesDept = !dept || p.department === dept;
+            (p.ipd_number && p.ipd_number.toLowerCase().includes(search)) ||
+            (p.bed_number && p.bed_number.toLowerCase().includes(search));
+
+        const matchesWard = !ward || ward === 'All Wards' || p.ward === ward;
+
+        let matchesDept = true;
+        if (deptVal && deptVal !== 'All Departments') {
+            const pDeptName = (p.department || p.department_name || '').toLowerCase();
+            matchesDept = (p.department_id && String(p.department_id) === String(deptVal)) ||
+                          (pDeptName && (pDeptName === selectedDeptName || pDeptName === deptVal.toLowerCase())) ||
+                          (p.department && String(p.department) === String(deptVal)) ||
+                          (p.department_name && String(p.department_name) === String(deptVal));
+        }
+
         return matchesSearch && matchesWard && matchesDept;
     });
 
@@ -487,11 +671,11 @@ function renderIpdPatientsTable(patients) {
             <td>${p.uhid}</td>
             <td><strong>${p.patient_name || 'N/A'}</strong></td>
             <td>${p.age || '--'} / ${p.gender || '--'}</td>
-            <td>${p.department || '--'}</td>
+            <td>${p.department || p.department_name || '--'}</td>
             <td><span class="badge badge-info">${p.ward || 'General'}</span></td>
             <td><strong>${p.bed_number || '--'}</strong></td>
             <td>${p.admission_date || '--'}</td>
-            <td>${p.attending_doctor || '--'}</td>
+            <td>${p.attending_doctor || p.doctor_name || '--'}</td>
             <td><span class="badge badge-success">${p.admission_status || 'Admitted'}</span></td>
             <td>
                 <div style="display:flex; gap:4px;">
@@ -526,7 +710,7 @@ function populateAndOpenAssessmentModal(pat) {
     document.getElementById('asmIPD').value = pat.ipd_number || '';
     document.getElementById('asmDoctor').value = pat.attending_doctor || pat.doctor_name || '';
     document.getElementById('asmDept').value = pat.department || pat.department_name || '';
-    document.getElementById('asmDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('asmDate').value = getLocalDateString();
 
     openModal('assessmentModal');
 }
@@ -604,41 +788,182 @@ async function saveAssessment(status) {
     }
 }
 
+let assessmentSearchTimer = null;
+function onAssessmentSearchInput() {
+    clearTimeout(assessmentSearchTimer);
+    assessmentSearchTimer = setTimeout(() => {
+        loadAssessments();
+    }, 250);
+}
+
+async function loadAssessmentDepartments() {
+    const deptSelect = document.getElementById('assessmentDeptFilter');
+    if (!deptSelect) return;
+    try {
+        const res = await fetch('/api/nursing/departments');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.departments)) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                data.departments.map(d => `<option value="${d.id}" data-name="${d.name}">${d.name}</option>`).join('');
+            if (currentVal) deptSelect.value = currentVal;
+        }
+    } catch (e) {
+        console.error("Error loading assessment departments:", e);
+    }
+}
+
+async function loadAssessmentWards(deptId = '') {
+    const wardSelect = document.getElementById('assessmentWardFilter');
+    if (!wardSelect) return;
+    try {
+        let url = '/api/nursing/wards';
+        if (deptId && deptId !== 'All Departments') {
+            url += `?department_id=${encodeURIComponent(deptId)}`;
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        const wards = (data.success && Array.isArray(data.wards)) ? data.wards : [];
+        const currentVal = wardSelect.value;
+        wardSelect.innerHTML = '<option value="">All Wards</option>' +
+            wards.map(w => `<option value="${w}">${w}</option>`).join('');
+        if (currentVal && wards.includes(currentVal)) {
+            wardSelect.value = currentVal;
+        } else {
+            wardSelect.value = '';
+        }
+    } catch (e) {
+        console.error("Error loading assessment wards:", e);
+        wardSelect.innerHTML = '<option value="">All Wards</option>';
+    }
+}
+
+async function onAssessmentDeptChange() {
+    const deptSelect = document.getElementById('assessmentDeptFilter');
+    const deptVal = deptSelect ? deptSelect.value : '';
+    await loadAssessmentWards(deptVal);
+    loadAssessments();
+}
+
+function onAssessmentDatePresetChange() {
+    const preset = document.getElementById('assessmentDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('assessmentFromDate');
+    const toInput = document.getElementById('assessmentToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadAssessments();
+}
+
+function onAssessmentCustomDateChange() {
+    const presetSelect = document.getElementById('assessmentDatePreset');
+    const fromInput = document.getElementById('assessmentFromDate');
+    const toInput = document.getElementById('assessmentToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadAssessments();
+}
+
+async function resetAssessmentFilters() {
+    const searchInput = document.getElementById('assessmentSearchInput');
+    const deptSelect = document.getElementById('assessmentDeptFilter');
+    const wardSelect = document.getElementById('assessmentWardFilter');
+    const statusSelect = document.getElementById('assessmentStatusFilter');
+
+    if (searchInput) searchInput.value = '';
+    if (deptSelect) deptSelect.value = '';
+    if (statusSelect) statusSelect.value = '';
+    resetNursingDateFilter('assessmentDatePreset', 'assessmentFromDate', 'assessmentToDate');
+
+    await loadAssessmentWards('');
+    if (wardSelect) wardSelect.value = '';
+
+    loadAssessments();
+}
+
+let assessmentFiltersInitialized = false;
+async function initAssessmentFilters() {
+    initNursingDateFilter('assessmentDatePreset', 'assessmentFromDate', 'assessmentToDate');
+    if (assessmentFiltersInitialized) return;
+    assessmentFiltersInitialized = true;
+    await loadAssessmentDepartments();
+    await loadAssessmentWards();
+}
+
 async function loadAssessments() {
     try {
         const tbody = document.getElementById('assessmentsTableBody');
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">Loading assessments...</td></tr>';
+        const countEl = document.getElementById('assessmentRecordCount');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">Loading assessments...</td></tr>';
 
-        const search = document.getElementById('assessmentSearchInput')?.value || '';
+        const search = document.getElementById('assessmentSearchInput')?.value?.trim() || '';
+        const dept = document.getElementById('assessmentDeptFilter')?.value || '';
+        const ward = document.getElementById('assessmentWardFilter')?.value || '';
+        const preset = document.getElementById('assessmentDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('assessmentFromDate')?.value || '';
+        let toDate = document.getElementById('assessmentToDate')?.value || '';
         const status = document.getElementById('assessmentStatusFilter')?.value || '';
 
-        const url = `/api/nursing/assessments?search=${encodeURIComponent(search)}&status=${encodeURIComponent(status)}&limit=50`;
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#dc2626;">Invalid date range: From Date is after To Date</td></tr>';
+            return;
+        }
+
+        const params = new URLSearchParams();
+        if (search) params.append('search', search);
+        if (dept) params.append('department_id', dept);
+        if (ward) params.append('ward', ward);
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        if (status) params.append('status', status);
+        params.append('limit', '200');
+
+        const url = `/api/nursing/assessments?${params.toString()}`;
         const res = await fetch(url);
         const data = await res.json();
 
         if (data.success && data.assessments && data.assessments.length > 0) {
+            if (countEl) countEl.innerText = `Showing ${data.assessments.length} assessment${data.assessments.length === 1 ? '' : 's'}`;
             tbody.innerHTML = data.assessments.map(a => `
                 <tr>
                     <td><strong>${a.assessment_no}</strong></td>
-                    <td>${a.patient_name || 'N/A'}</td>
+                    <td>${a.patient_name || 'N/A'}<br><small style="color:#64748b;">${a.department_name || a.department || ''}${a.ward ? ' - ' + a.ward : ''}</small></td>
                     <td>${a.uhid}</td>
                     <td>${a.ipd_number}</td>
-                    <td>${a.assessment_date} ${a.assessment_time}</td>
-                    <td>${a.chief_complaint?.substring(0, 30) || '--'}...</td>
+                    <td>${a.assessment_date} ${a.assessment_time || ''}</td>
+                    <td>${escapeHtml(a.chief_complaint?.substring(0, 30) || '--')}...</td>
                     <td><span class="badge ${a.pain_score > 6 ? 'badge-danger' : (a.pain_score > 3 ? 'badge-warning' : 'badge-success')}">${a.pain_score}/10</span></td>
                     <td><span class="badge ${(a.fall_risk_level || a.fall_risk_assessment) === 'High Risk' ? 'badge-danger' : 'badge-info'}">${a.fall_risk_level || a.fall_risk_assessment || 'Low'}</span></td>
                     <td>${a.nurse_name}</td>
                     <td><span class="badge ${a.status === 'Submitted' ? 'badge-success' : 'badge-warning'}">${a.status}</span></td>
                     <td>
-                        <button class="btn-action btn-secondary" style="padding:2px 6px; font-size:11px;" onclick="printAssessment('${a.id}')"><i class="fas fa-print"></i></button>
+                        <button class="btn-action btn-secondary" style="padding:2px 6px; font-size:11px;" title="Print Assessment" onclick="printAssessment('${a.id}')"><i class="fas fa-print"></i></button>
                     </td>
                 </tr>
             `).join('');
         } else {
-            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No nursing assessments found</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 assessments';
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b; padding:20px;">No nursing assessments match your selected filters</td></tr>';
         }
     } catch (e) {
         console.error("Load Assessments Error:", e);
+        const tbody = document.getElementById('assessmentsTableBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#dc2626; padding:20px;">Failed to load nursing assessments</td></tr>';
     }
 }
 
@@ -680,6 +1005,13 @@ function openNewVitalsModal() {
     });
 }
 
+let activeTaskIdForVitals = null;
+
+function recordVitalsForTask(ipd, taskId) {
+    activeTaskIdForVitals = taskId;
+    selectPatientForVitals(ipd);
+}
+
 async function saveVitalSigns() {
     const uhid = document.getElementById('vitUHID').value;
     const ipd = document.getElementById('vitIPD').value;
@@ -692,6 +1024,7 @@ async function saveVitalSigns() {
     const payload = {
         uhid,
         ipd_number: ipd,
+        task_id: activeTaskIdForVitals || null,
         blood_pressure_systolic: document.getElementById('vitSys').value,
         blood_pressure_diastolic: document.getElementById('vitDia').value,
         pulse_rate: document.getElementById('vitPulse').value,
@@ -700,6 +1033,7 @@ async function saveVitalSigns() {
         spo2: document.getElementById('vitSpO2').value,
         blood_sugar: document.getElementById('vitSugar').value,
         weight_kg: document.getElementById('vitWeight').value,
+        clinical_notes: document.getElementById('vitNotes').value,
         notes: document.getElementById('vitNotes').value,
         recorded_by: 'Duty Nurse'
     };
@@ -712,7 +1046,12 @@ async function saveVitalSigns() {
         });
         const d = await res.json();
         if (d.success) {
-            if (d.is_abnormal) {
+            const completedTaskNo = d.completed_task?.task_no;
+            activeTaskIdForVitals = null;
+
+            if (d.task_completed) {
+                showToast(`Vital signs recorded and Task ${completedTaskNo || ''} marked Completed!`, 'success');
+            } else if (d.is_abnormal) {
                 showToast(`Saved! Clinical Alert: ${d.abnormal_flags}`, 'error');
             } else {
                 showToast('Vital signs recorded successfully!', 'success');
@@ -720,6 +1059,7 @@ async function saveVitalSigns() {
             closeModal('vitalsModal');
             document.getElementById('vitalsForm').reset();
             loadVitals();
+            loadTasks();
             loadDashboardStats();
         } else {
             showToast(`Failed: ${d.message}`, 'error');
@@ -729,23 +1069,167 @@ async function saveVitalSigns() {
     }
 }
 
+let vitalsSearchTimer = null;
+function onVitalsSearchInput() {
+    clearTimeout(vitalsSearchTimer);
+    vitalsSearchTimer = setTimeout(() => {
+        loadVitals();
+    }, 250);
+}
+
+async function loadVitalsDepartments() {
+    const deptSelect = document.getElementById('vitalsDeptFilter');
+    if (!deptSelect) return;
+    try {
+        const res = await fetch('/api/nursing/departments');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.departments)) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                data.departments.map(d => `<option value="${d.id}" data-name="${d.name}">${d.name}</option>`).join('');
+            if (currentVal) deptSelect.value = currentVal;
+        }
+    } catch (e) {
+        console.error("Error loading vitals departments:", e);
+    }
+}
+
+async function loadVitalsWards(deptId = '') {
+    const wardSelect = document.getElementById('vitalsWardFilter');
+    if (!wardSelect) return;
+    try {
+        let url = '/api/nursing/wards';
+        if (deptId && deptId !== 'All Departments') {
+            url += `?department_id=${encodeURIComponent(deptId)}`;
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        const wards = (data.success && Array.isArray(data.wards)) ? data.wards : [];
+        const currentVal = wardSelect.value;
+        wardSelect.innerHTML = '<option value="">All Wards</option>' +
+            wards.map(w => `<option value="${w}">${w}</option>`).join('');
+        if (currentVal && wards.includes(currentVal)) {
+            wardSelect.value = currentVal;
+        } else {
+            wardSelect.value = '';
+        }
+    } catch (e) {
+        console.error("Error loading vitals wards:", e);
+        wardSelect.innerHTML = '<option value="">All Wards</option>';
+    }
+}
+
+async function onVitalsDeptChange() {
+    const deptSelect = document.getElementById('vitalsDeptFilter');
+    const deptVal = deptSelect ? deptSelect.value : '';
+    await loadVitalsWards(deptVal);
+    loadVitals();
+}
+
+function onVitalsDatePresetChange() {
+    const preset = document.getElementById('vitalsDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('vitalsFromDate');
+    const toInput = document.getElementById('vitalsToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadVitals();
+}
+
+function onVitalsCustomDateChange() {
+    const presetSelect = document.getElementById('vitalsDatePreset');
+    const fromInput = document.getElementById('vitalsFromDate');
+    const toInput = document.getElementById('vitalsToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadVitals();
+}
+
+async function resetVitalsFilters() {
+    const searchInput = document.getElementById('vitalsSearchInput');
+    const deptSelect = document.getElementById('vitalsDeptFilter');
+    const wardSelect = document.getElementById('vitalsWardFilter');
+    const alertSelect = document.getElementById('vitalsAlertFilter');
+
+    if (searchInput) searchInput.value = '';
+    if (deptSelect) deptSelect.value = '';
+    if (alertSelect) alertSelect.value = '';
+    resetNursingDateFilter('vitalsDatePreset', 'vitalsFromDate', 'vitalsToDate');
+
+    await loadVitalsWards('');
+    if (wardSelect) wardSelect.value = '';
+
+    loadVitals();
+}
+
+let vitalsFiltersInitialized = false;
+async function initVitalsFilters() {
+    initNursingDateFilter('vitalsDatePreset', 'vitalsFromDate', 'vitalsToDate');
+    if (vitalsFiltersInitialized) return;
+    vitalsFiltersInitialized = true;
+    await loadVitalsDepartments();
+    await loadVitalsWards();
+}
+
 async function loadVitals() {
     try {
         const tbody = document.getElementById('vitalsTableBody');
-        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;">Loading vital signs...</td></tr>';
+        const countEl = document.getElementById('vitalsRecordCount');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;">Loading vital signs...</td></tr>';
 
-        const search = document.getElementById('vitalsSearchInput')?.value || '';
-        const isAbnormal = document.getElementById('vitalsAlertFilter')?.value || '';
+        const search = document.getElementById('vitalsSearchInput')?.value?.trim() || '';
+        const dept = document.getElementById('vitalsDeptFilter')?.value || '';
+        const ward = document.getElementById('vitalsWardFilter')?.value || '';
+        const preset = document.getElementById('vitalsDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('vitalsFromDate')?.value || '';
+        let toDate = document.getElementById('vitalsToDate')?.value || '';
+        const isAbnormal = document.getElementById('vitalsAlertFilter')?.value ?? '';
 
-        const url = `/api/nursing/vital-signs?search=${encodeURIComponent(search)}&is_abnormal=${encodeURIComponent(isAbnormal)}&limit=50`;
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:#dc2626; padding:20px;">Invalid date range: From Date is after To Date</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 vitals';
+            return;
+        }
+
+        const params = new URLSearchParams();
+        if (search) params.append('search', search);
+        if (dept) params.append('department_id', dept);
+        if (ward) params.append('ward', ward);
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        if (isAbnormal !== '') params.append('is_abnormal', isAbnormal);
+        params.append('limit', '200');
+
+        const url = `/api/nursing/vital-signs?${params.toString()}`;
         const res = await fetch(url);
         const data = await res.json();
 
-        if (data.success && data.vital_signs && data.vital_signs.length > 0) {
-            tbody.innerHTML = data.vital_signs.map(v => `
+        const vitalsList = (data.success && (data.vital_signs || data.vitals)) ? (data.vital_signs || data.vitals) : [];
+
+        if (countEl) {
+            countEl.innerText = `Showing ${vitalsList.length} vital${vitalsList.length === 1 ? '' : 's'}`;
+        }
+
+        if (vitalsList.length > 0) {
+            tbody.innerHTML = vitalsList.map(v => `
                 <tr style="${v.is_abnormal ? 'background:#fff1f2;' : ''}">
                     <td><strong>${v.reading_date || v.recorded_date || (v.created_at ? v.created_at.split(' ')[0] : '')} ${v.reading_time || v.recorded_time || (v.created_at ? v.created_at.split(' ')[1] : '')}</strong></td>
-                    <td>${v.patient_name || 'N/A'}</td>
+                    <td>${v.patient_name || 'N/A'}${v.department_name || v.ward ? `<br><small style="color:#64748b;">${v.department_name || ''}${v.ward ? ' - ' + v.ward : ''}</small>` : ''}</td>
                     <td>${v.uhid}</td>
                     <td>${v.ipd_number}</td>
                     <td>${v.blood_pressure_systolic ?? '--'} / ${v.blood_pressure_diastolic ?? '--'}</td>
@@ -759,10 +1243,12 @@ async function loadVitals() {
                 </tr>
             `).join('');
         } else {
-            tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:#64748b;">No vital sign records found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:#64748b; padding:20px;">No vital sign records found</td></tr>';
         }
     } catch (e) {
         console.error("Load Vitals Error:", e);
+        const tbody = document.getElementById('vitalsTableBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:#dc2626; padding:20px;">Failed to load vital sign records</td></tr>';
     }
 }
 
@@ -779,7 +1265,7 @@ function populateAndOpenCarePlanModal(pat) {
 
     document.getElementById('cpUHID').value = pat.uhid || '';
     document.getElementById('cpIPD').value = pat.ipd_number || '';
-    document.getElementById('cpStartDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('cpStartDate').value = getLocalDateString();
 
     openModal('carePlanModal');
 }
@@ -851,19 +1337,167 @@ async function saveCarePlan() {
     }
 }
 
+let carePlanSearchTimer = null;
+function onCarePlanSearchInput() {
+    clearTimeout(carePlanSearchTimer);
+    carePlanSearchTimer = setTimeout(() => {
+        loadCarePlans();
+    }, 250);
+}
+
+async function loadCarePlanDepartments() {
+    const deptSelect = document.getElementById('cpDeptFilter');
+    if (!deptSelect) return;
+    try {
+        const res = await fetch('/api/nursing/departments');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.departments)) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                data.departments.map(d => `<option value="${d.id}" data-name="${d.name}">${d.name}</option>`).join('');
+            if (currentVal) deptSelect.value = currentVal;
+        }
+    } catch (e) {
+        console.error("Error loading care plan departments:", e);
+    }
+}
+
+async function loadCarePlanWards(deptId = '') {
+    const wardSelect = document.getElementById('cpWardFilter');
+    if (!wardSelect) return;
+    try {
+        let url = '/api/nursing/wards';
+        if (deptId && deptId !== 'All Departments') {
+            url += `?department_id=${encodeURIComponent(deptId)}`;
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        const wards = (data.success && Array.isArray(data.wards)) ? data.wards : [];
+        const currentVal = wardSelect.value;
+        wardSelect.innerHTML = '<option value="">All Wards</option>' +
+            wards.map(w => `<option value="${w}">${w}</option>`).join('');
+        if (currentVal && wards.includes(currentVal)) {
+            wardSelect.value = currentVal;
+        } else {
+            wardSelect.value = '';
+        }
+    } catch (e) {
+        console.error("Error loading care plan wards:", e);
+        wardSelect.innerHTML = '<option value="">All Wards</option>';
+    }
+}
+
+async function onCarePlanDeptChange() {
+    const deptSelect = document.getElementById('cpDeptFilter');
+    const deptVal = deptSelect ? deptSelect.value : '';
+    await loadCarePlanWards(deptVal);
+    loadCarePlans();
+}
+
+function onCarePlanDatePresetChange() {
+    const preset = document.getElementById('cpDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('cpFromDate');
+    const toInput = document.getElementById('cpToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadCarePlans();
+}
+
+function onCarePlanCustomDateChange() {
+    const presetSelect = document.getElementById('cpDatePreset');
+    const fromInput = document.getElementById('cpFromDate');
+    const toInput = document.getElementById('cpToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadCarePlans();
+}
+
+async function resetCarePlanFilters() {
+    const searchInput = document.getElementById('cpSearchInput');
+    const deptSelect = document.getElementById('cpDeptFilter');
+    const wardSelect = document.getElementById('cpWardFilter');
+    const statusSelect = document.getElementById('cpStatusFilter');
+
+    if (searchInput) searchInput.value = '';
+    if (deptSelect) deptSelect.value = '';
+    if (statusSelect) statusSelect.value = '';
+    resetNursingDateFilter('cpDatePreset', 'cpFromDate', 'cpToDate');
+
+    await loadCarePlanWards('');
+    if (wardSelect) wardSelect.value = '';
+
+    loadCarePlans();
+}
+
+let carePlanFiltersInitialized = false;
+async function initCarePlanFilters() {
+    initNursingDateFilter('cpDatePreset', 'cpFromDate', 'cpToDate');
+    if (carePlanFiltersInitialized) return;
+    carePlanFiltersInitialized = true;
+    await loadCarePlanDepartments();
+    await loadCarePlanWards();
+}
+
 async function loadCarePlans() {
     try {
         const tbody = document.getElementById('carePlansTableBody');
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">Loading care plans...</td></tr>';
+        const countEl = document.getElementById('cpRecordCount');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">Loading care plans...</td></tr>';
 
-        const res = await fetch('/api/nursing/care-plans?limit=50');
+        const search = document.getElementById('cpSearchInput')?.value?.trim() || '';
+        const dept = document.getElementById('cpDeptFilter')?.value || '';
+        const ward = document.getElementById('cpWardFilter')?.value || '';
+        const preset = document.getElementById('cpDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('cpFromDate')?.value || '';
+        let toDate = document.getElementById('cpToDate')?.value || '';
+        const status = document.getElementById('cpStatusFilter')?.value || '';
+
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#dc2626; padding:20px;">Invalid date range: From Date is after To Date</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 care plans';
+            return;
+        }
+
+        const params = new URLSearchParams();
+        if (search) params.append('search', search);
+        if (dept) params.append('department_id', dept);
+        if (ward) params.append('ward', ward);
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        if (status) params.append('status', status);
+        params.append('limit', '200');
+
+        const url = `/api/nursing/care-plans?${params.toString()}`;
+        const res = await fetch(url);
         const data = await res.json();
 
-        if (data.success && data.care_plans && data.care_plans.length > 0) {
-            tbody.innerHTML = data.care_plans.map(cp => `
+        const cpList = (data.success && Array.isArray(data.care_plans)) ? data.care_plans : [];
+
+        if (countEl) {
+            countEl.innerText = `Showing ${cpList.length} care plan${cpList.length === 1 ? '' : 's'}`;
+        }
+
+        if (cpList.length > 0) {
+            tbody.innerHTML = cpList.map(cp => `
                 <tr>
                     <td><strong>${cp.care_plan_no}</strong></td>
-                    <td>${cp.patient_name || 'N/A'}</td>
+                    <td>${cp.patient_name || 'N/A'}${cp.department_name || cp.ward ? `<br><small style="color:#64748b;">${cp.department_name || ''}${cp.ward ? ' - ' + cp.ward : ''}</small>` : ''}</td>
                     <td>${cp.uhid}</td>
                     <td>${cp.ipd_number}</td>
                     <td><strong>${cp.identified_need || cp.nursing_need || '--'}</strong></td>
@@ -871,17 +1505,19 @@ async function loadCarePlans() {
                     <td>${cp.planned_intervention}</td>
                     <td>${cp.frequency}</td>
                     <td>${cp.start_date}</td>
-                    <td><span class="badge ${cp.status === 'Active' ? 'badge-success' : 'badge-secondary'}">${cp.status}</span></td>
+                    <td><span class="badge ${cp.status === 'Active' ? 'badge-success' : (cp.status === 'Achieved' ? 'badge-info' : 'badge-secondary')}">${cp.status}</span></td>
                     <td>
-                        <button class="btn-action btn-success" style="padding:2px 6px; font-size:11px;" title="Achieve" onclick="updateCarePlanStatus(${cp.id}, 'Achieved')"><i class="fas fa-check"></i></button>
+                        ${cp.status === 'Active' ? `<button class="btn-action btn-success" style="padding:2px 6px; font-size:11px;" title="Achieve" onclick="updateCarePlanStatus(${cp.id}, 'Achieved')"><i class="fas fa-check"></i></button>` : `<span style="color:#64748b; font-size:11px;">Completed</span>`}
                     </td>
                 </tr>
             `).join('');
         } else {
-            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No active care plans</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b; padding:20px;">No care plans match your selected filters</td></tr>';
         }
     } catch (e) {
         console.error("Load Care Plans Error:", e);
+        const tbody = document.getElementById('carePlansTableBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#dc2626; padding:20px;">Failed to load nursing care plans</td></tr>';
     }
 }
 
@@ -919,7 +1555,7 @@ function populateAndOpenTaskModal(pat) {
     document.getElementById('tskBed').value = pat.bed_number || '';
 
     const now = new Date();
-    document.getElementById('tskDueDate').value = now.toISOString().split('T')[0];
+    document.getElementById('tskDueDate').value = getLocalDateString(now);
     document.getElementById('tskDueTime').value = now.toTimeString().split(' ')[0].substring(0, 5);
 
     openModal('taskModal');
@@ -991,40 +1627,154 @@ async function saveTask() {
     }
 }
 
+let taskSearchTimer = null;
+
+function onTaskSearchInput() {
+    clearTimeout(taskSearchTimer);
+    taskSearchTimer = setTimeout(() => {
+        loadTasks();
+    }, 250);
+}
+
+function onTaskDatePresetChange() {
+    const preset = document.getElementById('taskDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('taskFromDate');
+    const toInput = document.getElementById('taskToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadTasks();
+}
+
+function onTaskCustomDateChange() {
+    const presetSelect = document.getElementById('taskDatePreset');
+    const fromInput = document.getElementById('taskFromDate');
+    const toInput = document.getElementById('taskToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadTasks();
+}
+
+function resetTaskFilters() {
+    const searchInput = document.getElementById('taskSearchInput');
+    const statusSelect = document.getElementById('taskStatusFilter');
+    const typeSelect = document.getElementById('taskTypeFilter');
+    const scopeSelect = document.getElementById('taskScopeFilter');
+
+    if (searchInput) searchInput.value = '';
+    if (statusSelect) statusSelect.value = '';
+    if (typeSelect) typeSelect.value = '';
+    if (scopeSelect) scopeSelect.value = 'active';
+    resetNursingDateFilter('taskDatePreset', 'taskFromDate', 'taskToDate');
+
+    loadTasks();
+}
+
+function initTaskFilters() {
+    initNursingDateFilter('taskDatePreset', 'taskFromDate', 'taskToDate');
+}
+
+async function loadTaskTypes() {
+    const typeSelect = document.getElementById('taskTypeFilter');
+    if (!typeSelect) return;
+    try {
+        const res = await fetch('/api/nursing/task-types');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.task_types)) {
+            const currentVal = typeSelect.value;
+            typeSelect.innerHTML = '<option value="">All Task Types</option>' +
+                data.task_types.map(t => `<option value="${t}">${t}</option>`).join('');
+            if (currentVal) typeSelect.value = currentVal;
+        }
+    } catch (e) {
+        console.error("Error loading task types:", e);
+    }
+}
+
 async function loadTasks() {
     try {
         const tbody = document.getElementById('tasksTableBody');
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;">Loading tasks...</td></tr>';
+        const countEl = document.getElementById('taskRecordCount');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;">Loading tasks...</td></tr>';
 
+        const search = document.getElementById('taskSearchInput')?.value?.trim() || '';
+        const preset = document.getElementById('taskDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('taskFromDate')?.value || '';
+        let toDate = document.getElementById('taskToDate')?.value || '';
         const status = document.getElementById('taskStatusFilter')?.value || '';
-        const url = `/api/nursing/tasks?status=${encodeURIComponent(status)}&limit=50`;
-        const res = await fetch(url);
+        const taskType = document.getElementById('taskTypeFilter')?.value || '';
+        const scope = document.getElementById('taskScopeFilter')?.value || 'active';
+
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#dc2626; padding:20px;">Invalid date range: From Date is after To Date</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 tasks';
+            return;
+        }
+
+        const params = new URLSearchParams();
+        if (search) params.append('search', search);
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        if (status) params.append('status', status);
+        if (taskType) params.append('task_type', taskType);
+        if (scope) params.append('scope', scope);
+        params.append('limit', '200');
+
+        const res = await fetch(`/api/nursing/tasks?${params.toString()}`);
         const data = await res.json();
 
         if (data.success && data.tasks && data.tasks.length > 0) {
-            tbody.innerHTML = data.tasks.map(t => `
-                <tr>
-                    <td><strong>${t.task_no}</strong></td>
-                    <td>${t.patient_name || 'N/A'}</td>
-                    <td>${t.ward || ''} - ${t.bed_number || ''}</td>
-                    <td><strong>${t.task_type}</strong></td>
-                    <td>${t.task_description}</td>
-                    <td><span class="badge ${t.priority === 'Urgent' ? 'badge-danger' : (t.priority === 'High' ? 'badge-warning' : 'badge-info')}">${t.priority}</span></td>
-                    <td>${t.due_date} ${t.due_time}</td>
-                    <td>${t.assigned_nurse}</td>
-                    <td><span class="badge ${t.status === 'Completed' ? 'badge-success' : (t.status === 'In Progress' ? 'badge-warning' : 'badge-info')}">${t.status}</span></td>
-                    <td>
-                        ${t.status !== 'Completed' ? `
-                            <button class="btn-action btn-success" style="padding:2px 7px; font-size:11px;" title="Complete Task" onclick="updateTaskStatus(${t.id}, 'Completed')"><i class="fas fa-check"></i> Complete</button>
-                        ` : '<span style="color:#16a34a; font-weight:600;"><i class="fas fa-check-double"></i> Done</span>'}
-                    </td>
-                </tr>
-            `).join('');
+            if (countEl) countEl.innerText = `Showing ${data.tasks.length} task${data.tasks.length === 1 ? '' : 's'}`;
+            tbody.innerHTML = data.tasks.map(t => {
+                const isCompleted = t.status === 'Completed';
+                const isVitals = t.task_type && t.task_type.toLowerCase().includes('vital');
+                return `
+                    <tr>
+                        <td><strong>${t.task_no}</strong></td>
+                        <td>${t.patient_name || 'N/A'} <span style="font-size:11px; color:#64748b;">(${t.ipd_number})</span></td>
+                        <td>${t.ward || ''} - ${t.bed_number || ''}</td>
+                        <td><strong>${t.task_type}</strong></td>
+                        <td>${t.task_description}</td>
+                        <td><span class="badge ${t.priority === 'Urgent' ? 'badge-danger' : (t.priority === 'High' ? 'badge-warning' : 'badge-info')}">${t.priority}</span></td>
+                        <td>${t.due_date} ${t.due_time || ''}</td>
+                        <td>${t.assigned_nurse}</td>
+                        <td><span class="badge ${isCompleted ? 'badge-success' : (t.status === 'In Progress' ? 'badge-warning' : 'badge-info')}">${t.status}</span></td>
+                        <td>
+                            <div style="display:flex; gap:4px; align-items:center;">
+                                ${!isCompleted && isVitals ? `
+                                    <button class="btn-action btn-danger" style="padding:2px 7px; font-size:11px;" title="Record Vitals" onclick="recordVitalsForTask('${t.ipd_number}', ${t.id})"><i class="fas fa-heartbeat"></i> Vitals</button>
+                                ` : ''}
+                                ${!isCompleted ? `
+                                    <button class="btn-action btn-success" style="padding:2px 7px; font-size:11px;" title="Complete Task" onclick="updateTaskStatus(${t.id}, 'Completed')"><i class="fas fa-check"></i> Complete</button>
+                                ` : '<span style="color:#16a34a; font-weight:600;"><i class="fas fa-check-double"></i> Done</span>'}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
         } else {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#64748b;">No tasks found for this status</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 tasks';
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#64748b; padding:20px;">No tasks match your selected filters</td></tr>';
         }
     } catch (e) {
         console.error("Load Tasks Error:", e);
+        const tbody = document.getElementById('tasksTableBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#dc2626; padding:20px;">Failed to load nursing tasks</td></tr>';
     }
 }
 
@@ -1680,34 +2430,175 @@ async function saveMedicineRequest(status) {
     }
 }
 
+let medReqSearchTimer = null;
+function onMedReqSearchInput() {
+    clearTimeout(medReqSearchTimer);
+    medReqSearchTimer = setTimeout(() => {
+        loadMedicineRequests();
+    }, 250);
+}
+
+let medicineRequestFiltersInitialized = false;
+async function initMedicineRequestFilters() {
+    initNursingDateFilter('medReqDatePreset', 'medReqFromDate', 'medReqToDate');
+    if (medicineRequestFiltersInitialized) return;
+    medicineRequestFiltersInitialized = true;
+    await loadMedicineRequestDepartments();
+    await loadMedicineRequestWards();
+}
+
+async function loadMedicineRequestDepartments() {
+    const deptSelect = document.getElementById('medReqDeptFilter');
+    if (!deptSelect) return;
+    try {
+        const res = await fetch('/api/nursing/departments');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.departments)) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                data.departments.map(d => `<option value="${d.id}" data-name="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`).join('');
+            if (currentVal) deptSelect.value = currentVal;
+        }
+    } catch (e) {
+        console.error("Error loading medicine request departments:", e);
+    }
+}
+
+async function loadMedicineRequestWards(deptId = '') {
+    const wardSelect = document.getElementById('medReqWardFilter');
+    if (!wardSelect) return;
+    try {
+        let url = '/api/nursing/wards';
+        if (deptId && deptId !== 'All Departments') {
+            url += `?department_id=${encodeURIComponent(deptId)}`;
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        const wards = (data.success && Array.isArray(data.wards)) ? data.wards : [];
+        const currentVal = wardSelect.value;
+        wardSelect.innerHTML = '<option value="">All Wards</option>' +
+            wards.map(w => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join('');
+        if (currentVal && wards.includes(currentVal)) {
+            wardSelect.value = currentVal;
+        } else {
+            wardSelect.value = '';
+        }
+    } catch (e) {
+        console.error("Error loading medicine request wards:", e);
+        wardSelect.innerHTML = '<option value="">All Wards</option>';
+    }
+}
+
+async function onMedReqDeptChange() {
+    const deptSelect = document.getElementById('medReqDeptFilter');
+    const deptVal = deptSelect ? deptSelect.value : '';
+    await loadMedicineRequestWards(deptVal);
+    loadMedicineRequests();
+}
+
+function onMedReqDatePresetChange() {
+    const preset = document.getElementById('medReqDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('medReqFromDate');
+    const toInput = document.getElementById('medReqToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadMedicineRequests();
+}
+
+function onMedReqCustomDateChange() {
+    const presetSelect = document.getElementById('medReqDatePreset');
+    const fromInput = document.getElementById('medReqFromDate');
+    const toInput = document.getElementById('medReqToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadMedicineRequests();
+}
+
+async function resetMedicineRequestFilters() {
+    const searchInput = document.getElementById('medReqSearchInput');
+    const deptSelect = document.getElementById('medReqDeptFilter');
+    const wardSelect = document.getElementById('medReqWardFilter');
+
+    if (searchInput) searchInput.value = '';
+    if (deptSelect) deptSelect.value = '';
+    resetNursingDateFilter('medReqDatePreset', 'medReqFromDate', 'medReqToDate');
+
+    await loadMedicineRequestWards('');
+    if (wardSelect) wardSelect.value = '';
+
+    loadMedicineRequests();
+}
+
 async function loadMedicineRequests() {
     try {
         const tbody = document.getElementById('medicineRequestsTableBody');
-        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">Loading medicine requests...</td></tr>';
+        const countEl = document.getElementById('medReqRecordCount');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">Loading medicine requests...</td></tr>';
 
-        const res = await fetch('/api/nursing/medicine-requests?limit=50');
+        const search = document.getElementById('medReqSearchInput')?.value?.trim() || '';
+        const dept = document.getElementById('medReqDeptFilter')?.value || '';
+        const ward = document.getElementById('medReqWardFilter')?.value || '';
+        const preset = document.getElementById('medReqDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('medReqFromDate')?.value || '';
+        let toDate = document.getElementById('medReqToDate')?.value || '';
+
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No medicine requests found</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 requests';
+            return;
+        }
+
+        const params = new URLSearchParams();
+        if (search) params.append('search', search);
+        if (dept && dept !== 'All Departments') params.append('department_id', dept);
+        if (ward && ward !== 'All Wards') params.append('ward', ward);
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        params.append('limit', '200');
+
+        const res = await fetch(`/api/nursing/medicine-requests?${params.toString()}`);
         const data = await res.json();
 
         if (data.success && data.requests && data.requests.length > 0) {
-            tbody.innerHTML = data.requests.map(r => `
-                <tr>
-                    <td><strong>${r.request_number}</strong></td>
-                    <td>${r.request_date}</td>
-                    <td>${r.patient_name}</td>
-                    <td>${r.uhid}</td>
-                    <td>${r.ipd_number}</td>
-                    <td>${r.ward || ''} - ${r.bed_number || ''}</td>
-                    <td><span class="badge badge-info">${r.item_count || 1} Meds</span></td>
-                    <td><span class="badge ${r.priority === 'STAT' ? 'badge-danger' : (r.priority === 'Urgent' ? 'badge-warning' : 'badge-info')}">${r.priority}</span></td>
-                    <td><span class="badge ${r.status === 'Approved' ? 'badge-success' : (r.status === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${r.status}</span></td>
-                    <td>${r.approved_by || '--'}</td>
-                    <td>
-                        <button class="btn-action btn-secondary" style="padding:2px 7px; font-size:11px;" onclick="viewMedRequestDetail('${r.id}')"><i class="fas fa-eye"></i> View</button>
-                    </td>
-                </tr>
-            `).join('');
+            if (tbody) {
+                tbody.innerHTML = data.requests.map(r => `
+                    <tr>
+                        <td><strong>${escapeHtml(r.request_number)}</strong></td>
+                        <td>${escapeHtml(r.request_date || '--')}</td>
+                        <td>${escapeHtml(r.patient_name || '--')}</td>
+                        <td>${escapeHtml(r.uhid || '--')}</td>
+                        <td>${escapeHtml(r.ipd_number || '--')}</td>
+                        <td>${escapeHtml(r.ward || '')} - ${escapeHtml(r.bed_number || '')}</td>
+                        <td><span class="badge badge-info">${r.item_count || 1} Meds</span></td>
+                        <td><span class="badge ${r.priority === 'STAT' ? 'badge-danger' : (r.priority === 'Urgent' ? 'badge-warning' : 'badge-info')}">${escapeHtml(r.priority || 'Routine')}</span></td>
+                        <td><span class="badge ${r.status === 'Approved' ? 'badge-success' : (r.status === 'Rejected' ? 'badge-danger' : 'badge-warning')}">${escapeHtml(r.status || 'Draft')}</span></td>
+                        <td>${escapeHtml(r.approved_by || '--')}</td>
+                        <td>
+                            <button class="btn-action btn-secondary" style="padding:2px 7px; font-size:11px;" onclick="viewMedRequestDetail('${r.id}')"><i class="fas fa-eye"></i> View</button>
+                        </td>
+                    </tr>
+                `).join('');
+            }
+            if (countEl) countEl.innerText = `Showing ${data.requests.length} request${data.requests.length === 1 ? '' : 's'}`;
         } else {
-            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No medicine requests found</td></tr>';
+            if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; color:#64748b;">No medicine requests found</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 requests';
         }
     } catch (e) {
         console.error("Load Med Requests Error:", e);
@@ -1732,7 +2623,7 @@ async function viewMedRequestDetail(id) {
 // 8. SHIFT HANDOVER
 // ============================================================================
 function openNewHandoverModal() {
-    document.getElementById('hoDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('hoDate').value = getLocalDateString();
     document.getElementById('hoPatCount').value = allIpdPatients.length;
     openModal('handoverModal');
 }
@@ -1777,35 +2668,164 @@ async function saveShiftHandover() {
     }
 }
 
+let shiftHandoverFiltersInitialized = false;
+async function initShiftHandoverFilters() {
+    initNursingDateFilter('shDatePreset', 'shFromDate', 'shToDate');
+    if (shiftHandoverFiltersInitialized) return;
+    shiftHandoverFiltersInitialized = true;
+    await loadShiftHandoverDepartments();
+    await loadShiftHandoverWards();
+}
+
+async function loadShiftHandoverDepartments() {
+    const deptSelect = document.getElementById('shDeptFilter');
+    if (!deptSelect) return;
+    try {
+        const res = await fetch('/api/nursing/departments');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.departments)) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                data.departments.map(d => `<option value="${d.id}" data-name="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`).join('');
+            if (currentVal) deptSelect.value = currentVal;
+        }
+    } catch (e) {
+        console.error("Error loading shift handover departments:", e);
+    }
+}
+
+async function loadShiftHandoverWards(deptId = '') {
+    const wardSelect = document.getElementById('shWardFilter');
+    if (!wardSelect) return;
+    try {
+        let url = '/api/nursing/wards';
+        if (deptId && deptId !== 'All Departments') {
+            url += `?department_id=${encodeURIComponent(deptId)}`;
+        }
+        const res = await fetch(url);
+        const data = await res.json();
+        const wards = (data.success && Array.isArray(data.wards)) ? data.wards : [];
+        const currentVal = wardSelect.value;
+        wardSelect.innerHTML = '<option value="">All Wards</option>' +
+            wards.map(w => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join('');
+        if (currentVal && wards.includes(currentVal)) {
+            wardSelect.value = currentVal;
+        } else {
+            wardSelect.value = '';
+        }
+    } catch (e) {
+        console.error("Error loading shift handover wards:", e);
+        wardSelect.innerHTML = '<option value="">All Wards</option>';
+    }
+}
+
+async function onShiftHandoverDeptChange() {
+    const deptSelect = document.getElementById('shDeptFilter');
+    const deptVal = deptSelect ? deptSelect.value : '';
+    await loadShiftHandoverWards(deptVal);
+    loadShiftHandovers();
+}
+
+function onShiftHandoverDatePresetChange() {
+    const preset = document.getElementById('shDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('shFromDate');
+    const toInput = document.getElementById('shToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadShiftHandovers();
+}
+
+function onShiftHandoverCustomDateChange() {
+    const presetSelect = document.getElementById('shDatePreset');
+    const fromInput = document.getElementById('shFromDate');
+    const toInput = document.getElementById('shToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadShiftHandovers();
+}
+
+async function resetShiftHandoverFilters() {
+    const deptSelect = document.getElementById('shDeptFilter');
+    const wardSelect = document.getElementById('shWardFilter');
+
+    if (deptSelect) deptSelect.value = '';
+    resetNursingDateFilter('shDatePreset', 'shFromDate', 'shToDate');
+
+    await loadShiftHandoverWards('');
+    if (wardSelect) wardSelect.value = '';
+
+    loadShiftHandovers();
+}
+
 async function loadShiftHandovers() {
     try {
         const tbody = document.getElementById('shiftHandoversTableBody');
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;">Loading shift handovers...</td></tr>';
+        const countEl = document.getElementById('shRecordCount');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;">Loading shift handovers...</td></tr>';
 
-        const res = await fetch('/api/nursing/handovers?limit=50');
+        const dept = document.getElementById('shDeptFilter')?.value || '';
+        const ward = document.getElementById('shWardFilter')?.value || '';
+        const preset = document.getElementById('shDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('shFromDate')?.value || '';
+        let toDate = document.getElementById('shToDate')?.value || '';
+
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#64748b;">No shift handovers found</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 handovers';
+            return;
+        }
+
+        const params = new URLSearchParams();
+        if (dept && dept !== 'All Departments') params.append('department_id', dept);
+        if (ward && ward !== 'All Wards') params.append('ward', ward);
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        params.append('limit', '200');
+
+        const res = await fetch(`/api/nursing/handovers?${params.toString()}`);
         const data = await res.json();
 
         if (data.success && data.handovers && data.handovers.length > 0) {
-            tbody.innerHTML = data.handovers.map(h => `
-                <tr>
-                    <td><strong>${h.handover_number}</strong></td>
-                    <td>${h.handover_date}</td>
-                    <td>${h.ward}</td>
-                    <td>${h.outgoing_shift}</td>
-                    <td>${h.incoming_shift}</td>
-                    <td>${h.patient_count} / <strong style="color:#dc2626;">${h.critical_patients_count}</strong></td>
-                    <td>${h.handed_over_by}</td>
-                    <td>${h.received_by || '--'}</td>
-                    <td><span class="badge ${h.status === 'Acknowledged' ? 'badge-success' : 'badge-warning'}">${h.status}</span></td>
-                    <td>
-                        ${h.status !== 'Acknowledged' ? `
-                            <button class="btn-action btn-success" style="padding:2px 7px; font-size:11px;" onclick="acknowledgeHandover(${h.id})"><i class="fas fa-check"></i> Acknowledge</button>
-                        ` : '<span style="color:#16a34a; font-weight:600;"><i class="fas fa-check-circle"></i> Confirmed</span>'}
-                    </td>
-                </tr>
-            `).join('');
+            if (tbody) {
+                tbody.innerHTML = data.handovers.map(h => `
+                    <tr>
+                        <td><strong>${escapeHtml(h.handover_number)}</strong></td>
+                        <td>${escapeHtml(h.handover_date || '--')}</td>
+                        <td>${escapeHtml(h.ward || '--')}</td>
+                        <td>${escapeHtml(h.outgoing_shift || '--')}</td>
+                        <td>${escapeHtml(h.incoming_shift || '--')}</td>
+                        <td>${h.patient_count || 0} / <strong style="color:#dc2626;">${h.critical_patients_count || 0}</strong></td>
+                        <td>${escapeHtml(h.handed_over_by || '--')}</td>
+                        <td>${escapeHtml(h.received_by || '--')}</td>
+                        <td><span class="badge ${h.status === 'Acknowledged' ? 'badge-success' : 'badge-warning'}">${escapeHtml(h.status || 'Submitted')}</span></td>
+                        <td>
+                            ${h.status !== 'Acknowledged' ? `
+                                <button class="btn-action btn-success" style="padding:2px 7px; font-size:11px;" onclick="acknowledgeHandover(${h.id})"><i class="fas fa-check"></i> Acknowledge</button>
+                            ` : '<span style="color:#16a34a; font-weight:600;"><i class="fas fa-check-circle"></i> Confirmed</span>'}
+                        </td>
+                    </tr>
+                `).join('');
+            }
+            if (countEl) countEl.innerText = `Showing ${data.handovers.length} handover${data.handovers.length === 1 ? '' : 's'}`;
         } else {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#64748b;">No shift handovers found</td></tr>';
+            if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:#64748b;">No shift handovers found</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 handovers';
         }
     } catch (e) {
         console.error("Load Handovers Error:", e);
@@ -1833,31 +2853,127 @@ async function acknowledgeHandover(id) {
 // ============================================================================
 // 9. REPORTS
 // ============================================================================
+
+function onReportDatePresetChange() {
+    const preset = document.getElementById('reportDatePreset')?.value || 'Today';
+    const bounds = calculateDatePresetBounds(preset);
+    const fromInput = document.getElementById('reportFromDate');
+    const toInput = document.getElementById('reportToDate');
+    if (preset !== 'Custom Date Range') {
+        if (fromInput) fromInput.value = bounds.from;
+        if (toInput) toInput.value = bounds.to;
+    }
+    loadActivityReports();
+}
+
+function onReportCustomDateChange() {
+    const presetSelect = document.getElementById('reportDatePreset');
+    const fromInput = document.getElementById('reportFromDate');
+    const toInput = document.getElementById('reportToDate');
+    if (presetSelect) {
+        presetSelect.value = 'Custom Date Range';
+    }
+    if (fromInput?.value && toInput?.value && fromInput.value > toInput.value) {
+        showToast('From Date cannot be later than To Date', 'error');
+        return;
+    }
+    loadActivityReports();
+}
+
+function resetReportFilters() {
+    const typeSelect = document.getElementById('reportActivityTypeFilter');
+
+    if (typeSelect) typeSelect.value = '';
+    resetNursingDateFilter('reportDatePreset', 'reportFromDate', 'reportToDate');
+
+    loadActivityReports();
+}
+
+function initReportFilters() {
+    initNursingDateFilter('reportDatePreset', 'reportFromDate', 'reportToDate');
+}
+
+function printActivityReport() {
+    window.print();
+}
+
 async function loadActivityReports() {
     try {
         const tbody = document.getElementById('activityReportTableBody');
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Loading activity report...</td></tr>';
+        const countEl = document.getElementById('reportRecordCount');
+        const printFilterLbl = document.getElementById('reportPrintFilterLabel');
 
-        const res = await fetch('/api/nursing/reports/activity');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Loading activity report...</td></tr>';
+
+        const preset = document.getElementById('reportDatePreset')?.value || 'Today';
+        let fromDate = document.getElementById('reportFromDate')?.value || '';
+        let toDate = document.getElementById('reportToDate')?.value || '';
+        const activityType = document.getElementById('reportActivityTypeFilter')?.value || '';
+
+        if ((!fromDate || !toDate) && preset === 'Today') {
+            const td = getHospitalLocalDate(new Date());
+            if (!fromDate) fromDate = td;
+            if (!toDate) toDate = td;
+        }
+
+        // Validate date boundaries
+        if (fromDate && toDate && fromDate > toDate) {
+            showToast('From Date cannot be later than To Date', 'error');
+            if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#dc2626; padding:20px;">Invalid date range: From Date is after To Date</td></tr>';
+            if (countEl) countEl.innerText = 'Showing 0 records';
+            return;
+        }
+
+        // Update print subtitle label
+        if (printFilterLbl) {
+            let dateText = preset === 'Today' ? 'Today' : preset;
+            if (fromDate && toDate) {
+                dateText = `${fromDate} to ${toDate} (${preset})`;
+            } else if (fromDate) {
+                dateText = `From ${fromDate}`;
+            } else if (toDate) {
+                dateText = `Up to ${toDate}`;
+            }
+            const typeText = activityType || 'All Activities';
+            printFilterLbl.innerText = `${dateText} | ${typeText}`;
+        }
+
+        const params = new URLSearchParams();
+        if (preset) params.append('date_preset', preset);
+        if (fromDate) params.append('from_date', fromDate);
+        if (toDate) params.append('to_date', toDate);
+        if (activityType) params.append('activity_type', activityType);
+        params.append('limit', '500');
+
+        const url = `/api/nursing/reports/activity?${params.toString()}`;
+        const res = await fetch(url);
         const data = await res.json();
 
-        if (data.success && data.activities && data.activities.length > 0) {
-            tbody.innerHTML = data.activities.map(a => `
+        const activities = (data.success && Array.isArray(data.activities)) ? data.activities : [];
+
+        if (countEl) {
+            countEl.innerText = `Showing ${activities.length} record${activities.length === 1 ? '' : 's'}`;
+        }
+
+        if (activities.length > 0) {
+            tbody.innerHTML = activities.map(a => `
                 <tr>
-                    <td><span class="badge badge-info">${a.activity_type}</span></td>
-                    <td><strong>${a.ref_no}</strong></td>
-                    <td>${a.activity_date}</td>
-                    <td>${a.staff_name}</td>
-                    <td>${a.ipd_number}</td>
-                    <td><span class="badge ${a.status === 'Submitted' || a.status === 'Completed' ? 'badge-success' : 'badge-warning'}">${a.status}</span></td>
-                    <td>${a.summary}</td>
+                    <td><span class="badge badge-info">${escapeHtml(a.activity_type)}</span></td>
+                    <td><strong>${escapeHtml(a.ref_no)}</strong></td>
+                    <td>${escapeHtml(a.activity_date)}${a.activity_time ? ' <small style="color:#64748b;">' + escapeHtml(a.activity_time) + '</small>' : ''}</td>
+                    <td>${escapeHtml(a.staff_name || 'N/A')}</td>
+                    <td>${escapeHtml(a.ipd_number || '--')}</td>
+                    <td><span class="badge ${a.status === 'Submitted' || a.status === 'Completed' || a.status === 'Approved' ? 'badge-success' : 'badge-warning'}">${escapeHtml(a.status || 'Active')}</span></td>
+                    <td>${escapeHtml(a.summary || '--')}</td>
                 </tr>
             `).join('');
         } else {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No activity recorded yet</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b; padding:20px;">No activity recorded for selected filters</td></tr>';
         }
     } catch (e) {
         console.error("Load Reports Error:", e);
+        const tbody = document.getElementById('activityReportTableBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#dc2626; padding:20px;">Failed to load activity report</td></tr>';
     }
 }
 
@@ -3107,7 +4223,16 @@ function printClinicalSummary() {
 // Auto Initialize
 document.addEventListener('DOMContentLoaded', () => {
     loadDashboardStats();
+    initNursingFilters();
+    initAssessmentFilters();
+    initVitalsFilters();
+    initCarePlanFilters();
+    initTaskFilters();
+    initMedicineRequestFilters();
+    initShiftHandoverFilters();
+    initReportFilters();
     loadIpdPatients();
+    loadTaskTypes();
 
     const csInput = document.getElementById('csSearchInput');
     if (csInput) {
