@@ -98,256 +98,54 @@
             border-top: 1px solid #145a14;
         }
 
+        /* Dropdown Menu Styles */
+        .dropdown {
+            position: relative;
+            display: inline-block;
+        }
+
+        .dropdown-content {
+            display: none;
+            position: absolute;
+            background-color: #ffffff;
+            min-width: 170px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+            z-index: 1000;
+            top: 100%;
+            left: 0;
+            border: 1px solid #777;
+        }
+
+        .dropdown-content div, .dropdown-content a {
+            color: #000;
+            padding: 8px 14px;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            cursor: pointer;
+            font-family: 'Times New Roman', Times, serif;
+            border-bottom: 1px solid #eee;
+        }
+
+        .dropdown-content div:last-child {
+            border-bottom: none;
+        }
+
+        .dropdown-content div:hover, .dropdown-content a:hover {
+            background-color: #e6f0fa;
+            color: #1565c0;
+        }
+
+        .menu-item:hover .dropdown-content {
+            display: block;
+        }
+
         #clock {
             font-weight: bold;
             font-family: monospace;
             font-size: 14px;
-        }
-
-        /* Modal Dialogs */
-        .ris-modal-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            background: rgba(0, 0, 0, 0.45);
-            display: none;
-            justify-content: center;
-            align-items: center;
-            z-index: 1000;
-        }
-
-        .ris-modal-window {
-            background: #f0f4f9;
-            border-radius: 6px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
-            border: 1px solid #1a4980;
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-            max-height: 92vh;
-        }
-
-        .ris-modal-header {
-            background: linear-gradient(to right, #1a4980, #2c6cb0);
-            color: #ffffff;
-            padding: 8px 14px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 14px;
-            font-weight: bold;
-            user-select: none;
-        }
-
-        .ris-modal-close {
-            color: #ffffff;
-            cursor: pointer;
-            font-size: 16px;
-            transition: color 0.2s;
-        }
-
-        .ris-modal-close:hover {
-            color: #ffcdd2;
-        }
-
-        .ris-modal-body {
-            padding: 16px;
-            overflow-y: auto;
-            flex: 1;
-            font-size: 13px;
-        }
-
-        .ris-form-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 10px 14px;
-            margin-bottom: 12px;
-        }
-
-        .ris-form-group {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .ris-form-group.col-span-2 {
-            grid-column: span 2;
-        }
-
-        .ris-form-group.col-span-3 {
-            grid-column: span 3;
-        }
-
-        .ris-form-group.col-span-4 {
-            grid-column: span 4;
-        }
-
-        .ris-form-group label {
-            font-weight: 600;
-            color: #1a4980;
-            font-size: 12px;
-        }
-
-        .ris-form-group input, 
-        .ris-form-group select, 
-        .ris-form-group textarea {
-            padding: 6px 8px;
-            border: 1px solid #a0b2c6;
-            border-radius: 4px;
-            font-size: 13px;
-            font-family: inherit;
-            background: #fff;
-        }
-
-        .ris-form-group input:focus, 
-        .ris-form-group select:focus, 
-        .ris-form-group textarea:focus {
-            outline: none;
-            border-color: #1a4980;
-            box-shadow: 0 0 4px rgba(26, 73, 128, 0.3);
-        }
-
-        .ris-btn {
-            padding: 6px 14px;
-            border: 1px solid #1a4980;
-            background: linear-gradient(to bottom, #f7f9fc, #d9e2ec);
-            color: #1a4980;
-            font-weight: 600;
-            font-size: 12px;
-            border-radius: 4px;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            transition: all 0.15s ease-in-out;
-        }
-
-        .ris-btn:hover {
-            background: linear-gradient(to bottom, #e2e8f0, #cbd5e1);
-            box-shadow: 0 2px 4px rgba(0,0,0,0.15);
-        }
-
-        .ris-btn-primary {
-            background: linear-gradient(to bottom, #1e5ba3, #154279);
-            color: #ffffff;
-            border-color: #0f3057;
-        }
-
-        .ris-btn-primary:hover {
-            background: linear-gradient(to bottom, #256bb8, #184b8a);
-            color: #ffffff;
-        }
-
-        .ris-btn-success {
-            background: linear-gradient(to bottom, #2e7d32, #1b5e20);
-            color: #ffffff;
-            border-color: #134516;
-        }
-
-        .ris-btn-success:hover {
-            background: linear-gradient(to bottom, #388e3c, #226b27);
-            color: #ffffff;
-        }
-
-        /* Patient Search Autocomplete Dropdown */
-        .patient-search-results {
-            position: absolute;
-            top: 100%;
-            left: 0;
-            right: 0;
-            background: #fff;
-            border: 1px solid #1a4980;
-            border-radius: 4px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-            max-height: 180px;
-            overflow-y: auto;
-            z-index: 1050;
-            display: none;
-        }
-
-        .patient-search-item {
-            padding: 6px 10px;
-            cursor: pointer;
-            border-bottom: 1px solid #eee;
-            font-size: 12px;
-        }
-
-        .patient-search-item:hover {
-            background: #e6f0fa;
-        }
-
-        /* Tables in RIS */
-        .ris-table-container {
-            border: 1px solid #cbd5e1;
-            border-radius: 4px;
-            background: #fff;
-            overflow: auto;
-            max-height: 480px;
-        }
-
-        .ris-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 12px;
-        }
-
-        .ris-table th {
-            background: #e2e8f0;
-            color: #1e293b;
-            font-weight: 600;
-            text-align: left;
-            padding: 8px 10px;
-            border-bottom: 1px solid #cbd5e1;
-            position: sticky;
-            top: 0;
-            z-index: 10;
-        }
-
-        .ris-table td {
-            padding: 7px 10px;
-            border-bottom: 1px solid #f1f5f9;
-            color: #334155;
-        }
-
-        .ris-table tr:hover td {
-            background-color: #f8fafc;
-        }
-
-        .badge-modality {
-            display: inline-block;
-            padding: 2px 7px;
-            border-radius: 10px;
-            font-weight: bold;
-            font-size: 11px;
-            text-transform: uppercase;
-        }
-        .badge-xray { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
-        .badge-ct { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-        .badge-mri { background: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; }
-        .badge-usg { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
-
-        /* Print Modal & Printable Styles */
-        @media print {
-            body * {
-                visibility: hidden;
-            }
-            #printable-report-area, #printable-report-area * {
-                visibility: visible;
-            }
-            #printable-report-area {
-                position: absolute;
-                left: 0;
-                top: 0;
-                width: 100%;
-                margin: 0;
-                padding: 15px;
-                background: #fff;
-            }
-            .no-print {
-                display: none !important;
-            }
         }
     </style>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -356,19 +154,25 @@
 
     <!-- Header Menu -->
     <div class="top-menu">
-        <div class="menu-item" id="menu-create-report" onclick="openCreateReportModal()">
-            <i class="fa-solid fa-file-circle-plus" style="color: #1565c0;"></i> Create Report
+        <div class="menu-item dropdown" id="menu-create-report">
+            <i class="fa-solid fa-file-circle-plus" style="color: #1565c0;"></i> Create Report <i class="fa-solid fa-caret-down" style="font-size: 10px; margin-left: 3px; color: #555;"></i>
+            <div class="dropdown-content">
+                <div onclick="selectRadiologyModality('x-ray')"><i class="fa-solid fa-x-ray" style="color: #1565c0; width: 16px;"></i> x-ray</div>
+                <div onclick="selectRadiologyModality('usg')"><i class="fa-solid fa-wave-square" style="color: #2e7d32; width: 16px;"></i> usg</div>
+                <div onclick="selectRadiologyModality('c.t. scan')"><i class="fa-solid fa-circle-notch" style="color: #ed6c02; width: 16px;"></i> c.t. scan</div>
+                <div onclick="selectRadiologyModality('MRI')"><i class="fa-solid fa-magnet" style="color: #9c27b0; width: 16px;"></i> MRI</div>
+            </div>
         </div>
         <span class="menu-separator">|</span>
         <div class="menu-item" onclick="alert('Patient Reports Module - Under Construction')">
             <i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Patient Reports
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item" id="menu-print-report" onclick="openPrintReportModal()">
+        <div class="menu-item" id="menu-print-report" onclick="alert('Print Report Module - Under Construction')">
             <i class="fa-solid fa-print" style="color: #1565c0;"></i> Print Report
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item" onclick="openPrintReportModal()">
+        <div class="menu-item" onclick="alert('Search Module - Under Construction')">
             <i class="fa-solid fa-binoculars" style="color: #1565c0;"></i> Search
         </div>
         <span class="menu-separator">|</span>
@@ -397,322 +201,6 @@
     <div class="status-bar">
         <div><i class="fa-solid fa-x-ray"></i> Radiology Module</div>
         <div id="clock">00:00:00</div>
-    </div>
-
-    <!-- ========================================== -->
-    <!-- CREATE REPORT MODAL                        -->
-    <!-- ========================================== -->
-    <div id="createReportModal" class="ris-modal-overlay">
-        <div class="ris-modal-window" style="width: 860px;">
-            <div class="ris-modal-header">
-                <div><i class="fa-solid fa-file-circle-plus"></i> Create Radiology Report</div>
-                <div class="ris-modal-close" onclick="closeCreateReportModal()"><i class="fa-solid fa-xmark"></i></div>
-            </div>
-            <div class="ris-modal-body">
-                <form id="createReportForm" onsubmit="handleSaveReport(event)">
-                    <!-- Row 1: Report Meta & Patient Search -->
-                    <div class="ris-form-grid">
-                        <div class="ris-form-group">
-                            <label>Report No *</label>
-                            <input type="text" id="cr_report_no" readonly style="background:#e9ecef; font-weight:bold;">
-                        </div>
-                        <div class="ris-form-group">
-                            <label>Report Date *</label>
-                            <input type="date" id="cr_report_date" required>
-                        </div>
-                        <div class="ris-form-group col-span-2" style="position: relative;">
-                            <label>Search Patient (UHID / Name / Phone) *</label>
-                            <div style="display:flex; gap:6px;">
-                                <input type="text" id="cr_patient_search" placeholder="Type UHID or name..." autocomplete="off" oninput="debounceSearchPatient(this.value)">
-                                <button type="button" class="ris-btn" onclick="executePatientSearch()"><i class="fa-solid fa-magnifying-glass"></i></button>
-                            </div>
-                            <div id="cr_patient_dropdown" class="patient-search-results"></div>
-                        </div>
-                    </div>
-
-                    <!-- Row 2: Selected Patient Info (Auto-populated) -->
-                    <div style="background: #eef4fb; border: 1px solid #b8d2ea; border-radius: 4px; padding: 10px; margin-bottom: 12px;">
-                        <div style="font-weight: bold; color: #1a4980; font-size: 11px; margin-bottom: 6px; text-transform: uppercase;">
-                            <i class="fa-solid fa-user-check"></i> Patient Demographics
-                        </div>
-                        <div class="ris-form-grid" style="margin-bottom:0;">
-                            <div class="ris-form-group">
-                                <label>UHID *</label>
-                                <input type="text" id="cr_uhid" required readonly style="background:#fff; font-weight:600;">
-                            </div>
-                            <div class="ris-form-group">
-                                <label>Patient Name *</label>
-                                <input type="text" id="cr_patient_name" required>
-                            </div>
-                            <div class="ris-form-group">
-                                <label>Age</label>
-                                <input type="number" id="cr_age" placeholder="Age in Yrs">
-                            </div>
-                            <div class="ris-form-group">
-                                <label>Gender</label>
-                                <select id="cr_gender">
-                                    <option value="Male">Male</option>
-                                    <option value="Female">Female</option>
-                                    <option value="Other">Other</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Row 3: Study & Doctors -->
-                    <div class="ris-form-grid">
-                        <div class="ris-form-group">
-                            <label>Modality *</label>
-                            <select id="cr_modality" required onchange="handleModalityChange(this.value)">
-                                <option value="X-RAY">X-RAY</option>
-                                <option value="CT SCAN">CT SCAN</option>
-                                <option value="MRI">MRI</option>
-                                <option value="ULTRASOUND">ULTRASOUND</option>
-                                <option value="DEXA">DEXA SCAN</option>
-                                <option value="MAMMOGRAPHY">MAMMOGRAPHY</option>
-                            </select>
-                        </div>
-                        <div class="ris-form-group col-span-2">
-                            <label>Study / Investigation Name *</label>
-                            <input type="text" id="cr_study_name" list="study_name_list" placeholder="e.g. X-RAY CHEST PA VIEW" required>
-                            <datalist id="study_name_list">
-                                <option value="X-RAY CHEST PA VIEW">
-                                <option value="X-RAY CHEST AP VIEW">
-                                <option value="X-RAY KNEE AP / LATERAL VIEW">
-                                <option value="X-RAY LS SPINE AP / LATERAL VIEW">
-                                <option value="X-RAY CERVICAL SPINE AP / LATERAL VIEW">
-                                <option value="X-RAY ABDOMEN ERECT VIEW">
-                                <option value="X-RAY PELVIS WITH BOTH HIPS AP">
-                                <option value="CT BRAIN PLAIN">
-                                <option value="CT CHEST HRCT">
-                                <option value="CT WHOLE ABDOMEN CONTRAST">
-                                <option value="CT PNS CORONAL / AXIAL">
-                                <option value="MRI BRAIN WITH CONTRAST">
-                                <option value="MRI LUMBO-SACRAL SPINE">
-                                <option value="MRI KNEE JOINT">
-                                <option value="USG WHOLE ABDOMEN">
-                                <option value="USG PELVIS (GYNAEC/OBSTETRIC)">
-                                <option value="USG KUB & PROSTATE">
-                                <option value="USG SCROTUM / TESTES">
-                            </datalist>
-                        </div>
-                        <div class="ris-form-group">
-                            <label>Referring Doctor</label>
-                            <input type="text" id="cr_referring_doctor" placeholder="e.g. Dr. Rajesh Kumar">
-                        </div>
-                    </div>
-
-                    <!-- Row 4: Clinical History -->
-                    <div class="ris-form-grid">
-                        <div class="ris-form-group col-span-3">
-                            <label>Clinical History / Indications</label>
-                            <input type="text" id="cr_clinical_history" placeholder="e.g. Complaints of cough, fever for 4 days">
-                        </div>
-                        <div class="ris-form-group">
-                            <label>Consultant Radiologist *</label>
-                            <input type="text" id="cr_radiologist" value="Dr. Sanjay Patel, MD (Radio)" required>
-                        </div>
-                    </div>
-
-                    <!-- Row 5: Findings Template Helper & Findings Textarea -->
-                    <div class="ris-form-group col-span-4" style="margin-bottom: 10px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                            <label style="font-weight:600; color:#1a4980;">Radiological Findings / Detailed Report *</label>
-                            <div style="display:flex; gap:6px;">
-                                <button type="button" class="ris-btn" style="padding:2px 8px; font-size:11px;" onclick="insertQuickTemplate('NORMAL_CHEST')">Template: Normal Chest</button>
-                                <button type="button" class="ris-btn" style="padding:2px 8px; font-size:11px;" onclick="insertQuickTemplate('NORMAL_KNEE')">Template: Normal Knee</button>
-                                <button type="button" class="ris-btn" style="padding:2px 8px; font-size:11px;" onclick="insertQuickTemplate('NORMAL_USG_ABDOMEN')">Template: Normal USG</button>
-                                <button type="button" class="ris-btn" style="padding:2px 8px; font-size:11px;" onclick="insertQuickTemplate('NORMAL_CT_BRAIN')">Template: Normal CT Brain</button>
-                            </div>
-                        </div>
-                        <textarea id="cr_findings" rows="6" required placeholder="Enter radiological findings..." style="font-family: monospace; font-size: 13px; line-height: 1.5;"></textarea>
-                    </div>
-
-                    <!-- Row 6: Impression / Conclusion -->
-                    <div class="ris-form-group col-span-4" style="margin-bottom: 15px;">
-                        <label style="font-weight:600; color:#1a4980;">Impression / Conclusion *</label>
-                        <textarea id="cr_impression" rows="2" required placeholder="Enter impression (e.g. Normal Chest Radiograph)" style="font-weight: 600;"></textarea>
-                    </div>
-
-                    <!-- Footer Action Buttons -->
-                    <div style="display:flex; justify-content: flex-end; gap:10px; border-top:1px solid #cbd5e1; padding-top:12px;">
-                        <button type="button" class="ris-btn" onclick="closeCreateReportModal()">Cancel</button>
-                        <button type="submit" class="ris-btn ris-btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Report</button>
-                        <button type="button" class="ris-btn ris-btn-success" onclick="handleSaveAndPrint()"><i class="fa-solid fa-print"></i> Save & Print</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <!-- ========================================== -->
-    <!-- PRINT REPORT MODULE MODAL                  -->
-    <!-- ========================================== -->
-    <div id="printReportModal" class="ris-modal-overlay">
-        <div class="ris-modal-window" style="width: 1050px;">
-            <div class="ris-modal-header">
-                <div><i class="fa-solid fa-print"></i> Print Radiology Reports</div>
-                <div class="ris-modal-close" onclick="closePrintReportModal()"><i class="fa-solid fa-xmark"></i></div>
-            </div>
-            <div class="ris-modal-body">
-                <!-- Filter Bar -->
-                <div style="background:#e6f0fa; border:1px solid #b8d2ea; border-radius:4px; padding:10px; margin-bottom:12px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                    <div style="flex: 2; min-width: 220px;">
-                        <input type="text" id="pr_filter_search" placeholder="Search by Report No, UHID, Patient Name..." onkeyup="if(event.key==='Enter') loadRadiologyReportsList()" style="width:100%; padding:6px 8px; border:1px solid #a0b2c6; border-radius:4px; font-size:12px;">
-                    </div>
-                    <div style="flex: 1; min-width: 130px;">
-                        <select id="pr_filter_modality" onchange="loadRadiologyReportsList()" style="width:100%; padding:6px 8px; border:1px solid #a0b2c6; border-radius:4px; font-size:12px;">
-                            <option value="ALL">All Modalities</option>
-                            <option value="X-RAY">X-RAY</option>
-                            <option value="CT SCAN">CT SCAN</option>
-                            <option value="MRI">MRI</option>
-                            <option value="ULTRASOUND">ULTRASOUND</option>
-                            <option value="DEXA">DEXA</option>
-                            <option value="MAMMOGRAPHY">MAMMOGRAPHY</option>
-                        </select>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <span style="font-size:12px; font-weight:600; color:#1a4980;">Date:</span>
-                        <input type="date" id="pr_filter_date" onchange="loadRadiologyReportsList()" style="padding:5px 8px; border:1px solid #a0b2c6; border-radius:4px; font-size:12px;">
-                    </div>
-                    <div>
-                        <button type="button" class="ris-btn ris-btn-primary" onclick="loadRadiologyReportsList()"><i class="fa-solid fa-filter"></i> Apply</button>
-                        <button type="button" class="ris-btn" onclick="resetPrintReportFilters()"><i class="fa-solid fa-rotate-right"></i> Reset</button>
-                    </div>
-                    <div style="margin-left: auto;">
-                        <button type="button" class="ris-btn ris-btn-success" onclick="closePrintReportModal(); openCreateReportModal();">
-                            <i class="fa-solid fa-plus"></i> New Report
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Reports Table -->
-                <div class="ris-table-container">
-                    <table class="ris-table">
-                        <thead>
-                            <tr>
-                                <th style="width: 120px;">Report No</th>
-                                <th style="width: 90px;">Date</th>
-                                <th style="width: 90px;">UHID</th>
-                                <th>Patient Name</th>
-                                <th style="width: 70px;">Age/Sex</th>
-                                <th style="width: 95px;">Modality</th>
-                                <th>Study / Investigation</th>
-                                <th>Referring Doctor</th>
-                                <th style="width: 140px; text-align: center;">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody id="radiologyReportsTableBody">
-                            <tr>
-                                <td colspan="9" style="text-align:center; padding: 25px; color:#64748b;">Loading reports...</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ========================================== -->
-    <!-- REPORT PREVIEW & PRINT DIALOG              -->
-    <!-- ========================================== -->
-    <div id="reportPrintViewModal" class="ris-modal-overlay">
-        <div class="ris-modal-window" style="width: 850px; height: 90vh;">
-            <div class="ris-modal-header no-print">
-                <div><i class="fa-solid fa-print"></i> Report Print Preview</div>
-                <div style="display:flex; gap:12px; align-items:center;">
-                    <button type="button" class="ris-btn ris-btn-success" onclick="window.print()" style="padding: 4px 10px; font-size: 12px;">
-                        <i class="fa-solid fa-print"></i> Print Now
-                    </button>
-                    <div class="ris-modal-close" onclick="closeReportPrintViewModal()"><i class="fa-solid fa-xmark"></i></div>
-                </div>
-            </div>
-            <div class="ris-modal-body" style="background:#fff; padding: 25px;">
-                <div id="printable-report-area">
-                    <!-- Standard Hospital Letterhead Format -->
-                    <div style="border-bottom: 2px solid #1a4980; padding-bottom: 10px; margin-bottom: 12px; display:flex; justify-content:space-between; align-items:center;">
-                        <div>
-                            <div style="font-size: 20px; font-weight: bold; color: #1a4980; letter-spacing: 0.5px;">HIMS MULTISPECIALITY HOSPITAL</div>
-                            <div style="font-size: 12px; color: #475569;">DEPARTMENT OF RADIODIAGNOSIS & IMAGING</div>
-                            <div style="font-size: 11px; color: #64748b;">Sector 14, Main Institutional Area | Emergency: +91 98765 43210</div>
-                        </div>
-                        <div style="text-align: right;">
-                            <div style="font-size: 14px; font-weight: bold; color: #1e293b; text-transform: uppercase;" id="pv_modality_badge">X-RAY REPORT</div>
-                            <div style="font-size: 11px; color: #64748b;">NABL & NABH Accredited Lab</div>
-                        </div>
-                    </div>
-
-                    <!-- Patient Demographics Table -->
-                    <table style="width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 12px; border: 1px solid #cbd5e1;">
-                        <tbody>
-                            <tr style="background: #f8fafc;">
-                                <td style="padding: 5px 8px; font-weight: bold; width: 15%; color:#334155;">Patient Name:</td>
-                                <td style="padding: 5px 8px; width: 35%; font-weight: 600;" id="pv_patient_name">-</td>
-                                <td style="padding: 5px 8px; font-weight: bold; width: 15%; color:#334155;">Report No:</td>
-                                <td style="padding: 5px 8px; width: 35%; font-weight: bold; color:#1a4980;" id="pv_report_no">-</td>
-                            </tr>
-                            <tr>
-                                <td style="padding: 5px 8px; font-weight: bold; color:#334155;">UHID:</td>
-                                <td style="padding: 5px 8px; font-weight: 600;" id="pv_uhid">-</td>
-                                <td style="padding: 5px 8px; font-weight: bold; color:#334155;">Date:</td>
-                                <td style="padding: 5px 8px;" id="pv_report_date">-</td>
-                            </tr>
-                            <tr style="background: #f8fafc;">
-                                <td style="padding: 5px 8px; font-weight: bold; color:#334155;">Age / Gender:</td>
-                                <td style="padding: 5px 8px;" id="pv_age_gender">-</td>
-                                <td style="padding: 5px 8px; font-weight: bold; color:#334155;">Ref. Doctor:</td>
-                                <td style="padding: 5px 8px;" id="pv_referring_doctor">-</td>
-                            </tr>
-                            <tr>
-                                <td style="padding: 5px 8px; font-weight: bold; color:#334155;">Study Name:</td>
-                                <td style="padding: 5px 8px; font-weight: bold; color:#0369a1;" colspan="3" id="pv_study_name">-</td>
-                            </tr>
-                            <tr id="pv_history_row">
-                                <td style="padding: 5px 8px; font-weight: bold; color:#334155;">Clinical History:</td>
-                                <td style="padding: 5px 8px; color: #475569;" colspan="3" id="pv_clinical_history">-</td>
-                            </tr>
-                        </tbody>
-                    </table>
-
-                    <!-- Findings Section -->
-                    <div style="margin-top: 15px; margin-bottom: 20px;">
-                        <div style="font-size: 13px; font-weight: bold; color: #1a4980; text-decoration: underline; margin-bottom: 8px;">
-                            OBSERVATION & FINDINGS:
-                        </div>
-                        <div id="pv_findings" style="white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: #1e293b; padding-left: 5px; font-family: 'Segoe UI', Tahoma, sans-serif;">
-                            -
-                        </div>
-                    </div>
-
-                    <!-- Impression Section -->
-                    <div style="margin-top: 20px; padding: 10px; background: #f8fafc; border-left: 4px solid #1a4980; border-radius: 2px;">
-                        <div style="font-size: 13px; font-weight: bold; color: #1a4980; margin-bottom: 4px;">
-                            IMPRESSION:
-                        </div>
-                        <div id="pv_impression" style="white-space: pre-wrap; font-size: 13px; font-weight: 600; color: #0f172a; line-height: 1.5;">
-                            -
-                        </div>
-                    </div>
-
-                    <!-- Note / Disclaimer -->
-                    <div style="margin-top: 30px; font-size: 11px; color: #64748b; font-style: italic;">
-                        * Note: This report is a radiological interpretation based on imaging findings and should be clinically correlated.
-                    </div>
-
-                    <!-- Signatures -->
-                    <div style="margin-top: 50px; display: flex; justify-content: space-between; align-items: flex-end;">
-                        <div style="font-size: 11px; color: #64748b;">
-                            Report Generated: <span id="pv_print_timestamp"></span>
-                        </div>
-                        <div style="text-align: center; width: 220px; border-top: 1px solid #475569; padding-top: 6px;">
-                            <div style="font-weight: bold; font-size: 13px; color: #1a4980;" id="pv_radiologist_name">Dr. Sanjay Patel</div>
-                            <div style="font-size: 11px; color: #64748b;">MD, Radiodiagnosis</div>
-                            <div style="font-size: 11px; color: #64748b;">Consultant Radiologist</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
     </div>
 
     <script src="js/ris.js"></script>
