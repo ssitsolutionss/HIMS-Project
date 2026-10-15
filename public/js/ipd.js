@@ -27,9 +27,18 @@ let ipdBulkWaitInterval = null;
 
 function formatGlobalDate(dateInput) {
     if (!dateInput) return '';
+    if (typeof window.formatDate === 'function') {
+        const res = window.formatDate(dateInput);
+        return res === '--' ? '' : res;
+    }
+    const str = String(dateInput).trim();
+    const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (isoMatch) {
+        return `${String(isoMatch[3]).padStart(2, '0')}-${String(isoMatch[2]).padStart(2, '0')}-${isoMatch[1]}`;
+    }
     const d = new Date(dateInput);
     if (isNaN(d.getTime())) return dateInput;
-    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+    return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
 function openWindow(id) {
@@ -482,7 +491,7 @@ async function searchDischargePatient(mode) {
                 tbody.innerHTML = `<tr>
                     <td>${p.department || ''}</td>
                     <td>${p.ward || ''}</td>
-                    <td>${(p.admission_date || '').split(' ')[0] || ''}</td>
+                    <td>${formatGlobalDate(p.admission_date)}</td>
                     <td>${p.bed_number || ''}</td>
                     <td>${p.status || ''}</td>
                 </tr>`;
@@ -4208,13 +4217,13 @@ async function viewDischargeAdvice(adviceNo) {
         currentLoadedAdvice = a;
 
         document.getElementById('slipAdviceNo').innerText = a.advice_no || '--';
-        document.getElementById('slipDateTime').innerText = `${a.issue_date || '--'} ${a.issue_time || ''}`;
+        document.getElementById('slipDateTime').innerText = a.issue_date ? `${formatGlobalDate(a.issue_date)} ${a.issue_time || ''}`.trim() : '--';
         document.getElementById('slipIpdNumber').innerText = a.ipd_number || '--';
         document.getElementById('slipUhid').innerText = a.uhid || '--';
         document.getElementById('slipPatientName').innerText = a.patient_name || '--';
         document.getElementById('slipAgeSex').innerText = `${a.age || '--'} / ${a.gender || '--'}`;
         document.getElementById('slipWardBed').innerText = `${a.ward || 'General'} / ${a.bed_number || '--'}`;
-        document.getElementById('slipAdmDate').innerText = a.admission_date || '--';
+        document.getElementById('slipAdmDate').innerText = formatGlobalDate(a.admission_date);
         document.getElementById('slipDepartment').innerText = a.department_name || '--';
         document.getElementById('slipDoctor').innerText = a.doctor_name || '--';
         document.getElementById('slipDoctorSig').innerText = a.doctor_name || 'Authorized Doctor';

@@ -6,6 +6,8 @@
     <title>Nursing Management System - MGU Hospital</title>
     <!-- FontAwesome 6 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Flatpickr CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
@@ -968,6 +970,31 @@
 
         <!-- TAB 1: NURSING DASHBOARD -->
         <div id="dashboardView" class="tab-view active">
+            <!-- Dashboard Date Filter Toolbar -->
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; padding:12px 16px; background:#ffffff; border-radius:var(--radius); border:1px solid var(--border-color); box-shadow:var(--shadow);">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <span style="display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; background:#e0f2fe; color:#0284c7; font-size:16px;">
+                        <i class="fas fa-chart-line"></i>
+                    </span>
+                    <div>
+                        <div style="font-size:18px; font-weight:700; color:var(--text-dark);">Nursing Dashboard</div>
+                    </div>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <label for="dashboardDatePicker" style="font-size:13px; font-weight:600; color:var(--text-dark); white-space:nowrap;">Dashboard Date:</label>
+                        <input type="date" id="dashboardDatePicker" style="padding:6px 10px; border:1px solid var(--border-color); border-radius:4px; font-size:13px; outline:none; background:#f8fafc;" onchange="applyDashboardDateFilter()">
+                    </div>
+                    <button type="button" class="btn-action btn-secondary" onclick="refreshDashboardNow()" id="btnRefreshDashboard" title="Refresh dashboard data">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                    <span id="dashboardLastUpdatedBadge" style="font-size:12px; color:var(--text-muted); margin-left:4px;">
+                        <i class="fas fa-check-circle" style="color:#16a34a;"></i> Updated just now
+                    </span>
+                </div>
+            </div>
+
             <!-- 10 Live KPI Cards -->
             <div class="kpi-grid">
                 <div class="kpi-card" onclick="switchTab('patientsView')">
@@ -994,7 +1021,7 @@
                 <div class="kpi-card" onclick="switchTab('assessmentsView')">
                     <div class="kpi-icon" style="background:#fef3c7; color:#b45309;"><i class="fas fa-clipboard-check"></i></div>
                     <div class="kpi-info">
-                        <h4>Today's Assessments</h4>
+                        <h4>Assessments</h4>
                         <div class="val" id="kpiTodayAssessments">--</div>
                     </div>
                 </div>
@@ -1041,8 +1068,12 @@
                     <div class="panel-header">
                         <h3><i class="fas fa-chart-pie" style="color:#0284c7;"></i> Ward-wise Patient Distribution</h3>
                     </div>
-                    <div style="position:relative; height:240px;">
+                    <div style="position:relative; height:240px; display:flex; align-items:center; justify-content:center;">
                         <canvas id="wardChart"></canvas>
+                        <div id="wardChartEmpty" style="display:none; text-align:center; color:#64748b; font-size:14px;">
+                            <i class="fas fa-bed" style="font-size:32px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                            No admitted patients currently in wards
+                        </div>
                     </div>
                 </div>
                 <div class="card-panel">
@@ -3020,6 +3051,9 @@
     <!-- TOAST CONTAINER -->
     <div id="toastContainer"></div>
 
+    <!-- Flatpickr & Global Date Standard -->
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/global_date.js"></script>
     <!-- Nursing Module Frontend Logic -->
     <script src="js/nursing.js"></script>
 </body>

@@ -729,7 +729,7 @@ async function saveAndPrintInvoice() {
 function showInvoicePrintModal(inv, items, receiptNo = null) {
     document.getElementById('prnInvoiceNo').innerText = inv.invoice_number;
     document.getElementById('prnReceiptNo').innerText = receiptNo || inv.receipt_number || '-';
-    document.getElementById('prnDate').innerText = inv.sale_date;
+    document.getElementById('prnDate').innerText = formatDateStr(inv.sale_date);
     document.getElementById('prnPatientName').innerText = inv.patient_name;
     document.getElementById('prnPatientType').innerText = inv.patient_type;
     document.getElementById('prnUhid').innerText = inv.uhid || 'WALK-IN';
@@ -1370,7 +1370,7 @@ async function fetchSalesRegister() {
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td><code>${escapeHtml(s.invoice_number)}</code></td>
-                <td><small>${s.sale_date}</small></td>
+                <td><small>${formatDateStr(s.sale_date)}</small></td>
                 <td><span class="badge badge-info">${s.patient_type}</span></td>
                 <td>${escapeHtml(s.uhid || '-')}</td>
                 <td><strong>${escapeHtml(s.patient_name)}</strong></td>
@@ -2033,7 +2033,7 @@ async function viewAdmissionDetails(ipdNumber) {
         } else {
             medTableBody.innerHTML = issues.map(item => `
                 <tr>
-                    <td>${escapeHtml(item.invoice_date || '-')}</td>
+                    <td>${escapeHtml(formatDateStr(item.invoice_date))}</td>
                     <td><strong style="color: var(--primary-blue); font-family: monospace;">${escapeHtml(item.invoice_number || '-')}</strong></td>
                     <td><strong>${escapeHtml(item.medicine_name || '-')}</strong></td>
                     <td><span class="badge badge-outline" style="font-family: monospace;">${escapeHtml(item.batch_number || '-')}</span></td>
@@ -2182,10 +2182,19 @@ function escapeHtml(text) {
 
 function formatDateStr(dStr) {
     if (!dStr) return '-';
+    if (window.GlobalDateUtils && typeof window.GlobalDateUtils.formatDate === 'function') {
+        const res = window.GlobalDateUtils.formatDate(dStr);
+        return res === 'INVALID DATE' ? dStr : res;
+    }
     try {
+        const clean = String(dStr).trim().split('T')[0].split(' ')[0];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+            const p = clean.split('-');
+            return `${p[2]}-${p[1]}-${p[0]}`;
+        }
         const d = new Date(dStr);
         if (isNaN(d.getTime())) return dStr;
-        return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+        return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
     } catch (e) {
         return dStr;
     }
@@ -2653,7 +2662,7 @@ async function openOrderReceiptModal(source, id) {
                     </div>
                     ${o.sales.map(s => `
                         <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 4px 0; border-bottom: 1px dashed #cbd5e1;">
-                            <span>Invoice #: <strong>${escapeHtml(s.invoice_number)}</strong> | Date: ${s.sale_date}</span>
+                            <span>Invoice #: <strong>${escapeHtml(s.invoice_number)}</strong> | Date: ${formatDateStr(s.sale_date)}</span>
                             <span>Net: <strong>₹${parseFloat(s.net_amount).toFixed(2)}</strong> | Paid: ₹${parseFloat(s.paid_amount).toFixed(2)} | Status: <span class="badge badge-success">${s.payment_status}</span></span>
                             <button class="btn btn-outline" style="padding: 2px 7px; font-size: 11px;" onclick="printSavedTaxInvoice(${s.id})">
                                 <i class="fas fa-print"></i> Tax Invoice

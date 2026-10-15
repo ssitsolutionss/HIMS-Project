@@ -6,6 +6,13 @@ let currentSelectedPatient = null;
 let allIpdPatients = [];
 let wardChartInstance = null;
 
+// Dashboard Date & Live Updating State
+let currentDashboardDate = null;
+let dashboardIsHistorical = false;
+let lastActiveDashboardDate = null;
+let isDashboardFetching = false;
+let dashboardPeriodicTimer = null;
+
 // ============================================================================
 // GLOBAL DATE FILTER STANDARDIZATION HELPERS (MGU Hospital Local Time)
 // ============================================================================
@@ -14,6 +21,23 @@ function getHospitalLocalDate(d = new Date()) {
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
+}
+
+// Global Display Date Formatter: YYYY-MM-DD -> DD-MM-YYYY
+function formatDisplayDate(dateStr) {
+    if (!dateStr) return '--';
+    const match = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+        return `${match[3]}-${match[2]}-${match[1]}`;
+    }
+    return String(dateStr);
+}
+
+// Formats date + time to DD-MM-YYYY HH:mm
+function formatDisplayDateTime(dateStr, timeStr = '') {
+    if (!dateStr) return '--';
+    const formattedDate = formatDisplayDate(dateStr);
+    return timeStr ? `${formattedDate} ${timeStr}` : formattedDate;
 }
 
 // Local Date Formatting Helper (avoids UTC off-by-one errors)
@@ -88,19 +112,68 @@ function resetNursingDateFilter(presetId, fromId, toId) {
     if (toEl) toEl.value = todayStr;
 }
 
-// Clock Display
+// Clock Display & Midnight / Calendar Day Change Watcher
 function updateClock() {
     const el = document.getElementById('liveClockDisplay');
+    const now = new Date();
     if (el) {
-        const now = new Date();
         el.innerText = now.toLocaleString('en-IN', {
             day: '2-digit', month: '2-digit', year: 'numeric',
             hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
         });
     }
+
+    // Check if the hospital local calendar date has rolled over (e.g. at midnight)
+    const currentToday = getHospitalLocalDate(now);
+    if (!lastActiveDashboardDate) {
+        lastActiveDashboardDate = currentToday;
+    } else if (currentToday !== lastActiveDashboardDate) {
+        lastActiveDashboardDate = currentToday;
+        // If user is currently viewing Today, automatically update to the new day
+        if (!dashboardIsHistorical) {
+            currentDashboardDate = currentToday;
+            const picker = document.getElementById('dashboardDatePicker');
+            if (picker) picker.value = currentToday;
+            loadDashboardStats(currentToday);
+        }
+    }
 }
 setInterval(updateClock, 1000);
 updateClock();
+
+// Automatic Daily Refresh on Tab Visibility & Focus
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !dashboardIsHistorical) {
+        const currentToday = getHospitalLocalDate(new Date());
+        if (currentDashboardDate !== currentToday) {
+            currentDashboardDate = currentToday;
+            const picker = document.getElementById('dashboardDatePicker');
+            if (picker) picker.value = currentToday;
+        }
+        loadDashboardStats(currentDashboardDate);
+    }
+});
+
+window.addEventListener('focus', () => {
+    if (!dashboardIsHistorical) {
+        const currentToday = getHospitalLocalDate(new Date());
+        if (currentDashboardDate !== currentToday) {
+            currentDashboardDate = currentToday;
+            const picker = document.getElementById('dashboardDatePicker');
+            if (picker) picker.value = currentToday;
+            loadDashboardStats(currentDashboardDate);
+        }
+    }
+});
+
+// Periodic Automatic Live Refresh (every 45 seconds when showing Today)
+if (dashboardPeriodicTimer) clearInterval(dashboardPeriodicTimer);
+dashboardPeriodicTimer = setInterval(() => {
+    const dashboardTab = document.getElementById('dashboardView');
+    if (dashboardTab && dashboardTab.classList.contains('active') && !dashboardIsHistorical) {
+        loadDashboardStats(currentDashboardDate);
+    }
+}, 45000);
 
 // Toast Notifications
 function showToast(message, type = 'info') {
@@ -304,7 +377,7 @@ async function searchPatientForSelection(query) {
         document.getElementById('cardPatDept').innerText = pat.department || pat.department_name || '--';
         document.getElementById('cardPatWard').innerText = pat.ward || 'General Ward';
         document.getElementById('cardPatBed').innerText = pat.bed_number ? `Bed ${pat.bed_number}` : '--';
-        document.getElementById('cardPatAdmDate').innerText = pat.admission_date || '--';
+        document.getElementById('cardPatAdmDate').innerText = formatDisplayDate(pat.admission_date);
         document.getElementById('cardPatDoctor').innerText = pat.attending_doctor || pat.doctor_name || 'Attending Physician';
 
         const badge = document.getElementById('cardPatStatusBadge');
@@ -448,77 +521,219 @@ function changePatientForCurrentTask(taskType) {
 }
 
 // ============================================================================
-// 1. DASHBOARD APIS
+// 1. DASHBOARD APIS & DATE FILTERING
 // ============================================================================
-async function loadDashboardStats() {
+
+function initDashboardDate() {
+    const todayStr = getHospitalLocalDate(new Date());
+    if (!currentDashboardDate) {
+        currentDashboardDate = todayStr;
+        dashboardIsHistorical = false;
+    }
+    const picker = document.getElementById('dashboardDatePicker');
+    if (picker) {
+        picker.value = currentDashboardDate;
+    }
+}
+
+function onDashboardDateInputChange() {
+    const picker = document.getElementById('dashboardDatePicker');
+    if (!picker || !picker.value) return;
+    const todayStr = getHospitalLocalDate(new Date());
+    dashboardIsHistorical = (picker.value !== todayStr);
+}
+
+function applyDashboardDateFilter() {
+    const picker = document.getElementById('dashboardDatePicker');
+    if (!picker || !picker.value) {
+        showToast('Please select a valid date', 'error');
+        return;
+    }
+    const todayStr = getHospitalLocalDate(new Date());
+    currentDashboardDate = picker.value;
+    dashboardIsHistorical = (currentDashboardDate !== todayStr);
+    loadDashboardStats(currentDashboardDate);
+}
+
+function setDashboardToday() {
+    const todayStr = getHospitalLocalDate(new Date());
+    currentDashboardDate = todayStr;
+    dashboardIsHistorical = false;
+    const picker = document.getElementById('dashboardDatePicker');
+    if (picker) picker.value = todayStr;
+    loadDashboardStats(todayStr);
+}
+
+function refreshDashboardNow() {
+    loadDashboardStats(currentDashboardDate);
+}
+
+async function loadDashboardStats(targetDate = null) {
+    if (isDashboardFetching) return;
+    isDashboardFetching = true;
+
     try {
-        const res = await fetch('/api/nursing/dashboard/stats');
-        const data = await res.json();
-        if (data.success && data.stats) {
-            const s = data.stats;
-            document.getElementById('kpiTotalAdmitted').innerText = s.total_admitted_patients ?? 0;
-            document.getElementById('kpiAssignedPatients').innerText = s.my_assigned_patients ?? 0;
-            document.getElementById('kpiPendingAssessments').innerText = s.pending_assessments ?? 0;
-            document.getElementById('kpiTodayAssessments').innerText = s.today_assessments ?? 0;
-            document.getElementById('kpiPendingTasks').innerText = s.pending_nursing_tasks ?? 0;
-            document.getElementById('kpiCompletedTasks').innerText = s.completed_nursing_tasks ?? 0;
-            document.getElementById('kpiPendingMedRequests').innerText = s.pending_medicine_requests ?? 0;
-            document.getElementById('kpiPendingDoctorReviews').innerText = s.pending_doctor_reviews ?? 0;
-            document.getElementById('kpiRecentVitals').innerText = s.recent_patient_observations ?? 0;
+        const todayStr = getHospitalLocalDate(new Date());
+        const selectedDate = targetDate || currentDashboardDate || todayStr;
+        currentDashboardDate = selectedDate;
+        dashboardIsHistorical = (selectedDate !== todayStr);
+
+        // Keep date picker synchronized
+        const picker = document.getElementById('dashboardDatePicker');
+        if (picker && picker.value !== selectedDate) {
+            picker.value = selectedDate;
         }
 
-        // Load charts
-        const chartRes = await fetch('/api/nursing/dashboard/charts');
-        const chartData = await chartRes.json();
-        if (chartData.success && chartData.charts) {
-            renderWardChart(chartData.charts.ward_distribution || []);
+        const lastUpdatedEl = document.getElementById('dashboardLastUpdatedBadge');
+        if (lastUpdatedEl) {
+            lastUpdatedEl.innerHTML = `<i class="fas fa-spinner fa-spin" style="color:#0284c7;"></i> Loading data...`;
         }
 
-        // Load recent handovers into mini table
-        const hoRes = await fetch('/api/nursing/handovers?limit=5');
-        const hoData = await hoRes.json();
-        const tbody = document.querySelector('#dashboardHandoverTable tbody');
-        if (hoData.success && hoData.handovers && hoData.handovers.length > 0) {
-            tbody.innerHTML = hoData.handovers.map(h => `
-                <tr>
-                    <td><strong>${h.handover_number}</strong></td>
-                    <td>${h.handover_date}</td>
-                    <td>${h.outgoing_shift}</td>
-                    <td>${h.ward}</td>
-                    <td><span class="badge ${h.status === 'Acknowledged' ? 'badge-success' : 'badge-warning'}">${h.status}</span></td>
-                </tr>
-            `).join('');
-        } else {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No handovers recorded yet</td></tr>';
+        // 1. Fetch KPI stats from backend
+        try {
+            const res = await fetch(`/api/nursing/dashboard/stats?date=${encodeURIComponent(selectedDate)}`);
+            const data = await res.json();
+            if (data.success && data.stats) {
+                const s = data.stats;
+                const setVal = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el) el.innerText = (val !== null && val !== undefined) ? val : 0;
+                };
+                setVal('kpiTotalAdmitted', s.total_admitted_patients);
+                setVal('kpiAssignedPatients', s.my_assigned_patients);
+                setVal('kpiPendingAssessments', s.pending_assessments);
+                setVal('kpiTodayAssessments', s.today_assessments);
+                setVal('kpiPendingTasks', s.pending_nursing_tasks);
+                setVal('kpiCompletedTasks', s.completed_nursing_tasks);
+                setVal('kpiPendingMedRequests', s.pending_medicine_requests);
+                setVal('kpiPendingDoctorReviews', s.pending_doctor_reviews);
+                setVal('kpiRecentVitals', s.recent_patient_observations);
+            } else {
+                showToast(`Failed to load stats: ${data.message || 'Unknown error'}`, 'error');
+            }
+        } catch (err) {
+            console.error("Dashboard Stats API Error:", err);
+            // Replace '--' with 0 on failure to avoid endless placeholder state
+            const kpiIds = ['kpiTotalAdmitted', 'kpiAssignedPatients', 'kpiPendingAssessments', 'kpiTodayAssessments', 'kpiPendingTasks', 'kpiCompletedTasks', 'kpiPendingMedRequests', 'kpiPendingDoctorReviews', 'kpiRecentVitals'];
+            kpiIds.forEach(id => {
+                const el = document.getElementById(id);
+                if (el && el.innerText === '--') el.innerText = '0';
+            });
+            showToast('Unable to load dashboard stats. Please check server connection.', 'error');
         }
-    } catch (e) {
-        console.error("Dashboard Stats Error:", e);
+
+        // 2. Fetch charts for selected date
+        try {
+            const chartRes = await fetch(`/api/nursing/dashboard/charts?date=${encodeURIComponent(selectedDate)}`);
+            const chartData = await chartRes.json();
+            if (chartData.success && chartData.charts) {
+                renderWardChart(chartData.charts.ward_distribution || []);
+            }
+        } catch (err) {
+            console.error("Dashboard Charts API Error:", err);
+            renderWardChart([]);
+        }
+
+        // 3. Load recent handovers into mini table
+        try {
+            const hoRes = await fetch('/api/nursing/handovers?limit=5');
+            const hoData = await hoRes.json();
+            const tbody = document.querySelector('#dashboardHandoverTable tbody');
+            if (tbody) {
+                if (hoData.success && hoData.handovers && hoData.handovers.length > 0) {
+                    tbody.innerHTML = hoData.handovers.map(h => `
+                        <tr>
+                            <td><strong>${h.handover_number}</strong></td>
+                            <td>${formatDisplayDate(h.handover_date)}</td>
+                            <td>${h.outgoing_shift}</td>
+                            <td>${h.ward}</td>
+                            <td><span class="badge ${h.status === 'Acknowledged' ? 'badge-success' : 'badge-warning'}">${h.status}</span></td>
+                        </tr>
+                    `).join('');
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No handovers recorded yet</td></tr>';
+                }
+            }
+        } catch (err) {
+            console.error("Dashboard Handovers Error:", err);
+            const tbody = document.querySelector('#dashboardHandoverTable tbody');
+            if (tbody) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#dc2626;">Failed to load handovers</td></tr>';
+            }
+        }
+
+        // 4. Update last updated timestamp badge
+        if (lastUpdatedEl) {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+            lastUpdatedEl.innerHTML = `<i class="fas fa-check-circle" style="color:#16a34a;"></i> Updated at ${timeStr}`;
+        }
+    } finally {
+        isDashboardFetching = false;
     }
 }
 
 function renderWardChart(wardDist) {
-    const ctx = document.getElementById('wardChart');
-    if (!ctx) return;
+    const canvas = document.getElementById('wardChart');
+    const emptyEl = document.getElementById('wardChartEmpty');
+    if (!canvas) return;
 
-    const labels = wardDist.map(w => w.ward || 'General');
-    const counts = wardDist.map(w => w.patient_count || 0);
+    // Filter out invalid items and normalize labels
+    const validWards = (Array.isArray(wardDist) ? wardDist : []).filter(w => {
+        const count = w.patient_count ?? w.count ?? 0;
+        return count > 0;
+    });
+
+    if (validWards.length === 0) {
+        if (wardChartInstance) {
+            wardChartInstance.destroy();
+            wardChartInstance = null;
+        }
+        canvas.style.display = 'none';
+        if (emptyEl) emptyEl.style.display = 'block';
+        return;
+    }
+
+    canvas.style.display = 'block';
+    if (emptyEl) emptyEl.style.display = 'none';
+
+    // Deduplicate labels and counts
+    const wardMap = new Map();
+    for (const w of validWards) {
+        const name = (w.ward || w.label || 'General Ward').trim();
+        const count = w.patient_count ?? w.count ?? 0;
+        wardMap.set(name, (wardMap.get(name) || 0) + count);
+    }
+
+    const labels = Array.from(wardMap.keys());
+    const counts = Array.from(wardMap.values());
 
     if (wardChartInstance) wardChartInstance.destroy();
 
-    wardChartInstance = new Chart(ctx, {
+    const chartColors = ['#0284c7', '#0ea5e9', '#38bdf8', '#7dd3fc', '#bae6fd', '#16a34a', '#f59e0b', '#ec4899', '#8b5cf6'];
+
+    wardChartInstance = new Chart(canvas, {
         type: 'doughnut',
         data: {
-            labels: labels.length ? labels : ['General Ward', 'ICU', 'Semi-Private'],
+            labels: labels,
             datasets: [{
-                data: counts.length ? counts : [15, 6, 8],
-                backgroundColor: ['#0284c7', '#0ea5e9', '#38bdf8', '#7dd3fc', '#bae6fd', '#16a34a', '#f59e0b']
+                data: counts,
+                backgroundColor: chartColors.slice(0, labels.length)
             }]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
             plugins: {
-                legend: { position: 'right' }
+                legend: { position: 'right' },
+                tooltip: {
+                    callbacks: {
+                        label: function(ctx) {
+                            const val = ctx.raw || 0;
+                            return ` ${ctx.label}: ${val} patient${val === 1 ? '' : 's'}`;
+                        }
+                    }
+                }
             }
         }
     });
@@ -674,7 +889,7 @@ function renderIpdPatientsTable(patients) {
             <td>${p.department || p.department_name || '--'}</td>
             <td><span class="badge badge-info">${p.ward || 'General'}</span></td>
             <td><strong>${p.bed_number || '--'}</strong></td>
-            <td>${p.admission_date || '--'}</td>
+            <td>${formatDisplayDate(p.admission_date)}</td>
             <td>${p.attending_doctor || p.doctor_name || '--'}</td>
             <td><span class="badge badge-success">${p.admission_status || 'Admitted'}</span></td>
             <td>
@@ -945,7 +1160,7 @@ async function loadAssessments() {
                     <td>${a.patient_name || 'N/A'}<br><small style="color:#64748b;">${a.department_name || a.department || ''}${a.ward ? ' - ' + a.ward : ''}</small></td>
                     <td>${a.uhid}</td>
                     <td>${a.ipd_number}</td>
-                    <td>${a.assessment_date} ${a.assessment_time || ''}</td>
+                    <td>${formatDisplayDateTime(a.assessment_date, a.assessment_time)}</td>
                     <td>${escapeHtml(a.chief_complaint?.substring(0, 30) || '--')}...</td>
                     <td><span class="badge ${a.pain_score > 6 ? 'badge-danger' : (a.pain_score > 3 ? 'badge-warning' : 'badge-success')}">${a.pain_score}/10</span></td>
                     <td><span class="badge ${(a.fall_risk_level || a.fall_risk_assessment) === 'High Risk' ? 'badge-danger' : 'badge-info'}">${a.fall_risk_level || a.fall_risk_assessment || 'Low'}</span></td>
@@ -1226,9 +1441,12 @@ async function loadVitals() {
         }
 
         if (vitalsList.length > 0) {
-            tbody.innerHTML = vitalsList.map(v => `
+            tbody.innerHTML = vitalsList.map(v => {
+                const rawDate = v.reading_date || v.recorded_date || (v.created_at ? v.created_at.split(' ')[0] : '');
+                const rawTime = v.reading_time || v.recorded_time || (v.created_at ? v.created_at.split(' ')[1] : '');
+                return `
                 <tr style="${v.is_abnormal ? 'background:#fff1f2;' : ''}">
-                    <td><strong>${v.reading_date || v.recorded_date || (v.created_at ? v.created_at.split(' ')[0] : '')} ${v.reading_time || v.recorded_time || (v.created_at ? v.created_at.split(' ')[1] : '')}</strong></td>
+                    <td><strong>${formatDisplayDateTime(rawDate, rawTime)}</strong></td>
                     <td>${v.patient_name || 'N/A'}${v.department_name || v.ward ? `<br><small style="color:#64748b;">${v.department_name || ''}${v.ward ? ' - ' + v.ward : ''}</small>` : ''}</td>
                     <td>${v.uhid}</td>
                     <td>${v.ipd_number}</td>
@@ -1241,7 +1459,8 @@ async function loadVitals() {
                     <td>${v.is_abnormal ? `<span class="badge badge-danger">${v.abnormal_flags}</span>` : '<span class="badge badge-success">Normal</span>'}</td>
                     <td>${v.recorded_by}</td>
                 </tr>
-            `).join('');
+                `;
+            }).join('');
         } else {
             tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; color:#64748b; padding:20px;">No vital sign records found</td></tr>';
         }
@@ -1504,7 +1723,7 @@ async function loadCarePlans() {
                     <td>${cp.goal}</td>
                     <td>${cp.planned_intervention}</td>
                     <td>${cp.frequency}</td>
-                    <td>${cp.start_date}</td>
+                    <td>${formatDisplayDate(cp.start_date)}</td>
                     <td><span class="badge ${cp.status === 'Active' ? 'badge-success' : (cp.status === 'Achieved' ? 'badge-info' : 'badge-secondary')}">${cp.status}</span></td>
                     <td>
                         ${cp.status === 'Active' ? `<button class="btn-action btn-success" style="padding:2px 6px; font-size:11px;" title="Achieve" onclick="updateCarePlanStatus(${cp.id}, 'Achieved')"><i class="fas fa-check"></i></button>` : `<span style="color:#64748b; font-size:11px;">Completed</span>`}
@@ -1751,7 +1970,7 @@ async function loadTasks() {
                         <td><strong>${t.task_type}</strong></td>
                         <td>${t.task_description}</td>
                         <td><span class="badge ${t.priority === 'Urgent' ? 'badge-danger' : (t.priority === 'High' ? 'badge-warning' : 'badge-info')}">${t.priority}</span></td>
-                        <td>${t.due_date} ${t.due_time || ''}</td>
+                        <td>${formatDisplayDateTime(t.due_date, t.due_time)}</td>
                         <td>${t.assigned_nurse}</td>
                         <td><span class="badge ${isCompleted ? 'badge-success' : (t.status === 'In Progress' ? 'badge-warning' : 'badge-info')}">${t.status}</span></td>
                         <td>
@@ -2580,7 +2799,7 @@ async function loadMedicineRequests() {
                 tbody.innerHTML = data.requests.map(r => `
                     <tr>
                         <td><strong>${escapeHtml(r.request_number)}</strong></td>
-                        <td>${escapeHtml(r.request_date || '--')}</td>
+                        <td>${formatDisplayDate(r.request_date)}</td>
                         <td>${escapeHtml(r.patient_name || '--')}</td>
                         <td>${escapeHtml(r.uhid || '--')}</td>
                         <td>${escapeHtml(r.ipd_number || '--')}</td>
@@ -2806,7 +3025,7 @@ async function loadShiftHandovers() {
                 tbody.innerHTML = data.handovers.map(h => `
                     <tr>
                         <td><strong>${escapeHtml(h.handover_number)}</strong></td>
-                        <td>${escapeHtml(h.handover_date || '--')}</td>
+                        <td>${formatDisplayDate(h.handover_date)}</td>
                         <td>${escapeHtml(h.ward || '--')}</td>
                         <td>${escapeHtml(h.outgoing_shift || '--')}</td>
                         <td>${escapeHtml(h.incoming_shift || '--')}</td>
@@ -2960,7 +3179,7 @@ async function loadActivityReports() {
                 <tr>
                     <td><span class="badge badge-info">${escapeHtml(a.activity_type)}</span></td>
                     <td><strong>${escapeHtml(a.ref_no)}</strong></td>
-                    <td>${escapeHtml(a.activity_date)}${a.activity_time ? ' <small style="color:#64748b;">' + escapeHtml(a.activity_time) + '</small>' : ''}</td>
+                    <td>${formatDisplayDate(a.activity_date)}${a.activity_time ? ' <small style="color:#64748b;">' + escapeHtml(a.activity_time) + '</small>' : ''}</td>
                     <td>${escapeHtml(a.staff_name || 'N/A')}</td>
                     <td>${escapeHtml(a.ipd_number || '--')}</td>
                     <td><span class="badge ${a.status === 'Submitted' || a.status === 'Completed' || a.status === 'Approved' ? 'badge-success' : 'badge-warning'}">${escapeHtml(a.status || 'Active')}</span></td>
@@ -3121,14 +3340,14 @@ function renderClinicalSummary(data) {
     document.getElementById('csPatIPD').textContent = adm.ipd_number || '--';
     document.getElementById('csPatPhone').textContent = pat.phone || '--';
 
-    document.getElementById('csAdmDateTime').textContent = adm.admission_date || '--';
+    document.getElementById('csAdmDateTime').textContent = formatDisplayDate(adm.admission_date);
     document.getElementById('csAdmDept').textContent = adm.department_name || '--';
     document.getElementById('csAdmDoctor').textContent = adm.doctor_name || '--';
     document.getElementById('csAdmWardBed').textContent = `${adm.ward || '--'} / Bed ${adm.bed_number || '--'}`;
     document.getElementById('csAdmDiagnosis').textContent = adm.provisional_diagnosis || 'None recorded';
     document.getElementById('csAdmAllergies').textContent = pat.known_allergies || 'None recorded';
     document.getElementById('csAdmBloodGroup').textContent = pat.blood_group || 'Not recorded';
-    document.getElementById('csAdmDischargeDate').textContent = adm.discharge_date || (data.discharge?.discharge_date || '--');
+    document.getElementById('csAdmDischargeDate').textContent = formatDisplayDate(adm.discharge_date || (data.discharge?.discharge_date || ''));
 
     // Status Badge
     const badge = document.getElementById('csAdmStatusBadge');
@@ -3155,7 +3374,7 @@ function renderClinicalSummary(data) {
         if (data.allAdmissions && data.allAdmissions.length > 0) {
             switcher.innerHTML = data.allAdmissions.map(a => `
                 <option value="${a.ipd_number}" ${a.ipd_number === adm.ipd_number ? 'selected' : ''}>
-                    ${a.ipd_number} (${a.admission_date ? a.admission_date.split(' ')[0] : '--'} - ${a.status || 'Admitted'})
+                    ${a.ipd_number} (${formatDisplayDate(a.admission_date)} - ${a.status || 'Admitted'})
                 </option>
             `).join('');
         } else {
@@ -3402,7 +3621,7 @@ function renderOverviewSubTab(data) {
                         <div style="font-size:12px; color:#475569; margin:2px 0;">
                             <strong>Complaints:</strong> ${latestAsm.chief_complaint || 'None'} | <strong>Pain:</strong> ${latestAsm.pain_score ?? 0}/10 | <strong>Fall Risk:</strong> ${latestAsm.fall_risk_level || 'Low'}
                         </div>
-                        <div style="font-size:11px; color:#64748b;">${latestAsm.assessment_date} ${latestAsm.assessment_time || ''} | Nurse: ${latestAsm.nurse_name || 'Staff Nurse'}</div>
+                        <div style="font-size:11px; color:#64748b;">${formatDisplayDateTime(latestAsm.assessment_date, latestAsm.assessment_time)} | Nurse: ${latestAsm.nurse_name || 'Staff Nurse'}</div>
                     </div>
                 `;
             }
@@ -3528,7 +3747,7 @@ function renderNursingSubTab(data) {
             handoversBody.innerHTML = handovers.map(h => `
                 <tr style="background:#f8fafc;">
                     <td><strong>${h.handover_no || '--'}</strong></td>
-                    <td>${h.handover_date}</td>
+                    <td>${formatDisplayDate(h.handover_date)}</td>
                     <td><span class="badge badge-info">${h.outgoing_shift || '--'}</span></td>
                     <td><span class="badge badge-success">${h.incoming_shift || '--'}</span></td>
                     <td>${h.handed_over_by || 'Staff Nurse'}</td>
@@ -3697,7 +3916,7 @@ function renderDoctorNotesSubTab(doctorNotes, followUps = []) {
         if (rounds.length > 0) {
             roundsBody.innerHTML = rounds.map(r => `
                 <tr>
-                    <td><strong>${r.round_date}</strong> ${r.round_time || ''}</td>
+                    <td><strong>${formatDisplayDateTime(r.round_date, r.round_time)}</strong></td>
                     <td><span class="badge badge-info">${r.round_no || 'Round'}</span></td>
                     <td>Dr. ${r.doctor_name || '--'}</td>
                     <td><span class="badge ${r.clinical_status === 'Critical' ? 'badge-danger' : 'badge-success'}">${r.clinical_status || 'Stable'}</span></td>
@@ -3722,7 +3941,7 @@ function renderDoctorNotesSubTab(doctorNotes, followUps = []) {
         if (consults.length > 0) {
             consultBody.innerHTML = consults.map(c => `
                 <tr>
-                    <td><strong>${c.consultation_date}</strong> ${c.consultation_time || ''}</td>
+                    <td><strong>${formatDisplayDateTime(c.consultation_date, c.consultation_time)}</strong></td>
                     <td><strong>${c.consultation_no || '--'}</strong></td>
                     <td>Dr. ${c.doctor_name || '--'}</td>
                     <td>${c.department_name || '--'}</td>
@@ -3745,7 +3964,7 @@ function renderDoctorNotesSubTab(doctorNotes, followUps = []) {
         if (followUps && followUps.length > 0) {
             fuBody.innerHTML = followUps.map(f => `
                 <tr>
-                    <td><strong>${f.follow_up_date}</strong></td>
+                    <td><strong>${formatDisplayDate(f.follow_up_date)}</strong></td>
                     <td>Dr. ${f.doctor_name || '--'}</td>
                     <td>${f.instructions || '--'}</td>
                     <td><span class="badge badge-info">${f.status || 'Active'}</span></td>
@@ -3769,7 +3988,7 @@ function renderAssessmentsSubTab(assessments) {
         tbody.innerHTML = assessments.map(a => `
             <tr>
                 <td><strong>${a.assessment_no || '--'}</strong></td>
-                <td>${a.assessment_date} ${a.assessment_time || ''}</td>
+                <td>${formatDisplayDateTime(a.assessment_date, a.assessment_time)}</td>
                 <td><span class="badge badge-info">${a.assessment_type || 'General'}</span></td>
                 <td>${a.chief_complaint || '--'}</td>
                 <td><strong>${a.pain_score ?? 0}</strong>/10</td>
@@ -3807,7 +4026,7 @@ function renderVitalsSubTab(vitals, latestVitals) {
         if (cardRR) cardRR.textContent = latestVitals.details?.respiratory_rate ? `${latestVitals.details.respiratory_rate}/min` : '--';
         if (cardSpO2) cardSpO2.textContent = latestVitals.spo2 || '--';
         if (cardSugar) cardSugar.textContent = latestVitals.details?.blood_sugar ? `${latestVitals.details.blood_sugar} mg/dL` : '--';
-        if (timestamp) timestamp.textContent = `Recorded: ${latestVitals.date || ''} ${latestVitals.time || ''}`;
+        if (timestamp) timestamp.textContent = `Recorded: ${formatDisplayDateTime(latestVitals.date, latestVitals.time)}`;
     } else {
         if (cardBp) cardBp.textContent = '--';
         if (cardPulse) cardPulse.textContent = '--';
@@ -3824,7 +4043,7 @@ function renderVitalsSubTab(vitals, latestVitals) {
     if (vitals && vitals.length > 0) {
         tbody.innerHTML = vitals.map(v => `
             <tr style="${v.is_abnormal ? 'background-color:#fff5f5;' : ''}">
-                <td><strong>${v.reading_date}</strong> ${v.reading_time || ''}</td>
+                <td><strong>${formatDisplayDate(v.reading_date)}</strong> ${v.reading_time || ''}</td>
                 <td><strong>${v.blood_pressure_systolic ?? '--'}/${v.blood_pressure_diastolic ?? '--'}</strong></td>
                 <td>${v.pulse_rate ? v.pulse_rate + ' bpm' : '--'}</td>
                 <td>${v.temperature ? v.temperature + ' °F' : '--'}</td>
@@ -3858,8 +4077,8 @@ function renderCarePlansSubTab(carePlans, tasks) {
                     <td>${cp.identified_need || cp.nursing_need || '--'}</td>
                     <td>${cp.care_goal || '--'}</td>
                     <td>${cp.planned_interventions || '--'}</td>
-                    <td>${cp.start_date || '--'}</td>
-                    <td>${cp.review_date || '--'}</td>
+                    <td>${formatDisplayDate(cp.start_date)}</td>
+                    <td>${formatDisplayDate(cp.review_date)}</td>
                     <td><span class="badge ${cp.status === 'Active' ? 'badge-success' : 'badge-secondary'}">${cp.status || 'Active'}</span></td>
                     <td>${cp.created_by || 'Staff Nurse'}</td>
                     <td>
@@ -3881,7 +4100,7 @@ function renderCarePlansSubTab(carePlans, tasks) {
                 <tr>
                     <td><strong>${t.task_no || '--'}</strong></td>
                     <td>${t.task_description || '--'}</td>
-                    <td>${t.due_date} ${t.due_time || ''}</td>
+                    <td>${formatDisplayDateTime(t.due_date, t.due_time)}</td>
                     <td><span class="badge ${t.priority === 'High' ? 'badge-danger' : 'badge-info'}">${t.priority || 'Routine'}</span></td>
                     <td>${t.assigned_nurse || 'Staff Nurse'}</td>
                     <td><span class="badge ${t.status === 'Completed' ? 'badge-success' : 'badge-warning'}">${t.status || 'Pending'}</span></td>
@@ -3909,7 +4128,7 @@ function renderMedicationsSubTab(prescriptions, medRequests, pharmacySales) {
                 return `
                     <tr>
                         <td><strong>${p.prescription_number || '--'}</strong></td>
-                        <td>${p.prescription_date}</td>
+                        <td>${formatDisplayDate(p.prescription_date)}</td>
                         <td>Dr. ${p.doctor_name || '--'}</td>
                         <td style="font-size:12.5px;">${meds || 'No items'}</td>
                         <td>${p.advice_instructions || '--'}</td>
@@ -3936,7 +4155,7 @@ function renderMedicationsSubTab(prescriptions, medRequests, pharmacySales) {
                 return `
                     <tr>
                         <td><strong>${m.request_number || '--'}</strong></td>
-                        <td>${m.request_date} ${m.request_time || ''}</td>
+                        <td>${formatDisplayDateTime(m.request_date, m.request_time)}</td>
                         <td>${m.requested_by || 'Staff Nurse'}</td>
                         <td><span class="badge ${m.priority === 'Stat / Emergency' ? 'badge-danger' : 'badge-info'}">${m.priority || 'Routine'}</span></td>
                         <td style="font-size:12.5px;">${items || 'No items'}</td>
@@ -3961,10 +4180,14 @@ function renderMedicationsSubTab(prescriptions, medRequests, pharmacySales) {
         if (pharmacySales && pharmacySales.length > 0) {
             phmBody.innerHTML = pharmacySales.map(s => {
                 const items = (s.items || []).map(i => `${i.medicine_name} (Qty: ${i.quantity})`).join(', ');
+                const rawSaleDate = (s.sale_date || s.created_at || '').substring(0, 19).replace('T', ' ');
+                const parts = rawSaleDate.split(' ');
+                const dPart = parts[0] ? formatDisplayDate(parts[0]) : '';
+                const tPart = parts[1] || '';
                 return `
                     <tr>
                         <td><strong>${s.invoice_number || '--'}</strong></td>
-                        <td>${(s.sale_date || s.created_at || '').substring(0, 19).replace('T', ' ')}</td>
+                        <td>${tPart ? `${dPart} ${tPart}` : dPart}</td>
                         <td>${s.billed_by || 'Pharmacist'}</td>
                         <td style="font-size:12.5px;">${items || 'Medicines dispensed'}</td>
                         <td><strong>₹${Number(s.net_amount || 0).toLocaleString('en-IN')}</strong></td>
@@ -3991,7 +4214,7 @@ function renderInvestigationsSubTab(labReports, radiologyReports) {
                 <tr>
                     <td><strong>${l.order_number}</strong></td>
                     <td><strong>${l.investigation_name}</strong></td>
-                    <td>${l.service_date}</td>
+                    <td>${formatDisplayDate(l.service_date)}</td>
                     <td><span class="badge badge-info">Laboratory</span></td>
                     <td>₹${Number(l.amount || 0).toLocaleString('en-IN')}</td>
                     <td><span class="badge badge-success">${l.status || 'Completed'}</span></td>
@@ -4014,7 +4237,7 @@ function renderInvestigationsSubTab(labReports, radiologyReports) {
                 <tr>
                     <td><strong>${r.order_number}</strong></td>
                     <td><strong>${r.investigation_name}</strong></td>
-                    <td>${r.service_date}</td>
+                    <td>${formatDisplayDate(r.service_date)}</td>
                     <td><span class="badge badge-info">Radiology</span></td>
                     <td>₹${Number(r.amount || 0).toLocaleString('en-IN')}</td>
                     <td><span class="badge badge-success">${r.status || 'Completed'}</span></td>
@@ -4038,7 +4261,7 @@ function renderProceduresSubTab(otProcedures) {
         tbody.innerHTML = otProcedures.map(ot => `
             <tr>
                 <td><strong>${ot.ot_no}</strong></td>
-                <td>${ot.ot_date} ${ot.ot_time || ''}</td>
+                <td>${formatDisplayDateTime(ot.ot_date, ot.ot_time)}</td>
                 <td><strong>${ot.operation_name || 'Surgical Procedure'}</strong></td>
                 <td>${ot.surgeon_name ? 'Dr. ' + ot.surgeon_name : 'Surgeon'}</td>
                 <td>${ot.room_name || 'OT Room'}</td>
@@ -4072,7 +4295,7 @@ function renderBillingSubTab(billing) {
         if (services.length > 0) {
             tbody.innerHTML = services.map(s => `
                 <tr>
-                    <td>${s.service_date}</td>
+                    <td>${formatDisplayDate(s.service_date)}</td>
                     <td><strong>${s.service_name}</strong></td>
                     <td><span class="badge badge-info">${s.service_type || 'Service'}</span></td>
                     <td>₹${Number(s.amount || 0).toLocaleString('en-IN')}</td>
@@ -4222,6 +4445,7 @@ function printClinicalSummary() {
 
 // Auto Initialize
 document.addEventListener('DOMContentLoaded', () => {
+    initDashboardDate();
     loadDashboardStats();
     initNursingFilters();
     initAssessmentFilters();

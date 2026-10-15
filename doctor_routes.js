@@ -140,69 +140,178 @@ function initDoctorRoutes(app, getDb) {
         try {
             const d = db();
             const doctorId = req.query.doctor_id ? parseInt(req.query.doctor_id, 10) : null;
-            const todayStr = new Date().toISOString().split('T')[0];
 
-            // 1. Today's OPD Patients (or latest OPD date patients)
-            let opdTodayRow = await d.get(`SELECT COUNT(*) as cnt FROM opd_visits WHERE visit_date = ?`, [todayStr]);
-            let todayOpdCount = opdTodayRow ? opdTodayRow.cnt : 0;
-            if (todayOpdCount === 0) {
-                // If today has no records, show recent active OPD count
-                const recentOpd = await d.get(`SELECT COUNT(*) as cnt FROM opd_visits WHERE visit_date = (SELECT MAX(visit_date) FROM opd_visits)`);
-                todayOpdCount = recentOpd ? recentOpd.cnt : 0;
-            }
+            // Target date in hospital local time (defaults to today)
+            const targetDateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
+                ? req.query.date
+                : getHospitalLocalDate(new Date());
 
-            // 2. Doctor Consultations Today & Total
+            const todayDateStr = getHospitalLocalDate(new Date());
+            const isToday = (targetDateStr === todayDateStr);
+
+            // Inclusive start-of-day and exclusive start-of-next-day
+            const startOfTarget = `${targetDateStr} 00:00:00`;
+            const nextDayObj = new Date(`${targetDateStr}T12:00:00`);
+            nextDayObj.setDate(nextDayObj.getDate() + 1);
+            const nextDayStr = getHospitalLocalDate(nextDayObj);
+            const startOfNextDay = `${nextDayStr} 00:00:00`;
+
+            // 1. OPD Patients registered on the selected date
+            const opdTodayRow = await d.get(`
+                SELECT COUNT(*) as cnt 
+                FROM opd_visits 
+                WHERE visit_date = ? 
+                   OR (created_at >= ? AND created_at < ?)
+            `, [targetDateStr, startOfTarget, startOfNextDay]);
+            const todayOpdCount = opdTodayRow ? opdTodayRow.cnt : 0;
+
+            // 2. Doctor Consultations on the selected date
             let myConsultationsRow;
             if (doctorId) {
-                myConsultationsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_consultations WHERE doctor_id = ? AND consultation_date = ?`, [doctorId, todayStr]);
+                myConsultationsRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM doctor_consultations 
+                    WHERE doctor_id = ? 
+                      AND (consultation_date = ? OR (created_at >= ? AND created_at < ?))
+                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
-                myConsultationsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_consultations WHERE consultation_date = ?`, [todayStr]);
+                myConsultationsRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM doctor_consultations 
+                    WHERE consultation_date = ? 
+                       OR (created_at >= ? AND created_at < ?)
+                `, [targetDateStr, startOfTarget, startOfNextDay]);
             }
             const myConsultationsCount = myConsultationsRow ? myConsultationsRow.cnt : 0;
 
-            // 3. Pending Consultations (OPD visits without a submitted consultation)
-            const pendingConRow = await d.get(`
-                SELECT COUNT(*) as cnt FROM opd_visits ov
-                LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
-                WHERE dc.id IS NULL
-            `);
+            // 3. Pending Consultations (OPD visits on the selected date without a submitted consultation)
+            let pendingConRow;
+            if (doctorId) {
+                pendingConRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM opd_visits ov
+                    LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
+                    WHERE (ov.visit_date = ? OR (ov.created_at >= ? AND ov.created_at < ?))
+                      AND (ov.doctor_id = ? OR ov.doctor_id IS NULL)
+                      AND dc.id IS NULL
+                `, [targetDateStr, startOfTarget, startOfNextDay, doctorId]);
+            } else {
+                pendingConRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM opd_visits ov
+                    LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
+                    WHERE (ov.visit_date = ? OR (ov.created_at >= ? AND ov.created_at < ?))
+                      AND dc.id IS NULL
+                `, [targetDateStr, startOfTarget, startOfNextDay]);
+            }
             const pendingConsultationsCount = pendingConRow ? pendingConRow.cnt : 0;
 
-            // 4. Current IPD Inpatients
-            const ipdRow = await d.get(`SELECT COUNT(*) as cnt FROM ipd_admissions WHERE status = 'Admitted'`);
+            // 4. IPD Inpatients:
+            // When Today: currently admitted patients.
+            // When Historical Date: patients admitted before end of target date who had not been discharged before end of target date.
+            let ipdRow;
+            if (isToday) {
+                ipdRow = await d.get(`SELECT COUNT(*) as cnt FROM ipd_admissions WHERE status = 'Admitted'`);
+            } else {
+                ipdRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM ipd_admissions 
+                    WHERE admission_date < ? 
+                      AND (discharge_date IS NULL OR discharge_date >= ? OR status = 'Admitted')
+                `, [startOfNextDay, startOfNextDay]);
+            }
             const currentIpdCount = ipdRow ? ipdRow.cnt : 0;
 
-            // 5. Pending Clinical Reviews from Nursing
-            let pendingReviewsRow = await d.get(`SELECT COUNT(*) as cnt FROM nursing_doctor_review_requests WHERE status = 'Pending'`);
+            // 5. Pending Clinical Reviews from Nursing:
+            // Retains outstanding unresolved requests, or shows pending requests due on or before target date
+            let pendingReviewsRow;
+            if (isToday) {
+                pendingReviewsRow = await d.get(`SELECT COUNT(*) as cnt FROM nursing_doctor_review_requests WHERE status = 'Pending'`);
+            } else {
+                pendingReviewsRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM nursing_doctor_review_requests 
+                    WHERE (status = 'Pending' AND requested_at < ?)
+                       OR (attended_at >= ? AND requested_at < ?)
+                `, [startOfNextDay, startOfNextDay, startOfNextDay]);
+            }
             const pendingReviewsCount = pendingReviewsRow ? pendingReviewsRow.cnt : 0;
 
-            // 6. Today's IPD Rounds
+            // 6. IPD Rounds on the selected date
             let todayRoundsRow;
             if (doctorId) {
-                todayRoundsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_progress_notes WHERE doctor_id = ? AND round_date = ?`, [doctorId, todayStr]);
+                todayRoundsRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM doctor_progress_notes 
+                    WHERE doctor_id = ? 
+                      AND (round_date = ? OR (created_at >= ? AND created_at < ?))
+                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
-                todayRoundsRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_progress_notes WHERE round_date = ?`, [todayStr]);
+                todayRoundsRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM doctor_progress_notes 
+                    WHERE round_date = ? 
+                       OR (created_at >= ? AND created_at < ?)
+                `, [targetDateStr, startOfTarget, startOfNextDay]);
             }
             const todayRoundsCount = todayRoundsRow ? todayRoundsRow.cnt : 0;
 
-            // 7. Draft Prescriptions
-            const draftRxRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_prescriptions WHERE status = 'Draft'`);
+            // 7. Draft Prescriptions created on the selected date that remain in draft status
+            let draftRxRow;
+            if (isToday) {
+                draftRxRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM doctor_prescriptions 
+                    WHERE status = 'Draft' 
+                      AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
+                `, [targetDateStr, startOfTarget, startOfNextDay]);
+            } else {
+                draftRxRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM doctor_prescriptions 
+                    WHERE status = 'Draft' 
+                      AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
+                `, [targetDateStr, startOfTarget, startOfNextDay]);
+            }
             const draftRxCount = draftRxRow ? draftRxRow.cnt : 0;
 
-            // 8. Submitted Prescriptions
-            const subRxRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_prescriptions WHERE status = 'Submitted'`);
+            // 8. Submitted Prescriptions on the selected date (Submitted, Fully Dispensed, Partially Dispensed)
+            const subRxRow = await d.get(`
+                SELECT COUNT(*) as cnt 
+                FROM doctor_prescriptions 
+                WHERE status IN ('Submitted', 'Fully Dispensed', 'Partially Dispensed')
+                  AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
+            `, [targetDateStr, startOfTarget, startOfNextDay]);
             const subRxCount = subRxRow ? subRxRow.cnt : 0;
 
-            // 9. Pending Nurse Medicine Requests needing approval
-            const pendingMedReqRow = await d.get(`SELECT COUNT(*) as cnt FROM nursing_medicine_requests WHERE status = 'Submitted'`);
+            // 9. Pending Nurse Medicine Requests:
+            // Existing nurse-request workflow retains older unresolved requests from pending workload
+            let pendingMedReqRow;
+            if (isToday) {
+                pendingMedReqRow = await d.get(`SELECT COUNT(*) as cnt FROM nursing_medicine_requests WHERE status = 'Submitted'`);
+            } else {
+                pendingMedReqRow = await d.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM nursing_medicine_requests 
+                    WHERE (status = 'Submitted' AND (request_date <= ? OR created_at < ?))
+                       OR (reviewed_at >= ? AND (request_date <= ? OR created_at < ?))
+                `, [targetDateStr, startOfNextDay, startOfNextDay, targetDateStr, startOfNextDay]);
+            }
             const pendingMedReqCount = pendingMedReqRow ? pendingMedReqRow.cnt : 0;
 
-            // 10. Completed Consultations Total
-            const compConRow = await d.get(`SELECT COUNT(*) as cnt FROM doctor_consultations WHERE status = 'Submitted'`);
+            // 10. Completed Consultations on the selected date
+            const compConRow = await d.get(`
+                SELECT COUNT(*) as cnt 
+                FROM doctor_consultations 
+                WHERE status = 'Submitted'
+                  AND (consultation_date = ? OR (created_at >= ? AND created_at < ?))
+            `, [targetDateStr, startOfTarget, startOfNextDay]);
             const completedConsultationsCount = compConRow ? compConRow.cnt : 0;
 
             res.json({
                 success: true,
+                date: targetDateStr,
+                is_today: isToday,
                 stats: {
                     today_opd_patients: todayOpdCount,
                     my_opd_consultations: myConsultationsCount,
@@ -224,33 +333,52 @@ function initDoctorRoutes(app, getDb) {
     router.get('/dashboard/charts', async (req, res) => {
         try {
             const d = db();
+            const targetDateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
+                ? req.query.date
+                : getHospitalLocalDate(new Date());
 
-            // Department consultations distribution
+            const startOfTarget = `${targetDateStr} 00:00:00`;
+            const nextDayObj = new Date(`${targetDateStr}T12:00:00`);
+            nextDayObj.setDate(nextDayObj.getDate() + 1);
+            const nextDayStr = getHospitalLocalDate(nextDayObj);
+            const startOfNextDay = `${nextDayStr} 00:00:00`;
+
+            // 1. OPD Consultations by Department for the selected date
             const deptDist = await d.all(`
-                SELECT COALESCE(d.name, 'General') as department, COUNT(ov.opd_number) as patient_count
-                FROM opd_visits ov
-                LEFT JOIN departments d ON ov.department_id = d.id
-                GROUP BY d.name
-                ORDER BY patient_count DESC LIMIT 6
-            `);
+                SELECT COALESCE(NULLIF(TRIM(c.department_name), ''), dept.name, ov_dept.name, 'General Medicine') as department,
+                       COUNT(c.id) as patient_count
+                FROM doctor_consultations c
+                LEFT JOIN departments dept ON c.department_id = dept.id
+                LEFT JOIN opd_visits ov ON c.opd_number = ov.opd_number
+                LEFT JOIN departments ov_dept ON ov.department_id = ov_dept.id
+                WHERE c.consultation_date = ? 
+                   OR (c.created_at >= ? AND c.created_at < ?)
+                GROUP BY department
+                ORDER BY patient_count DESC LIMIT 8
+            `, [targetDateStr, startOfTarget, startOfNextDay]);
 
-            // Prescription status distribution
+            // 2. Prescription Distribution for the selected date
             const rxDist = await d.all(`
                 SELECT status, COUNT(*) as count
                 FROM doctor_prescriptions
+                WHERE prescription_date = ? 
+                   OR (created_at >= ? AND created_at < ?)
                 GROUP BY status
-            `);
+                ORDER BY count DESC
+            `, [targetDateStr, startOfTarget, startOfNextDay]);
 
-            // Recent Consultations & Rounds (7 days)
+            // 3. Recent Consultations & Rounds (7 days up to selected date)
             const recentActivity = await d.all(`
                 SELECT consultation_date as act_date, COUNT(*) as consultations, 0 as rounds
                 FROM doctor_consultations
+                WHERE consultation_date <= ?
                 GROUP BY consultation_date
                 ORDER BY consultation_date DESC LIMIT 7
-            `);
+            `, [targetDateStr]);
 
             res.json({
                 success: true,
+                date: targetDateStr,
                 charts: {
                     department_distribution: deptDist,
                     prescription_distribution: rxDist,

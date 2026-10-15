@@ -4,6 +4,30 @@
 // Doctor & Nursing Notes, Vitals Chart, Medications, Investigations & Billing
 // =========================================================================
 
+function formatGlobalDate(dateInput) {
+    if (!dateInput) return '';
+    if (window.GlobalDateUtils && typeof window.GlobalDateUtils.formatDate === 'function') {
+        const res = window.GlobalDateUtils.formatDate(dateInput);
+        return res === 'INVALID DATE' ? dateInput : res;
+    }
+    const clean = String(dateInput).trim().split('T')[0].split(' ')[0];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+        const p = clean.split('-');
+        return `${p[2]}-${p[1]}-${p[0]}`;
+    }
+    const d = new Date(dateInput);
+    if (isNaN(d.getTime())) return dateInput;
+    return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+}
+
+function formatGlobalDateTime(dateStr, timeStr = '') {
+    if (window.GlobalDateUtils && typeof window.GlobalDateUtils.formatDateTime === 'function') {
+        return window.GlobalDateUtils.formatDateTime(dateStr, timeStr);
+    }
+    const d = formatGlobalDate(dateStr);
+    return timeStr ? `${d} ${timeStr}` : d;
+}
+
 let currentEMRClinicalSummaryData = null;
 let emrVitalsChartInstance = null;
 
@@ -252,19 +276,19 @@ function renderEMRClinicalSummary(data) {
         if (diagLbl) diagLbl.textContent = 'Provisional Diagnosis';
         if (disDateLbl) disDateLbl.textContent = 'Discharge Date';
 
-        document.getElementById('emrCsAdmDateTime').textContent = adm.admission_date || '--';
+        document.getElementById('emrCsAdmDateTime').textContent = formatGlobalDate(adm.admission_date) || '--';
         document.getElementById('emrCsAdmDept').textContent = adm.department_name || '--';
         document.getElementById('emrCsAdmDoctor').textContent = adm.doctor_name || '--';
         document.getElementById('emrCsAdmWardBed').textContent = `${adm.ward || '--'} / Bed ${adm.bed_number || '--'}`;
         document.getElementById('emrCsAdmDiagnosis').textContent = adm.provisional_diagnosis || 'None recorded';
-        document.getElementById('emrCsAdmDischargeDate').textContent = adm.discharge_date || (data.discharge?.discharge_date || 'Currently Admitted');
+        document.getElementById('emrCsAdmDischargeDate').textContent = formatGlobalDate(adm.discharge_date || (data.discharge?.discharge_date || '')) || 'Currently Admitted';
     } else if (opd) {
         if (encDateLbl) encDateLbl.textContent = 'OPD Visit Date & Time';
         if (wardBedLbl) wardBedLbl.textContent = 'OPD Unit / Room';
         if (diagLbl) diagLbl.textContent = 'Clinical Diagnosis';
         if (disDateLbl) disDateLbl.textContent = 'Encounter Status';
 
-        document.getElementById('emrCsAdmDateTime').textContent = `${opd.visit_date} ${opd.visit_time || ''}`.trim();
+        document.getElementById('emrCsAdmDateTime').textContent = formatGlobalDateTime(opd.visit_date, opd.visit_time || '');
         document.getElementById('emrCsAdmDept').textContent = opd.department_name || '--';
         document.getElementById('emrCsAdmDoctor').textContent = opd.doctor_name || 'OPD Consultant';
         document.getElementById('emrCsAdmWardBed').textContent = opd.unit || 'OPD Clinic';
@@ -307,7 +331,7 @@ function renderEMRClinicalSummary(data) {
             optionsHtml += '<optgroup label="Inpatient Admissions (IPD)">';
             allAdm.forEach(a => {
                 const isSel = isIPD && adm && a.ipd_number === adm.ipd_number;
-                optionsHtml += `<option value="${a.ipd_number}" ${isSel ? 'selected' : ''}>${a.ipd_number} (${a.admission_date ? a.admission_date.split(' ')[0] : '--'} - ${a.status || 'Admitted'})</option>`;
+                optionsHtml += `<option value="${a.ipd_number}" ${isSel ? 'selected' : ''}>${a.ipd_number} (${formatGlobalDate(a.admission_date) || '--'} - ${a.status || 'Admitted'})</option>`;
             });
             optionsHtml += '</optgroup>';
         }
@@ -316,7 +340,7 @@ function renderEMRClinicalSummary(data) {
             optionsHtml += '<optgroup label="Outpatient Visits (OPD)">';
             allOpd.forEach(v => {
                 const isSel = !isIPD && opd && v.opd_number === opd.opd_number;
-                optionsHtml += `<option value="${v.opd_number}" ${isSel ? 'selected' : ''}>OPD ${v.opd_number} (${v.visit_date} - ${v.department_name || 'OPD'})</option>`;
+                optionsHtml += `<option value="${v.opd_number}" ${isSel ? 'selected' : ''}>OPD ${v.opd_number} (${formatGlobalDate(v.visit_date)} - ${v.department_name || 'OPD'})</option>`;
             });
             optionsHtml += '</optgroup>';
         }
@@ -670,8 +694,8 @@ function renderEMRIpdTab(data) {
         admTbody.innerHTML = allAdmissions.map(a => `
             <tr style="${a.ipd_number === adm.ipd_number ? 'background-color:#eff6ff;' : ''}">
                 <td><strong>${a.ipd_number}</strong> ${a.ipd_number === adm.ipd_number ? '<span class="cs-badge cs-badge-info" style="font-size:10px;">Active Selection</span>' : ''}</td>
-                <td>${a.admission_date || '--'}</td>
-                <td>${a.discharge_date || '--'}</td>
+                <td>${formatGlobalDate(a.admission_date) || '--'}</td>
+                <td>${formatGlobalDate(a.discharge_date) || '--'}</td>
                 <td>${a.department_name || adm.department_name || '--'}</td>
                 <td>${a.doctor_name || adm.doctor_name || '--'}</td>
                 <td>${a.ward || '--'} / Bed ${a.bed_number || '--'}</td>
@@ -693,7 +717,7 @@ function renderEMRIpdTab(data) {
         if (transfers.length > 0) {
             trfTbody.innerHTML = transfers.map(t => `
                 <tr>
-                    <td>${t.transfer_date} ${t.transfer_time || ''}</td>
+                    <td>${formatGlobalDateTime(t.transfer_date, t.transfer_time || '')}</td>
                     <td>${t.old_ward || '--'} / Bed ${t.old_bed_number || '--'}</td>
                     <td><strong style="color:#15803d;">${t.new_ward} / Bed ${t.new_bed_number}</strong></td>
                     <td>${t.comment || '--'}</td>
@@ -1690,14 +1714,14 @@ function renderPrintableEMRReport(data) {
                 ${isIPD ? (
                     isDischarged ?
                     `<div style="background:#dcfce7; border:2px solid #16a34a; color:#166534; padding:10px 14px; border-radius:6px; font-weight:700; text-align:center; font-size:13px;">
-                        <i class="fa-solid fa-circle-check"></i> DISCHARGED INPATIENT ENCOUNTER &mdash; Comprehensive Admission Record (${adm?.admission_date || '--'} to ${adm?.discharge_date || data.discharge?.discharge_date || '--'})
+                        <i class="fa-solid fa-circle-check"></i> DISCHARGED INPATIENT ENCOUNTER &mdash; Comprehensive Admission Record (${formatGlobalDate(adm?.admission_date) || '--'} to ${formatGlobalDate(adm?.discharge_date || data.discharge?.discharge_date) || '--'})
                     </div>` :
                     `<div style="background:#fef3c7; border:2px solid #f59e0b; color:#92400e; padding:10px 14px; border-radius:6px; font-weight:700; text-align:center; font-size:13px;">
                         <i class="fa-solid fa-triangle-exclamation"></i> CURRENTLY ADMITTED &mdash; Interim Electronic Medical Record (Under Active Inpatient Treatment; Not a Final Discharge Record)
                     </div>`
                 ) : `
                     <div style="background:#e0f2fe; border:2px solid #0284c7; color:#0369a1; padding:10px 14px; border-radius:6px; font-weight:700; text-align:center; font-size:13px;">
-                        <i class="fa-solid fa-stethoscope"></i> OUTPATIENT MEDICAL RECORD &mdash; OPD Visit ${encounterNo} on ${opd?.visit_date || '--'}
+                        <i class="fa-solid fa-stethoscope"></i> OUTPATIENT MEDICAL RECORD &mdash; OPD Visit ${encounterNo} on ${formatGlobalDate(opd?.visit_date) || '--'}
                     </div>
                 `}
             </div>
@@ -1858,7 +1882,7 @@ function renderPrintableEMRReport(data) {
                     <strong style="color:#0369a1; font-size:12.5px; display:block; margin-bottom:4px;">4. Major Treatments, Procedures &amp; Interventions:</strong>
                     <div style="font-size:12px; color:#1e293b; line-height:1.5; padding-left:8px;">
                         ${(data.otProcedures && data.otProcedures.length > 0) ?
-                            data.otProcedures.map(ot => `&bull; Operation: <strong>${ot.operation_name || 'Surgical Procedure'}</strong> (OT #${ot.ot_no}, Date: ${ot.ot_date}, Surgeon: Dr. ${ot.surgeon_name || '--'}, Room: ${ot.room_name || '--'})`).join('<br>') :
+                            data.otProcedures.map(ot => `&bull; Operation: <strong>${ot.operation_name || 'Surgical Procedure'}</strong> (OT #${ot.ot_no}, Date: ${formatGlobalDate(ot.ot_date)}, Surgeon: Dr. ${ot.surgeon_name || '--'}, Room: ${ot.room_name || '--'})`).join('<br>') :
                             'No surgical OT procedures recorded for this encounter.'
                         }
                     </div>

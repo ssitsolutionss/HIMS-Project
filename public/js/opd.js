@@ -1,9 +1,18 @@
 
 function formatGlobalDate(dateInput) {
     if (!dateInput) return '';
+    if (typeof window.formatDate === 'function') {
+        const res = window.formatDate(dateInput);
+        return res === '--' ? '' : res;
+    }
+    const str = String(dateInput).trim();
+    const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (isoMatch) {
+        return `${String(isoMatch[3]).padStart(2, '0')}-${String(isoMatch[2]).padStart(2, '0')}-${isoMatch[1]}`;
+    }
     const d = new Date(dateInput);
     if (isNaN(d.getTime())) return dateInput;
-    return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+    return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
 // Initialize Desktop-style OPD module
@@ -1770,7 +1779,7 @@ async function loadDepartmentWiseReport() {
                 const age = row.age ? row.age + (row.age_unit ? ' ' + row.age_unit : '') : '';
                 tr.innerHTML = `
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${formatGlobalDate(row.visit_date)}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${age}</td>
@@ -1926,7 +1935,7 @@ async function loadNewOldWiseReport() {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${formatGlobalDate(row.visit_date)}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
@@ -1964,7 +1973,7 @@ async function loadMaleFemaleWiseReport() {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${formatGlobalDate(row.visit_date)}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
@@ -2003,7 +2012,7 @@ async function loadAreaWiseReport() {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${formatGlobalDate(row.visit_date)}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.age || ''}</td>
@@ -2042,7 +2051,7 @@ async function loadTimeWiseReport() {
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${index + 1}</td>
-                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_date || ''}</td>
+                    <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${formatGlobalDate(row.visit_date)}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.visit_time || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: center;">${row.cr_no || ''}</td>
                     <td style="border: 1px solid #ccc; padding: 5px; text-align: left;">${row.patient_name || ''}</td>

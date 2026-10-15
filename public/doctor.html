@@ -6,6 +6,8 @@
     <title>Doctor Management System - MGU Hospital</title>
     <!-- FontAwesome 6 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Flatpickr CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
@@ -552,12 +554,37 @@
 
         <!-- TAB 1: DOCTOR DASHBOARD -->
         <div id="dashboardView" class="tab-view active">
+            <!-- Dashboard Date Filter Toolbar -->
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; padding:12px 16px; background:#ffffff; border-radius:var(--radius); border:1px solid var(--border-color); box-shadow:var(--shadow);">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <span style="display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; background:#e0f2fe; color:#0284c7; font-size:16px;">
+                        <i class="fas fa-chart-line"></i>
+                    </span>
+                    <div>
+                        <div style="font-size:18px; font-weight:700; color:var(--text-dark);">Doctor Dashboard</div>
+                    </div>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <label for="dashboardDatePicker" style="font-size:13px; font-weight:600; color:var(--text-dark); white-space:nowrap;">Dashboard Date:</label>
+                        <input type="date" id="dashboardDatePicker" style="padding:6px 10px; border:1px solid var(--border-color); border-radius:4px; font-size:13px; outline:none; background:#f8fafc;" onchange="applyDashboardDateFilter()">
+                    </div>
+                    <button type="button" class="btn-action btn-secondary" onclick="loadDashboardStats(currentDashboardDate)" id="btnRefreshDashboard" title="Refresh dashboard data">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                    <span id="dashboardLastUpdatedBadge" style="font-size:12px; color:var(--text-muted); margin-left:4px;">
+                        <i class="fas fa-check-circle" style="color:#16a34a;"></i> Updated just now
+                    </span>
+                </div>
+            </div>
+
             <!-- 10 Live KPI Cards -->
             <div class="kpi-grid">
                 <div class="kpi-card" onclick="switchTab('opdQueueView')">
                     <div class="kpi-icon" style="background:#e0f2fe; color:#0369a1;"><i class="fas fa-user-injured"></i></div>
                     <div class="kpi-info">
-                        <h4>Today's OPD Patients</h4>
+                        <h4>OPD Patients</h4>
                         <div class="val" id="kpiTodayOpd">--</div>
                     </div>
                 </div>
@@ -592,7 +619,7 @@
                 <div class="kpi-card" onclick="switchTab('ipdPatientsView')">
                     <div class="kpi-icon" style="background:#e0e7ff; color:#4338ca;"><i class="fas fa-clipboard-list"></i></div>
                     <div class="kpi-info">
-                        <h4>Today's IPD Rounds</h4>
+                        <h4>IPD Rounds</h4>
                         <div class="val" id="kpiTodayRounds">--</div>
                     </div>
                 </div>
@@ -632,16 +659,24 @@
                     <div class="panel-header">
                         <h3><i class="fas fa-chart-bar" style="color:#16a34a;"></i> OPD Consultations by Department</h3>
                     </div>
-                    <div style="position:relative; height:240px;">
+                    <div style="position:relative; height:240px; display:flex; align-items:center; justify-content:center;">
                         <canvas id="deptChart"></canvas>
+                        <div id="deptChartEmpty" style="display:none; text-align:center; color:#64748b; font-size:14px;">
+                            <i class="fas fa-stethoscope" style="font-size:32px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                            No consultations recorded on selected date
+                        </div>
                     </div>
                 </div>
                 <div class="card-panel">
                     <div class="panel-header">
                         <h3><i class="fas fa-prescription-bottle-alt" style="color:#0284c7;"></i> Prescriptions Distribution</h3>
                     </div>
-                    <div style="position:relative; height:240px;">
+                    <div style="position:relative; height:240px; display:flex; align-items:center; justify-content:center;">
                         <canvas id="rxChart"></canvas>
+                        <div id="rxChartEmpty" style="display:none; text-align:center; color:#64748b; font-size:14px;">
+                            <i class="fas fa-prescription" style="font-size:32px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                            No prescriptions recorded on selected date
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1422,6 +1457,9 @@
     <!-- TOAST CONTAINER -->
     <div id="toastContainer"></div>
 
+    <!-- Flatpickr & Global Date Standard -->
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/global_date.js"></script>
     <script src="js/doctor.js"></script>
 </body>
 </html>
