@@ -1,0 +1,1465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Doctor Management System - MGU Hospital</title>
+    <!-- FontAwesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Flatpickr CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --header-bg: #2b577a;
+            --topmenu-bg: linear-gradient(to bottom, #f0f4f8, #d9e2ec);
+            --topmenu-hover: #cce0f0;
+            --main-bg: #eaf2f8;
+            --card-bg: #ffffff;
+            --border-color: #bcccdc;
+            --primary-green: #16a34a;
+            --primary-dark: #15803d;
+            --primary-blue: #0284c7;
+            --danger-red: #dc2626;
+            --warning-amber: #d97706;
+            --purple: #7e22ce;
+            --text-dark: #1e293b;
+            --text-muted: #64748b;
+            --shadow: 0 3px 6px rgba(0,0,0,0.06);
+            --radius: 6px;
+        }
+
+        * { box-sizing: border-box; }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100vw;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--main-bg);
+            color: var(--text-dark);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 1. Header */
+        header {
+            background-color: var(--header-bg);
+            color: white;
+            padding: 0 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 44px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 100;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .header-left a.back-btn {
+            color: #d1e9fa;
+            text-decoration: none;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            background: rgba(255,255,255,0.12);
+            padding: 4px 10px;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+        .header-left a.back-btn:hover { background: rgba(255,255,255,0.25); color: white; }
+
+        .header-left h1 {
+            margin: 0;
+            font-size: 17px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            font-size: 13px;
+        }
+
+        .user-badge {
+            background: rgba(255,255,255,0.15);
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-weight: 500;
+        }
+
+        .header-right button.logout-btn {
+            background-color: #d9534f;
+            color: white;
+            border: 1px solid #c9302c;
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .header-right button.logout-btn:hover { background-color: #c9302c; }
+
+        /* 2. Top Nav Menu Bar */
+        .top-menu-bar {
+            background: var(--topmenu-bg);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            padding: 0 10px;
+            height: 38px;
+            gap: 4px;
+            overflow-x: auto;
+            flex-shrink: 0;
+        }
+
+        .nav-tab-btn {
+            background: transparent;
+            border: none;
+            outline: none;
+            padding: 7px 12px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #1e3a5f;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+
+        .nav-tab-btn:hover {
+            background-color: var(--topmenu-hover);
+        }
+
+        .nav-tab-btn.active {
+            background-color: #16a34a;
+            color: white;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+        }
+
+        /* 3. Main Content Container */
+        .main-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 14px 18px;
+            position: relative;
+        }
+
+        .tab-view {
+            display: none;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .tab-view.active {
+            display: flex;
+        }
+
+        /* KPI Cards Grid */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: 12px;
+        }
+
+        .kpi-card {
+            background: white;
+            border-radius: var(--radius);
+            padding: 12px 14px;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            cursor: pointer;
+            transition: transform 0.15s, box-shadow 0.15s;
+        }
+
+        .kpi-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.08);
+            border-color: #86efac;
+        }
+
+        .kpi-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .kpi-info h4 {
+            margin: 0;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+
+        .kpi-info .val {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--text-dark);
+            margin-top: 2px;
+        }
+
+        /* Section Cards & Panels */
+        .card-panel {
+            background: white;
+            border-radius: var(--radius);
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow);
+            padding: 16px;
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .panel-header h3 {
+            margin: 0;
+            font-size: 16px;
+            font-weight: 600;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-action {
+            background-color: var(--primary-green);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 6px 12px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.2s;
+        }
+        .btn-action:hover { background-color: var(--primary-dark); }
+        .btn-blue { background-color: var(--primary-blue); }
+        .btn-blue:hover { background-color: #0369a1; }
+        .btn-secondary { background-color: #64748b; }
+        .btn-secondary:hover { background-color: #475569; }
+        .btn-danger { background-color: var(--danger-red); }
+        .btn-danger:hover { background-color: #b91c1c; }
+        .btn-purple { background-color: var(--purple); }
+        .btn-purple:hover { background-color: #6b21a8; }
+
+        /* Filter Toolbar */
+        .filter-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            background: #f8fafc;
+            padding: 10px 12px;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+            margin-bottom: 12px;
+        }
+
+        .filter-toolbar input, .filter-toolbar select {
+            padding: 6px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 13px;
+            outline: none;
+        }
+        .filter-toolbar input:focus, .filter-toolbar select:focus {
+            border-color: #16a34a;
+        }
+
+        /* Table Styling */
+        .table-responsive {
+            width: 100%;
+            overflow-x: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            text-align: left;
+        }
+
+        table.data-table th {
+            background-color: #f1f5f9;
+            color: #334155;
+            font-weight: 600;
+            padding: 9px 12px;
+            border-bottom: 2px solid #cbd5e1;
+            white-space: nowrap;
+        }
+
+        table.data-table td {
+            padding: 8px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+            color: #1e293b;
+        }
+
+        table.data-table tr:hover td {
+            background-color: #f8fafc;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            font-size: 11px;
+            font-weight: 600;
+            border-radius: 12px;
+            text-transform: uppercase;
+        }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-danger { background: #fee2e2; color: #991b1b; }
+        .badge-info { background: #e0f2fe; color: #075985; }
+
+        /* Modal Overlays */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(2px);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .modal-container {
+            background: white;
+            border-radius: 8px;
+            width: 100%;
+            max-width: 900px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+            animation: modalFadeIn 0.2s ease-out;
+        }
+
+        @keyframes modalFadeIn {
+            from { transform: scale(0.97); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .modal-header {
+            background: #2b577a;
+            color: white;
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+        }
+
+        .modal-header h3 {
+            margin: 0;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .modal-close-btn {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 18px;
+            cursor: pointer;
+        }
+
+        .modal-body {
+            padding: 16px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .modal-footer {
+            padding: 12px 16px;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
+
+        /* Form grids */
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .form-group label {
+            font-size: 12px;
+            font-weight: 600;
+            color: #475569;
+        }
+
+        .form-group input, .form-group select, .form-group textarea {
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 13px;
+            outline: none;
+        }
+        .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+            border-color: #16a34a;
+        }
+
+        /* Patient Banner in Form */
+        .patient-banner {
+            background: #f0fdf4;
+            border: 1px solid #bbf7d0;
+            border-radius: 6px;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+            font-size: 13px;
+        }
+
+        .patient-banner strong {
+            color: #166534;
+        }
+
+        /* Toast Notifications */
+        #toastContainer {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            background: #1e293b;
+            color: white;
+            padding: 10px 16px;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            animation: slideIn 0.2s ease-out;
+        }
+        .toast-success { background: #16a34a; }
+        .toast-error { background: #dc2626; }
+        .toast-info { background: #0284c7; }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        @media print {
+            header, .top-menu-bar, .filter-toolbar, .btn-action, .modal-footer {
+                display: none !important;
+            }
+            body, html, .main-container, .modal-container {
+                overflow: visible !important;
+                height: auto !important;
+                background: white !important;
+            }
+            .modal-overlay {
+                position: static !important;
+                background: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. HEADER -->
+    <header>
+        <div class="header-left">
+            <a href="dashboard.html" class="back-btn"><i class="fas fa-arrow-left"></i> Dashboard</a>
+            <h1><i class="fas fa-user-md"></i> Doctor Management System</h1>
+        </div>
+        <div class="header-right">
+            <span class="user-badge" id="dutyDoctorBadge"><i class="fas fa-stethoscope"></i> Dr. Consultant (Attending)</span>
+            <span id="liveClockDisplay">Loading time...</span>
+            <button class="logout-btn" onclick="location.href='login.html'"><i class="fas fa-sign-out-alt"></i> Logout</button>
+        </div>
+    </header>
+
+    <!-- 2. TOP HORIZONTAL NAVIGATION BAR -->
+    <div class="top-menu-bar">
+        <button class="nav-tab-btn active" onclick="switchTab('dashboardView')"><i class="fas fa-chart-line"></i> Dashboard</button>
+        <button class="nav-tab-btn" onclick="switchTab('opdQueueView')"><i class="fas fa-user-injured"></i> OPD Patient Queue</button>
+        <button class="nav-tab-btn" onclick="switchTab('ipdPatientsView')"><i class="fas fa-procedures"></i> IPD Inpatients & Rounds</button>
+        <button class="nav-tab-btn" onclick="switchTab('consultationsView')"><i class="fas fa-stethoscope"></i> Consultations</button>
+        <button class="nav-tab-btn" onclick="switchTab('prescriptionsView')"><i class="fas fa-prescription"></i> Prescriptions</button>
+        <button class="nav-tab-btn" onclick="switchTab('nursingRequestsView')"><i class="fas fa-pills"></i> Nursing Requests Review</button>
+        <button class="nav-tab-btn" onclick="switchTab('followUpsView')"><i class="fas fa-calendar-check"></i> Patient Follow-ups</button>
+        <button class="nav-tab-btn" onclick="switchTab('reportsView')"><i class="fas fa-file-medical-alt"></i> Reports</button>
+    </div>
+
+    <!-- 3. MAIN CONTENT CONTAINER -->
+    <div class="main-container">
+
+        <!-- TAB 1: DOCTOR DASHBOARD -->
+        <div id="dashboardView" class="tab-view active">
+            <!-- Dashboard Date Filter Toolbar -->
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px; padding:12px 16px; background:#ffffff; border-radius:var(--radius); border:1px solid var(--border-color); box-shadow:var(--shadow);">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <span style="display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; background:#e0f2fe; color:#0284c7; font-size:16px;">
+                        <i class="fas fa-chart-line"></i>
+                    </span>
+                    <div>
+                        <div style="font-size:18px; font-weight:700; color:var(--text-dark);">Doctor Dashboard</div>
+                    </div>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div style="display:flex; align-items:center; gap:6px;">
+                        <label for="dashboardDatePicker" style="font-size:13px; font-weight:600; color:var(--text-dark); white-space:nowrap;">Dashboard Date:</label>
+                        <input type="date" id="dashboardDatePicker" style="padding:6px 10px; border:1px solid var(--border-color); border-radius:4px; font-size:13px; outline:none; background:#f8fafc;" onchange="applyDashboardDateFilter()">
+                    </div>
+                    <button type="button" class="btn-action btn-secondary" onclick="loadDashboardStats(currentDashboardDate)" id="btnRefreshDashboard" title="Refresh dashboard data">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                    <span id="dashboardLastUpdatedBadge" style="font-size:12px; color:var(--text-muted); margin-left:4px;">
+                        <i class="fas fa-check-circle" style="color:#16a34a;"></i> Updated just now
+                    </span>
+                </div>
+            </div>
+
+            <!-- 10 Live KPI Cards -->
+            <div class="kpi-grid">
+                <div class="kpi-card" onclick="switchTab('opdQueueView')">
+                    <div class="kpi-icon" style="background:#e0f2fe; color:#0369a1;"><i class="fas fa-user-injured"></i></div>
+                    <div class="kpi-info">
+                        <h4>OPD Patients</h4>
+                        <div class="val" id="kpiTodayOpd">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('consultationsView')">
+                    <div class="kpi-icon" style="background:#dcfce7; color:#15803d;"><i class="fas fa-stethoscope"></i></div>
+                    <div class="kpi-info">
+                        <h4>My Consultations</h4>
+                        <div class="val" id="kpiMyConsultations">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('opdQueueView')">
+                    <div class="kpi-icon" style="background:#fee2e2; color:#b91c1c;"><i class="fas fa-hourglass-half"></i></div>
+                    <div class="kpi-info">
+                        <h4>Pending Consultations</h4>
+                        <div class="val" id="kpiPendingConsultations">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('ipdPatientsView')">
+                    <div class="kpi-icon" style="background:#f0fdf4; color:#166534;"><i class="fas fa-procedures"></i></div>
+                    <div class="kpi-info">
+                        <h4>Current IPD Patients</h4>
+                        <div class="val" id="kpiCurrentIpd">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('nursingRequestsView')">
+                    <div class="kpi-icon" style="background:#fef3c7; color:#b45309;"><i class="fas fa-bell"></i></div>
+                    <div class="kpi-info">
+                        <h4>Pending Patient Reviews</h4>
+                        <div class="val" id="kpiPendingReviews">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('ipdPatientsView')">
+                    <div class="kpi-icon" style="background:#e0e7ff; color:#4338ca;"><i class="fas fa-clipboard-list"></i></div>
+                    <div class="kpi-info">
+                        <h4>IPD Rounds</h4>
+                        <div class="val" id="kpiTodayRounds">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('prescriptionsView')">
+                    <div class="kpi-icon" style="background:#ffedd5; color:#c2410c;"><i class="fas fa-file-edit"></i></div>
+                    <div class="kpi-info">
+                        <h4>Draft Prescriptions</h4>
+                        <div class="val" id="kpiDraftRx">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('prescriptionsView')">
+                    <div class="kpi-icon" style="background:#dcfce7; color:#166534;"><i class="fas fa-check-circle"></i></div>
+                    <div class="kpi-info">
+                        <h4>Submitted Prescriptions</h4>
+                        <div class="val" id="kpiSubmittedRx">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('nursingRequestsView')">
+                    <div class="kpi-icon" style="background:#f3e8ff; color:#7e22ce;"><i class="fas fa-pills"></i></div>
+                    <div class="kpi-info">
+                        <h4>Pending Nurse Requests</h4>
+                        <div class="val" id="kpiPendingNurseReq">--</div>
+                    </div>
+                </div>
+                <div class="kpi-card" onclick="switchTab('consultationsView')">
+                    <div class="kpi-icon" style="background:#f1f5f9; color:#334155;"><i class="fas fa-check-double"></i></div>
+                    <div class="kpi-info">
+                        <h4>Completed Consultations</h4>
+                        <div class="val" id="kpiCompletedConsultations">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px;">
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fas fa-chart-bar" style="color:#16a34a;"></i> OPD Consultations by Department</h3>
+                    </div>
+                    <div style="position:relative; height:240px; display:flex; align-items:center; justify-content:center;">
+                        <canvas id="deptChart"></canvas>
+                        <div id="deptChartEmpty" style="display:none; text-align:center; color:#64748b; font-size:14px;">
+                            <i class="fas fa-stethoscope" style="font-size:32px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                            No consultations recorded on selected date
+                        </div>
+                    </div>
+                </div>
+                <div class="card-panel">
+                    <div class="panel-header">
+                        <h3><i class="fas fa-prescription-bottle-alt" style="color:#0284c7;"></i> Prescriptions Distribution</h3>
+                    </div>
+                    <div style="position:relative; height:240px; display:flex; align-items:center; justify-content:center;">
+                        <canvas id="rxChart"></canvas>
+                        <div id="rxChartEmpty" style="display:none; text-align:center; color:#64748b; font-size:14px;">
+                            <i class="fas fa-prescription" style="font-size:32px; color:#cbd5e1; margin-bottom:8px; display:block;"></i>
+                            No prescriptions recorded on selected date
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: OPD PATIENT QUEUE -->
+        <div id="opdQueueView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header">
+                    <h3><i class="fas fa-user-injured" style="color:#16a34a;"></i> Outpatient Consultation Queue (OPD)</h3>
+                    <button class="btn-action btn-secondary" onclick="loadOpdPatients()"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="opdSearchInput" placeholder="Search OPD No / UHID / Name / Phone..." style="width:230px;" oninput="onOpdSearchInput()">
+                    <select id="opdDeptFilter" onchange="onOpdDeptChange()" style="min-width:160px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="opdUnitFilter" onchange="onOpdUnitChange()" style="min-width:120px;">
+                        <option value="">All Units</option>
+                    </select>
+                    <select id="opdStatusFilter" onchange="onOpdStatusChange()">
+                        <option value="">All Statuses</option>
+                        <option value="Pending" selected>Pending Consultation</option>
+                        <option value="Completed">Completed</option>
+                    </select>
+                    <select id="opdDatePreset" onchange="onOpdDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="opdFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="opdFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="opdFromDate" style="width:130px;" onchange="onOpdCustomDateChange()">
+                    </div>
+                    <div id="opdToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="opdToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="opdToDate" style="width:130px;" onchange="onOpdCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="opdApplyFiltersBtn" onclick="loadOpdPatients()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="opdResetBtn" onclick="resetOpdFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="opdRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 patients</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="opdQueueTable">
+                        <thead>
+                            <tr>
+                                <th>OPD No</th>
+                                <th>UHID</th>
+                                <th>Patient Name</th>
+                                <th>Age/Sex</th>
+                                <th>Contact</th>
+                                <th>Visit Date/Time</th>
+                                <th>Department</th>
+                                <th>Doctor</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="opdQueueTableBody">
+                            <tr><td colspan="10" style="text-align:center;">Loading OPD queue...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: IPD INPATIENTS & DAILY ROUNDS -->
+        <div id="ipdPatientsView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header">
+                    <h3><i class="fas fa-procedures" style="color:#16a34a;"></i> Inpatient Ward Rounds & Clinical Progress</h3>
+                    <button class="btn-action btn-secondary" onclick="loadIpdPatients()"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="ipdSearchInput" placeholder="Search IPD No / UHID / Name..." style="width:220px;" oninput="onIpdSearchInput()">
+                    <select id="ipdDeptFilter" onchange="onIpdDeptChange()" style="min-width:160px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="ipdWardFilter" onchange="onIpdWardChange()" style="min-width:140px;">
+                        <option value="">All Wards</option>
+                    </select>
+                    <select id="ipdDatePreset" onchange="onIpdDatePresetChange()" style="min-width:140px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="ipdFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="ipdFromDate" style="font-size:12px; color:#475569; font-weight:600;">Adm From:</label>
+                        <input type="date" id="ipdFromDate" style="width:130px;" onchange="onIpdCustomDateChange()">
+                    </div>
+                    <div id="ipdToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="ipdToDate" style="font-size:12px; color:#475569; font-weight:600;">Adm To:</label>
+                        <input type="date" id="ipdToDate" style="width:130px;" onchange="onIpdCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="ipdApplyFiltersBtn" onclick="loadIpdPatients()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="ipdResetBtn" onclick="resetIpdFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="ipdRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 patients</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="ipdPatientsTable">
+                        <thead>
+                            <tr>
+                                <th>IPD No</th>
+                                <th>UHID</th>
+                                <th>Patient Name</th>
+                                <th>Age/Sex</th>
+                                <th>Ward</th>
+                                <th>Bed</th>
+                                <th>Admission Date</th>
+                                <th>Clinical Status</th>
+                                <th>Discharge Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ipdPatientsTableBody">
+                            <tr><td colspan="10" style="text-align:center;">Loading IPD patients...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: CONSULTATIONS -->
+        <div id="consultationsView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header">
+                    <h3><i class="fas fa-stethoscope" style="color:#16a34a;"></i> Recorded Consultations History</h3>
+                    <button class="btn-action btn-secondary" onclick="loadConsultations()"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="conSearchInput" placeholder="Search Consultation No / UHID / Patient Name / Diagnosis..." style="width:230px;" oninput="onConSearchInput()">
+                    <select id="conDeptFilter" onchange="onConDeptChange()" style="min-width:160px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="conWardFilter" onchange="onConWardChange()" style="min-width:140px;">
+                        <option value="">All Wards</option>
+                    </select>
+                    <select id="conDatePreset" onchange="onConDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="conFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="conFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="conFromDate" style="width:130px;" onchange="onConCustomDateChange()">
+                    </div>
+                    <div id="conToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="conToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="conToDate" style="width:130px;" onchange="onConCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="conApplyFiltersBtn" onclick="loadConsultations()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="conResetBtn" onclick="resetConsultationFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="conRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 consultations</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="consultationsTable">
+                        <thead>
+                            <tr>
+                                <th>Consultation No</th>
+                                <th>Date/Time</th>
+                                <th>Patient Name</th>
+                                <th>UHID</th>
+                                <th>Type</th>
+                                <th>Diagnosis</th>
+                                <th>Chief Complaint</th>
+                                <th>Treatment Plan</th>
+                                <th>Doctor</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="consultationsTableBody">
+                            <tr><td colspan="11" style="text-align:center;">Loading consultations...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 5: PRESCRIPTIONS -->
+        <div id="prescriptionsView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header">
+                    <h3><i class="fas fa-prescription" style="color:#16a34a;"></i> Doctor Prescriptions Management</h3>
+                    <button class="btn-action" onclick="openNewPrescriptionModal()"><i class="fas fa-plus"></i> New Prescription</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="rxSearchInput" placeholder="Search Rx No / Patient / UHID / Diagnosis..." style="width:230px;" oninput="onRxSearchInput()">
+                    <select id="rxDeptFilter" onchange="onRxDeptChange()" style="min-width:150px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="rxWardFilter" onchange="onRxWardChange()" style="min-width:140px;">
+                        <option value="">All Wards</option>
+                    </select>
+                    <select id="rxDatePreset" onchange="onRxDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="rxFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="rxFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="rxFromDate" style="width:130px;" onchange="onRxCustomDateChange()">
+                    </div>
+                    <div id="rxToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="rxToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="rxToDate" style="width:130px;" onchange="onRxCustomDateChange()">
+                    </div>
+                    <select id="rxStatusFilter" onchange="loadPrescriptions()" style="min-width:120px;">
+                        <option value="">All Statuses</option>
+                        <option value="Submitted">Submitted</option>
+                        <option value="Draft">Draft</option>
+                        <option value="Cancelled">Cancelled</option>
+                        <option value="Partially Dispensed">Partially Dispensed</option>
+                        <option value="Fully Dispensed">Fully Dispensed</option>
+                    </select>
+                    <button type="button" class="btn-action" id="rxApplyFiltersBtn" onclick="loadPrescriptions()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="rxResetBtn" onclick="resetPrescriptionFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="rxRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 prescriptions</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="prescriptionsTable">
+                        <thead>
+                            <tr>
+                                <th>Prescription No</th>
+                                <th>Date</th>
+                                <th>Patient Name</th>
+                                <th>UHID</th>
+                                <th>Encounter</th>
+                                <th>Doctor</th>
+                                <th>Diagnosis</th>
+                                <th>Medicines</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="prescriptionsTableBody">
+                            <tr><td colspan="10" style="text-align:center;">Loading prescriptions...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 6: NURSING REQUESTS REVIEW -->
+        <div id="nursingRequestsView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header">
+                    <h3><i class="fas fa-pills" style="color:#7e22ce;"></i> Nursing Medicine Requests for Doctor Authorization</h3>
+                    <button class="btn-action btn-secondary" onclick="loadDoctorNursingRequests()"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="nurseReqSearchInput" placeholder="Search Request No / Patient / UHID..." style="width:230px;" oninput="onNurseReqSearchInput()">
+                    <select id="nurseReqStatusFilter" onchange="loadDoctorNursingRequests()">
+                        <option value="">All Requests</option>
+                        <option value="Submitted" selected>Pending Review (Submitted)</option>
+                        <option value="Approved">Approved</option>
+                        <option value="Rejected">Rejected</option>
+                        <option value="Clarification Requested">Clarification Requested</option>
+                    </select>
+                    <select id="nurseReqDatePreset" onchange="onNurseReqDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="nurseReqFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="nurseReqFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="nurseReqFromDate" style="width:130px;" onchange="onNurseReqCustomDateChange()">
+                    </div>
+                    <div id="nurseReqToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="nurseReqToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="nurseReqToDate" style="width:130px;" onchange="onNurseReqCustomDateChange()">
+                    </div>
+                    <button type="button" class="btn-action" id="nurseReqApplyFiltersBtn" onclick="loadDoctorNursingRequests()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="nurseReqResetBtn" onclick="resetNurseReqFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="nurseReqRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 requests</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="nurseRequestsTable">
+                        <thead>
+                            <tr>
+                                <th>Request No</th>
+                                <th>Date</th>
+                                <th>Patient Name</th>
+                                <th>IPD No</th>
+                                <th>Ward/Bed</th>
+                                <th>Requested By</th>
+                                <th>Meds Count</th>
+                                <th>Priority</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="nurseRequestsTableBody">
+                            <tr><td colspan="10" style="text-align:center;">Loading nursing requests...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 7: PATIENT FOLLOW-UPS -->
+        <div id="followUpsView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header">
+                    <h3><i class="fas fa-calendar-check" style="color:#16a34a;"></i> Scheduled Patient Follow-ups</h3>
+                    <button class="btn-action btn-secondary" onclick="loadFollowUps()"><i class="fas fa-sync"></i> Refresh</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="followUpSearchInput" placeholder="Search Patient Name / UHID..." style="width:230px;" oninput="onFollowUpSearchInput()">
+                    <select id="followUpDeptFilter" onchange="onFollowUpDeptChange()" style="min-width:150px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="followUpUnitFilter" onchange="onFollowUpUnitChange()" style="min-width:130px;">
+                        <option value="">All Units</option>
+                    </select>
+                    <select id="followUpDatePreset" onchange="onFollowUpDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Tomorrow">Tomorrow</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Next 7 Days">Next 7 Days</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="followUpFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="followUpFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="followUpFromDate" style="width:130px;" onchange="onFollowUpCustomDateChange()">
+                    </div>
+                    <div id="followUpToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="followUpToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="followUpToDate" style="width:130px;" onchange="onFollowUpCustomDateChange()">
+                    </div>
+                    <select id="followUpStatusFilter" onchange="loadFollowUps()" style="min-width:120px;">
+                        <option value="">All Statuses</option>
+                        <option value="Scheduled">Scheduled</option>
+                        <option value="Attended">Attended</option>
+                        <option value="Missed">Missed</option>
+                    </select>
+                    <button type="button" class="btn-action" id="followUpApplyFiltersBtn" onclick="loadFollowUps()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="followUpResetBtn" onclick="resetFollowUpFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="followUpRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 follow-ups</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="followUpsTable">
+                        <thead>
+                            <tr>
+                                <th>Patient Name</th>
+                                <th>UHID</th>
+                                <th>Follow-up Date</th>
+                                <th>Doctor</th>
+                                <th>Instructions</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="followUpsTableBody">
+                            <tr><td colspan="7" style="text-align:center;">Loading follow-ups...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 8: REPORTS -->
+        <div id="reportsView" class="tab-view">
+            <div class="card-panel">
+                <div class="panel-header" style="flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <h3 style="margin:0;"><i class="fas fa-file-medical-alt" style="color:#16a34a;"></i> Doctor Desk Activity & Clinical Reports</h3>
+                        <div id="reportPrintSubtitle" style="font-size:12px; color:#64748b; margin-top:3px;">
+                            <span>Report: <strong id="reportPrintTypeLabel">Doctor Activity & Audit Log</strong> | Date Filter: <strong id="reportPrintFilterLabel">Today</strong></span>
+                        </div>
+                    </div>
+                    <button class="btn-action btn-secondary" onclick="printDoctorReport()"><i class="fas fa-print"></i> Print Report</button>
+                </div>
+
+                <div class="filter-toolbar">
+                    <input type="text" id="reportSearchInput" placeholder="Search Doctor / Reference No / UHID..." style="width:230px;" oninput="onDoctorReportSearchInput()">
+                    <select id="reportDeptFilter" onchange="onDoctorReportDeptChange()" style="min-width:150px;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="reportUnitFilter" onchange="onDoctorReportUnitChange()" style="min-width:130px;">
+                        <option value="">All Units</option>
+                    </select>
+                    <select id="reportDatePreset" onchange="onDoctorReportDatePresetChange()" style="min-width:130px;">
+                        <option value="Today" selected>Today</option>
+                        <option value="Yesterday">Yesterday</option>
+                        <option value="Last 7 Days">Last 7 Days</option>
+                        <option value="Last 30 Days">Last 30 Days</option>
+                        <option value="Current Month">Current Month</option>
+                        <option value="Custom Date Range">Custom Date Range</option>
+                    </select>
+                    <div id="reportFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="reportFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
+                        <input type="date" id="reportFromDate" style="width:130px;" onchange="onDoctorReportCustomDateChange()">
+                    </div>
+                    <div id="reportToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
+                        <label for="reportToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
+                        <input type="date" id="reportToDate" style="width:130px;" onchange="onDoctorReportCustomDateChange()">
+                    </div>
+                    <select id="reportActionTypeFilter" onchange="loadDoctorReports()" style="min-width:150px;">
+                        <option value="">All Actions</option>
+                    </select>
+                    <select id="reportTypeFilter" onchange="onReportTypeChange()" style="min-width:160px; font-weight:600; color:#1e3a5f;">
+                        <option value="activity" selected>Doctor Activity & Audit Log</option>
+                        <option value="consultations">Consultations Report</option>
+                        <option value="prescriptions">Prescriptions Report</option>
+                        <option value="nursing_requests">Nursing Requests Review Report</option>
+                        <option value="follow_ups">Patient Follow-ups Report</option>
+                        <option value="discharge_activity">Discharge Activity Report</option>
+                    </select>
+                    <button type="button" class="btn-action" id="reportApplyFiltersBtn" onclick="loadDoctorReports()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-filter"></i> Apply Filters
+                    </button>
+                    <button type="button" class="btn-action btn-secondary" id="reportResetBtn" onclick="resetDoctorReportFilters()" style="padding:6px 12px; font-size:12px;">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                    <span id="reportRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 records</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="activityReportTable">
+                        <thead id="doctorReportTableHead">
+                            <tr>
+                                <th>Doctor</th>
+                                <th>Action</th>
+                                <th>Entity</th>
+                                <th>Reference No</th>
+                                <th>Timestamp</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody id="activityReportTableBody">
+                            <tr><td colspan="6" style="text-align:center;">Loading doctor activity...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODALS -->
+    <!-- ========================================================================= -->
+
+    <!-- MODAL 1: OPD CONSULTATION -->
+    <div id="consultationModal" class="modal-overlay">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3><i class="fas fa-stethoscope"></i> OPD Clinical Consultation</h3>
+                <button class="modal-close-btn" onclick="closeModal('consultationModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="patient-banner" id="conPatientBanner">
+                    <div><strong>Patient:</strong> <span id="conPatName">Select Patient</span></div>
+                    <div><strong>UHID:</strong> <span id="conPatUHID">--</span></div>
+                    <div><strong>OPD No:</strong> <span id="conPatOPD">--</span></div>
+                    <div><strong>Dept:</strong> <span id="conPatDept">--</span></div>
+                </div>
+
+                <form id="consultationForm">
+                    <input type="hidden" id="conUHID">
+                    <input type="hidden" id="conOPD">
+                    <input type="hidden" id="conDoctorId" value="1">
+                    <input type="hidden" id="conDoctorName" value="Dr. Consultant">
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Chief Complaints *</label>
+                            <textarea id="conChiefComplaint" rows="2" required placeholder="Fever, cough since 3 days..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>History of Present Illness (HPI)</label>
+                            <textarea id="conHPI" rows="2" placeholder="Onset, duration, severity..."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Past Medical / Surgical History</label>
+                            <input type="text" id="conPastHistory" placeholder="Diabetes, Hypertension...">
+                        </div>
+                        <div class="form-group">
+                            <label>Known Allergies</label>
+                            <input type="text" id="conAllergies" placeholder="e.g. Penicillin, NSAIDs, None reported">
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Clinical Examination</label>
+                            <textarea id="conExam" rows="2" placeholder="Chest clear, abdomen soft, no edema..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Vitals Review Summary</label>
+                            <textarea id="conVitals" rows="2" placeholder="BP: 120/80, Pulse: 72 bpm, SpO2: 99%"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Diagnosis Description *</label>
+                            <input type="text" id="conDiagnosis" required placeholder="e.g. Acute Bronchitis, Essential Hypertension">
+                        </div>
+                        <div class="form-group">
+                            <label>ICD / Diagnosis Code</label>
+                            <input type="text" id="conDiagCode" placeholder="e.g. J20.9, I10">
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Treatment Plan / Medication Advice</label>
+                            <textarea id="conTreatment" rows="2" placeholder="Prescribed oral antibiotics, hydration, rest"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Investigations Advised</label>
+                            <textarea id="conInvestigation" rows="2" placeholder="CBC, Chest X-Ray, Serum Creatinine"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Follow-up Date</label>
+                            <input type="date" id="conFollowUpDate">
+                        </div>
+                        <div class="form-group">
+                            <label>Doctor Advice / Instructions</label>
+                            <input type="text" id="conAdvice" placeholder="Return if fever persists after 48 hours">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-action btn-secondary" onclick="closeModal('consultationModal')">Cancel</button>
+                <button class="btn-action btn-secondary" onclick="saveConsultation('Draft')">Save Draft</button>
+                <button class="btn-action btn-success" onclick="saveConsultation('Submitted')"><i class="fas fa-check-circle"></i> Submit Consultation</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: IPD DAILY ROUND & PROGRESS NOTE -->
+    <div id="roundModal" class="modal-overlay">
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3><i class="fas fa-procedures"></i> Record IPD Daily Round & Progress Note</h3>
+                <button class="modal-close-btn" onclick="closeModal('roundModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="patient-banner" id="rndPatientBanner">
+                    <div><strong>Patient:</strong> <span id="rndPatName">Select Patient</span></div>
+                    <div><strong>UHID:</strong> <span id="rndPatUHID">--</span></div>
+                    <div><strong>IPD No:</strong> <span id="rndPatIPD">--</span></div>
+                    <div><strong>Ward/Bed:</strong> <span id="rndPatWardBed">--</span></div>
+                </div>
+
+                <form id="roundForm">
+                    <input type="hidden" id="rndUHID">
+                    <input type="hidden" id="rndIPD">
+                    <input type="hidden" id="rndWard">
+                    <input type="hidden" id="rndBed">
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Clinical Status *</label>
+                            <select id="rndClinicalStatus" required>
+                                <option value="Stable">Stable</option>
+                                <option value="Improving">Improving</option>
+                                <option value="Guarded">Guarded</option>
+                                <option value="Serious">Serious</option>
+                                <option value="Critical">Critical</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Round Date</label>
+                            <input type="date" id="rndDate" required>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label>Subjective Findings</label>
+                            <textarea id="rndSubjective" rows="2" placeholder="Patient reports feeling better, pain reduced..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Objective Findings & Examination</label>
+                            <textarea id="rndObjective" rows="2" placeholder="Chest bilateral air entry normal, surgical site clean..."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:10px;">
+                        <label>Clinical Assessment / Diagnosis *</label>
+                        <input type="text" id="rndAssessment" required placeholder="e.g. Post-op Day 2 Lap Cholecystectomy, healing well">
+                    </div>
+
+                    <div class="form-group" style="margin-bottom:10px;">
+                        <label>Treatment Plan Adjustments</label>
+                        <textarea id="rndPlan" rows="2" placeholder="Continue IV fluids, shift to oral analgesics tomorrow"></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Instructions for Nurse *</label>
+                        <textarea id="rndNurseInstructions" rows="2" placeholder="Monitor vitals q4h, dress wound in morning, notify if temp > 100°F"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-action btn-secondary" onclick="closeModal('roundModal')">Cancel</button>
+                <button class="btn-action btn-success" onclick="saveRoundNote()"><i class="fas fa-save"></i> Submit Round Note</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: DOCTOR PRESCRIPTION -->
+    <div id="prescriptionModal" class="modal-overlay">
+        <div class="modal-container" style="max-width:920px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-prescription"></i> Create Doctor Prescription</h3>
+                <button class="modal-close-btn" onclick="closeModal('prescriptionModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="patient-banner" id="rxPatientBanner">
+                    <div><strong>Patient:</strong> <span id="rxPatName">Select Patient</span></div>
+                    <div><strong>UHID:</strong> <span id="rxPatUHID">--</span></div>
+                    <div><strong>Encounter:</strong> <span id="rxPatEncounter">--</span></div>
+                </div>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Clinical Diagnosis</label>
+                        <input type="text" id="rxDiagnosis" placeholder="e.g. Upper Respiratory Tract Infection">
+                    </div>
+                    <div class="form-group">
+                        <label>Advice & Instructions</label>
+                        <input type="text" id="rxAdvice" placeholder="Drink plenty of warm fluids, follow up after 5 days">
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0;">
+                    <h4 style="margin:0; font-size:14px;"><i class="fas fa-pills"></i> Prescribed Medicines</h4>
+                    <button class="btn-action" type="button" onclick="addRxItemRow()"><i class="fas fa-plus"></i> Add Medicine</button>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="rxItemsTable">
+                        <thead>
+                            <tr>
+                                <th>Medicine Name</th>
+                                <th>Dosage Form</th>
+                                <th>Dose</th>
+                                <th>Route</th>
+                                <th>Frequency</th>
+                                <th>Duration</th>
+                                <th>Qty</th>
+                                <th>Instructions</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rxItemsTableBody">
+                            <!-- Dynamic Prescription Items -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-action btn-secondary" onclick="closeModal('prescriptionModal')">Cancel</button>
+                <button class="btn-action btn-secondary" onclick="savePrescription('Draft')">Save Draft</button>
+                <button class="btn-action btn-success" onclick="savePrescription('Submitted')"><i class="fas fa-check-circle"></i> Finalize Prescription</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 4: NURSING REQUEST REVIEW & APPROVAL -->
+    <div id="nurseReqReviewModal" class="modal-overlay">
+        <div class="modal-container" style="max-width:750px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-user-check"></i> Review Nursing Medicine Request</h3>
+                <button class="modal-close-btn" onclick="closeModal('nurseReqReviewModal')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="patient-banner" id="revPatientBanner">
+                    <div><strong>Request No:</strong> <span id="revReqNo">--</span></div>
+                    <div><strong>Patient:</strong> <span id="revPatName">--</span></div>
+                    <div><strong>UHID:</strong> <span id="revUHID">--</span></div>
+                    <div><strong>Ward/Bed:</strong> <span id="revWard">--</span></div>
+                </div>
+
+                <div style="margin-bottom:12px;">
+                    <h4 style="margin:0 0 6px 0; font-size:13px; color:#475569;">Requested Medicines:</h4>
+                    <div id="revMedicineList" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:10px; font-size:13px;">
+                        Loading medicines...
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Doctor Notes / Reason (Required for Rejection or Clarification) *</label>
+                    <textarea id="revDoctorNotes" rows="3" placeholder="Enter clinical approval authorization or reason for rejection/clarification..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-action btn-secondary" onclick="closeModal('nurseReqReviewModal')">Cancel</button>
+                <button class="btn-action btn-purple" onclick="submitNurseReqReview('Clarification Requested')"><i class="fas fa-question-circle"></i> Request Clarification</button>
+                <button class="btn-action btn-danger" onclick="submitNurseReqReview('Reject')"><i class="fas fa-times-circle"></i> Reject Request</button>
+                <button class="btn-action btn-success" onclick="submitNurseReqReview('Approve')"><i class="fas fa-check-circle"></i> Authorize & Approve</button>
+            </div>
+        </div>
+    </div>
+    <!-- MODAL 5: DISCHARGE SUMMARY & ADVICE -->
+    <div id="doctorDischargeSummaryModal" class="modal-overlay" style="display:none;">
+        <div class="modal-container" style="max-width:1150px; width:95vw; height:94vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
+            <div class="modal-header" style="padding:10px 16px; background:#0f172a; color:#fff; border-bottom:1px solid #334155;">
+                <h3 style="margin:0; font-size:15px; display:flex; align-items:center; gap:8px;">
+                    <i class="fas fa-file-medical-alt" style="color:#38bdf8;"></i> MGU Hospital IPD Discharge Summary & Discharge Advice
+                </h3>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <button class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="printDoctorDischargeSummaryIframe()"><i class="fas fa-print"></i> Print</button>
+                    <button class="modal-close-btn" style="color:#fff;" onclick="closeDoctorDischargeSummaryModal()">&times;</button>
+                </div>
+            </div>
+            <div class="modal-body" style="padding:0; flex:1; overflow:hidden; position:relative;">
+                <iframe id="doctorDischargeIframe" src="" style="width:100%; height:100%; border:none;"></iframe>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer"></div>
+
+    <!-- Flatpickr & Global Date Standard -->
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/global_date.js"></script>
+    <script src="js/doctor.js"></script>
+</body>
+</html>

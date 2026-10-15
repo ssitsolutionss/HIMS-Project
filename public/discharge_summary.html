@@ -585,16 +585,21 @@
                 box-shadow: none;
                 padding: 0;
                 width: 100%;
-                height: 285mm; /* Restrict height strictly under A4 printable height */
                 min-height: auto;
+                height: auto;
                 border-radius: 0;
                 border: none;
-                page-break-after: always;
-                break-after: page;
-                overflow: hidden; /* Prevent overflow leak */
+                page-break-inside: avoid;
+                break-inside: avoid;
+                overflow: visible;
             }
 
-            .paper-sheet:last-of-type {
+            #page-1 {
+                page-break-after: always;
+                break-after: page;
+            }
+
+            #page-2 {
                 page-break-after: avoid;
                 break-after: avoid;
             }
@@ -605,6 +610,10 @@
                 padding: 0 !important;
                 font-size: 11.5px;
                 line-height: 1.25;
+                max-height: none !important;
+                overflow: visible !important;
+                word-wrap: break-word;
+                white-space: pre-wrap;
             }
 
             /* Super-compact padding & margins for print mode */
@@ -641,16 +650,16 @@
                 gap: 4px;
             }
             
-            /* Specific height limits for print (empty state) */
-            #history-complaints { min-height: 155px; max-height: 210px; }
-            #physical-exam { min-height: 155px; max-height: 210px; }
-            #invest-results { min-height: 245px; max-height: 265px; }
-            #postop-convalescence { min-height: 80px; max-height: 130px; }
-            #biopsy-details { min-height: 45px; max-height: 80px; }
-            #treatment-given { min-height: 110px; max-height: 160px; }
-            #treatment-advised { min-height: 110px; max-height: 160px; }
-            #follow-up-details { min-height: 100px; max-height: 150px; }
-            #emergency-notes { min-height: 80px; max-height: 120px; }
+            /* Minimum height preservation for print while preventing text clipping */
+            #history-complaints { min-height: 155px; max-height: none !important; }
+            #physical-exam { min-height: 155px; max-height: none !important; }
+            #invest-results { min-height: 245px; max-height: none !important; }
+            #postop-convalescence { min-height: 80px; max-height: none !important; }
+            #biopsy-details { min-height: 45px; max-height: none !important; }
+            #treatment-given { min-height: 110px; max-height: none !important; }
+            #treatment-advised { min-height: 110px; max-height: none !important; }
+            #follow-up-details { min-height: 100px; max-height: none !important; }
+            #emergency-notes { min-height: 80px; max-height: none !important; }
             
             .page2-signatures {
                 padding: 15px 10px 5px 10px;
@@ -665,7 +674,37 @@
                 -webkit-appearance: none;
             }
         }
+
+        /* Draft Watermark Protection (Phase 11: Do not allow unsigned draft to appear as final authorized document) */
+        .print-watermark {
+            display: none;
+            position: absolute;
+            top: 48%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-35deg);
+            font-size: 38px;
+            font-weight: 800;
+            color: rgba(220, 38, 38, 0.22);
+            border: 4px dashed rgba(220, 38, 38, 0.35);
+            padding: 10px 28px;
+            border-radius: 8px;
+            text-align: center;
+            pointer-events: none;
+            z-index: 99;
+            white-space: nowrap;
+            letter-spacing: 2px;
+            font-family: Arial, sans-serif;
+        }
+        body.is-draft .print-watermark {
+            display: block;
+        }
+        @media print {
+            body.is-draft .print-watermark {
+                display: block !important;
+            }
+        }
     </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
 <body>
@@ -678,12 +717,15 @@
                 </div>
                 <span>MGU Hospital Portal</span>
             </div>
-            <div class="bar-actions">
-                <button class="btn btn-secondary" onclick="window.location.href='emr.html'">
-                    <i class="fa-solid fa-arrow-left"></i> Back to EMR
+            <div class="bar-actions" id="mainActionBar">
+                <span id="summaryStatusBadge" style="padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: bold; background: #e2e8f0; color: #1e293b; display:inline-flex; align-items:center; gap:5px;">
+                    <i class="fa-solid fa-circle-dot" style="color:#64748b;"></i> Status: <span id="txtSummaryStatus">Draft</span>
+                </span>
+                <button type="button" class="btn btn-secondary" onclick="closeOrGoBack()">
+                    <i class="fa-solid fa-arrow-left"></i> Back
                 </button>
                 <select id="diagnosis-template" class="btn btn-secondary" style="outline: none;">
-                    <option value="">-- Select Diagnosis --</option>
+                    <option value="">-- Quick Clinical Template --</option>
                     <option value="RT Both Bone Forearm Fracture">Right Both Bone Forearm Fracture</option>
                     <option value="LT Femur Shaft Fracture">Left Femur Shaft Fracture</option>
                     <option value="RT/LT Femur Shaft Fracture">Bilateral Femur Shaft Fracture</option>
@@ -696,9 +738,10 @@
                     <option value="Low Back Pain">Low Back Pain</option>
                     <option value="LT Tennis Elbow">Left Tennis Elbow</option>
                 </select>
-                <button id="fill-btn" class="btn btn-secondary">Fill Demo Data</button>
-                <button id="clear-btn" class="btn btn-secondary">Clear Form</button>
-                <button id="print-btn" class="btn btn-primary">Print / Save PDF</button>
+                <button type="button" id="save-draft-btn" class="btn btn-secondary" onclick="saveSummary('Draft')"><i class="fa-solid fa-floppy-disk"></i> Save Draft</button>
+                <button type="button" id="save-reviewed-btn" class="btn btn-secondary" onclick="saveSummary('Reviewed')"><i class="fa-solid fa-clipboard-check"></i> Mark Reviewed</button>
+                <button type="button" id="issue-advice-btn" class="btn btn-primary" style="background:#16a34a; border-color:#16a34a;" onclick="showIssueAdviceModal()"><i class="fa-solid fa-file-signature"></i> Issue Discharge Advice</button>
+                <button type="button" id="print-btn" class="btn btn-primary"><i class="fa-solid fa-print"></i> Print Summary</button>
             </div>
         </div>
     </header>
@@ -708,12 +751,13 @@
         
         <!-- ================= PAGE 1 ================= -->
         <div class="paper-sheet" id="page-1">
+            <div class="print-watermark">DRAFT SUMMARY - NOT AUTHORIZED</div>
             <div class="page-number-tag no-print">Page 1</div>
             
             <!-- Document Top Metadata -->
             <div class="doc-meta-header">
                 <div class="reg-number">
-                    Reg.No.: <input type="text" id="input-reg" tabindex="1" placeholder="NH/9824/Nov-19" value="NH/9824/Nov-19">
+                    Reg.No.: <input type="text" id="input-reg" tabindex="1" placeholder="IPD / Registration No." value="">
                 </div>
             </div>
 
@@ -782,7 +826,7 @@
                     <div class="form-field flex-grow-2">
                         <label class="label-opdipd">OPD/IPD No.</label>
                         <span class="colon">:</span>
-                        <input type="text" id="patient-opd-ipd" tabindex="8" class="underline-input" value="IP26-">
+                        <input type="text" id="patient-opd-ipd" tabindex="8" class="underline-input" value="">
                     </div>
                 </div>
 
@@ -795,7 +839,7 @@
                     <div class="form-field flex-grow-2">
                         <label class="label-dept">Department</label>
                         <span class="colon">:</span>
-                        <input type="text" id="patient-dept" tabindex="11" class="underline-input" value="Orthopedics">
+                        <input type="text" id="patient-dept" tabindex="11" class="underline-input" value="">
                     </div>
                 </div>
 
@@ -927,6 +971,7 @@
 
         <!-- ================= PAGE 2 ================= -->
         <div class="paper-sheet" id="page-2">
+            <div class="print-watermark">DRAFT SUMMARY - NOT AUTHORIZED</div>
             <div class="page-number-tag no-print">Page 2</div>
             
             <div class="page2-content">
@@ -1019,34 +1064,27 @@
         // MGU Hospital Discharge Summary Form Functionality
 
         document.addEventListener('DOMContentLoaded', () => {
-            const fillBtn = document.getElementById('fill-btn');
-            const clearBtn = document.getElementById('clear-btn');
             const printBtn = document.getElementById('print-btn');
 
-            // Set current date for Date of Discharge
-            const todayStr = new Date().toISOString().split('T')[0];
-            document.getElementById('date-discharge').value = todayStr;
+            // Default initial state: draft watermark active
+            document.body.classList.add('is-draft');
+
+            // Set current date for Date of Discharge if not prefilled
+            const disDateEl = document.getElementById('date-discharge');
+            if (disDateEl && !disDateEl.value) {
+                const todayStr = new Date().toISOString().split('T')[0];
+                disDateEl.value = todayStr;
+            }
 
             // 1. Print / Save PDF
-            printBtn.addEventListener('click', () => {
-                document.body.classList.add('printing');
-                window.print();
-                setTimeout(() => {
-                    document.body.classList.remove('printing');
-                }, 1000);
-            });
+            if (printBtn) {
+                printBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    safePrintSummary();
+                });
+            }
 
-            // 2. Clear Form
-            clearBtn.addEventListener('click', () => {
-                if (confirm('Are you sure you want to clear all form fields?')) {
-                    clearForm();
-                }
-            });
-
-            // 3. Fill Demo Data
-            fillBtn.addEventListener('click', fillDemoData);
-
-            // 4. Diagnosis Template
+            // 2. Quick Diagnosis Template
             const diagnosisTemplate = document.getElementById('diagnosis-template');
             if(diagnosisTemplate) {
                 diagnosisTemplate.addEventListener('change', (e) => {
@@ -1056,23 +1094,6 @@
                 });
             }
         });
-
-        function clearForm() {
-            const inputs = document.querySelectorAll('input[type="text"], input[type="date"]');
-            inputs.forEach(input => {
-                input.value = '';
-            });
-            document.getElementById('patient-opd-ipd').value = 'IP26-';
-            document.getElementById('patient-dept').value = 'Orthopedics';
-            const todayStr = new Date().toISOString().split('T')[0];
-            document.getElementById('date-discharge').value = todayStr;
-            const editables = document.querySelectorAll('.editable-box');
-            editables.forEach(el => {
-                el.innerText = '';
-            });
-            const diagnosisTemplate = document.getElementById('diagnosis-template');
-            if (diagnosisTemplate) diagnosisTemplate.value = '';
-        }
 
         // =====================================================================
         // Diagnosis Master Database & Auto Fill Engine
@@ -1215,89 +1236,481 @@
             });
         }
 
-        function fillDemoData() {
-            // === Page 1 Data ===
-            document.getElementById('input-reg').value = 'NH/9824/Nov-19';
+        // ====================================================================
+        // HIMS REAL DATABASE INTEGRATION & DISCHARGE LIFECYCLE MANAGEMENT
+        // ====================================================================
+        let currentIpdNumber = '';
+        let currentUhid = '';
+        let currentAdmission = null;
+        let currentSummary = null;
+        let currentAdvice = null;
+        let isReadOnly = false;
+        let activeDoctorId = null;
+        let activeDoctorName = '';
 
-            // Patient Info
-            document.getElementById('patient-name').value = 'Rajesh Kumar Sharma';
-            document.getElementById('patient-age').value = '42 Yrs';
-            document.getElementById('patient-gender').value = 'Male';
-            document.getElementById('patient-relation').value = 'S/o Late Shri Ram Prasad Sharma';
-            document.getElementById('patient-uhid').value = 'MGU-2026-98745';
-            document.getElementById('patient-address').value = '124, Saket Nagar, Near AIIMS Road';
-            document.getElementById('patient-address-2').value = 'Bhopal, (M.P.) - 462024';
-            document.getElementById('patient-opd-ipd').value = 'IPD/26/04719';
-            document.getElementById('patient-res-address').value = '124, Saket Nagar, Bhopal, (M.P.)';
-            document.getElementById('patient-dept').value = 'General Surgery';
-            document.getElementById('patient-unit').value = 'Unit-III (Dr. S. K. Gupta)';
-            document.getElementById('patient-phone').value = '+91 98765 43210';
-            document.getElementById('patient-email').value = 'rajesh.sharma26@gmail.com';
+        window.addEventListener('DOMContentLoaded', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            currentIpdNumber = urlParams.get('ipd_number') || urlParams.get('ipd') || '';
+            currentUhid = urlParams.get('uhid') || '';
+            const mode = urlParams.get('mode') || '';
+            if (mode === 'readonly' || mode === 'view') {
+                isReadOnly = true;
+            }
+            if (urlParams.get('doctor_id')) activeDoctorId = parseInt(urlParams.get('doctor_id'), 10);
+            if (urlParams.get('doctor_name')) activeDoctorName = urlParams.get('doctor_name');
 
-            // Dates
-            document.getElementById('date-admission').value = '2026-07-02';
-            document.getElementById('date-operation').value = '2026-07-03';
-            document.getElementById('date-discharge').value = '2026-07-09';
+            if (currentIpdNumber) {
+                loadRealPatientData(currentIpdNumber);
+            } else {
+                alert('No active IPD patient admission specified. Please select a patient from the Doctor Inpatients screen or Reception Discharge Advice list.');
+                const actions = document.getElementById('actionButtons');
+                if (actions) actions.style.display = 'none';
+            }
+        });
 
-            // Doctors & Diagnosis
-            document.getElementById('consultants').value = 'Dr. S. K. Gupta (MS, FICS, Senior Consultant)';
-            document.getElementById('consultant-email').value = 'dr.skgupta@mguhospital.com';
-            document.getElementById('resident-doctors').value = 'Dr. Ananya Mishra, Dr. Vipin Patel';
-            document.getElementById('diagnosis').value = 'Acute Appendicitis (Laparoscopic Appendectomy performed)';
+        function getAuthHeaders() {
+            try {
+                const user = JSON.parse(localStorage.getItem('himsUser') || '{}');
+                const sessionId = user.session_id || '';
+                return {
+                    'Content-Type': 'application/json',
+                    'x-session-id': sessionId,
+                    'Authorization': sessionId ? `Bearer ${sessionId}` : ''
+                };
+            } catch (e) {
+                return { 'Content-Type': 'application/json' };
+            }
+        }
 
-            // Clinical notes
-            document.getElementById('history-complaints').innerText = 
-                'Patient presented with sudden onset of severe right lower abdominal pain since 2 days, initially starting in the periumbilical region and subsequently localizing to the right iliac fossa. Associated with nausea, 3 episodes of non-bilious vomiting, low-grade fever (100.2°F), and loss of appetite.';
-            
-            document.getElementById('physical-exam').innerText = 
-                'Patient is conscious, cooperative, and oriented to time, place, and person. Febrile (100.2°F).\n' +
-                'Vitals: Pulse: 88/min, BP: 120/80 mmHg, SpO2: 98% on room air.\n' +
-                'P/A: Tenderness present in Right Iliac Fossa. Rebound tenderness present at McBurney\'s point. Resistence/guarding present. Bowel sounds active. No organomegaly.';
+        function toDateOnly(val) {
+            if (!val) return '';
+            return String(val).split(' ')[0].split('T')[0];
+        }
 
-            // Investigation Text Results (Same list matching the scan tests column alignment)
-            document.getElementById('invest-results').innerText = 
-                '4.8 million/mcL\n' + 
-                'Hb: 13.8 g/dl, TLC: 12,400 /cumm\n' + 
-                'Normal\n' + 
-                'Normal (Albumin: Nil, Pus cells: 1-2/hpf)\n' + 
-                'RBS: 98 mg/dL\n' + 
-                'Blood Urea: 24 mg/dL, Serum Creatinine: 0.9 mg/dL\n' + 
-                'Serum Sodium: 138 mEq/L, Serum Potassium: 4.1 mEq/L\n' + 
-                'Negative\n' + 
-                'Negative\n' + 
-                '15 mm/1st hour\n' + 
-                'Awaited\n' + 
-                'Chest X-Ray (PA View): Within Normal Limits\n' + 
-                'WNL\n' + 
-                'USG Abdomen: Features suggestive of Acute Appendicitis.';
+        function clearAllPatientFields() {
+            const ids = [
+                'input-reg', 'patient-name', 'patient-age', 'patient-gender', 'patient-relation',
+                'patient-uhid', 'patient-opd-ipd', 'patient-address', 'patient-res-address',
+                'patient-address-2', 'patient-dept', 'patient-unit', 'patient-phone', 'patient-email',
+                'date-admission', 'date-operation', 'date-discharge', 'consultants', 'consultant-email',
+                'resident-doctors', 'diagnosis', 'procedure-performed', 'surgeon-name', 'anaesthesiologist-name'
+            ];
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            const textIds = [
+                'history-complaints', 'physical-exam', 'invest-results', 'postop-convalescence',
+                'biopsy-details', 'treatment-given', 'treatment-advised', 'follow-up-details', 'emergency-notes'
+            ];
+            textIds.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = '';
+            });
+        }
 
-            // === Page 2 Data ===
-            document.getElementById('surgeon-name').value = 'Dr. S. K. Gupta (MS, FICS, Senior Surgeon)';
-            document.getElementById('anaesthesiologist-name').value = 'Dr. R. K. Sen (MD, Anaesthesiology)';
-            
-            document.getElementById('postop-convalescence').innerText = 
-                'Patient shifted to post-operative recovery room. Resuscitated and vitals stable. Hourly monitoring done. Patient tolerated oral liquids on postoperative day 1, soft diet on day 2. Mobilized early on day 2. Wound check done on day 3 and day 6; dressing found healthy, dry, and clean, with no discharge or erythema. No signs of postoperative complication or infection.';
-            document.getElementById('biopsy-details').innerText = 
-                'Tissue specimen of appendix sent for Histopathology (HPE). Report awaited.';
-            document.getElementById('treatment-given').innerText = 
-                '1. Inj. Ceftriaxone 1gm IV BD (Post-op antibiotics)\n' +
-                '2. Inj. Metronidazole 500mg IV TDS\n' +
-                '3. Inj. Pantoprazole 40mg IV OD (Antacid)\n' +
-                '4. Inj. Tramadol 50mg IV BD (PRN pain relief)\n' +
-                '5. IV fluids (NS / RL) as per post-op protocol\n' +
-                '6. Early oral sips and soft diet initiated';
-            document.getElementById('treatment-advised').innerText = 
-                '1. Tab. Cefixime 200mg BD x 5 days (Oral antibiotic)\n' +
-                '2. Tab. Pantocid 40mg OD x 5 days (Before breakfast)\n' +
-                '3. Tab. Ultracet 1 tab BD x 3 days (For post-op pain relief)\n' +
-                '4. Tab. Limcee 500mg OD x 10 days (Vitamin C supplement)\n' +
-                '5. Keep wound dry; suture removal in OPD on 10/07/2026';
-            document.getElementById('follow-up-details').innerText = 
-                'Follow up in Surgical OPD with Dr. S. K. Gupta after 7 days (on 16/07/2026) at 11:00 AM, or immediately in case of emergency (High fever, severe abdominal pain, persistent vomiting, or soakage at incision site).';
-            document.getElementById('emergency-notes').innerText = 
-                'Please bring this discharge card and histopathology report during the follow-up consultation. In case of any medical emergencies, visit the hospital casualty ward immediately or contact the numbers below.';
+        async function loadRealPatientData(ipdNumber) {
+            try {
+                const headers = getAuthHeaders();
+                const res = await fetch(`/api/doctor/discharge-summary/${encodeURIComponent(ipdNumber)}`, {
+                    headers: headers
+                });
+                
+                if (res.status === 401) {
+                    alert('Session expired or authentication required. Please log in.');
+                    window.location.href = '/login.html';
+                    return;
+                }
+                
+                const data = await res.json();
+                if (!data.success) {
+                    clearAllPatientFields();
+                    const actions = document.getElementById('actionButtons');
+                    if (actions) actions.style.display = 'none';
+                    alert('Error loading admission details: ' + (data.message || 'Record not found'));
+                    return;
+                }
+
+                currentAdmission = data.admission;
+                currentSummary = data.summary;
+                currentAdvice = data.advice;
+
+                const adm = data.admission;
+                currentUhid = adm.uhid;
+
+                // 1. Demographics & Registration Pre-filling
+                document.getElementById('input-reg').value = adm.ipd_number || '';
+                document.getElementById('patient-name').value = adm.patient_name || '';
+                document.getElementById('patient-age').value = (adm.age ? adm.age + ' Yrs' : '');
+                document.getElementById('patient-gender').value = adm.gender || '';
+                document.getElementById('patient-relation').value = adm.guardian_name ? ((adm.gender === 'Female' ? 'D/o ' : 'S/o ') + adm.guardian_name) : '';
+                document.getElementById('patient-uhid').value = adm.uhid || '';
+                document.getElementById('patient-opd-ipd').value = adm.ipd_number || '';
+                document.getElementById('patient-address').value = adm.address || '';
+                document.getElementById('patient-res-address').value = [adm.city, adm.state].filter(Boolean).join(', ') || adm.address || '';
+                document.getElementById('patient-address-2').value = adm.city || adm.state || '';
+                document.getElementById('patient-dept').value = adm.department_name || '';
+                document.getElementById('patient-unit').value = adm.unit || 'Unit-I';
+                document.getElementById('patient-phone').value = adm.phone || '';
+                document.getElementById('patient-email').value = adm.email || '';
+
+                // Dates with toDateOnly sanitization for HTML5 date inputs
+                if (adm.admission_date) {
+                    document.getElementById('date-admission').value = toDateOnly(adm.admission_date);
+                }
+                if (data.otRecord && data.otRecord.ot_date) {
+                    document.getElementById('date-operation').value = toDateOnly(data.otRecord.ot_date);
+                }
+                if (adm.discharge_date) {
+                    document.getElementById('date-discharge').value = toDateOnly(adm.discharge_date);
+                }
+
+                // Doctor / Consultant details
+                if (adm.doctor_name) {
+                    document.getElementById('consultants').value = adm.doctor_name + (adm.department_name ? ` (${adm.department_name})` : '');
+                    if (!activeDoctorName) activeDoctorName = adm.doctor_name;
+                }
+                if (!activeDoctorId && adm.doctor_id) activeDoctorId = adm.doctor_id;
+                document.getElementById('consultant-email').value = adm.doctor_email || '';
+
+                // 2. Clinical Data - if previous summary exists, populate saved data
+                if (data.summary) {
+                    const s = data.summary;
+                    document.getElementById('input-reg').value = s.reg_no || adm.ipd_number || '';
+                    document.getElementById('patient-name').value = s.patient_name || adm.patient_name || '';
+                    document.getElementById('patient-age').value = s.age || (adm.age ? adm.age + ' Yrs' : '');
+                    document.getElementById('patient-gender').value = s.gender || adm.gender || '';
+                    document.getElementById('patient-relation').value = s.relation || '';
+                    document.getElementById('patient-address').value = s.address || adm.address || '';
+                    document.getElementById('patient-address-2').value = s.address_2 || '';
+                    document.getElementById('patient-res-address').value = s.res_address || '';
+                    document.getElementById('patient-dept').value = s.department_name || adm.department_name || '';
+                    document.getElementById('patient-unit').value = s.unit || adm.unit || 'Unit-I';
+                    document.getElementById('patient-phone').value = s.contact_no || adm.phone || '';
+                    document.getElementById('patient-email').value = s.email || adm.email || '';
+                    document.getElementById('date-admission').value = toDateOnly(s.date_admission || adm.admission_date);
+                    document.getElementById('date-operation').value = toDateOnly(s.date_operation || (data.otRecord ? data.otRecord.ot_date : ''));
+                    document.getElementById('date-discharge').value = toDateOnly(s.date_discharge || adm.discharge_date);
+                    document.getElementById('consultants').value = s.consultants || (adm.doctor_name ? adm.doctor_name + (adm.department_name ? ` (${adm.department_name})` : '') : '');
+                    document.getElementById('consultant-email').value = s.consultant_email || adm.doctor_email || '';
+                    document.getElementById('resident-doctors').value = s.resident_doctors || '';
+
+                    document.getElementById('diagnosis').value = s.diagnosis || '';
+                    document.getElementById('history-complaints').innerText = s.history_complaints || '';
+                    document.getElementById('physical-exam').innerText = s.physical_exam || '';
+                    document.getElementById('invest-results').innerText = s.invest_results || '';
+                    document.getElementById('procedure-performed').value = s.procedure_performed || '';
+                    document.getElementById('surgeon-name').value = s.surgeon_name || '';
+                    document.getElementById('anaesthesiologist-name').value = s.anaesthesiologist_name || '';
+                    document.getElementById('postop-convalescence').innerText = s.postop_convalescence || '';
+                    document.getElementById('biopsy-details').innerText = s.biopsy_details || '';
+                    document.getElementById('treatment-given').innerText = s.treatment_given || '';
+                    document.getElementById('treatment-advised').innerText = s.treatment_advised || '';
+                    document.getElementById('follow-up-details').innerText = s.follow_up_details || '';
+                    document.getElementById('emergency-notes').innerText = s.emergency_notes || '';
+
+                    updateStatusBadge(s.status, data.advice?.advice_status);
+                } else {
+                    // Pre-fill initial clinical defaults from admission / OT / progress notes
+                    if (data.suggested_diagnosis) {
+                        document.getElementById('diagnosis').value = data.suggested_diagnosis;
+                    }
+                    if (data.otRecord) {
+                        const ot = data.otRecord;
+                        if (ot.operation_name) document.getElementById('procedure-performed').value = ot.operation_name;
+                        if (ot.surgeon_name) document.getElementById('surgeon-name').value = ot.surgeon_name;
+                        if (ot.anaesthetist_name) document.getElementById('anaesthesiologist-name').value = ot.anaesthetist_name;
+                    }
+                    updateStatusBadge('Draft', 'Not Issued');
+                }
+
+                // If read-only mode requested (Reception View/Print)
+                if (isReadOnly) {
+                    lockFormReadOnly();
+                }
+
+            } catch (err) {
+                console.error("Load Real Patient Data Error:", err);
+            }
+        }
+
+        function updateStatusBadge(summaryStatus, adviceStatus) {
+            const badge = document.getElementById('txtSummaryStatus');
+            const container = document.getElementById('summaryStatusBadge');
+            if (!badge || !container) return;
+
+            summaryStatus = summaryStatus || 'Draft';
+            badge.innerText = summaryStatus + (adviceStatus === 'ISSUED' ? ' (Advice Issued)' : '');
+
+            if (adviceStatus === 'ISSUED' || summaryStatus === 'Issued') {
+                document.body.classList.remove('is-draft');
+                container.style.background = '#dcfce7';
+                container.style.color = '#15803d';
+                container.innerHTML = `<i class="fa-solid fa-circle-check" style="color:#16a34a;"></i> Status: <span>${summaryStatus} / Advice Issued</span>`;
+            } else {
+                document.body.classList.add('is-draft');
+                if (summaryStatus === 'Reviewed') {
+                    container.style.background = '#fef3c7';
+                    container.style.color = '#b45309';
+                    container.innerHTML = `<i class="fa-solid fa-clock" style="color:#f59e0b;"></i> Status: <span>Reviewed (Ready)</span>`;
+                } else if (summaryStatus === 'Saved') {
+                    container.style.background = '#e0f2fe';
+                    container.style.color = '#0369a1';
+                    container.innerHTML = `<i class="fa-solid fa-circle-info" style="color:#0284c7;"></i> Status: <span>Saved Draft</span>`;
+                } else {
+                    container.style.background = '#f1f5f9';
+                    container.style.color = '#475569';
+                    container.innerHTML = `<i class="fa-solid fa-circle-dot" style="color:#94a3b8;"></i> Status: <span>Draft</span>`;
+                }
+            }
+        }
+
+        function lockFormReadOnly() {
+            // Disable all text inputs and contenteditables
+            document.querySelectorAll('input, select, textarea').forEach(el => {
+                el.disabled = true;
+                el.readOnly = true;
+            });
+            document.querySelectorAll('[contenteditable]').forEach(el => {
+                el.setAttribute('contenteditable', 'false');
+            });
+            // Hide modification buttons
+            const draftBtn = document.getElementById('save-draft-btn');
+            const revBtn = document.getElementById('save-reviewed-btn');
+            const issueBtn = document.getElementById('issue-advice-btn');
+            const tplSelect = document.getElementById('diagnosis-template');
+            if (draftBtn) draftBtn.style.display = 'none';
+            if (revBtn) revBtn.style.display = 'none';
+            if (issueBtn) issueBtn.style.display = 'none';
+            if (tplSelect) tplSelect.style.display = 'none';
+        }
+
+        function getFormData(status) {
+            return {
+                ipd_number: currentIpdNumber,
+                uhid: currentUhid,
+                reg_no: document.getElementById('input-reg').value.trim(),
+                patient_name: document.getElementById('patient-name').value.trim(),
+                age: document.getElementById('patient-age').value.trim(),
+                gender: document.getElementById('patient-gender').value.trim(),
+                relation: document.getElementById('patient-relation').value.trim(),
+                address: document.getElementById('patient-address').value.trim(),
+                address_2: document.getElementById('patient-address-2').value.trim(),
+                res_address: document.getElementById('patient-res-address').value.trim(),
+                department_id: currentAdmission?.department_id || null,
+                department_name: document.getElementById('patient-dept').value.trim(),
+                unit: document.getElementById('patient-unit').value.trim(),
+                contact_no: document.getElementById('patient-phone').value.trim(),
+                email: document.getElementById('patient-email').value.trim(),
+                date_admission: document.getElementById('date-admission').value,
+                date_operation: document.getElementById('date-operation').value,
+                date_discharge: document.getElementById('date-discharge').value,
+                consultants: document.getElementById('consultants').value.trim(),
+                consultant_email: document.getElementById('consultant-email').value.trim(),
+                resident_doctors: document.getElementById('resident-doctors').value.trim(),
+                diagnosis: document.getElementById('diagnosis').value.trim(),
+                history_complaints: document.getElementById('history-complaints').innerText.trim(),
+                physical_exam: document.getElementById('physical-exam').innerText.trim(),
+                invest_results: document.getElementById('invest-results').innerText.trim(),
+                procedure_performed: document.getElementById('procedure-performed').value.trim(),
+                surgeon_name: document.getElementById('surgeon-name').value.trim(),
+                anaesthesiologist_name: document.getElementById('anaesthesiologist-name').value.trim(),
+                postop_convalescence: document.getElementById('postop-convalescence').innerText.trim(),
+                biopsy_details: document.getElementById('biopsy-details').innerText.trim(),
+                treatment_given: document.getElementById('treatment-given').innerText.trim(),
+                treatment_advised: document.getElementById('treatment-advised').innerText.trim(),
+                follow_up_details: document.getElementById('follow-up-details').innerText.trim(),
+                emergency_notes: document.getElementById('emergency-notes').innerText.trim(),
+                status: status,
+                doctor_id: activeDoctorId,
+                doctor_name: activeDoctorName
+            };
+        }
+
+        function safePrintSummary() {
+            if (!currentIpdNumber || !currentAdmission) {
+                alert('Cannot print summary: No valid patient admission record has been loaded.');
+                return;
+            }
+            document.body.classList.add('printing');
+            window.print();
+            setTimeout(() => {
+                document.body.classList.remove('printing');
+            }, 1000);
+        }
+
+        async function saveSummary(status) {
+            if (!currentIpdNumber || !currentAdmission) {
+                alert('No active IPD patient admission loaded. Cannot save discharge summary.');
+                return;
+            }
+            try {
+                const payload = getFormData(status);
+                const headers = getAuthHeaders();
+                const res = await fetch('/api/doctor/discharge-summary', {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify(payload)
+                });
+                if (res.status === 401) {
+                    alert('Session expired or authentication required. Please log in.');
+                    window.location.href = '/login.html';
+                    return;
+                }
+                if (res.status === 403) {
+                    alert('Permission denied: Only authorized medical staff can save discharge summaries.');
+                    return;
+                }
+                const data = await res.json();
+                if (data.success) {
+                    updateStatusBadge(status, currentAdvice?.advice_status);
+                    alert(`Discharge summary successfully saved as ${status}.`);
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ action: 'dischargeSummaryUpdated', ipd_number: currentIpdNumber, status }, '*');
+                    }
+                } else {
+                    alert('Error saving summary: ' + (data.message || 'Server error'));
+                }
+            } catch (err) {
+                console.error("Save Summary Error:", err);
+                alert('Network/Server error while saving discharge summary.');
+            }
+        }
+
+        function showIssueAdviceModal() {
+            if (!currentIpdNumber || !currentAdmission) {
+                alert('No active IPD patient admission loaded. Cannot issue discharge advice.');
+                return;
+            }
+
+            // Check mandatory fields before showing modal
+            const diag = document.getElementById('diagnosis').value.trim();
+            const txAdv = document.getElementById('treatment-advised').innerText.trim();
+            const fup = document.getElementById('follow-up-details').innerText.trim();
+
+            const missing = [];
+            if (!diag) missing.push('Diagnosis');
+            if (!txAdv) missing.push('Treatment Advised (Discharge Medications)');
+            if (!fup) missing.push('Follow-up Details');
+
+            const valMsg = document.getElementById('confValidationMsg');
+            const confirmBtn = document.getElementById('btnConfirmIssueAdvice');
+
+            if (missing.length > 0) {
+                valMsg.style.display = 'block';
+                valMsg.innerHTML = `<strong>Attention Required:</strong> Mandatory clinical fields must be entered before issuing discharge advice:<br>• ${missing.join('<br>• ')}`;
+                confirmBtn.disabled = true;
+                confirmBtn.style.opacity = '0.5';
+            } else {
+                valMsg.style.display = 'none';
+                confirmBtn.disabled = false;
+                confirmBtn.style.opacity = '1';
+            }
+
+            // Fill confirmation modal with clean fallbacks
+            document.getElementById('confPatientName').innerText = document.getElementById('patient-name').value || currentAdmission?.patient_name || '--';
+            document.getElementById('confIpdNumber').innerText = currentIpdNumber;
+            document.getElementById('confUhid').innerText = currentUhid;
+            document.getElementById('confDepartment').innerText = document.getElementById('patient-dept').value || currentAdmission?.department_name || '--';
+            document.getElementById('confDoctor').innerText = document.getElementById('consultants').value || activeDoctorName || currentAdmission?.doctor_name || '--';
+            document.getElementById('confSummaryStatus').innerText = 'Reviewed & Validated';
+
+            const modal = document.getElementById('issueAdviceModal');
+            modal.style.display = 'flex';
+        }
+
+        function closeIssueAdviceModal() {
+            const modal = document.getElementById('issueAdviceModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        async function executeIssueDischargeAdvice() {
+            const adviceNotes = document.getElementById('confAdviceNotes').value.trim();
+            const summaryPayload = getFormData('Issued');
+
+            try {
+                const headers = getAuthHeaders();
+                const res = await fetch('/api/doctor/discharge-advice/issue', {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify({
+                        ipd_number: currentIpdNumber,
+                        uhid: currentUhid,
+                        doctor_id: activeDoctorId,
+                        doctor_name: activeDoctorName,
+                        department_id: currentAdmission?.department_id || null,
+                        department_name: document.getElementById('patient-dept').value.trim(),
+                        advice_notes: adviceNotes,
+                        summary_data: summaryPayload
+                    })
+                });
+
+                if (res.status === 401) {
+                    alert('Session expired or authentication required. Please log in.');
+                    window.location.href = '/login.html';
+                    return;
+                }
+                if (res.status === 403) {
+                    alert('Permission denied: Only authorized doctors can issue discharge advice.');
+                    return;
+                }
+
+                const data = await res.json();
+                if (data.success) {
+                    closeIssueAdviceModal();
+                    updateStatusBadge('Issued', 'ISSUED');
+                    alert(`✅ Discharge Advice #${data.advice_no} issued successfully!\n\nReception staff can now view the advice and proceed with final IPD discharge.`);
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ action: 'dischargeAdviceIssued', ipd_number: currentIpdNumber, advice_no: data.advice_no }, '*');
+                    }
+                } else {
+                    alert('Error issuing discharge advice: ' + (data.message || 'Server error'));
+                }
+            } catch (err) {
+                console.error("Execute Issue Advice Error:", err);
+                alert('Network/Server error while issuing discharge advice.');
+            }
+        }
+
+        function closeOrGoBack() {
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage({ action: 'closeDischargeModal' }, '*');
+            } else {
+                window.history.back();
+            }
         }
     </script>
+
+    <!-- Issue Discharge Advice Confirmation Modal -->
+    <div id="issueAdviceModal" class="no-print" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:9999; justify-content:center; align-items:center;">
+        <div style="background:#fff; border-radius:8px; width:480px; max-width:90%; padding:24px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
+            <h3 style="margin-top:0; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                <i class="fa-solid fa-triangle-exclamation" style="color:#f59e0b;"></i> Confirm Discharge Advice
+            </h3>
+            <p style="color:#64748b; font-size:13px; margin-bottom:16px;">
+                You are about to issue a formal medical discharge advice/order. Please verify the following patient details before proceeding:
+            </p>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:12px; font-size:13px; line-height:1.6; margin-bottom:16px;">
+                <div><strong>Patient Name:</strong> <span id="confPatientName">--</span></div>
+                <div><strong>IPD Number:</strong> <span id="confIpdNumber">--</span></div>
+                <div><strong>UHID:</strong> <span id="confUhid">--</span></div>
+                <div><strong>Department:</strong> <span id="confDepartment">--</span></div>
+                <div><strong>Consultant Doctor:</strong> <span id="confDoctor">--</span></div>
+                <div><strong>Summary Status:</strong> <span id="confSummaryStatus" style="font-weight:bold; color:#16a34a;">Reviewed / Ready</span></div>
+            </div>
+            <div style="margin-bottom:16px;">
+                <label style="display:block; font-size:12px; font-weight:bold; color:#334155; margin-bottom:4px;">Discharge Advice Clinical Notes / Instructions:</label>
+                <textarea id="confAdviceNotes" rows="3" style="width:100%; box-sizing:border-box; padding:8px; border:1px solid #cbd5e1; border-radius:4px; font-family:inherit; font-size:13px;" placeholder="e.g. Patient hemodynamically stable. Discharge on oral medications and advise OPD follow-up."></textarea>
+            </div>
+            <div id="confValidationMsg" style="display:none; color:#dc2626; font-size:12px; margin-bottom:12px; padding:8px; background:#fef2f2; border-radius:4px;"></div>
+            <div style="display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" class="btn btn-secondary" onclick="closeIssueAdviceModal()">Cancel</button>
+                <button type="button" class="btn btn-primary" style="background:#16a34a; border-color:#16a34a;" id="btnConfirmIssueAdvice" onclick="executeIssueDischargeAdvice()">
+                    <i class="fa-solid fa-check"></i> Issue Advice Now
+                </button>
+            </div>
+        </div>
+    </div>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="js/global_date.js"></script>

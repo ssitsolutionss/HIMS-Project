@@ -332,11 +332,13 @@ async function loadDeliveryReport() {
                 tr.style.borderBottom = '1px solid #e1e8ed';
                 if (idx % 2 === 1) tr.style.background = '#f9fbfe';
                 
-                // Format date as DD/MM/YYYY if available
+                // Format date as DD-MM-YYYY if available
                 let formattedDate = row.delivery_date || '-';
-                if (formattedDate.includes('-') && formattedDate.length === 10) {
+                if (window.GlobalDateUtils && typeof window.GlobalDateUtils.formatDate === 'function') {
+                    formattedDate = window.GlobalDateUtils.formatDate(formattedDate);
+                } else if (formattedDate.includes('-') && formattedDate.length === 10) {
                     const parts = formattedDate.split('-');
-                    formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+                    formattedDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
                 }
 
                 tr.innerHTML = `

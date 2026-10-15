@@ -24,6 +24,10 @@ async function initDB() {
         await dbInstance.exec("ALTER TABLE users ADD COLUMN end_date TEXT;");
     } catch(e) { /* ignore if exists */ }
 
+    try {
+        await dbInstance.exec("ALTER TABLE ipd_discharges ADD COLUMN discharge_no TEXT;");
+    } catch(e) { /* ignore if exists */ }
+
     // Enable foreign keys
     await dbInstance.exec('PRAGMA foreign_keys = ON;');
 
@@ -182,7 +186,8 @@ async function initDB() {
 
         CREATE TABLE IF NOT EXISTS ipd_discharges (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ipd_number TEXT NOT NULL UNIQUE,
+            discharge_no TEXT UNIQUE,
+            ipd_number TEXT NOT NULL,
             uhid TEXT NOT NULL,
             discharge_date TEXT,
             discharge_time TEXT,
@@ -194,6 +199,8 @@ async function initDB() {
             FOREIGN KEY(ipd_number) REFERENCES ipd_admissions(ipd_number),
             FOREIGN KEY(uhid) REFERENCES patients(uhid)
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_ipd_discharges_discharge_no ON ipd_discharges(discharge_no);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_ipd_discharge ON ipd_discharges(ipd_number) WHERE discharge_status != 'Cancelled';
 
         CREATE TABLE IF NOT EXISTS ipd_discharge_cancellations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -204,6 +211,79 @@ async function initDB() {
             FOREIGN KEY(ipd_number) REFERENCES ipd_admissions(ipd_number),
             FOREIGN KEY(discharge_id) REFERENCES ipd_discharges(id)
         );
+
+        CREATE TABLE IF NOT EXISTS ipd_discharge_summaries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ipd_number TEXT NOT NULL,
+            uhid TEXT NOT NULL,
+            reg_no TEXT,
+            patient_name TEXT,
+            age TEXT,
+            gender TEXT,
+            relation TEXT,
+            address TEXT,
+            address_2 TEXT,
+            res_address TEXT,
+            department_id INTEGER,
+            department_name TEXT,
+            unit TEXT,
+            contact_no TEXT,
+            email TEXT,
+            date_admission TEXT,
+            date_operation TEXT,
+            date_discharge TEXT,
+            consultants TEXT,
+            consultant_email TEXT,
+            resident_doctors TEXT,
+            diagnosis TEXT,
+            history_complaints TEXT,
+            physical_exam TEXT,
+            invest_results TEXT,
+            procedure_performed TEXT,
+            surgeon_name TEXT,
+            anaesthesiologist_name TEXT,
+            postop_convalescence TEXT,
+            biopsy_details TEXT,
+            treatment_given TEXT,
+            treatment_advised TEXT,
+            follow_up_details TEXT,
+            emergency_notes TEXT,
+            status TEXT DEFAULT 'Draft',
+            created_by TEXT,
+            doctor_id INTEGER,
+            doctor_name TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(ipd_number) REFERENCES ipd_admissions(ipd_number),
+            FOREIGN KEY(uhid) REFERENCES patients(uhid)
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_ipd_discharge_summary ON ipd_discharge_summaries(ipd_number);
+        CREATE INDEX IF NOT EXISTS idx_discharge_summary_uhid ON ipd_discharge_summaries(uhid);
+
+        CREATE TABLE IF NOT EXISTS ipd_discharge_advices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            advice_no TEXT NOT NULL UNIQUE,
+            ipd_number TEXT NOT NULL,
+            uhid TEXT NOT NULL,
+            summary_id INTEGER,
+            doctor_id INTEGER,
+            doctor_name TEXT,
+            department_id INTEGER,
+            department_name TEXT,
+            issue_date DATE,
+            issue_time TIME,
+            advice_notes TEXT,
+            advice_status TEXT DEFAULT 'ISSUED',
+            created_by TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(ipd_number) REFERENCES ipd_admissions(ipd_number),
+            FOREIGN KEY(uhid) REFERENCES patients(uhid),
+            FOREIGN KEY(summary_id) REFERENCES ipd_discharge_summaries(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_discharge_advice_ipd ON ipd_discharge_advices(ipd_number);
+        CREATE INDEX IF NOT EXISTS idx_discharge_advice_uhid ON ipd_discharge_advices(uhid);
+        CREATE INDEX IF NOT EXISTS idx_discharge_advice_status ON ipd_discharge_advices(advice_status);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_ipd_discharge_advice ON ipd_discharge_advices(ipd_number) WHERE advice_status = 'ISSUED';
 
         CREATE TABLE IF NOT EXISTS ipd_patient_services (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -280,6 +360,21 @@ async function initDB() {
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY(uhid) REFERENCES patients(uhid)
         );
+
+        CREATE TABLE IF NOT EXISTS emr_audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT,
+            action TEXT NOT NULL,
+            encounter_type TEXT,
+            encounter_no TEXT,
+            uhid TEXT,
+            patient_name TEXT,
+            details TEXT,
+            ip_address TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_emr_audit_uhid ON emr_audit_logs(uhid);
+        CREATE INDEX IF NOT EXISTS idx_emr_audit_action ON emr_audit_logs(action);
 
         CREATE TABLE IF NOT EXISTS ot_rooms (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -522,6 +617,27 @@ async function initDB() {
             session_id TEXT UNIQUE,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
+
+        -- Radiology Reports
+        CREATE TABLE IF NOT EXISTS radiology_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_no TEXT UNIQUE NOT NULL,
+            uhid TEXT NOT NULL,
+            patient_name TEXT NOT NULL,
+            age INTEGER,
+            gender TEXT,
+            modality TEXT NOT NULL,
+            study_name TEXT NOT NULL,
+            referring_doctor TEXT,
+            radiologist TEXT,
+            findings TEXT,
+            impression TEXT,
+            clinical_history TEXT,
+            report_date TEXT NOT NULL,
+            status TEXT DEFAULT 'Completed',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
     `);
 
     // Safe column additions for source tracking & diagnosis
@@ -596,6 +712,30 @@ async function initDB() {
         (9, 'Unit-1', 'Migraine with Aura', 'CT Brain Plain', 1500),
         (10, 'Unit-1', 'Polytrauma / Emergency Evaluation', 'Emergency Profile & X-Ray', 1000);
     `);
+
+    // Initialize Pharmacy System Database
+    try {
+        const { initPharmacyDB } = require('./pharmacy_database');
+        await initPharmacyDB(dbInstance);
+    } catch (pharmErr) {
+        console.error("Error initializing Pharmacy DB:", pharmErr);
+    }
+
+    // Initialize Nursing Management Database
+    try {
+        const { initNursingDB } = require('./nursing_database');
+        await initNursingDB(dbInstance);
+    } catch (nursingErr) {
+        console.error("Error initializing Nursing DB:", nursingErr);
+    }
+
+    // Initialize Doctor Management Database
+    try {
+        const { initDoctorDB } = require('./doctor_database');
+        await initDoctorDB(dbInstance);
+    } catch (doctorErr) {
+        console.error("Error initializing Doctor DB:", doctorErr);
+    }
 
     console.log("Database initialized successfully with updated schema.");
     return dbInstance;

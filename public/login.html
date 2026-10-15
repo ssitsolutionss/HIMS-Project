@@ -3,220 +3,1104 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>HIMS Login</title>
+    <title>HIMS - Hospital Information Management System | Secure Login</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans, Inter & Caveat for Script Accent -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Flatpickr (Preserved for compatibility) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+
     <style>
         :root {
-            --primary-gradient: linear-gradient(135deg, #0e2a47 0%, #17a2b8 100%);
-            --glass-bg: rgba(255, 255, 255, 0.1);
-            --glass-border: rgba(255, 255, 255, 0.2);
-            --text-color: #ffffff;
-            --input-bg: rgba(255, 255, 255, 0.15);
-            --input-focus: rgba(255, 255, 255, 0.3);
+            --primary-blue: #0070e0;
+            --primary-dark: #0056b3;
+            --navy-dark: #0f2744;
+            --navy-deep: #081a2e;
+            --cyan-accent: #06b6d4;
+            --cyan-light: #e0f2fe;
+            --text-dark: #1e293b;
+            --text-muted: #64748b;
+            --card-shadow: 0 25px 60px -10px rgba(15, 39, 68, 0.16);
+            --font-main: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-script: 'Caveat', cursive;
         }
 
-        body, html {
+        * {
+            box-sizing: border-box;
             margin: 0;
             padding: 0;
+        }
+
+        html, body {
             height: 100%;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background: var(--primary-gradient);
+            margin: 0;
+            padding: 0;
+            font-family: var(--font-main);
+            color: var(--text-dark);
+            background: #eef7fc;
+            overflow-x: hidden;
             display: flex;
-            justify-content: center;
-            align-items: center;
+            flex-direction: column;
+        }
+
+        @media (min-width: 992px) and (min-height: 600px) {
+            html, body {
+                height: 100vh;
+                overflow-y: hidden;
+            }
+            .app-container {
+                height: 100vh;
+            }
+        }
+
+        /* Full App Container */
+        .app-container {
+            position: relative;
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+            z-index: 1;
+        }
+
+        /* ========================================================
+           FULL-BLEED SEAMLESS HOSPITAL BACKGROUND ARCHITECTURE
+           ======================================================== */
+        .page-background-hospital {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 0;
             overflow: hidden;
         }
 
-        /* Animated Background Elements */
-        .circle {
+        /* Hospital Photo positioned across the lower-left */
+        .hospital-bg-art {
             position: absolute;
-            border-radius: 50%;
-            background: rgba(255, 255, 255, 0.05);
-            animation: float 10s infinite ease-in-out alternate;
-            z-index: 0;
-        }
-        .circle-1 { width: 400px; height: 400px; top: -100px; left: -100px; animation-duration: 12s; }
-        .circle-2 { width: 300px; height: 300px; bottom: -50px; right: -50px; animation-duration: 8s; }
-        .circle-3 { width: 150px; height: 150px; bottom: 20%; left: 10%; animation-duration: 15s; }
-
-        @keyframes float {
-            0% { transform: translateY(0px) scale(1); }
-            100% { transform: translateY(-30px) scale(1.1); }
+            bottom: 0;
+            left: 0;
+            width: 65%;
+            height: 68%;
+            background-image: url('images/hims_hospital_hero.jpg');
+            background-size: cover;
+            background-position: center bottom;
+            background-repeat: no-repeat;
         }
 
-        /* Glassmorphism Container */
-        .login-container {
-            position: relative;
-            z-index: 1;
-            background: var(--glass-bg);
-            backdrop-filter: blur(15px);
-            -webkit-backdrop-filter: blur(15px);
-            border: 1px solid var(--glass-border);
-            border-radius: 20px;
-            padding: 40px 50px;
+        /* Gradient mask so hospital fades naturally into the sky and right wave */
+        .hospital-bg-gradient {
+            position: absolute;
+            inset: 0;
+            background: 
+                linear-gradient(to top, rgba(238, 247, 252, 0) 30%, rgba(238, 247, 252, 0.95) 100%),
+                linear-gradient(to right, transparent 55%, rgba(238, 247, 252, 0.9) 90%, #ffffff 100%);
+        }
+
+        /* Soft Sky Ambient Gradient at Top */
+        .sky-ambient {
+            position: absolute;
+            top: 0;
+            left: 0;
             width: 100%;
-            max-width: 400px;
-            box-shadow: 0 25px 45px rgba(0, 0, 0, 0.2);
-            color: var(--text-color);
+            height: 48%;
+            background: linear-gradient(135deg, #e4f2fb 0%, #d8ecf9 45%, #eef7fc 100%);
+        }
+
+        /* Luminous Organic White Wave Behind Login Card (Exact Image 2) */
+        .card-ambient-wave {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 48%;
+            height: 100%;
+            background: radial-gradient(ellipse at 80% 50%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.75) 60%, rgba(238, 247, 252, 0) 100%);
+            border-top-left-radius: 50% 100%;
+            border-bottom-left-radius: 50% 100%;
+        }
+
+        /* Architectural Visual Badges on the Hospital Background */
+        .bg-monument-sign {
+            position: absolute;
+            bottom: 65px;
+            left: 44px;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.9);
+            padding: 8px 16px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(15, 39, 68, 0.16);
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .bg-monument-sign .title {
+            font-size: 12px;
+            font-weight: 800;
+            color: var(--navy-dark);
+            letter-spacing: 0.8px;
+            line-height: 1.15;
+        }
+
+        .bg-monument-sign .sub {
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--primary-blue);
+            letter-spacing: 1.2px;
+        }
+
+        .bg-pillar-text {
+            position: absolute;
+            bottom: 180px;
+            left: 54%;
+            background: rgba(15, 39, 68, 0.85);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            padding: 6px 12px;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+            text-align: right;
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        .bg-pillar-text span {
+            font-size: 9.5px;
+            font-weight: 800;
+            letter-spacing: 1.4px;
+            color: #f1f5f9;
+            line-height: 1.2;
+        }
+
+        /* ========================================================
+           TOP HEADER NAVIGATION
+           ======================================================== */
+        .top-navbar {
+            padding: 16px 48px 6px 48px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .hims-brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            text-decoration: none;
+        }
+
+        .brand-icon {
+            width: 50px;
+            height: 50px;
+            background: linear-gradient(135deg, #0284c7 0%, #0056b3 100%);
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 18px rgba(2, 132, 199, 0.32);
+        }
+
+        .brand-icon svg {
+            width: 32px;
+            height: 32px;
+            fill: #ffffff;
+        }
+
+        .brand-details {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .brand-heading {
+            font-size: 28px;
+            font-weight: 800;
+            color: var(--navy-dark);
+            line-height: 1;
+            letter-spacing: -0.5px;
+        }
+
+        .brand-subheading {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #475569;
+            letter-spacing: 0.3px;
+            line-height: 1.25;
+            margin-top: 3px;
+        }
+
+        .header-slogans {
+            text-align: right;
+        }
+
+        .slogan-line {
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #334e68;
+            letter-spacing: 0.2px;
+        }
+
+        .slogan-dash {
+            display: inline-block;
+            width: 14px;
+            height: 3px;
+            background-color: var(--primary-blue);
+            margin-left: 6px;
+            border-radius: 2px;
+            vertical-align: middle;
+        }
+
+        /* ========================================================
+           SPLIT CONTENT AREA
+           ======================================================== */
+        .main-layout-area {
+            flex: 1 1 auto;
+            min-height: 0;
+            display: flex;
+            align-items: stretch;
+            padding: 8px 48px 12px 48px;
+            position: relative;
+            z-index: 5;
+            gap: 32px;
+        }
+
+        .left-hero-column {
+            flex: 1.15;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            position: relative;
+            z-index: 5;
+        }
+
+        .right-login-column {
+            flex: 0.85;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            z-index: 10;
+        }
+
+        /* Hero Typography */
+        .hero-title-box {
+            position: relative;
+            display: inline-block;
+            margin-top: 10px;
+            margin-bottom: 6px;
+        }
+
+        .hero-title-main {
+            font-size: 40px;
+            font-weight: 800;
+            color: var(--navy-dark);
+            line-height: 1.18;
+            letter-spacing: -0.8px;
+            margin-bottom: 6px;
+        }
+
+        .hero-title-highlight {
+            color: var(--primary-blue);
+            background: linear-gradient(135deg, #0284c7 0%, #0066cc 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero-subtitle {
+            font-size: 16px;
+            font-weight: 500;
+            color: #475569;
+            margin-bottom: 22px;
+            letter-spacing: 0.2px;
+        }
+
+        /* Care Connects Us Script Accent */
+        .script-accent-care {
+            position: absolute;
+            right: -80px;
+            top: -6px;
+            font-family: var(--font-script);
+            font-size: 32px;
+            line-height: 0.95;
+            color: #4a6fa5;
+            text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
+            transform: rotate(-5deg);
+            pointer-events: none;
+            user-select: none;
+            white-space: nowrap;
+            z-index: 4;
+        }
+
+        .script-accent-care i {
+            font-size: 22px;
+            margin-left: 4px;
+            color: var(--primary-blue);
+        }
+
+        /* 5 Floating Feature Cards (Exact Image 2) */
+        .feature-cards-row {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin-bottom: 16px;
+            max-width: 620px;
+        }
+
+        .feature-card-item {
+            background: rgba(255, 255, 255, 0.94);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.95);
+            border-radius: 18px;
+            padding: 14px 6px;
+            text-align: center;
+            box-shadow: 0 8px 22px rgba(15, 39, 68, 0.07);
+            transition: all 0.28s cubic-bezier(0.165, 0.84, 0.44, 1);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: default;
+        }
+
+        .feature-card-item:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 14px 28px rgba(2, 132, 199, 0.2);
+            border-color: #bae6fd;
+            background: #ffffff;
+        }
+
+        .feature-icon-circle {
+            width: 44px;
+            height: 44px;
+            border-radius: 13px;
+            background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 8px;
+            color: var(--primary-blue);
+            font-size: 19px;
+            transition: all 0.28s ease;
+        }
+
+        .feature-card-item:hover .feature-icon-circle {
+            background: var(--primary-blue);
+            color: #ffffff;
+            transform: scale(1.08);
+        }
+
+        .feature-item-label {
+            font-size: 11.5px;
+            font-weight: 700;
+            color: var(--navy-dark);
+            line-height: 1.25;
+            padding: 0 2px;
+        }
+
+        /* Hospital Quick Modules Strip */
+        .hospital-modules-pills {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .module-badge {
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid rgba(226, 232, 240, 0.9);
+            border-radius: 20px;
+            padding: 4px 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: var(--navy-dark);
+            box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+            transition: all 0.2s;
+        }
+
+        .module-badge:hover {
+            background: #ffffff;
+            border-color: #bae6fd;
+            color: var(--primary-blue);
+        }
+
+        .module-badge i {
+            color: var(--primary-blue);
+            font-size: 10px;
+        }
+
+        /* ========================================================
+           RIGHT LOGIN CARD (Exact Image 2 SaaS Card)
+           ======================================================== */
+        .login-card-box {
+            width: 100%;
+            max-width: 430px;
+            background: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.95);
+            border-radius: 26px;
+            padding: 22px 30px 18px 30px;
+            box-shadow: var(--card-shadow);
+            position: relative;
             transition: transform 0.3s ease, box-shadow 0.3s ease;
         }
 
-        .login-container:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 30px 55px rgba(0, 0, 0, 0.3);
+        .login-card-box:hover {
+            box-shadow: 0 30px 70px -10px rgba(15, 39, 68, 0.22);
         }
 
-        .login-header {
+        /* Card Logo Header */
+        .card-brand-top {
             text-align: center;
-            margin-bottom: 30px;
-        }
-
-        .login-header h2 {
-            margin: 0 0 10px 0;
-            font-size: 28px;
-            font-weight: 600;
-            letter-spacing: 1px;
-        }
-
-        .login-header p {
-            margin: 0;
-            font-size: 14px;
-            opacity: 0.8;
-        }
-
-        .form-group {
-            margin-bottom: 20px;
-        }
-
-        .form-group label {
-            display: block;
             margin-bottom: 8px;
-            font-size: 14px;
-            font-weight: 500;
-            opacity: 0.9;
         }
 
-        .form-group input, .form-group select {
-            width: 100%;
-            padding: 12px 15px;
-            border: none;
-            border-radius: 10px;
-            background: var(--input-bg);
-            color: var(--text-color);
-            font-size: 15px;
-            box-sizing: border-box;
-            transition: background 0.3s ease, box-shadow 0.3s ease;
-            outline: none;
+        .card-cross-badge {
+            width: 60px;
+            height: 60px;
+            margin: 0 auto 10px auto;
+            background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%);
+            border: 1px solid #bae6fd;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 14px rgba(2, 132, 199, 0.16);
         }
 
-        .form-group input::placeholder {
-            color: rgba(255, 255, 255, 0.6);
-        }
-        
-        .form-group select option {
-            background-color: #0e2a47;
-            color: white;
+        .card-cross-badge svg {
+            width: 36px;
+            height: 36px;
+            fill: var(--primary-blue);
         }
 
-        .form-group input:focus, .form-group select:focus {
-            background: var(--input-focus);
-            box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+        .card-brand-name {
+            font-size: 24px;
+            font-weight: 800;
+            color: var(--navy-dark);
+            line-height: 1.1;
+            letter-spacing: -0.5px;
         }
 
-        .login-btn {
-            width: 100%;
-            padding: 14px;
-            border: none;
-            border-radius: 10px;
-            background: linear-gradient(90deg, #17a2b8, #0d6efd);
-            color: white;
-            font-size: 16px;
+        .card-brand-subtitle {
+            font-size: 11px;
             font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            box-shadow: 0 5px 15px rgba(23, 162, 184, 0.4);
-            margin-top: 10px;
+            color: var(--text-muted);
+            letter-spacing: 0.3px;
+            margin-top: 3px;
+        }
+
+        /* Card Welcome Header */
+        .card-welcome-head {
+            text-align: center;
+            margin-bottom: 14px;
+        }
+
+        .card-welcome-title {
+            font-size: 21px;
+            font-weight: 800;
+            color: #0f172a;
+            margin-bottom: 2px;
+            letter-spacing: -0.3px;
+        }
+
+        .card-welcome-sub {
+            font-size: 13px;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        /* Inputs */
+        .form-row-group {
+            margin-bottom: 10px;
             position: relative;
-            overflow: hidden;
         }
 
-        .login-btn:hover {
-            transform: scale(1.02);
-            box-shadow: 0 8px 25px rgba(23, 162, 184, 0.6);
+        .input-pill-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+            background: #f8fafc;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0 14px;
+            height: 44px;
+            transition: all 0.22s ease;
         }
 
-        .login-btn:active {
-            transform: scale(0.98);
+        .input-pill-wrapper:focus-within {
+            background: #ffffff;
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 4px rgba(0, 112, 224, 0.14);
         }
 
-        /* Loading Spinner */
+        .input-lead-icon {
+            color: #94a3b8;
+            font-size: 15px;
+            width: 20px;
+            text-align: center;
+            margin-right: 12px;
+            transition: color 0.22s ease;
+        }
+
+        .input-pill-wrapper:focus-within .input-lead-icon {
+            color: var(--primary-blue);
+        }
+
+        .clean-form-control {
+            border: none;
+            background: transparent;
+            outline: none;
+            width: 100%;
+            font-size: 14.5px;
+            font-weight: 500;
+            color: var(--navy-dark);
+            font-family: inherit;
+        }
+
+        .clean-form-control::placeholder {
+            color: #94a3b8;
+            font-weight: 400;
+        }
+
+        .password-eye-btn {
+            background: none;
+            border: none;
+            color: #94a3b8;
+            font-size: 15px;
+            cursor: pointer;
+            padding: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.2s ease;
+        }
+
+        .password-eye-btn:hover {
+            color: var(--primary-blue);
+        }
+
+        /* Form Options */
+        .form-actions-row {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            margin-bottom: 14px;
+            font-size: 12.5px;
+        }
+
+        .forgot-pass-anchor {
+            color: var(--primary-blue);
+            text-decoration: none;
+            font-weight: 700;
+            transition: color 0.2s ease;
+        }
+
+        .forgot-pass-anchor:hover {
+            color: var(--primary-dark);
+            text-decoration: underline;
+        }
+
+        /* Sign In Button (Exact Image 2) */
+        .btn-submit-signin {
+            width: 100%;
+            height: 44px;
+            background: linear-gradient(180deg, #0070e0 0%, #0056b3 100%);
+            border: none;
+            border-radius: 11px;
+            color: #ffffff;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            cursor: pointer;
+            box-shadow: 0 5px 18px rgba(0, 112, 224, 0.32);
+            transition: all 0.24s ease;
+        }
+
+        .btn-submit-signin:hover {
+            background: linear-gradient(180deg, #0056b3 0%, #0070e0 100%);
+            box-shadow: 0 8px 22px rgba(0, 112, 224, 0.42);
+            transform: translateY(-1px);
+        }
+
+        .btn-submit-signin:active {
+            transform: translateY(1px);
+        }
+
+        .btn-submit-signin:disabled {
+            opacity: 0.75;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Spinner */
         .spinner {
             display: none;
             width: 20px;
             height: 20px;
-            border: 3px solid rgba(255,255,255,0.3);
+            border: 2.5px solid rgba(255, 255, 255, 0.35);
             border-radius: 50%;
-            border-top-color: white;
-            animation: spin 1s ease-in-out infinite;
-            margin: 0 auto;
+            border-top-color: #ffffff;
+            animation: spin 0.8s linear infinite;
         }
 
         @keyframes spin {
             to { transform: rotate(360deg); }
         }
 
-        .error-message {
-            color: #ff6b6b;
-            font-size: 14px;
-            text-align: center;
-            margin-top: 15px;
+        /* Error Banner */
+        .error-banner {
             display: none;
-        }
-        
-        .footer-text {
-            text-align: center;
-            margin-top: 25px;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #dc2626;
+            padding: 7px 10px;
+            border-radius: 9px;
             font-size: 12px;
-            opacity: 0.6;
+            font-weight: 600;
+            margin-top: 8px;
+            align-items: center;
+            gap: 6px;
         }
 
+        /* Administrator Link */
+        .admin-contact-footer {
+            text-align: center;
+            margin-top: 16px;
+            font-size: 12.5px;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        .admin-contact-footer a {
+            color: #334155;
+            font-weight: 700;
+            text-decoration: none;
+            transition: color 0.2s ease;
+        }
+
+        .admin-contact-footer a:hover {
+            color: var(--primary-blue);
+            text-decoration: underline;
+        }
+
+        /* ========================================================
+           FULL WIDTH DARK NAVY FOOTER (Exact Image 2)
+           ======================================================== */
+        .bottom-dark-footer {
+            background: var(--navy-deep);
+            color: #94a3b8;
+            padding: 11px 48px;
+            font-size: 12.5px;
+            font-weight: 500;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            z-index: 20;
+            flex-shrink: 0;
+            position: relative;
+        }
+
+        .footer-col-left {
+            color: #cbd5e1;
+        }
+
+        .footer-col-center {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .footer-action-link {
+            color: #94a3b8;
+            text-decoration: none;
+            transition: color 0.2s ease;
+        }
+
+        .footer-action-link:hover {
+            color: #ffffff;
+            text-decoration: underline;
+        }
+
+        .footer-divider-pipe {
+            color: #475569;
+        }
+
+        .footer-col-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #e2e8f0;
+            font-weight: 600;
+        }
+
+        .footer-col-right svg {
+            width: 26px;
+            height: 18px;
+            stroke: var(--cyan-accent);
+            fill: none;
+        }
+
+        /* Modal Customization */
+        .modal-content {
+            border-radius: 20px;
+            border: none;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.2);
+        }
+
+        /* Responsive Breakpoints */
+        @media (max-width: 1200px) {
+            .hero-title-main { font-size: 34px; }
+            .script-accent-care { right: -60px; font-size: 28px; }
+            .main-layout-area { padding: 6px 32px 10px 32px; }
+            .top-navbar { padding: 12px 32px 6px 32px; }
+            .bottom-dark-footer { padding: 12px 32px; }
+        }
+
+        @media (max-width: 991px) {
+            html, body { height: auto; min-height: 100%; overflow-y: auto !important; }
+            .hospital-bg-art { width: 100%; height: 50%; opacity: 0.35; }
+            .card-ambient-wave { display: none; }
+            .main-layout-area {
+                flex-direction: column;
+                gap: 28px;
+                padding: 16px 24px;
+            }
+            .left-hero-column { padding-right: 0; }
+            .hero-title-main { font-size: 32px; }
+            .script-accent-care { position: static; display: block; margin-top: 4px; transform: none; }
+            .feature-cards-row { grid-template-columns: repeat(3, 1fr); }
+            .right-login-column { width: 100%; }
+            .login-card-box { max-width: 100%; margin: 0 auto; padding: 28px 24px; }
+            .bottom-dark-footer {
+                flex-direction: column;
+                gap: 12px;
+                text-align: center;
+                padding: 18px 24px;
+            }
+            .footer-col-center { justify-content: center; }
+            .bg-monument-sign, .bg-pillar-text { display: none; }
+        }
+
+        @media (max-width: 576px) {
+            .top-navbar {
+                padding: 14px 20px 6px 20px;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 10px;
+            }
+            .header-slogans { text-align: left; }
+            .main-layout-area { padding: 8px 16px; }
+            .hero-title-main { font-size: 26px; }
+            .feature-cards-row { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+            .login-card-box { padding: 22px 18px; border-radius: 20px; }
+        }
     </style>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
 <body>
 
-    <!-- Background Elements -->
-    <div class="circle circle-1"></div>
-    <div class="circle circle-2"></div>
-    <div class="circle circle-3"></div>
+    <!-- Full App Container -->
+    <div class="app-container">
+        
+        <!-- ==========================================
+             SEAMLESS FULL-BLEED BACKGROUND ARCHITECTURE
+             ========================================== -->
+        <div class="page-background-hospital">
+            <!-- Sky Ambient Backdrop -->
+            <div class="sky-ambient"></div>
+            
+            <!-- Seamless Full Hospital Exterior Artwork Backdrop -->
+            <div class="hospital-bg-art">
+                <div class="hospital-bg-gradient"></div>
+            </div>
 
-    <div class="login-container">
-        <div class="login-header">
-            <h2>HIMS Portal</h2>
-            <p>Enter your credentials to access the system</p>
+            <!-- Soft Curved White Wave Behind Login Card -->
+            <div class="card-ambient-wave"></div>
+
+            <!-- Monument Sign in Grass: HEALTHY PEOPLE BRIGHTER LIVES -->
+            <div class="bg-monument-sign d-none d-lg-block">
+                <div class="title">HEALTHY PEOPLE</div>
+                <div class="sub">BRIGHTER LIVES</div>
+            </div>
+
+            <!-- Building Pillar Text: CARE SAFETY TRUST TOGETHER -->
+            <div class="bg-pillar-text d-none d-xl-flex">
+                <span>CARE</span>
+                <span>SAFETY</span>
+                <span>TRUST</span>
+                <span>TOGETHER</span>
+            </div>
         </div>
 
-        <form id="loginForm">
-            <div class="form-group">
-                <label for="username">Username</label>
-                <input type="text" id="username" name="username" placeholder="User" required>
-            </div>
+        <!-- ==========================================
+             TOP HEADER / BRANDING (Exact Image 2)
+             ========================================== -->
+        <header class="top-navbar">
+            <a href="/" class="hims-brand" title="Hospital Information Management System">
+                <div class="brand-icon">
+                    <!-- Medical Cross with Heartbeat ECG Line -->
+                    <svg viewBox="0 0 40 40">
+                        <path d="M15 5h10v10h10v10h-10v10H15V25H5V15h10V5z" fill="#0284c7" opacity="0.3"/>
+                        <path d="M16 6h8v9h9v8h-9v9h-8v-9H7v-8h9V6z" fill="#ffffff"/>
+                        <polyline points="4,20 12,20 15,13 18,27 22,16 25,23 28,20 36,20" fill="none" stroke="#0070e0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <div class="brand-details">
+                    <span class="brand-heading">HIMS</span>
+                    <span class="brand-subheading">Hospital Information<br>Management System</span>
+                </div>
+            </a>
 
-            <div class="form-group">
-                <label for="password">Password</label>
-                <input type="password" id="password" name="password" placeholder="••••••••" required>
+            <div class="header-slogans d-none d-sm-block">
+                <div class="slogan-line">A Smarter Hospital. <span class="slogan-dash"></span></div>
+                <div class="slogan-line">A Healthier Community. <span class="slogan-dash"></span></div>
             </div>
+        </header>
 
-            <button type="submit" class="login-btn" id="loginBtn">
-                <span id="btnText">Sign In</span>
-                <div class="spinner" id="spinner"></div>
-            </button>
+        <!-- ==========================================
+             MAIN CONTENT: SPLIT-SCREEN LAYOUT
+             ========================================== -->
+        <main class="main-layout-area">
             
-            <div class="error-message" id="errorMsg">Invalid credentials. Please try again.</div>
-        </form>
-        
+            <!-- LEFT COLUMN: HERO HEADLINE & 5 FEATURE CARDS -->
+            <section class="left-hero-column">
+                
+                <div class="hero-title-box">
+                    <h1 class="hero-title-main">
+                        Better Healthcare<br>
+                        for a <span class="hero-title-highlight">Healthier Tomorrow</span>
+                    </h1>
+                    <p class="hero-subtitle">Integrated. Intelligent. Patient-Centric.</p>
+                    
+                    <!-- Cursive Stylized Accent: Care Connects Us ♡ -->
+                    <div class="script-accent-care">
+                        Care Connects Us <i class="fa-regular fa-heart"></i>
+                    </div>
+                </div>
+
+                <!-- 5 Feature Cards (Exact Image 2) -->
+                <div class="feature-cards-row">
+                    <!-- 1. Patient Management -->
+                    <div class="feature-card-item" title="Patient Registration, UHID, OPD/IPD Admission">
+                        <div class="feature-icon-circle">
+                            <i class="fa-solid fa-users"></i>
+                        </div>
+                        <span class="feature-item-label">Patient<br>Management</span>
+                    </div>
+
+                    <!-- 2. Appointment Scheduling -->
+                    <div class="feature-card-item" title="Doctor Slots, Consultations & Follow-ups">
+                        <div class="feature-icon-circle">
+                            <i class="fa-solid fa-calendar-check"></i>
+                        </div>
+                        <span class="feature-item-label">Appointment<br>Scheduling</span>
+                    </div>
+
+                    <!-- 3. Electronic Medical Records -->
+                    <div class="feature-card-item" title="Digital Health Records, Prescriptions & Vitals">
+                        <div class="feature-icon-circle">
+                            <i class="fa-solid fa-file-waveform"></i>
+                        </div>
+                        <span class="feature-item-label">Electronic<br>Medical Records</span>
+                    </div>
+
+                    <!-- 4. Billing & Insurance -->
+                    <div class="feature-card-item" title="Invoicing, TPA Insurance, Cashless Claims">
+                        <div class="feature-icon-circle">
+                            <i class="fa-solid fa-shield-heart"></i>
+                        </div>
+                        <span class="feature-item-label">Billing &<br>Insurance</span>
+                    </div>
+
+                    <!-- 5. Reports & Analytics -->
+                    <div class="feature-card-item" title="Clinical Audits, Discharge Summaries & MIS">
+                        <div class="feature-icon-circle">
+                            <i class="fa-solid fa-chart-column"></i>
+                        </div>
+                        <span class="feature-item-label">Reports &<br>Analytics</span>
+                    </div>
+                </div>
+
+                <!-- Hospital Core Modules Quick Strip -->
+                <div class="hospital-modules-pills d-none d-md-flex">
+                    <span class="text-muted me-1"><i class="fa-solid fa-layer-group me-1"></i> Core Modules:</span>
+                    <span class="module-badge"><i class="fa-solid fa-stethoscope"></i> OPD</span>
+                    <span class="module-badge"><i class="fa-solid fa-bed"></i> IPD & Rounds</span>
+                    <span class="module-badge"><i class="fa-solid fa-pills"></i> Pharmacy</span>
+                    <span class="module-badge"><i class="fa-solid fa-vial"></i> Laboratory</span>
+                    <span class="module-badge"><i class="fa-solid fa-truck-medical"></i> 24x7 Emergency</span>
+                </div>
+
+            </section>
+
+            <!-- RIGHT COLUMN: ELEGANT LOGIN CARD (Exact Image 2) -->
+            <section class="right-login-column">
+                <div class="login-card-box">
+                    
+                    <!-- Card Top Logo Badge -->
+                    <div class="card-brand-top">
+                        <div class="card-cross-badge">
+                            <svg viewBox="0 0 40 40">
+                                <path d="M16 6h8v9h9v8h-9v9h-8v-9H7v-8h9V6z" fill="#0070e0"/>
+                                <polyline points="5,20 12,20 15,13 18,27 22,16 25,23 28,20 35,20" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                        </div>
+                        <h2 class="card-brand-name">HIMS</h2>
+                        <div class="card-brand-subtitle">Hospital Information Management System</div>
+                    </div>
+
+                    <!-- Card Headline -->
+                    <div class="card-welcome-head">
+                        <h3 class="card-welcome-title">Welcome Back</h3>
+                        <p class="card-welcome-sub">Sign in to access your account</p>
+                    </div>
+
+                    <!-- Login Form -->
+                    <form id="loginForm" autocomplete="on">
+                        
+                        <!-- Username / Email Field -->
+                        <div class="form-row-group">
+                            <div class="input-pill-wrapper">
+                                <i class="fa-regular fa-user input-lead-icon"></i>
+                                <input type="text" id="username" name="username" class="clean-form-control" placeholder="Username" required autocomplete="username">
+                            </div>
+                        </div>
+
+                        <!-- Password Field with Show/Hide Toggle -->
+                        <div class="form-row-group">
+                            <div class="input-pill-wrapper">
+                                <i class="fa-solid fa-lock input-lead-icon"></i>
+                                <input type="password" id="password" name="password" class="clean-form-control" placeholder="Password" required autocomplete="current-password">
+                                <button type="button" class="password-eye-btn" id="togglePasswordBtn" title="Toggle password visibility" aria-label="Toggle password visibility">
+                                    <i class="fa-regular fa-eye-slash" id="togglePasswordIcon"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Forgot Password Row (Right aligned after removing Remember Me) -->
+                        <div class="form-actions-row">
+                            <a href="javascript:void(0)" id="forgotPasswordLink" class="forgot-pass-anchor">Forgot Password?</a>
+                        </div>
+
+                        <!-- Primary Sign In Button -->
+                        <button type="submit" class="btn-submit-signin" id="loginBtn">
+                            <span id="btnText">Sign In</span>
+                            <div class="spinner" id="spinner"></div>
+                        </button>
+
+                        <!-- Error Message Banner -->
+                        <div class="error-banner" id="errorMsg">
+                            <i class="fa-solid fa-circle-exclamation"></i>
+                            <span id="errorMsgText">Invalid credentials. Please try again.</span>
+                        </div>
+
+                        <!-- Administrator Contact -->
+                        <div class="admin-contact-footer">
+                            New here? <a href="javascript:void(0)" id="contactAdminLink">Contact your administrator</a>
+                        </div>
+
+                    </form>
+
+                </div>
+            </section>
+
+        </main>
+
+        <!-- ==========================================
+             FULL WIDTH DARK NAVY FOOTER (Exact Image 2)
+             ========================================== -->
+        <footer class="bottom-dark-footer">
+            <div class="footer-col-left">
+                © 2026 HIMS. All rights reserved.
+            </div>
+
+            <div class="footer-col-center">
+                <a href="javascript:void(0)" class="footer-action-link" onclick="openPolicyModal('Privacy Policy')">Privacy Policy</a>
+                <span class="footer-divider-pipe">|</span>
+                <a href="javascript:void(0)" class="footer-action-link" onclick="openPolicyModal('Terms of Service')">Terms of Service</a>
+                <span class="footer-divider-pipe">|</span>
+                <a href="javascript:void(0)" class="footer-action-link" onclick="openPolicyModal('Support')">Support</a>
+            </div>
+
+            <div class="footer-col-right">
+                <!-- Heartbeat Pulse Line -->
+                <svg viewBox="0 0 32 20">
+                    <polyline points="2,10 9,10 12,3 16,17 19,8 22,12 24,10 30,10" stroke="#06b6d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>People | Process | Better Care</span>
+            </div>
+        </footer>
+
     </div>
 
+    <!-- ==========================================
+         MODALS: FORGOT PASSWORD & ADMIN CONTACT
+         ========================================== -->
+    <div class="modal fade" id="infoModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="infoModalTitle">
+                        <i class="fa-solid fa-hospital-user text-primary me-2"></i> Support Assistance
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-secondary" id="infoModalBody">
+                    <!-- Populated dynamically -->
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary px-4 fw-semibold" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap 5 Bundle JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- Flatpickr (Preserved for compatibility) -->
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/global_date.js"></script>
+
+    <!-- Client-side Logic & Authentication -->
     <script>
+        // Password Visibility Toggle
+        const togglePasswordBtn = document.getElementById('togglePasswordBtn');
+        const passwordInput = document.getElementById('password');
+        const togglePasswordIcon = document.getElementById('togglePasswordIcon');
+
+        if (togglePasswordBtn && passwordInput && togglePasswordIcon) {
+            togglePasswordBtn.addEventListener('click', function() {
+                const isPassword = passwordInput.getAttribute('type') === 'password';
+                passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
+                togglePasswordIcon.className = isPassword ? 'fa-regular fa-eye' : 'fa-regular fa-eye-slash';
+            });
+        }
+
+        const usernameInput = document.getElementById('username');
+
+        // Form Submit Handler
         document.getElementById('loginForm').addEventListener('submit', function(e) {
             e.preventDefault();
             
@@ -224,6 +1108,7 @@
             const btnText = document.getElementById('btnText');
             const spinner = document.getElementById('spinner');
             const errorMsg = document.getElementById('errorMsg');
+            const errorMsgText = document.getElementById('errorMsgText');
             
             // Hide error if shown
             errorMsg.style.display = 'none';
@@ -233,12 +1118,16 @@
             spinner.style.display = 'block';
             btn.disabled = true;
             
+            const usernameVal = usernameInput.value.trim();
+            const passwordVal = passwordInput.value;
+            
             const formData = {
-                username: document.getElementById('username').value,
-                role: 'admin' // default role
+                username: usernameVal,
+                password: passwordVal,
+                role: 'admin' // default fallback role
             };
             
-            // Simulate API Call
+            // Send API request to backend /api/login
             fetch('/api/login', {
                 method: 'POST',
                 headers: {
@@ -250,40 +1139,80 @@
             .then(data => {
                 if (data.success) {
                     localStorage.setItem('himsUser', JSON.stringify(data.user));
-                    window.location.href = data.redirect;
+                    window.location.href = data.redirect || '/dashboard.html';
                 } else {
-                    // Revert button state
                     btnText.style.display = 'block';
                     spinner.style.display = 'none';
                     btn.disabled = false;
-                    if (data.message) {
-                        errorMsg.innerText = data.message;
+                    if (data.message && errorMsgText) {
+                        errorMsgText.innerText = data.message;
                     }
-                    errorMsg.style.display = 'block';
+                    errorMsg.style.display = 'flex';
                 }
             })
             .catch(err => {
                 btnText.style.display = 'block';
                 spinner.style.display = 'none';
                 btn.disabled = false;
-                errorMsg.innerText = 'Connection error.';
-                errorMsg.style.display = 'block';
+                if (errorMsgText) {
+                    errorMsgText.innerText = 'Unable to connect to hospital authentication service.';
+                }
+                errorMsg.style.display = 'flex';
             });
         });
-        // Check for Development Mode
+
+        // Modals & Handlers
+        const infoModal = new bootstrap.Modal(document.getElementById('infoModal'));
+        const modalTitle = document.getElementById('infoModalTitle');
+        const modalBody = document.getElementById('infoModalBody');
+
+        document.getElementById('forgotPasswordLink').addEventListener('click', function() {
+            modalTitle.innerHTML = '<i class="fa-solid fa-key text-warning me-2"></i> Password Recovery';
+            modalBody.innerHTML = `
+                <p class="mb-2">Staff accounts and security credentials are created and managed by the <strong>Hospital System Administrator</strong>.</p>
+                <div class="alert alert-light border py-2 px-3 small my-3">
+                    <i class="fa-solid fa-circle-info text-primary me-2"></i> For HIPAA and patient data compliance, unauthenticated password resets are restricted.
+                </div>
+                <p class="mb-0 small text-secondary">Please contact your Department Supervisor or the <strong>Hospital IT Helpdesk</strong> (Ext: <strong>4100</strong> / Email: <code>it-support@mgu-hospital.org</code>) to reset your staff credentials.</p>
+            `;
+            infoModal.show();
+        });
+
+        const contactAdminLink = document.getElementById('contactAdminLink');
+        if (contactAdminLink) {
+            contactAdminLink.addEventListener('click', function() {
+                modalTitle.innerHTML = '<i class="fa-solid fa-user-shield text-info me-2"></i> Administrator Contact';
+                modalBody.innerHTML = `
+                    <p class="mb-2">New medical staff accounts and role authorizations are managed by the Hospital Informatics Department.</p>
+                    <ul class="small text-secondary mb-0">
+                        <li>Medical Informatics Helpdesk: Room 102, Administration Wing</li>
+                        <li>Internal Extension: <strong>#3300</strong></li>
+                        <li>Direct Line: +91 (0) 11 4567 8900</li>
+                    </ul>
+                `;
+                infoModal.show();
+            });
+        }
+
+        function openPolicyModal(title) {
+            modalTitle.innerHTML = `<i class="fa-solid fa-file-contract text-primary me-2"></i> ${title}`;
+            modalBody.innerHTML = `
+                <p><strong>HIMS Enterprise Compliance & Standards</strong></p>
+                <p class="small text-muted">All sessions are recorded and protected under HIPAA Title II, ISO 27001 medical standards, and hospital data governance policies. Unauthorized access attempts are monitored and logged.</p>
+            `;
+            infoModal.show();
+        }
+
+        // Development Mode Banner Check
         fetch('/api/env').then(res => res.json()).then(data => {
             if(data.success && data.DEVELOPMENT_MODE) {
                 const banner = document.createElement('div');
                 banner.innerText = 'DEVELOPMENT MODE ACTIVE (Bypass Login/Permissions)';
-                banner.style.cssText = 'position:fixed; top:0; left:0; width:100%; background:#dc2626; color:white; text-align:center; padding:10px; font-weight:bold; z-index:9999;';
+                banner.style.cssText = 'position:fixed; top:0; left:0; width:100%; background:#dc2626; color:white; text-align:center; padding:5px 12px; font-weight:bold; font-size:12px; z-index:99999; box-shadow:0 2px 10px rgba(0,0,0,0.2);';
                 document.body.prepend(banner);
+                document.body.style.paddingTop = '26px';
             }
         }).catch(e => console.error(e));
     </script>
-
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="js/global_date.js"></script>
-
 </body>
-
 </html>

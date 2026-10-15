@@ -918,9 +918,11 @@ async function loadDeliveryCensusReport() {
                 totalFemale += Number(row.female_count || 0);
 
                 let formattedDate = row.delivery_date || '-';
-                if (formattedDate.includes('-') && formattedDate.length === 10) {
+                if (window.GlobalDateUtils && typeof window.GlobalDateUtils.formatDate === 'function') {
+                    formattedDate = window.GlobalDateUtils.formatDate(formattedDate);
+                } else if (formattedDate.includes('-') && formattedDate.length === 10) {
                     const parts = formattedDate.split('-');
-                    formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+                    formattedDate = `${parts[2]}-${parts[1]}-${parts[0]}`;
                 }
 
                 const tr = document.createElement('tr');

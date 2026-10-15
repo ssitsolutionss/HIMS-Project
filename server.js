@@ -82,15 +82,69 @@ const users = {
         username: 'user',
         name: 'USER',
         role: 'doctor',
-        permissions: ['opd', 'ipd', 'emr', 'billing']
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'nursing', 'doctor']
     },
     ADMIN: {
         username: 'admin',
         name: 'ADMIN',
         role: 'admin',
-        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports']
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports', 'nursing', 'doctor']
     }
 };
+
+// Initialize Pharmacy Module API Routes
+const { initPharmacyRoutes } = require('./pharmacy_routes');
+initPharmacyRoutes(app, () => db);
+
+const { initPharmacyOrdersRoutes } = require('./pharmacy_orders_routes');
+initPharmacyOrdersRoutes(app, () => db);
+
+// Initialize Nursing & Doctor Module API Routes
+const { initNursingRoutes } = require('./nursing_routes');
+initNursingRoutes(app, () => db);
+
+const { initDoctorRoutes } = require('./doctor_routes');
+initDoctorRoutes(app, () => db);
+
+// Auth Middleware & Role Guards for IPD Discharge
+const { createAuthMiddleware, requireRole } = require('./auth_middleware');
+const authenticateSession = createAuthMiddleware(() => db);
+const allowStaffOrDoctor = requireRole(['Doctor', 'doctor', 'Physician', 'Consultant', 'Administrator', 'admin', 'Receptionist', 'reception', 'Staff', 'staff', 'Nurse', 'nurse']);
+const allowDischargeAdmin = requireRole(['Administrator', 'admin', 'Receptionist', 'reception', 'Staff', 'staff']);
+
+// Sequence Helper for Unique Discharge Numbers (DISYY-XXXXX)
+async function getNextDischargeNumber() {
+    const yr = String(new Date().getFullYear()).slice(-2);
+    const seqKey = `DISCHARGE_${yr}`;
+    let seqVal = 1;
+    try {
+        const res = await db.get(`
+            INSERT INTO pharmacy_sequences (sequence_key, current_value)
+            VALUES (?, 1)
+            ON CONFLICT(sequence_key) DO UPDATE SET current_value = current_value + 1
+            RETURNING current_value
+        `, [seqKey]);
+        if (res && res.current_value) seqVal = res.current_value;
+    } catch (e) {
+        const row = await db.get('SELECT current_value FROM pharmacy_sequences WHERE sequence_key = ?', [seqKey]);
+        seqVal = row ? row.current_value + 1 : 1;
+        await db.run(`
+            INSERT INTO pharmacy_sequences (sequence_key, current_value)
+            VALUES (?, ?)
+            ON CONFLICT(sequence_key) DO UPDATE SET current_value = ?
+        `, [seqKey, seqVal, seqVal]);
+    }
+
+    let candidate = `DIS${yr}-${String(seqVal).padStart(5, '0')}`;
+    let existing = await db.get('SELECT id FROM ipd_discharges WHERE discharge_no = ?', [candidate]);
+    while (existing) {
+        seqVal++;
+        candidate = `DIS${yr}-${String(seqVal).padStart(5, '0')}`;
+        existing = await db.get('SELECT id FROM ipd_discharges WHERE discharge_no = ?', [candidate]);
+    }
+    await db.run(`UPDATE pharmacy_sequences SET current_value = ? WHERE sequence_key = ?`, [seqVal, seqKey]);
+    return candidate;
+}
 
 // Routes
 
@@ -282,7 +336,7 @@ app.post('/api/login', async (req, res) => {
         username: loginUser,
         name: loginUser.toUpperCase(),
         role: userRole,
-        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports']
+        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports', 'nursing', 'doctor']
     };
 
     console.log(`[AUTH-DEV] Any-login bypass used by: '${user.username}'`);
@@ -297,6 +351,7 @@ app.post('/api/login', async (req, res) => {
         await db.run(`INSERT INTO user_login_sessions (user_id, username, authentication, login_date, login_time, machine_name, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [userId, loginUser, userRole, loginDate, loginTime, machineName, sessionId]);
         user.session_id = sessionId;
+        res.cookie('hims_session', sessionId, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
     } catch(e) {
         console.error("Error creating login session", e);
     }
@@ -309,17 +364,21 @@ app.post('/api/login', async (req, res) => {
 // Logout API
 app.post('/api/logout', async (req, res) => {
     const { session_id } = req.body;
-    if (session_id) {
+    const cookieSession = req.headers.cookie ? req.headers.cookie.split(';').map(c => c.trim().split('=')).find(([k]) => k === 'hims_session')?.[1] : null;
+    const headerSession = req.headers['x-session-id'] || (req.headers['authorization']?.startsWith('Bearer ') ? req.headers['authorization'].substring(7).trim() : null);
+    const effSessionId = session_id || cookieSession || headerSession;
+    if (effSessionId) {
         try {
             let now = new Date();
             let logoutDate = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
             let logoutTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
             await db.run(`UPDATE user_login_sessions SET logout_date = ?, logout_time = ? WHERE session_id = ?`,
-                [logoutDate, logoutTime, session_id]);
+                [logoutDate, logoutTime, effSessionId]);
         } catch(e) {
             console.error("Error updating logout session", e);
         }
     }
+    res.clearCookie('hims_session');
     res.json({ success: true });
 });
 
@@ -2852,18 +2911,22 @@ app.get('/api/ipd/reports/diagnosis-wise', async (req, res) => {
 });
 
 // Get Discharge Search
-app.get('/api/ipd/discharge/search/:ipd_number', async (req, res) => {
+app.get('/api/ipd/discharge/search/:ipd_number', authenticateSession, allowStaffOrDoctor, async (req, res) => {
     try {
         const row = await db.get(`
             SELECT 
                 i.ipd_number, i.uhid, i.department_id, i.doctor_id, i.ward, i.bed_number, i.status, i.admission_date,
                 p.patient_name, p.guardian_name, p.address, p.city, p.state, p.phone, p.gender, p.age, p.age_unit,
-                d.discharge_date, d.discharge_time, d.discharge_status, d.icd_code, d.final_diagnosis, d.remark,
-                dept.name as department
+                d.discharge_no, d.discharge_date, d.discharge_time, d.discharge_status, d.icd_code, d.final_diagnosis, d.remark,
+                dept.name as department,
+                da.advice_no, da.advice_status, da.issue_date as advice_date,
+                ds.status as summary_status, ds.diagnosis as summary_diagnosis
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
-            LEFT JOIN departments dept ON i.department_id = dept.id
+            LEFT JOIN departments dept ON dept.id = i.department_id
             LEFT JOIN ipd_discharges d ON i.ipd_number = d.ipd_number AND d.discharge_status != 'Cancelled'
+            LEFT JOIN ipd_discharge_advices da ON i.ipd_number = da.ipd_number
+            LEFT JOIN ipd_discharge_summaries ds ON i.ipd_number = ds.ipd_number
             WHERE i.ipd_number = ?
         `, [req.params.ipd_number]);
         
@@ -2877,10 +2940,14 @@ app.get('/api/ipd/discharge/search/:ipd_number', async (req, res) => {
     }
 });
 
-// Post Discharge
-app.post('/api/ipd/discharge', async (req, res) => {
+// Post Final Discharge (Admin / Staff execution)
+app.post('/api/ipd/discharge', authenticateSession, allowStaffOrDoctor, async (req, res) => {
     try {
         const { ipd_number, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark } = req.body;
+        if (!ipd_number) {
+            return res.status(400).json({ success: false, error: "IPD number is required." });
+        }
+
         await beginTx();
         
         const admission = await db.get(`SELECT * FROM ipd_admissions WHERE ipd_number = ?`, [ipd_number]);
@@ -2888,43 +2955,115 @@ app.post('/api/ipd/discharge', async (req, res) => {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Patient is not admitted or already discharged." });
         }
+
+        // Prevent duplicate active discharge at database/service layer
+        const existingActive = await db.get(`
+            SELECT id, discharge_no FROM ipd_discharges 
+            WHERE ipd_number = ? AND discharge_status != 'Cancelled'
+        `, [ipd_number]);
+        if (existingActive) {
+            await rollbackTx();
+            return res.status(409).json({
+                success: false,
+                error: `A final discharge record (${existingActive.discharge_no || existingActive.id}) already exists for admission ${ipd_number}.`
+            });
+        }
+
+        // Phase 9 Validation: Verify valid discharge advice exists
+        const advice = await db.get(`SELECT * FROM ipd_discharge_advices WHERE ipd_number = ? AND advice_status = 'ISSUED'`, [ipd_number]);
+        if (!advice) {
+            await rollbackTx();
+            return res.status(400).json({ success: false, error: "Cannot discharge patient: An authorized doctor must issue discharge advice before completing final discharge." });
+        }
+
+        // Phase 9 Validation: Verify discharge summary exists and is reviewed/issued
+        const summary = await db.get(`SELECT * FROM ipd_discharge_summaries WHERE ipd_number = ?`, [ipd_number]);
+        if (!summary || (summary.status !== 'Issued' && summary.status !== 'Reviewed')) {
+            await rollbackTx();
+            return res.status(400).json({ success: false, error: "Cannot discharge patient: Discharge summary is missing or still in unreviewed draft status." });
+        }
+
+        // Generate unique final discharge number (DISYY-XXXXX)
+        const dischargeNo = await getNextDischargeNumber();
         
         await db.run(`
-            INSERT INTO ipd_discharges (ipd_number, uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `, [ipd_number, admission.uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark]);
+            INSERT INTO ipd_discharges (discharge_no, ipd_number, uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [dischargeNo, ipd_number, admission.uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark]);
         
         await db.run(`
             UPDATE ipd_admissions 
             SET status = 'Discharged', discharge_date = CURRENT_TIMESTAMP
             WHERE ipd_number = ?
         `, [ipd_number]);
+
+        // Sync final discharge date to discharge summary if one exists
+        await db.run(`
+            UPDATE ipd_discharge_summaries
+            SET date_discharge = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE ipd_number = ?
+        `, [discharge_date || new Date().toISOString().split('T')[0], ipd_number]);
+
+        // Phase 13: Audit log the final discharge event using verified session identity
+        const username = req.user ? req.user.username : 'STAFF';
+        const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
+        await db.run(`
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
+            VALUES (?, 'FINAL_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?, ?)
+        `, [
+            username,
+            ipd_number,
+            admission.uhid,
+            admission.patient_name || '',
+            `Discharge No: ${dischargeNo}, Discharged on ${discharge_date} ${discharge_time}, status: ${discharge_status}, advice_no: ${advice.advice_no}`,
+            ip
+        ]);
         
         await commitTx();
-        res.json({ success: true, message: "Patient discharged successfully." });
+        res.json({ success: true, message: "Patient discharged successfully.", discharge_no: dischargeNo });
     } catch (e) {
         await rollbackTx();
+        if (e.message && e.message.includes('UNIQUE constraint failed')) {
+            return res.status(409).json({ success: false, error: "A final discharge record already exists for this admission." });
+        }
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
-// Update Discharge
-app.put('/api/ipd/discharge/:ipd_number', async (req, res) => {
+// Update Discharge Details
+app.put('/api/ipd/discharge/:ipd_number', authenticateSession, allowStaffOrDoctor, async (req, res) => {
     try {
         const { discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark } = req.body;
+        const discharge = await db.get(`
+            SELECT id FROM ipd_discharges 
+            WHERE ipd_number = ? AND discharge_status != 'Cancelled'
+        `, [req.params.ipd_number]);
+        if (!discharge) {
+            return res.status(404).json({ success: false, error: "Active discharge record not found for this admission." });
+        }
+
         await db.run(`
             UPDATE ipd_discharges 
             SET discharge_date = ?, discharge_time = ?, discharge_status = ?, icd_code = ?, final_diagnosis = ?, remark = ?
-            WHERE ipd_number = ? AND discharge_status != 'Cancelled'
-        `, [discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark, req.params.ipd_number]);
+            WHERE id = ?
+        `, [discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark, discharge.id]);
+
+        // Audit update event
+        const username = req.user ? req.user.username : 'STAFF';
+        const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
+        await db.run(`
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, details, ip_address)
+            VALUES (?, 'UPDATE_IPD_DISCHARGE', 'IPD', ?, ?, ?)
+        `, [username, req.params.ipd_number, `Updated discharge details`, ip]);
+
         res.json({ success: true, message: "Discharge details updated successfully." });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
-// Cancel Discharge
-app.post('/api/ipd/discharge/cancel', async (req, res) => {
+// Cancel Discharge (Admin & Reception Staff only)
+app.post('/api/ipd/discharge/cancel', authenticateSession, allowDischargeAdmin, async (req, res) => {
     try {
         const { ipd_number, cancellation_reason } = req.body;
         if (!cancellation_reason) return res.status(400).json({ success: false, error: "Cancellation reason required." });
@@ -2955,10 +3094,169 @@ app.post('/api/ipd/discharge/cancel', async (req, res) => {
         // Restore admission
         await db.run(`UPDATE ipd_admissions SET status = 'Admitted', discharge_date = NULL WHERE ipd_number = ?`, [ipd_number]);
         
+        // Audit log cancellation
+        const username = req.user ? req.user.username : 'ADMIN';
+        const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
+        await db.run(`
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
+            VALUES (?, 'CANCEL_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?, ?)
+        `, [
+            username,
+            ipd_number,
+            admission.uhid,
+            admission.patient_name || '',
+            `Discharge cancelled: ${cancellation_reason}`,
+            ip
+        ]);
+
         await commitTx();
         res.json({ success: true, message: "Discharge cancelled successfully." });
     } catch (e) {
         await rollbackTx();
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// =========================================================================
+// IPD DISCHARGE ADVICE APIS (RECEPTION / IPD MODULE)
+// =========================================================================
+
+// List Discharge Advices with Filtering & Pagination (14 required columns)
+app.get('/api/ipd/discharge-advices', authenticateSession, allowStaffOrDoctor, async (req, res) => {
+    try {
+        const { search, department_id, status = 'pending', from_date, to_date, page = 1, limit = 50 } = req.query;
+        let whereClauses = ['1=1'];
+        let params = [];
+
+        if (status === 'pending') {
+            whereClauses.push("da.advice_status = 'ISSUED' AND ia.status = 'Admitted'");
+        } else if (status === 'discharged') {
+            whereClauses.push("ia.status = 'Discharged'");
+        } else if (status === 'cancelled') {
+            whereClauses.push("da.advice_status = 'CANCELLED'");
+        } // 'all' includes everything
+
+        if (search) {
+            whereClauses.push('(da.ipd_number LIKE ? OR da.uhid LIKE ? OR p.patient_name LIKE ? OR da.advice_no LIKE ?)');
+            const term = `%${search}%`;
+            params.push(term, term, term, term);
+        }
+
+        if (department_id) {
+            whereClauses.push('(da.department_id = ? OR ia.department_id = ?)');
+            params.push(department_id, department_id);
+        }
+
+        if (from_date) {
+            whereClauses.push('DATE(da.issue_date) >= DATE(?)');
+            params.push(from_date);
+        }
+
+        if (to_date) {
+            whereClauses.push('DATE(da.issue_date) <= DATE(?)');
+            params.push(to_date);
+        }
+
+        const whereSql = whereClauses.join(' AND ');
+
+        const countRow = await db.get(`
+            SELECT COUNT(*) as total
+            FROM ipd_discharge_advices da
+            JOIN ipd_admissions ia ON da.ipd_number = ia.ipd_number
+            JOIN patients p ON da.uhid = p.uhid
+            LEFT JOIN departments dept ON dept.id = COALESCE(da.department_id, ia.department_id)
+            LEFT JOIN doctors doc ON doc.id = COALESCE(da.doctor_id, ia.doctor_id)
+            WHERE ${whereSql}
+        `, params);
+
+        const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+
+        const rows = await db.all(`
+            SELECT 
+                da.id as advice_id,
+                da.advice_no,
+                da.ipd_number,
+                da.uhid,
+                p.patient_name,
+                p.age,
+                p.gender,
+                ia.ward,
+                ia.bed_number,
+                COALESCE(dept.name, da.department_name, '') as department_name,
+                da.department_id,
+                COALESCE(doc.name, da.doctor_name, '') as doctor_name,
+                da.doctor_id,
+                da.issue_date,
+                da.issue_time,
+                da.advice_status,
+                da.advice_notes,
+                ia.status as admission_status,
+                ia.admission_date,
+                dis.discharge_no as final_discharge_no,
+                dis.discharge_date as final_discharge_date,
+                dis.discharge_time as final_discharge_time,
+                dis.discharge_status as final_discharge_type,
+                ds.id as summary_id,
+                COALESCE(ds.status, 'None') as summary_status,
+                ds.diagnosis,
+                ds.treatment_advised,
+                ds.follow_up_details
+            FROM ipd_discharge_advices da
+            JOIN ipd_admissions ia ON da.ipd_number = ia.ipd_number
+            JOIN patients p ON da.uhid = p.uhid
+            LEFT JOIN departments dept ON dept.id = COALESCE(da.department_id, ia.department_id)
+            LEFT JOIN doctors doc ON doc.id = COALESCE(da.doctor_id, ia.doctor_id)
+            LEFT JOIN ipd_discharge_summaries ds ON da.ipd_number = ds.ipd_number
+            LEFT JOIN ipd_discharges dis ON da.ipd_number = dis.ipd_number AND dis.discharge_status != 'Cancelled'
+            WHERE ${whereSql}
+            ORDER BY da.issue_date DESC, da.issue_time DESC
+            LIMIT ? OFFSET ?
+        `, [...params, parseInt(limit, 10), offset]);
+
+        res.json({
+            success: true,
+            advices: rows,
+            pagination: {
+                total: countRow ? countRow.total : 0,
+                page: parseInt(page, 10),
+                limit: parseInt(limit, 10),
+                pages: Math.ceil((countRow ? countRow.total : 0) / parseInt(limit, 10))
+            }
+        });
+    } catch (e) {
+        console.error("Discharge Advices Fetch Error:", e);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// GET single Discharge Advice by advice_no
+app.get('/api/ipd/discharge-advice/:advice_no', authenticateSession, allowStaffOrDoctor, async (req, res) => {
+    try {
+        const row = await db.get(`
+            SELECT 
+                da.*,
+                p.patient_name, p.age, p.gender, p.phone, p.address, p.city, p.state, p.guardian_name,
+                ia.ward, ia.bed_number, ia.admission_date, ia.status as admission_status,
+                COALESCE(dept.name, da.department_name) as department_name,
+                COALESCE(doc.name, da.doctor_name) as doctor_name,
+                '' as doctor_designation,
+                ds.id as summary_id, ds.status as summary_status, ds.diagnosis, ds.treatment_given,
+                ds.treatment_advised, ds.follow_up_details, ds.emergency_notes, ds.invest_results,
+                ds.procedure_performed, ds.surgeon_name, ds.anaesthesiologist_name
+            FROM ipd_discharge_advices da
+            JOIN ipd_admissions ia ON da.ipd_number = ia.ipd_number
+            JOIN patients p ON da.uhid = p.uhid
+            LEFT JOIN departments dept ON dept.id = COALESCE(da.department_id, ia.department_id)
+            LEFT JOIN doctors doc ON doc.id = COALESCE(da.doctor_id, ia.doctor_id)
+            LEFT JOIN ipd_discharge_summaries ds ON da.ipd_number = ds.ipd_number
+            WHERE da.advice_no = ?
+        `, [req.params.advice_no]);
+
+        if (!row) {
+            return res.status(404).json({ success: false, message: 'Discharge advice not found' });
+        }
+        res.json({ success: true, advice: row });
+    } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -2988,6 +3286,84 @@ app.get('/api/ipd/patients', async (req, res) => {
 });
 
 // ================= EMR API =====================
+// Patient Clinical Summary & Complete EMR Report for EMR
+app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async (req, res) => {
+    try {
+        // Role & permission check if user header or query is supplied
+        const authUser = req.headers['x-user'] || req.query.user;
+        if (authUser && users[authUser]) {
+            const hasPerm = users[authUser].permissions.includes('emr');
+            if (!hasPerm) {
+                return res.status(403).json({ success: false, message: 'Unauthorized: EMR module access denied for user.' });
+            }
+        }
+
+        const query = req.query.ipd || req.query.ipdNo || req.query.opd || req.query.opdNo || req.query.uhid || req.query.query;
+        const fromDate = req.query.from_date || req.query.fromDate || null;
+        const toDate = req.query.to_date || req.query.toDate || null;
+        const searchType = req.query.type || req.query.search_type || 'ALL';
+        const encounterNo = req.query.encounter || req.query.encounter_no || null;
+        const includePrevOpd = req.query.include_prev_opd !== 'false';
+        const { getPatientClinicalSummary } = require('./clinical_summary_service');
+        const summary = await getPatientClinicalSummary(db, query, fromDate, toDate, searchType, encounterNo, includePrevOpd);
+        if (summary.error) {
+            return res.status(summary.status || 400).json({ success: false, message: summary.error });
+        }
+
+        // Asynchronously audit log patient medical record access
+        try {
+            const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
+            const logUser = authUser || req.headers['x-username'] || 'Admin';
+            await db.run(`
+                INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                logUser,
+                'VIEW_PATIENT_EMR',
+                summary.encounterType || 'UNKNOWN',
+                summary.encounterType === 'IPD' ? summary.admission?.ipd_number : summary.opdVisit?.opd_number,
+                summary.patient?.uhid,
+                summary.patient?.patient_name,
+                `Search query: ${query}, SearchType: ${searchType}`,
+                ip
+            ]);
+        } catch(logErr) {
+            // Non-blocking audit error
+        }
+
+        res.json({ success: true, ...summary });
+    } catch (err) {
+        console.error("EMR Clinical Summary API Error:", err);
+        res.status(500).json({ success: false, message: "Internal server error retrieving clinical summary: " + err.message });
+    }
+});
+
+// Audit logging endpoint for report generation and PDF exports
+app.post('/api/emr/audit-log', async (req, res) => {
+    try {
+        const { action, uhid, encounterType, encounterNo, patientName, details } = req.body;
+        const username = req.headers['x-user'] || req.headers['x-username'] || 'Admin';
+        const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
+        await db.run(`
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            username,
+            action || 'ACCESS_EMR',
+            encounterType || 'UNKNOWN',
+            encounterNo || 'N/A',
+            uhid || 'N/A',
+            patientName || 'N/A',
+            typeof details === 'object' ? JSON.stringify(details) : String(details || ''),
+            ip
+        ]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+
 app.post('/api/emr/register-receiving', async (req, res) => {
     try {
         const { department, register_name, register_type, register_code, from_page, to_page, start_date, end_date, submit_by, received_by, condition, rack_no, part_no, remark } = req.body;
@@ -4253,6 +4629,179 @@ app.get('/api/dashboard/stats', async (req, res) => {
     }
 });
 
+// ============================================================
+// RIS RADIOLOGY REPORT APIs
+// ============================================================
+
+// Next Report Number Generator
+app.get('/api/ris/next-report-no', async (req, res) => {
+    try {
+        const yr = new Date().getFullYear();
+        const prefix = `RAD-${yr}-`;
+        const lastRec = await db.get(`SELECT report_no FROM radiology_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1`, [`${prefix}%`]);
+        let nextSeq = 1;
+        if (lastRec && lastRec.report_no) {
+            const parts = lastRec.report_no.split('-');
+            const lastNum = parseInt(parts[parts.length - 1], 10);
+            if (!isNaN(lastNum)) nextSeq = lastNum + 1;
+        }
+        res.json({ success: true, report_no: `${prefix}${String(nextSeq).padStart(4, '0')}` });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Search Patient for RIS by UHID / Name / Phone
+app.get('/api/ris/search-patient', async (req, res) => {
+    try {
+        const query = (req.query.q || '').trim();
+        if (!query) return res.json({ success: true, patients: [] });
+        const patients = await db.all(`
+            SELECT uhid, patient_name, age, gender, phone, city, address
+            FROM patients
+            WHERE uhid LIKE ? OR patient_name LIKE ? OR phone LIKE ?
+            ORDER BY created_at DESC LIMIT 15
+        `, [`%${query}%`, `%${query}%`, `%${query}%`]);
+        res.json({ success: true, patients });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Create / Save Radiology Report
+app.post('/api/ris/reports', async (req, res) => {
+    try {
+        const {
+            report_no,
+            uhid,
+            patient_name,
+            age,
+            gender,
+            modality,
+            study_name,
+            referring_doctor,
+            radiologist,
+            findings,
+            impression,
+            clinical_history,
+            report_date,
+            status
+        } = req.body;
+
+        if (!uhid || !patient_name || !modality || !study_name) {
+            return res.status(400).json({ success: false, error: 'Patient, Modality, and Study Name are required' });
+        }
+
+        let finalReportNo = report_no;
+        if (!finalReportNo) {
+            const yr = new Date().getFullYear();
+            const prefix = `RAD-${yr}-`;
+            const lastRec = await db.get(`SELECT report_no FROM radiology_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1`, [`${prefix}%`]);
+            let nextSeq = 1;
+            if (lastRec && lastRec.report_no) {
+                const parts = lastRec.report_no.split('-');
+                const lastNum = parseInt(parts[parts.length - 1], 10);
+                if (!isNaN(lastNum)) nextSeq = lastNum + 1;
+            }
+            finalReportNo = `${prefix}${String(nextSeq).padStart(4, '0')}`;
+        }
+
+        const dateStr = report_date || new Date().toISOString().split('T')[0];
+
+        const result = await db.run(`
+            INSERT INTO radiology_reports (
+                report_no, uhid, patient_name, age, gender, modality,
+                study_name, referring_doctor, radiologist, findings,
+                impression, clinical_history, report_date, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            finalReportNo,
+            uhid,
+            patient_name,
+            age || null,
+            gender || 'Other',
+            modality,
+            study_name,
+            referring_doctor || '',
+            radiologist || 'Dr. Consultant Radiologist',
+            findings || '',
+            impression || '',
+            clinical_history || '',
+            dateStr,
+            status || 'Completed'
+        ]);
+
+        const savedReport = await db.get(`SELECT * FROM radiology_reports WHERE id = ?`, [result.lastID]);
+        res.json({ success: true, report: savedReport, message: 'Report created successfully' });
+    } catch (err) {
+        console.error('Error saving radiology report:', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Get / Search Created Radiology Reports (for Print Report module)
+app.get('/api/ris/reports', async (req, res) => {
+    try {
+        const { search, modality, from_date, to_date, status } = req.query;
+        let query = `SELECT * FROM radiology_reports WHERE 1=1`;
+        const params = [];
+
+        if (search && search.trim()) {
+            const s = `%${search.trim()}%`;
+            query += ` AND (report_no LIKE ? OR uhid LIKE ? OR patient_name LIKE ? OR study_name LIKE ? OR referring_doctor LIKE ?)`;
+            params.push(s, s, s, s, s);
+        }
+
+        if (modality && modality !== 'ALL') {
+            query += ` AND modality = ?`;
+            params.push(modality);
+        }
+
+        if (status && status !== 'ALL') {
+            query += ` AND status = ?`;
+            params.push(status);
+        }
+
+        if (from_date) {
+            query += ` AND report_date >= ?`;
+            params.push(from_date);
+        }
+
+        if (to_date) {
+            query += ` AND report_date <= ?`;
+            params.push(to_date);
+        }
+
+        query += ` ORDER BY id DESC LIMIT 100`;
+
+        const reports = await db.all(query, params);
+        res.json({ success: true, reports });
+    } catch (err) {
+        console.error('Error fetching radiology reports:', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// Get Single Radiology Report by ID or Report Number
+app.get('/api/ris/reports/:id', async (req, res) => {
+    try {
+        const param = req.params.id;
+        let report;
+        if (!isNaN(param)) {
+            report = await db.get(`SELECT * FROM radiology_reports WHERE id = ?`, [param]);
+        }
+        if (!report) {
+            report = await db.get(`SELECT * FROM radiology_reports WHERE report_no = ?`, [param]);
+        }
+        if (!report) {
+            return res.status(404).json({ success: false, error: 'Report not found' });
+        }
+        res.json({ success: true, report });
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // Start Server
 
 app.listen(PORT, () => {
@@ -4465,3 +5014,342 @@ setInterval(async () => {
         ipdBulkJobWorkerRunning = false;
     }
 }, 1000);
+
+// ==========================================
+// RADIOLOGY / RIS MODULE ENDPOINTS
+// ==========================================
+
+// Get next R. No. (Radiology Report Number)
+app.get('/api/ris/next-report-no', async (req, res) => {
+    try {
+        const modality = (req.query.modality || 'XR').toUpperCase();
+        const prefix = modality.startsWith('XR') ? 'XR' : modality.substring(0, 3);
+        const yr = new Date().getFullYear();
+        
+        await db.run(`CREATE TABLE IF NOT EXISTS ris_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_no TEXT UNIQUE,
+            modality TEXT,
+            patient_from TEXT,
+            cr_no TEXT,
+            uhid TEXT,
+            report_date TEXT,
+            report_time TEXT,
+            patient_name TEXT,
+            guardian_name TEXT,
+            ip_no TEXT,
+            address TEXT,
+            state TEXT,
+            room_no TEXT,
+            age TEXT,
+            sex TEXT,
+            contact TEXT,
+            source TEXT,
+            ref_by TEXT,
+            dept TEXT,
+            cons_by TEXT,
+            study_name TEXT,
+            group_name TEXT,
+            findings TEXT,
+            impression TEXT,
+            status TEXT DEFAULT 'Completed',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_by TEXT
+        )`);
+
+        const lastRow = await db.get("SELECT report_no FROM ris_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1", [`${prefix}-${yr}-%`]);
+        let nextSeq = 1;
+        if (lastRow && lastRow.report_no) {
+            const parts = lastRow.report_no.split('-');
+            if (parts.length === 3) {
+                const parsed = parseInt(parts[2], 10);
+                if (!isNaN(parsed)) nextSeq = parsed + 1;
+            }
+        }
+        const reportNo = `${prefix}-${yr}-${String(nextSeq).padStart(5, '0')}`;
+        res.json({ success: true, report_no: reportNo });
+    } catch (err) {
+        console.error("Error generating RIS report number:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Search Patient for RIS by Bill No / OPD No / IPD No / UHID / Mobile
+app.get('/api/ris/search-patient', async (req, res) => {
+    try {
+        const query = (req.query.query || '').trim();
+        if (!query) return res.json({ success: false, message: 'Query parameter required' });
+
+        let patient = null;
+        let activeIpd = null;
+        let opdInfo = null;
+
+        // 1. Search in opd_patient_services (OPD Investigation / Service Bill No / OPD No)
+        const opdService = await db.get(`
+            SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            FROM opd_patient_services s
+            LEFT JOIN patients p ON s.uhid = p.uhid
+            WHERE s.id = ? OR s.opd_number = ? OR s.uhid = ?
+            ORDER BY s.id DESC LIMIT 1
+        `, [query, query, query]);
+
+        // 2. Search in ipd_patient_services (IPD Investigation / Service Bill No / IPD No)
+        const ipdService = await db.get(`
+            SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source,
+                   a.ward, a.bed_number, a.department_id, a.doctor_id, a.status as ipd_status
+            FROM ipd_patient_services s
+            LEFT JOIN patients p ON s.uhid = p.uhid
+            LEFT JOIN ipd_admissions a ON s.ipd_number = a.ipd_number
+            WHERE s.id = ? OR s.ipd_number = ? OR s.uhid = ?
+            ORDER BY s.id DESC LIMIT 1
+        `, [query, query, query]);
+
+        // 3. Search directly in opd_visits
+        opdInfo = await db.get(`
+            SELECT v.opd_number, v.uhid, v.unit, v.created_at,
+                   d.name as dept_name, doc.name as doctor_name,
+                   p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            FROM opd_visits v
+            LEFT JOIN patients p ON v.uhid = p.uhid
+            LEFT JOIN departments d ON v.department_id = d.id
+            LEFT JOIN doctors doc ON v.doctor_id = doc.id
+            WHERE v.opd_number = ? OR v.uhid = ?
+            ORDER BY v.created_at DESC LIMIT 1
+        `, [query, query]);
+
+        // 4. Search in ipd_admissions directly
+        activeIpd = await db.get(`
+            SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.unit, a.status as ipd_status,
+                   d.name as dept_name, doc.name as doctor_name,
+                   p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            FROM ipd_admissions a
+            LEFT JOIN patients p ON a.uhid = p.uhid
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE a.ipd_number = ? OR a.uhid = ?
+            ORDER BY a.created_at DESC LIMIT 1
+        `, [query, query]);
+
+        // 5. Search in patients table directly (by UHID, Phone, Name)
+        if (!opdService && !ipdService && !opdInfo && !activeIpd) {
+            patient = await db.get(`
+                SELECT uhid, patient_name, guardian_name, age, gender as sex, phone as contact, address, state, area_village, source
+                FROM patients
+                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
+                ORDER BY created_at DESC LIMIT 1
+            `, [query, query, `%${query}%`]);
+        }
+
+        // Determine target UHID
+        const targetUhid = (opdService && opdService.uhid) || 
+                           (ipdService && ipdService.uhid) || 
+                           (activeIpd && activeIpd.uhid) || 
+                           (opdInfo && opdInfo.uhid) || 
+                           (patient && patient.uhid);
+
+        if (!targetUhid) {
+            return res.json({ success: false, message: 'No patient record found for: ' + query });
+        }
+
+        // Fetch master patient record if needed
+        const masterPatient = await db.get(`SELECT * FROM patients WHERE uhid = ?`, [targetUhid]) || {};
+
+        // Check if patient currently has an active admission in IPD
+        const currentIpd = await db.get(`
+            SELECT a.ipd_number, a.ward, a.bed_number, a.unit, a.status,
+                   d.name as dept_name, doc.name as doctor_name
+            FROM ipd_admissions a
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE a.uhid = ? AND (a.status = 'Admitted' OR a.discharge_date IS NULL)
+            ORDER BY a.created_at DESC LIMIT 1
+        `, [targetUhid]);
+
+        // If no active IPD, check any IPD admission
+        const anyIpd = currentIpd || await db.get(`
+            SELECT a.ipd_number, a.ward, a.bed_number, a.unit, a.status,
+                   d.name as dept_name, doc.name as doctor_name
+            FROM ipd_admissions a
+            LEFT JOIN departments d ON a.department_id = d.id
+            LEFT JOIN doctors doc ON a.doctor_id = doc.id
+            WHERE a.uhid = ?
+            ORDER BY a.created_at DESC LIMIT 1
+        `, [targetUhid]);
+
+        // Fetch latest OPD visit if available
+        const latestOpd = opdInfo || await db.get(`
+            SELECT v.opd_number, v.unit, d.name as dept_name, doc.name as doctor_name
+            FROM opd_visits v
+            LEFT JOIN departments d ON v.department_id = d.id
+            LEFT JOIN doctors doc ON v.doctor_id = doc.id
+            WHERE v.uhid = ?
+            ORDER BY v.created_at DESC LIMIT 1
+        `, [targetUhid]);
+
+        // Determine whether patient is IPD or OPD:
+        // If query was an IPD bill or patient is currently Admitted in IPD => 'IPD', else => 'OPD'
+        let patientFrom = 'OPD';
+        if (ipdService || (currentIpd && currentIpd.status === 'Admitted')) {
+            patientFrom = 'IPD';
+        } else if (anyIpd && (!latestOpd || anyIpd.ipd_number === query)) {
+            patientFrom = 'IPD';
+        }
+
+        // Bill / Reference number
+        let billNo = query;
+        if (opdService) billNo = opdService.id;
+        else if (ipdService) billNo = ipdService.id;
+
+        const resolvedDept = (patientFrom === 'IPD' && anyIpd && anyIpd.dept_name) ? anyIpd.dept_name : ((latestOpd && latestOpd.dept_name) || 'General Medicine');
+        const resolvedDoctor = (patientFrom === 'IPD' && anyIpd && anyIpd.doctor_name) ? anyIpd.doctor_name : ((latestOpd && latestOpd.doctor_name) || '');
+
+        res.json({
+            success: true,
+            patient: {
+                bill_no: billNo,
+                uhid: targetUhid,
+                cr_no: targetUhid,
+                patient_from: patientFrom,
+                name: masterPatient.patient_name || (opdInfo && opdInfo.patient_name) || (activeIpd && activeIpd.patient_name) || '',
+                guardian: masterPatient.guardian_name || '',
+                ip_no: (patientFrom === 'IPD' && anyIpd) ? anyIpd.ipd_number : '',
+                room_no: (patientFrom === 'IPD' && anyIpd) ? `${anyIpd.ward || ''} / ${anyIpd.bed_number || ''}`.trim() : '',
+                age: masterPatient.age || '',
+                sex: masterPatient.gender || '',
+                contact: masterPatient.phone || '',
+                address: masterPatient.address || masterPatient.area_village || '',
+                state: masterPatient.state || 'Madhya Pradesh',
+                source: masterPatient.source || 'Hospital Direct',
+                dept: resolvedDept,
+                ref_by: resolvedDoctor
+            }
+        });
+    } catch (err) {
+        console.error("Error in RIS patient search:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Save or Update Radiology Report
+app.post('/api/ris/reports', async (req, res) => {
+    try {
+        const d = req.body;
+        if (!d.report_no) {
+            return res.status(400).json({ success: false, message: 'Report Number is required' });
+        }
+
+        await db.run(`CREATE TABLE IF NOT EXISTS ris_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_no TEXT UNIQUE,
+            modality TEXT,
+            patient_from TEXT,
+            cr_no TEXT,
+            uhid TEXT,
+            report_date TEXT,
+            report_time TEXT,
+            patient_name TEXT,
+            guardian_name TEXT,
+            ip_no TEXT,
+            address TEXT,
+            state TEXT,
+            room_no TEXT,
+            age TEXT,
+            sex TEXT,
+            contact TEXT,
+            source TEXT,
+            ref_by TEXT,
+            dept TEXT,
+            cons_by TEXT,
+            study_name TEXT,
+            group_name TEXT,
+            findings TEXT,
+            impression TEXT,
+            status TEXT DEFAULT 'Completed',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            created_by TEXT
+        )`);
+
+        const existing = await db.get("SELECT id FROM ris_reports WHERE report_no = ?", [d.report_no]);
+        if (existing) {
+            await db.run(`
+                UPDATE ris_reports SET
+                    modality = ?, patient_from = ?, cr_no = ?, uhid = ?, report_date = ?, report_time = ?,
+                    patient_name = ?, guardian_name = ?, ip_no = ?, address = ?, state = ?, room_no = ?,
+                    age = ?, sex = ?, contact = ?, source = ?, ref_by = ?, dept = ?, cons_by = ?,
+                    study_name = ?, group_name = ?, findings = ?, impression = ?, status = ?
+                WHERE report_no = ?
+            `, [
+                d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
+                d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
+                d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
+                d.study_name, d.group_name, d.findings, d.impression || '', d.status || 'Completed',
+                d.report_no
+            ]);
+            return res.json({ success: true, message: 'Report updated successfully', report_no: d.report_no });
+        } else {
+            await db.run(`
+                INSERT INTO ris_reports (
+                    report_no, modality, patient_from, cr_no, uhid, report_date, report_time,
+                    patient_name, guardian_name, ip_no, address, state, room_no,
+                    age, sex, contact, source, ref_by, dept, cons_by,
+                    study_name, group_name, findings, impression, status, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `, [
+                d.report_no, d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
+                d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
+                d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
+                d.study_name, d.group_name, d.findings, d.impression || '', d.status || 'Completed', d.created_by || 'Radiologist'
+            ]);
+            return res.json({ success: true, message: 'Report saved successfully', report_no: d.report_no });
+        }
+    } catch (err) {
+        console.error("Error saving RIS report:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Get a single report by report_no
+app.get('/api/ris/reports/:report_no', async (req, res) => {
+    try {
+        const report = await db.get("SELECT * FROM ris_reports WHERE report_no = ?", [req.params.report_no]);
+        if (report) {
+            res.json({ success: true, report });
+        } else {
+            res.status(404).json({ success: false, message: 'Report not found' });
+        }
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// List reports
+app.get('/api/ris/reports', async (req, res) => {
+    try {
+        const { modality, from_date, to_date, search } = req.query;
+        let sql = 'SELECT * FROM ris_reports WHERE 1=1';
+        const params = [];
+        if (modality) {
+            sql += ' AND modality = ?';
+            params.push(modality);
+        }
+        if (from_date) {
+            sql += ' AND report_date >= ?';
+            params.push(from_date);
+        }
+        if (to_date) {
+            sql += ' AND report_date <= ?';
+            params.push(to_date);
+        }
+        if (search) {
+            sql += ' AND (report_no LIKE ? OR patient_name LIKE ? OR cr_no LIKE ?)';
+            const q = `%${search}%`;
+            params.push(q, q, q);
+        }
+        sql += ' ORDER BY id DESC LIMIT 100';
+        const reports = await db.all(sql, params);
+        res.json({ success: true, reports });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+

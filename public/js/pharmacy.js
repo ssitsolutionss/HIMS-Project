@@ -1,0 +1,4420 @@
+/**
+ * MGU HOSPITAL HIMS - PHARMACY MANAGEMENT SYSTEM
+ * Frontend application logic, Chart.js visualizations, POS Fast Billing,
+ * Medicine Master, Purchases, Inventory, Reports, and Modals.
+ */
+
+let chartInstances = {};
+let posSelectedItems = [];
+let debounceTimer = null;
+let currentMedPage = 1;
+
+// 1. Initialization on DOM Loaded
+document.addEventListener('DOMContentLoaded', () => {
+    initClock();
+    checkUserAuth();
+    initPharmacyNavbar();
+    loadDashboardStats('today');
+    loadDashboardCharts();
+    setupFlatpickr();
+
+    // Check URL query / hash for view navigation on page load
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('view') === 'admissions' || window.location.hash === '#admissions') {
+        openCurrentAdmissionsView();
+    } else if (urlParams.get('view') === 'orders' || window.location.hash === '#orders') {
+        openMedicineOrdersView();
+    } else if (urlParams.get('view') === 'prescriptions' || window.location.hash === '#prescriptions') {
+        openPrescriptionsView();
+    }
+});
+
+// Handle browser back and forward navigation seamlessly
+window.addEventListener('popstate', () => {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('view') === 'admissions' || window.location.hash === '#admissions') {
+        openCurrentAdmissionsView();
+    } else if (urlParams.get('view') === 'orders' || window.location.hash === '#orders') {
+        openMedicineOrdersView();
+    } else if (urlParams.get('view') === 'prescriptions' || window.location.hash === '#prescriptions') {
+        openPrescriptionsView();
+    } else {
+        showDashboardView();
+    }
+});
+
+function initClock() {
+    function update() {
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        const timeStr = now.toLocaleTimeString('en-US');
+        const el = document.getElementById('headerClock');
+        if (el) el.innerHTML = `<i class="far fa-clock"></i> ${dateStr}, ${timeStr}`;
+        const fEl = document.getElementById('footerDateTime');
+        if (fEl) fEl.innerHTML = `<i class="far fa-calendar-alt"></i> ${dateStr} | Day: ${now.toLocaleDateString('en-US', { weekday: 'long' })}`;
+    }
+    update();
+    setInterval(update, 1000);
+}
+
+function checkUserAuth() {
+    try {
+        const userStr = localStorage.getItem('himsUser');
+        if (userStr) {
+            const user = JSON.parse(userStr);
+            const nameEl = document.getElementById('currentUsername');
+            if (nameEl) nameEl.innerText = (user.name || user.username || 'PHARMACIST').toUpperCase();
+        }
+    } catch (e) {}
+}
+
+function logout() {
+    localStorage.removeItem('himsUser');
+    window.location.href = 'login.html';
+}
+
+function setupFlatpickr() {
+    if (window.flatpickr) {
+        flatpickr("#dashCustomStart", { dateFormat: "Y-m-d" });
+        flatpickr("#dashCustomEnd", { dateFormat: "Y-m-d" });
+        flatpickr("#salesStartDate", { dateFormat: "Y-m-d" });
+        flatpickr("#salesEndDate", { dateFormat: "Y-m-d" });
+        flatpickr("#repStartDate", { dateFormat: "Y-m-d" });
+        flatpickr("#repEndDate", { dateFormat: "Y-m-d" });
+    }
+}
+
+/**
+ * 1.1 Responsive Pharmacy Header & Navigation Bar Initialization
+ * Manages fixed dropdown portal positioning, horizontal scroll controls,
+ * and edge collision handling to prevent text wrapping and clipping.
+ */
+function initPharmacyNavbar() {
+    const topMenuBar = document.getElementById('topMenuBar') || document.querySelector('.top-menu-bar');
+    const scrollLeftBtn = document.getElementById('navScrollLeft');
+    const scrollRightBtn = document.getElementById('navScrollRight');
+    if (!topMenuBar) return;
+
+    // Helper: update scroll buttons visibility and disabled state
+    function updateScrollControls() {
+        if (!scrollLeftBtn || !scrollRightBtn) return;
+        const maxScroll = topMenuBar.scrollWidth - topMenuBar.clientWidth;
+        if (maxScroll > 3) {
+            scrollLeftBtn.style.display = 'inline-flex';
+            scrollRightBtn.style.display = 'inline-flex';
+            scrollLeftBtn.disabled = topMenuBar.scrollLeft <= 2;
+            scrollRightBtn.disabled = topMenuBar.scrollLeft >= maxScroll - 2;
+            scrollLeftBtn.classList.toggle('disabled', topMenuBar.scrollLeft <= 2);
+            scrollRightBtn.classList.toggle('disabled', topMenuBar.scrollLeft >= maxScroll - 2);
+        } else {
+            scrollLeftBtn.style.display = 'none';
+            scrollRightBtn.style.display = 'none';
+        }
+    }
+
+    // Helper: position dropdown-menu relative to its .nav-item
+    function positionDropdown(navItem) {
+        const dropdown = navItem.querySelector('.dropdown-menu');
+        if (!dropdown) return;
+
+        const rect = navItem.getBoundingClientRect();
+        dropdown.style.position = 'fixed';
+        dropdown.style.top = Math.round(rect.bottom) + 'px';
+
+        // Auto-detect width
+        const prevDisplay = dropdown.style.display;
+        dropdown.style.display = 'block';
+        dropdown.style.visibility = 'hidden';
+        const dropdownWidth = dropdown.offsetWidth || 215;
+        dropdown.style.display = prevDisplay;
+        dropdown.style.visibility = '';
+
+        // Prevent overflowing viewport on the right or left
+        const viewportWidth = window.innerWidth;
+        let leftPos = rect.left;
+        if (leftPos + dropdownWidth > viewportWidth - 8) {
+            leftPos = Math.max(8, viewportWidth - dropdownWidth - 8);
+        }
+        dropdown.style.left = Math.round(leftPos) + 'px';
+    }
+
+    // Setup hover and focus on all nav-items with dropdowns
+    const navItems = topMenuBar.querySelectorAll('.nav-item');
+    navItems.forEach(item => {
+        const dropdown = item.querySelector('.dropdown-menu');
+        if (dropdown) {
+            item.addEventListener('mouseenter', () => positionDropdown(item));
+            item.addEventListener('focusin', () => positionDropdown(item));
+        }
+    });
+
+    // Scroll buttons click handlers
+    if (scrollLeftBtn) {
+        scrollLeftBtn.addEventListener('click', () => {
+            topMenuBar.scrollBy({ left: -220, behavior: 'smooth' });
+            setTimeout(updateScrollControls, 250);
+        });
+    }
+
+    if (scrollRightBtn) {
+        scrollRightBtn.addEventListener('click', () => {
+            topMenuBar.scrollBy({ left: 220, behavior: 'smooth' });
+            setTimeout(updateScrollControls, 250);
+        });
+    }
+
+    // Translate vertical wheel scroll to horizontal scroll over the nav bar
+    topMenuBar.addEventListener('wheel', (e) => {
+        if (e.deltaY !== 0) {
+            e.preventDefault();
+            topMenuBar.scrollLeft += e.deltaY;
+            updateScrollControls();
+            const activeHover = topMenuBar.querySelector('.nav-item:hover');
+            if (activeHover) positionDropdown(activeHover);
+        }
+    }, { passive: false });
+
+    // Scroll listener on nav bar
+    topMenuBar.addEventListener('scroll', () => {
+        updateScrollControls();
+        const activeHover = topMenuBar.querySelector('.nav-item:hover');
+        if (activeHover) positionDropdown(activeHover);
+    });
+
+    // Resize listener
+    window.addEventListener('resize', () => {
+        updateScrollControls();
+        const activeHover = topMenuBar.querySelector('.nav-item:hover');
+        if (activeHover) positionDropdown(activeHover);
+    });
+
+    // Initial check
+    setTimeout(updateScrollControls, 100);
+}
+
+// =========================================================================
+// 2. DASHBOARD & CHARTS
+// =========================================================================
+
+function applyDashboardFilter(filter, btn) {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    loadDashboardStats(filter);
+}
+
+function applyDashboardCustomFilter() {
+    const s = document.getElementById('dashCustomStart').value;
+    const e = document.getElementById('dashCustomEnd').value;
+    if (!s || !e) return alert('Please select both start and end dates.');
+    loadDashboardStats('custom', s, e);
+}
+
+async function loadDashboardStats(filter = 'today', startDate = '', endDate = '') {
+    try {
+        let url = `/api/pharmacy/dashboard/stats?filter=${filter}`;
+        if (startDate && endDate) url += `&startDate=${startDate}&endDate=${endDate}`;
+
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!data.success) return console.error(data.message);
+
+        const s = data.stats;
+        document.getElementById('statTotalMedicines').innerText = s.totalMedicines;
+        document.getElementById('statStockValue').innerText = Number(s.totalStockValue).toLocaleString('en-IN');
+        document.getElementById('statPeriodPurchases').innerText = Number(s.periodPurchases).toLocaleString('en-IN');
+        document.getElementById('statPeriodSales').innerText = Number(s.periodSales).toLocaleString('en-IN');
+        document.getElementById('statPeriodCollections').innerText = Number(s.periodCollections).toLocaleString('en-IN');
+        document.getElementById('statPeriodReturns').innerText = Number(s.periodReturns).toLocaleString('en-IN');
+        document.getElementById('statLowStock').innerText = s.lowStockCount;
+        document.getElementById('statExpiring').innerText = s.expiringCount;
+        document.getElementById('statExpired').innerText = s.expiredCount;
+        document.getElementById('statSupplierDues').innerText = Number(s.pendingSupplierPayments).toLocaleString('en-IN');
+        document.getElementById('statPatientDue').innerText = Number(s.patientOutstanding).toLocaleString('en-IN');
+        document.getElementById('statOpdIssues').innerText = s.opdIssues;
+        document.getElementById('statIpdIssues').innerText = s.ipdIssues;
+    } catch (e) {
+        console.error("Failed to load dashboard stats", e);
+    }
+}
+
+async function loadDashboardCharts() {
+    try {
+        const res = await fetch('/api/pharmacy/dashboard/charts');
+        const data = await res.json();
+        if (!data.success) return console.error(data.message);
+
+        const ch = data.charts;
+
+        // 1. Daily Sales Line Chart
+        renderChart('chartDailySales', 'line', {
+            labels: ch.dailySales.map(r => r.date),
+            datasets: [{
+                label: 'Sales (₹)',
+                data: ch.dailySales.map(r => r.amount),
+                borderColor: '#1c72b8',
+                backgroundColor: 'rgba(28, 114, 184, 0.1)',
+                tension: 0.3,
+                fill: true
+            }]
+        });
+
+        // 2. Monthly Sales Bar Chart
+        renderChart('chartMonthlySales', 'bar', {
+            labels: ch.monthlySales.map(r => r.month),
+            datasets: [{
+                label: 'Monthly Sales (₹)',
+                data: ch.monthlySales.map(r => r.amount),
+                backgroundColor: '#2e7d32'
+            }]
+        });
+
+        // 3. Purchase vs Sales
+        const allMonths = Array.from(new Set([...ch.monthlyPurchases.map(r => r.month), ...ch.monthlySales.map(r => r.month)])).sort();
+        const purchMap = Object.fromEntries(ch.monthlyPurchases.map(r => [r.month, r.amount]));
+        const salesMap = Object.fromEntries(ch.monthlySales.map(r => [r.month, r.amount]));
+
+        renderChart('chartPurchaseVsSales', 'bar', {
+            labels: allMonths.length ? allMonths : ['Current'],
+            datasets: [
+                { label: 'Purchases (₹)', data: allMonths.map(m => purchMap[m] || 0), backgroundColor: '#7c3aed' },
+                { label: 'Sales (₹)', data: allMonths.map(m => salesMap[m] || 0), backgroundColor: '#1c72b8' }
+            ]
+        });
+
+        // 4. Category Stock Doughnut
+        renderChart('chartCategoryStock', 'doughnut', {
+            labels: ch.categoryStock.map(r => r.category_name),
+            datasets: [{
+                data: ch.categoryStock.map(r => r.valuation),
+                backgroundColor: ['#1c72b8', '#2e7d32', '#f57c00', '#d32f2f', '#7c3aed', '#0d9488', '#ea580c', '#0284c7']
+            }]
+        });
+
+        // 5. Fast Moving Horizontal Bar
+        renderChart('chartFastMoving', 'bar', {
+            indexAxis: 'y',
+            labels: ch.fastMoving.map(r => r.medicine_name),
+            datasets: [{
+                label: 'Units Sold',
+                data: ch.fastMoving.map(r => r.total_qty),
+                backgroundColor: '#0d9488'
+            }]
+        });
+
+        // 6. Slow Moving Bar
+        renderChart('chartSlowMoving', 'bar', {
+            indexAxis: 'y',
+            labels: ch.slowMoving.map(r => r.name),
+            datasets: [{
+                label: 'Stock Available',
+                data: ch.slowMoving.map(r => r.available_stock),
+                backgroundColor: '#f57c00'
+            }]
+        });
+
+        // 7. Expiry Risk Bar
+        renderChart('chartExpiryRisk', 'bar', {
+            labels: ch.expiryRisk.map(r => r.risk_bucket),
+            datasets: [{
+                label: 'Stock Value at Risk (₹)',
+                data: ch.expiryRisk.map(r => r.stock_value),
+                backgroundColor: ['#d32f2f', '#f97316', '#eab308', '#22c55e']
+            }]
+        });
+
+        // 8. Payment Modes Pie
+        renderChart('chartPaymentModes', 'pie', {
+            labels: ch.paymentModes.map(r => r.payment_mode),
+            datasets: [{
+                data: ch.paymentModes.map(r => r.total_amount),
+                backgroundColor: ['#22c55e', '#3b82f6', '#f59e0b', '#8b5cf6']
+            }]
+        });
+
+        // 9. Department Consumption Bar
+        renderChart('chartDeptConsumption', 'bar', {
+            labels: ch.deptConsumption.map(r => r.dept),
+            datasets: [{
+                label: 'Dispensed (₹)',
+                data: ch.deptConsumption.map(r => r.total_amount),
+                backgroundColor: '#104c7e'
+            }]
+        });
+
+        // 10. OPD vs IPD Pie
+        renderChart('chartOpdIpd', 'pie', {
+            labels: ch.opdIpdComparison.map(r => r.patient_type),
+            datasets: [{
+                data: ch.opdIpdComparison.map(r => r.total_amount),
+                backgroundColor: ['#0284c7', '#16a34a', '#f59e0b', '#dc2626']
+            }]
+        });
+
+    } catch (e) {
+        console.error("Failed to load dashboard charts", e);
+    }
+}
+
+function renderChart(canvasId, type, data, options = {}) {
+    const ctx = document.getElementById(canvasId);
+    if (!ctx) return;
+
+    if (chartInstances[canvasId]) {
+        chartInstances[canvasId].destroy();
+    }
+
+    const defaultOptions = {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+            legend: {
+                position: type === 'doughnut' || type === 'pie' ? 'right' : 'top',
+                labels: { boxWidth: 12, font: { size: 11 } }
+            }
+        }
+    };
+
+    chartInstances[canvasId] = new Chart(ctx, {
+        type: type,
+        data: data,
+        options: { ...defaultOptions, ...options }
+    });
+}
+
+function showDashboardView() {
+    closeAllModals();
+    const dash = document.getElementById('dashboardWorkspace');
+    const ord = document.getElementById('ordersWorkspace');
+    const adm = document.getElementById('admissionsWorkspace');
+    const rx = document.getElementById('prescriptionsWorkspace');
+    if (dash) dash.style.display = 'flex';
+    if (ord) ord.style.display = 'none';
+    if (adm) adm.style.display = 'none';
+    if (rx) rx.style.display = 'none';
+
+    // Clear URL view param if set without reloading
+    const url = new URL(window.location);
+    if (url.searchParams.has('view')) {
+        url.searchParams.delete('view');
+        window.history.pushState({}, '', url.pathname + (url.search ? url.search : ''));
+    }
+
+    document.querySelectorAll('.top-menu-bar .nav-item').forEach(el => el.classList.remove('active'));
+    const firstNav = document.querySelector('.top-menu-bar .nav-item');
+    if (firstNav) firstNav.classList.add('active');
+
+    loadDashboardStats('today');
+}
+
+// =========================================================================
+// 3. FAST POS BILLING SYSTEM
+// =========================================================================
+
+function openFastBillingModal() {
+    openModal('billingModal');
+    clearPOSForm();
+    searchMedicinesForBilling();
+}
+
+function onPatientTypeChange() {
+    const type = document.getElementById('posPatientType').value;
+    const ipdGroup = document.getElementById('posIpdWardGroup');
+    if (type === 'IPD') {
+        ipdGroup.style.display = 'flex';
+    } else {
+        ipdGroup.style.display = 'none';
+    }
+}
+
+function onPaymentModeChange() {
+    const mode = document.getElementById('posPaymentMode').value;
+    const net = parseFloat(document.getElementById('posNetPayable').innerText) || 0;
+    const paidInput = document.getElementById('posPaidAmt');
+    if (mode === 'Credit') {
+        paidInput.value = 0;
+    } else {
+        paidInput.value = net;
+    }
+    recalcPOS();
+}
+
+async function searchHimsPatientForPOS() {
+    const q = document.getElementById('posPatientSearchInput').value.trim();
+    if (!q) return;
+
+    try {
+        const res = await fetch(`/api/pharmacy/patient/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (!data.success || !data.patients.length) {
+            alert('No matching patient found in HIMS.');
+            return;
+        }
+
+        const p = data.patients[0];
+        document.getElementById('posUhid').value = p.uhid || '';
+        document.getElementById('posPatientName').value = p.patient_name || '';
+        document.getElementById('posPatientPhone').value = p.phone || '';
+        if (p.ipd_number) {
+            document.getElementById('posPatientType').value = 'IPD';
+            document.getElementById('posWardBed').value = `${p.ward || ''} - ${p.bed_number || ''}`;
+            onPatientTypeChange();
+        } else if (p.opd_number) {
+            document.getElementById('posPatientType').value = 'OPD';
+            onPatientTypeChange();
+        }
+    } catch (e) {
+        console.error("Patient search error:", e);
+    }
+}
+
+function debounceMedicineSearch() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(searchMedicinesForBilling, 300);
+}
+
+async function searchMedicinesForBilling() {
+    const q = document.getElementById('posMedicineSearchInput').value.trim();
+    try {
+        const res = await fetch(`/api/pharmacy/medicines/search-for-billing?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const tbody = document.getElementById('posSearchResultsBody');
+        tbody.innerHTML = '';
+
+        if (!data.success || !data.results.length) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #94a3b8;">No matching active medicines in stock.</td></tr>';
+            return;
+        }
+
+        data.results.forEach(m => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><strong>${escapeHtml(m.name)}</strong><br><small style="color:#64748b;">${escapeHtml(m.generic_name || m.medicine_code)}</small></td>
+                <td><span class="badge badge-info">${escapeHtml(m.batch_number)}</span></td>
+                <td><small>${formatDateStr(m.expiry_date)}</small></td>
+                <td><strong style="color:#166534;">${m.current_stock}</strong> ${escapeHtml(m.issue_unit)}</td>
+                <td>₹${parseFloat(m.sale_rate_per_unit).toFixed(2)}</td>
+                <td>
+                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11.5px;" onclick='addMedicineToPOS(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                        <i class="fas fa-cart-plus"></i> Add
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {
+        console.error("Search medicines for billing failed", e);
+    }
+}
+
+function addMedicineToPOS(med) {
+    const existing = posSelectedItems.find(i => i.batch_id === med.batch_id);
+    if (existing) {
+        if (existing.quantity + 1 > med.current_stock) {
+            alert(`Cannot add more. Available stock for batch ${med.batch_number} is ${med.current_stock}.`);
+            return;
+        }
+        existing.quantity += 1;
+    } else {
+        posSelectedItems.push({
+            medicine_id: med.id,
+            medicine_name: med.name,
+            batch_id: med.batch_id,
+            batch_number: med.batch_number,
+            expiry_date: med.expiry_date,
+            unit: med.issue_unit,
+            rate: parseFloat(med.sale_rate_per_unit),
+            mrp: parseFloat(med.mrp_per_unit),
+            available_stock: med.current_stock,
+            gst_rate: parseFloat(med.gst_rate) || 12.0,
+            quantity: 1,
+            discount_percent: 0
+        });
+    }
+    renderPOSSelectedItems();
+}
+
+function renderPOSSelectedItems() {
+    const tbody = document.getElementById('posSelectedItemsBody');
+    tbody.innerHTML = '';
+    document.getElementById('posItemCountBadge').innerText = `${posSelectedItems.length} Items`;
+
+    if (!posSelectedItems.length) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #94a3b8; padding: 20px;">No items added to invoice yet</td></tr>';
+        recalcPOS();
+        return;
+    }
+
+    posSelectedItems.forEach((item, index) => {
+        const lineGross = item.quantity * item.rate;
+        const lineDisc = (lineGross * (item.discount_percent / 100));
+        const lineTaxable = lineGross - lineDisc;
+        const lineTax = (lineTaxable * (item.gst_rate / 100));
+        const lineTotal = lineTaxable + lineTax;
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${index + 1}</td>
+            <td><strong>${escapeHtml(item.medicine_name)}</strong></td>
+            <td><small>${escapeHtml(item.batch_number)}</small></td>
+            <td><small>${formatDateStr(item.expiry_date)}</small></td>
+            <td>
+                <input type="number" min="1" max="${item.available_stock}" value="${item.quantity}" 
+                       style="width: 55px; padding: 2px;" onchange="updatePOSQty(${index}, this.value)">
+            </td>
+            <td>₹${item.rate.toFixed(2)}</td>
+            <td>
+                <input type="number" min="0" max="100" value="${item.discount_percent}" 
+                       style="width: 45px; padding: 2px;" onchange="updatePOSDisc(${index}, this.value)">
+            </td>
+            <td>${item.gst_rate}%</td>
+            <td><strong>₹${lineTotal.toFixed(2)}</strong></td>
+            <td>
+                <button class="btn btn-danger" style="padding: 2px 6px; font-size: 11px;" onclick="removePOSItem(${index})">
+                    <i class="fas fa-times"></i>
+                </button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    recalcPOS();
+}
+
+function updatePOSQty(index, val) {
+    const qty = parseInt(val, 10);
+    const item = posSelectedItems[index];
+    if (isNaN(qty) || qty <= 0) {
+        item.quantity = 1;
+    } else if (qty > item.available_stock) {
+        alert(`Maximum stock available for this batch is ${item.available_stock}.`);
+        item.quantity = item.available_stock;
+    } else {
+        item.quantity = qty;
+    }
+    renderPOSSelectedItems();
+}
+
+function updatePOSDisc(index, val) {
+    const disc = parseFloat(val);
+    posSelectedItems[index].discount_percent = isNaN(disc) || disc < 0 ? 0 : Math.min(100, disc);
+    renderPOSSelectedItems();
+}
+
+function removePOSItem(index) {
+    posSelectedItems.splice(index, 1);
+    renderPOSSelectedItems();
+}
+
+function recalcPOS() {
+    let gross = 0;
+    let itemDisc = 0;
+    let taxable = 0;
+    let gst = 0;
+
+    posSelectedItems.forEach(item => {
+        const g = item.quantity * item.rate;
+        const d = (g * (item.discount_percent / 100));
+        const t = Math.max(0, g - d);
+        const tax = (t * (item.gst_rate / 100));
+
+        gross += g;
+        itemDisc += d;
+        taxable += t;
+        gst += tax;
+    });
+
+    const specialDisc = parseFloat(document.getElementById('posSpecialDisc').value) || 0;
+    const finalTaxable = Math.max(0, taxable - specialDisc);
+    const netBeforeRound = finalTaxable + gst;
+    const netPayable = Math.round(netBeforeRound);
+
+    document.getElementById('posGrossAmt').innerText = gross.toFixed(2);
+    document.getElementById('posItemDiscAmt').innerText = itemDisc.toFixed(2);
+    document.getElementById('posTaxableAmt').innerText = finalTaxable.toFixed(2);
+    document.getElementById('posGstAmt').innerText = gst.toFixed(2);
+    document.getElementById('posNetPayable').innerText = netPayable.toFixed(2);
+
+    const paidInput = document.getElementById('posPaidAmt');
+    const mode = document.getElementById('posPaymentMode').value;
+    if (mode !== 'Credit' && (parseFloat(paidInput.value) === 0 || isNaN(parseFloat(paidInput.value)))) {
+        paidInput.value = netPayable;
+    }
+
+    const paid = parseFloat(paidInput.value) || 0;
+    const bal = Math.max(0, netPayable - paid);
+    document.getElementById('posBalAmt').value = bal.toFixed(2);
+}
+
+function clearPOSForm() {
+    posSelectedItems = [];
+    document.getElementById('posPatientType').value = 'COUNTER';
+    document.getElementById('posUhid').value = '';
+    document.getElementById('posPatientName').value = '';
+    document.getElementById('posPatientPhone').value = '';
+    document.getElementById('posDoctorName').value = '';
+    document.getElementById('posWardBed').value = '';
+    document.getElementById('posSpecialDisc').value = '0';
+    document.getElementById('posPaidAmt').value = '0';
+    document.getElementById('posPaymentMode').value = 'Cash';
+    onPatientTypeChange();
+    renderPOSSelectedItems();
+}
+
+let isSavingInvoice = false;
+
+async function saveAndPrintInvoice() {
+    if (isSavingInvoice) return;
+
+    if (!posSelectedItems.length) {
+        return alert('Please add at least one medicine item to the invoice.');
+    }
+
+    const patientName = document.getElementById('posPatientName').value.trim();
+    if (!patientName) {
+        return alert('Please enter patient name.');
+    }
+
+    const btn = document.getElementById('btnSaveInvoice');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+    isSavingInvoice = true;
+
+    const payload = {
+        patient_type: document.getElementById('posPatientType').value,
+        uhid: document.getElementById('posUhid').value.trim() || null,
+        patient_name: patientName,
+        patient_phone: document.getElementById('posPatientPhone').value.trim() || null,
+        doctor_name: document.getElementById('posDoctorName').value.trim() || null,
+        ward_bed: document.getElementById('posWardBed').value.trim() || null,
+        invoice_discount: parseFloat(document.getElementById('posSpecialDisc').value) || 0,
+        payment_mode: document.getElementById('posPaymentMode').value,
+        paid_amount: parseFloat(document.getElementById('posPaidAmt').value) || 0,
+        items: posSelectedItems,
+        username: document.getElementById('currentUsername').innerText || 'PHARMACIST'
+    };
+
+    try {
+        const res = await fetch('/api/pharmacy/sales', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!data.success) {
+            alert('Failed to save invoice: ' + data.message);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check-circle"></i> Save & Print Invoice';
+            return;
+        }
+
+        closeModal('billingModal');
+        showInvoicePrintModal(data.invoice, data.items, data.receipt_number);
+        loadDashboardStats();
+        loadDashboardCharts();
+    } catch (e) {
+        console.error("Save invoice error:", e);
+        alert('Server communication error. Please try again.');
+    } finally {
+        isSavingInvoice = false;
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-check-circle"></i> Save & Print Invoice';
+    }
+}
+
+// =========================================================================
+// 4. INVOICE PRINT & REPRINT
+// =========================================================================
+
+function showInvoicePrintModal(inv, items, receiptNo = null) {
+    document.getElementById('prnInvoiceNo').innerText = inv.invoice_number;
+    document.getElementById('prnReceiptNo').innerText = receiptNo || inv.receipt_number || '-';
+    document.getElementById('prnDate').innerText = formatDateStr(inv.sale_date);
+    document.getElementById('prnPatientName').innerText = inv.patient_name;
+    document.getElementById('prnPatientType').innerText = inv.patient_type;
+    document.getElementById('prnUhid').innerText = inv.uhid || 'WALK-IN';
+    document.getElementById('prnDoctorWard').innerText = `${inv.doctor_name || 'OPD Doctor'} ${inv.ward_bed ? ' / ' + inv.ward_bed : ''}`;
+
+    const tbody = document.getElementById('prnItemsBody');
+    tbody.innerHTML = '';
+
+    items.forEach((it, idx) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(it.medicine_name)}</strong></td>
+            <td>${escapeHtml(it.batch_number)}</td>
+            <td>${formatDateStr(it.expiry_date)}</td>
+            <td>${it.quantity} ${it.unit || ''}</td>
+            <td>₹${parseFloat(it.rate).toFixed(2)}</td>
+            <td>₹${parseFloat(it.discount_amount || 0).toFixed(2)}</td>
+            <td>${it.gst_rate}%</td>
+            <td style="text-align: right;">₹${parseFloat(it.line_total).toFixed(2)}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    document.getElementById('prnGross').innerText = parseFloat(inv.gross_amount).toFixed(2);
+    document.getElementById('prnDisc').innerText = parseFloat(inv.discount_amount).toFixed(2);
+    document.getElementById('prnTax').innerText = parseFloat((inv.cgst_amount || 0) + (inv.sgst_amount || 0)).toFixed(2);
+    document.getElementById('prnNet').innerText = parseFloat(inv.net_amount).toFixed(2);
+    document.getElementById('prnPaid').innerText = parseFloat(inv.paid_amount).toFixed(2);
+    document.getElementById('prnBal').innerText = parseFloat(inv.balance_amount).toFixed(2);
+    document.getElementById('prnPayMode').innerText = inv.payment_mode;
+    document.getElementById('prnPayStatus').innerText = inv.payment_status;
+    document.getElementById('prnBilledBy').innerText = inv.billed_by || 'PHARMACIST';
+
+    openModal('printInvoiceModal');
+}
+
+async function reprintInvoice(invoiceId) {
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${invoiceId}`);
+        const data = await res.json();
+        if (data.success) {
+            const rcp = data.payments && data.payments.length ? data.payments[0].receipt_number : null;
+            showInvoicePrintModal(data.sale, data.items, rcp);
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert('Could not fetch invoice for reprint');
+    }
+}
+
+// =========================================================================
+// 5. MEDICINE MASTER
+// =========================================================================
+
+function openMedicineListModal() {
+    openModal('medicineListModal');
+    loadCategoriesDropdown('medCatFilter', true);
+    fetchMedicinesList(1);
+}
+
+async function fetchMedicinesList(page = 1) {
+    currentMedPage = page;
+    const search = document.getElementById('medSearchInput').value.trim();
+    const cat = document.getElementById('medCatFilter').value;
+    const stock = document.getElementById('medStockFilter').value;
+
+    let url = `/api/pharmacy/medicines?page=${page}&limit=25`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (cat) url += `&category=${encodeURIComponent(cat)}`;
+    if (stock) url += `&stockFilter=${encodeURIComponent(stock)}`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const tbody = document.getElementById('medicineTableBody');
+        tbody.innerHTML = '';
+
+        if (!data.success || !data.medicines.length) {
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">No medicines found matching criteria.</td></tr>';
+            return;
+        }
+
+        data.medicines.forEach(m => {
+            const tr = document.createElement('tr');
+            const stockBadge = m.total_stock <= m.min_stock ? 
+                `<span class="badge badge-danger">${m.total_stock}</span>` : 
+                `<span class="badge badge-success">${m.total_stock}</span>`;
+
+            tr.innerHTML = `
+                <td><code>${escapeHtml(m.medicine_code)}</code></td>
+                <td><strong>${escapeHtml(m.name)}</strong></td>
+                <td><small>${escapeHtml(m.generic_name || '-')}</small></td>
+                <td><span class="badge badge-info">${escapeHtml(m.category_name || '-')}</span></td>
+                <td><small>${escapeHtml(m.manufacturer_name || '-')}</small></td>
+                <td>${stockBadge}</td>
+                <td>${escapeHtml(m.issue_unit)}</td>
+                <td>${m.min_stock}</td>
+                <td>₹${parseFloat(m.active_sale_rate || 0).toFixed(2)}</td>
+                <td><span class="badge ${m.status === 'Active' ? 'badge-success' : 'badge-danger'}">${m.status}</span></td>
+                <td>
+                    <button class="btn btn-outline" style="padding: 2px 7px;" onclick='openEditMedicineModal(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                        <i class="fas fa-edit"></i>
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        document.getElementById('medPaginationInfo').innerText = `Page ${data.pagination.page} of ${data.pagination.pages} (${data.pagination.total} medicines)`;
+        document.getElementById('medPrevPageBtn').disabled = data.pagination.page <= 1;
+        document.getElementById('medNextPageBtn').disabled = data.pagination.page >= data.pagination.pages;
+    } catch (e) {
+        console.error("Fetch medicines error:", e);
+    }
+}
+
+function changeMedPage(delta) {
+    fetchMedicinesList(currentMedPage + delta);
+}
+
+function openAddMedicineModal() {
+    document.getElementById('medicineForm').reset();
+    document.getElementById('formMedId').value = '';
+    document.getElementById('addMedModalTitle').innerHTML = '<i class="fas fa-plus-circle"></i> Add New Medicine';
+    loadCategoriesDropdown('formMedCat');
+    loadManufacturersDropdown('formMedMfg');
+    openModal('addMedicineModal');
+}
+
+function openEditMedicineModal(m) {
+    document.getElementById('formMedId').value = m.id;
+    document.getElementById('formMedCode').value = m.medicine_code;
+    document.getElementById('formMedBarcode').value = m.barcode || '';
+    document.getElementById('formMedName').value = m.name;
+    document.getElementById('formMedGeneric').value = m.generic_name || '';
+    document.getElementById('formMedStrength').value = m.strength || '';
+    document.getElementById('formMedDosage').value = m.dosage_form || 'Tablet';
+    document.getElementById('formMedPackSize').value = m.pack_size || 10;
+    document.getElementById('formMedIssueUnit').value = m.issue_unit || 'Tablet';
+    document.getElementById('formMedHsn').value = m.hsn_code || '3004';
+    document.getElementById('formMedGst').value = String(m.gst_rate || 12);
+    document.getElementById('formMedMinStock').value = m.min_stock || 50;
+    document.getElementById('formMedRack').value = m.rack_number || '';
+    document.getElementById('formMedRx').value = m.prescription_required ? '1' : '0';
+    document.getElementById('formMedStatus').value = m.status;
+
+    document.getElementById('addMedModalTitle').innerHTML = '<i class="fas fa-edit"></i> Edit Medicine: ' + escapeHtml(m.name);
+    loadCategoriesDropdown('formMedCat', false, m.category_name);
+    loadManufacturersDropdown('formMedMfg', false, m.manufacturer_name);
+    openModal('addMedicineModal');
+}
+
+async function submitMedicineForm(e) {
+    e.preventDefault();
+    const id = document.getElementById('formMedId').value;
+    const payload = {
+        medicine_code: document.getElementById('formMedCode').value.trim() || undefined,
+        barcode: document.getElementById('formMedBarcode').value.trim() || undefined,
+        name: document.getElementById('formMedName').value.trim(),
+        generic_name: document.getElementById('formMedGeneric').value.trim() || undefined,
+        category_name: document.getElementById('formMedCat').value,
+        manufacturer_name: document.getElementById('formMedMfg').value,
+        strength: document.getElementById('formMedStrength').value.trim(),
+        dosage_form: document.getElementById('formMedDosage').value,
+        pack_size: document.getElementById('formMedPackSize').value,
+        issue_unit: document.getElementById('formMedIssueUnit').value,
+        hsn_code: document.getElementById('formMedHsn').value.trim(),
+        gst_rate: document.getElementById('formMedGst').value,
+        min_stock: document.getElementById('formMedMinStock').value,
+        rack_number: document.getElementById('formMedRack').value.trim(),
+        prescription_required: document.getElementById('formMedRx').value === '1',
+        status: document.getElementById('formMedStatus').value,
+        username: document.getElementById('currentUsername').innerText || 'PHARMACIST'
+    };
+
+    const method = id ? 'PUT' : 'POST';
+    const url = id ? `/api/pharmacy/medicines/${id}` : '/api/pharmacy/medicines';
+
+    try {
+        const res = await fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+            closeModal('addMedicineModal');
+            fetchMedicinesList(currentMedPage);
+            loadDashboardStats();
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert('Failed to save medicine');
+    }
+}
+
+async function loadCategoriesDropdown(selectId, allowAll = false, selectedVal = '') {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    try {
+        const res = await fetch('/api/pharmacy/categories');
+        const data = await res.json();
+        sel.innerHTML = allowAll ? '<option value="">All Categories</option>' : '';
+        data.categories.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c.name;
+            opt.innerText = c.name;
+            if (c.name === selectedVal) opt.selected = true;
+            sel.appendChild(opt);
+        });
+    } catch (e) {}
+}
+
+async function loadManufacturersDropdown(selectId, allowAll = false, selectedVal = '') {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    try {
+        const res = await fetch('/api/pharmacy/manufacturers');
+        const data = await res.json();
+        sel.innerHTML = allowAll ? '<option value="">All Manufacturers</option>' : '';
+        data.manufacturers.forEach(m => {
+            const opt = document.createElement('option');
+            opt.value = m.name;
+            opt.innerText = m.name;
+            if (m.name === selectedVal) opt.selected = true;
+            sel.appendChild(opt);
+        });
+    } catch (e) {}
+}
+
+// =========================================================================
+// 6. PURCHASE MANAGEMENT
+// =========================================================================
+
+let purchaseLineItems = [];
+
+async function openNewPurchaseModal() {
+    purchaseLineItems = [];
+    document.getElementById('purchSupInvoiceNo').value = '';
+    document.getElementById('purchInvoiceDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('purchPaidAmt').value = '0';
+    renderPurchaseLineItems();
+    await loadSuppliersDropdown('purchSupplierSelect');
+    await loadMedicinesDropdownForPurchase('purchMedSelect');
+    openModal('newPurchaseModal');
+}
+
+async function loadSuppliersDropdown(selectId) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    try {
+        const res = await fetch('/api/pharmacy/suppliers');
+        const data = await res.json();
+        sel.innerHTML = '<option value="">-- Select Supplier --</option>';
+        data.suppliers.forEach(s => {
+            const opt = document.createElement('option');
+            opt.value = s.id;
+            opt.innerText = `${s.name} (${s.supplier_code})`;
+            sel.appendChild(opt);
+        });
+    } catch (e) {}
+}
+
+async function loadMedicinesDropdownForPurchase(selectId) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    try {
+        const res = await fetch('/api/pharmacy/medicines?limit=200');
+        const data = await res.json();
+        sel.innerHTML = '<option value="">-- Select Medicine --</option>';
+        data.medicines.forEach(m => {
+            const opt = document.createElement('option');
+            opt.value = m.id;
+            opt.innerText = `${m.name} (${m.medicine_code})`;
+            opt.dataset.conv = m.conversion_factor || 10;
+            opt.dataset.gst = m.gst_rate || 12;
+            sel.appendChild(opt);
+        });
+    } catch (e) {}
+}
+
+function onPurchaseMedSelected() {
+    const sel = document.getElementById('purchMedSelect');
+    const opt = sel.options[sel.selectedIndex];
+    if (opt && opt.dataset.conv) {
+        document.getElementById('purchItemConv').value = opt.dataset.conv;
+        document.getElementById('purchItemGst').value = opt.dataset.gst;
+    }
+}
+
+function addPurchaseLineItem() {
+    const medSel = document.getElementById('purchMedSelect');
+    const medId = medSel.value;
+    const medName = medSel.options[medSel.selectedIndex].text;
+    const batch = document.getElementById('purchItemBatch').value.trim();
+    const expiry = document.getElementById('purchItemExpiry').value;
+    const packQty = parseInt(document.getElementById('purchItemPackQty').value, 10);
+    const freeQty = parseInt(document.getElementById('purchItemFreeQty').value, 10) || 0;
+    const conv = parseInt(document.getElementById('purchItemConv').value, 10) || 10;
+    const packRate = parseFloat(document.getElementById('purchItemPackRate').value) || 0;
+    const mrp = parseFloat(document.getElementById('purchItemMrp').value) || 0;
+    const saleRate = parseFloat(document.getElementById('purchItemSaleRate').value) || 0;
+    const disc = parseFloat(document.getElementById('purchItemDisc').value) || 0;
+    const gst = parseFloat(document.getElementById('purchItemGst').value) || 12;
+
+    if (!medId) return alert('Please select a medicine');
+    if (!batch) return alert('Please enter batch number');
+    if (!expiry) return alert('Please select expiry date');
+    if (!packQty || packQty <= 0) return alert('Invalid pack quantity');
+
+    const totalUnits = (packQty + freeQty) * conv;
+    const gross = packQty * packRate;
+    const discAmt = gross * (disc / 100);
+    const taxable = gross - discAmt;
+    const taxAmt = taxable * (gst / 100);
+    const lineTotal = taxable + taxAmt;
+    const unitRate = packRate / conv;
+
+    purchaseLineItems.push({
+        medicine_id: medId,
+        medicine_name: medName,
+        batch_number: batch,
+        expiry_date: expiry,
+        pack_qty: packQty,
+        free_qty: freeQty,
+        pack_conversion: conv,
+        total_unit_qty: totalUnits,
+        purchase_rate_per_pack: packRate,
+        purchase_rate_per_unit: unitRate,
+        mrp_per_unit: mrp,
+        sale_rate_per_unit: saleRate,
+        discount_percent: disc,
+        gst_rate: gst,
+        line_total: lineTotal
+    });
+
+    renderPurchaseLineItems();
+}
+
+function renderPurchaseLineItems() {
+    const tbody = document.getElementById('purchItemsBody');
+    tbody.innerHTML = '';
+
+    if (!purchaseLineItems.length) {
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; color: #94a3b8;">No items added yet.</td></tr>';
+        recalcPurchaseTotals();
+        return;
+    }
+
+    purchaseLineItems.forEach((it, idx) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${idx + 1}</td>
+            <td><strong>${escapeHtml(it.medicine_name)}</strong></td>
+            <td>${escapeHtml(it.batch_number)}</td>
+            <td>${formatDateStr(it.expiry_date)}</td>
+            <td>${it.pack_qty} (+${it.free_qty} free)</td>
+            <td>${it.total_unit_qty}</td>
+            <td>₹${it.purchase_rate_per_pack.toFixed(2)}</td>
+            <td>${it.discount_percent}%</td>
+            <td>${it.gst_rate}%</td>
+            <td><strong>₹${it.line_total.toFixed(2)}</strong></td>
+            <td><button class="btn btn-danger" style="padding: 2px 6px;" onclick="removePurchLine(${idx})">&times;</button></td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    recalcPurchaseTotals();
+}
+
+function removePurchLine(idx) {
+    purchaseLineItems.splice(idx, 1);
+    renderPurchaseLineItems();
+}
+
+function recalcPurchaseTotals() {
+    let gross = 0;
+    let disc = 0;
+    let tax = 0;
+    let net = 0;
+
+    purchaseLineItems.forEach(it => {
+        const g = it.pack_qty * it.purchase_rate_per_pack;
+        const d = g * (it.discount_percent / 100);
+        const t = (g - d) * (it.gst_rate / 100);
+        gross += g;
+        disc += d;
+        tax += t;
+        net += (g - d + t);
+    });
+
+    const netRound = Math.round(net);
+    document.getElementById('purchGross').innerText = gross.toFixed(2);
+    document.getElementById('purchDisc').innerText = disc.toFixed(2);
+    document.getElementById('purchTax').innerText = tax.toFixed(2);
+    document.getElementById('purchNet').innerText = netRound.toFixed(2);
+
+    const paid = parseFloat(document.getElementById('purchPaidAmt').value) || 0;
+    const bal = Math.max(0, netRound - paid);
+    document.getElementById('purchBalAmt').value = bal.toFixed(2);
+}
+
+async function submitPurchaseInvoice() {
+    const supId = document.getElementById('purchSupplierSelect').value;
+    const invNo = document.getElementById('purchSupInvoiceNo').value.trim();
+    if (!supId) return alert('Please select a supplier');
+    if (!invNo) return alert('Please enter supplier invoice number');
+    if (!purchaseLineItems.length) return alert('Please add items to purchase');
+
+    const payload = {
+        supplier_id: supId,
+        supplier_invoice_no: invNo,
+        purchase_date: document.getElementById('purchInvoiceDate').value,
+        store_location: document.getElementById('purchStoreLocation').value,
+        payment_mode: document.getElementById('purchPayMode').value,
+        paid_amount: parseFloat(document.getElementById('purchPaidAmt').value) || 0,
+        items: purchaseLineItems,
+        username: document.getElementById('currentUsername').innerText || 'PHARMACIST'
+    };
+
+    try {
+        const res = await fetch('/api/pharmacy/purchases', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert(`Purchase invoice #${data.purchase_number} posted successfully! Stock updated.`);
+            closeModal('newPurchaseModal');
+            loadDashboardStats();
+            loadDashboardCharts();
+        } else {
+            alert('Failed to post purchase: ' + data.message);
+        }
+    } catch (e) {
+        alert('Server communication error');
+    }
+}
+
+// =========================================================================
+// 7. INVENTORY & STOCK ALERTS
+// =========================================================================
+
+function openCurrentStockModal() {
+    document.getElementById('stockModalTitle').innerHTML = '<i class="fas fa-boxes"></i> Hospital Current Stock';
+    openModal('stockModal');
+    fetchStockData();
+}
+
+function openBatchStockModal() {
+    document.getElementById('stockModalTitle').innerHTML = '<i class="fas fa-layer-group"></i> Batch-wise Inventory (FEFO)';
+    openModal('stockModal');
+    fetchStockData();
+}
+
+async function fetchStockData() {
+    const search = document.getElementById('stockSearchInput').value.trim();
+    let url = `/api/pharmacy/inventory/stock`;
+    if (search) url += `?search=${encodeURIComponent(search)}`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const tbody = document.getElementById('stockTableBody');
+        tbody.innerHTML = '';
+
+        if (!data.success || !data.batches.length) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align: center;">No stock batches found.</td></tr>';
+            return;
+        }
+
+        data.batches.forEach(b => {
+            const tr = document.createElement('tr');
+            const isExp = new Date(b.expiry_date) < new Date();
+            const expBadge = isExp ? `<span class="badge badge-danger">EXPIRED</span>` : formatDateStr(b.expiry_date);
+
+            tr.innerHTML = `
+                <td><strong>${escapeHtml(b.medicine_name)}</strong><br><small>${escapeHtml(b.medicine_code)}</small></td>
+                <td><code>${escapeHtml(b.batch_number)}</code></td>
+                <td>${expBadge}</td>
+                <td><strong>${b.current_stock}</strong> ${escapeHtml(b.issue_unit)}</td>
+                <td>₹${parseFloat(b.purchase_rate_per_unit).toFixed(2)}</td>
+                <td>₹${parseFloat(b.mrp_per_unit).toFixed(2)}</td>
+                <td>₹${parseFloat(b.sale_rate_per_unit).toFixed(2)}</td>
+                <td>${escapeHtml(b.location_rack || b.default_rack || 'Main')}</td>
+                <td><span class="badge ${b.status === 'Active' ? 'badge-success' : 'badge-danger'}">${b.status}</span></td>
+                <td>
+                    <button class="btn btn-outline" style="padding: 2px 6px;" onclick="openQuickAdjust(${b.id})">Adjust</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {}
+}
+
+async function openStockAlertsModal(type) {
+    try {
+        const res = await fetch('/api/pharmacy/inventory/alerts');
+        const data = await res.json();
+        if (!data.success) return;
+
+        openModal('stockModal');
+        const tbody = document.getElementById('stockTableBody');
+        tbody.innerHTML = '';
+
+        if (type === 'low') {
+            document.getElementById('stockModalTitle').innerHTML = '<i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i> Low Stock Medicines Alert';
+            data.lowStock.forEach(m => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>${escapeHtml(m.name)}</strong></td>
+                    <td><code>${escapeHtml(m.medicine_code)}</code></td>
+                    <td>-</td>
+                    <td><span class="badge badge-danger">${m.available_stock} Units</span></td>
+                    <td>Min: ${m.min_stock}</td>
+                    <td>Reorder: ${m.reorder_level}</td>
+                    <td>-</td>
+                    <td>${escapeHtml(m.rack_number || '-')}</td>
+                    <td><span class="badge badge-warning">REORDER</span></td>
+                    <td><button class="btn btn-primary" onclick="openNewPurchaseModal()">Order</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        } else {
+            document.getElementById('stockModalTitle').innerHTML = '<i class="fas fa-calendar-times" style="color: #ef4444;"></i> Near Expiry & Expired Stock Alert';
+            data.nearExpiry.forEach(b => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>${escapeHtml(b.medicine_name)}</strong></td>
+                    <td><code>${escapeHtml(b.batch_number)}</code></td>
+                    <td><span class="badge badge-warning">${formatDateStr(b.expiry_date)}</span></td>
+                    <td>${b.current_stock} Units</td>
+                    <td>-</td>
+                    <td>-</td>
+                    <td>-</td>
+                    <td>${escapeHtml(b.rack_number || '-')}</td>
+                    <td><span class="badge badge-warning">${b.days_to_expiry} Days Left</span></td>
+                    <td><button class="btn btn-danger" onclick="openQuickAdjust(${b.batch_id})">Action</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    } catch (e) {}
+}
+
+function openStockAdjustmentModal() {
+    loadBatchesForAdjustment();
+    openModal('stockAdjustmentModal');
+}
+
+function openQuickAdjust(batchId) {
+    loadBatchesForAdjustment(batchId);
+    openModal('stockAdjustmentModal');
+}
+
+async function loadBatchesForAdjustment(selectedBatchId = null) {
+    const sel = document.getElementById('adjBatchSelect');
+    try {
+        const res = await fetch('/api/pharmacy/inventory/stock');
+        const data = await res.json();
+        sel.innerHTML = '';
+        data.batches.forEach(b => {
+            const opt = document.createElement('option');
+            opt.value = b.id;
+            opt.innerText = `${b.medicine_name} [Batch: ${b.batch_number}, Available: ${b.current_stock}]`;
+            if (b.id === selectedBatchId) opt.selected = true;
+            sel.appendChild(opt);
+        });
+    } catch (e) {}
+}
+
+async function submitStockAdjustment(e) {
+    e.preventDefault();
+    const payload = {
+        batch_id: document.getElementById('adjBatchSelect').value,
+        adjustment_type: document.getElementById('adjTypeSelect').value,
+        quantity: document.getElementById('adjQuantity').value,
+        reason: document.getElementById('adjReason').value.trim(),
+        username: document.getElementById('currentUsername').innerText || 'ADMIN'
+    };
+
+    try {
+        const res = await fetch('/api/pharmacy/inventory/adjust', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert(`Stock adjusted successfully. Ref: ${data.adjustment_number}`);
+            closeModal('stockAdjustmentModal');
+            fetchStockData();
+            loadDashboardStats();
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert('Adjustment submission failed');
+    }
+}
+
+// =========================================================================
+// 8. SALES REGISTER
+// =========================================================================
+
+function openSalesRegisterModal() {
+    openModal('salesRegisterModal');
+    fetchSalesRegister();
+}
+
+async function fetchSalesRegister() {
+    const search = document.getElementById('salesSearchInput').value.trim();
+    const type = document.getElementById('salesTypeFilter').value;
+    const start = document.getElementById('salesStartDate').value;
+    const end = document.getElementById('salesEndDate').value;
+
+    let url = `/api/pharmacy/sales?`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (type) url += `&patient_type=${encodeURIComponent(type)}`;
+    if (start && end) url += `&startDate=${start}&endDate=${end}`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const tbody = document.getElementById('salesRegisterBody');
+        tbody.innerHTML = '';
+
+        if (!data.success || !data.sales.length) {
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align: center;">No sales records found.</td></tr>';
+            return;
+        }
+
+        data.sales.forEach(s => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><code>${escapeHtml(s.invoice_number)}</code></td>
+                <td><small>${formatDateStr(s.sale_date)}</small></td>
+                <td><span class="badge badge-info">${s.patient_type}</span></td>
+                <td>${escapeHtml(s.uhid || '-')}</td>
+                <td><strong>${escapeHtml(s.patient_name)}</strong></td>
+                <td>₹${parseFloat(s.net_amount).toFixed(2)}</td>
+                <td>₹${parseFloat(s.paid_amount).toFixed(2)}</td>
+                <td>${s.balance_amount > 0 ? `<span style="color:#b91c1c; font-weight:bold;">₹${parseFloat(s.balance_amount).toFixed(2)}</span>` : '₹0.00'}</td>
+                <td>${s.payment_mode}</td>
+                <td><span class="badge ${s.status === 'Completed' ? 'badge-success' : 'badge-danger'}">${s.status}</span></td>
+                <td>
+                    <button class="btn btn-outline" style="padding: 2px 6px;" onclick="reprintInvoice(${s.id})"><i class="fas fa-print"></i></button>
+                    ${s.status === 'Completed' ? `<button class="btn btn-danger" style="padding: 2px 6px;" onclick="cancelBillPrompt(${s.id}, '${escapeHtml(s.invoice_number)}')"><i class="fas fa-ban"></i></button>` : ''}
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {}
+}
+
+async function cancelBillPrompt(id, invNo) {
+    const reason = prompt(`Enter reason for cancelling bill #${invNo}:`);
+    if (!reason || !reason.trim()) return;
+
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${id}/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: reason.trim(), username: document.getElementById('currentUsername').innerText || 'ADMIN' })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('Invoice cancelled and stock reversed successfully.');
+            fetchSalesRegister();
+            loadDashboardStats();
+            loadDashboardCharts();
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert('Cancellation error');
+    }
+}
+
+// =========================================================================
+// 9. SUPPLIERS DIRECTORY
+// =========================================================================
+
+function openSupplierListModal() {
+    openModal('supplierListModal');
+    fetchSuppliersList();
+}
+
+async function fetchSuppliersList() {
+    const search = document.getElementById('supSearchInput').value.trim();
+    let url = `/api/pharmacy/suppliers`;
+    if (search) url += `?search=${encodeURIComponent(search)}`;
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const tbody = document.getElementById('suppliersTableBody');
+        tbody.innerHTML = '';
+
+        data.suppliers.forEach(s => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><code>${escapeHtml(s.supplier_code)}</code></td>
+                <td><strong>${escapeHtml(s.name)}</strong></td>
+                <td>${escapeHtml(s.contact_person || '-')}</td>
+                <td>${escapeHtml(s.mobile || '-')}</td>
+                <td><small>${escapeHtml(s.gstin || '-')}</small></td>
+                <td>₹${parseFloat(s.opening_balance).toFixed(2)}</td>
+                <td>₹${parseFloat(s.total_purchases).toFixed(2)}</td>
+                <td><strong style="color: ${s.current_balance > 0 ? '#b91c1c' : '#166534'};">₹${parseFloat(s.current_balance).toFixed(2)}</strong></td>
+                <td>
+                    <button class="btn btn-primary" style="padding: 2px 7px;" onclick="openSupplierPay(${s.id}, '${escapeHtml(s.name)}', ${s.current_balance})">Pay</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {}
+}
+
+function openAddSupplierModal() {
+    const name = prompt("Enter Supplier / Distributor Name:");
+    if (!name || !name.trim()) return;
+    const phone = prompt("Enter Contact Mobile Number:");
+    const gstin = prompt("Enter GSTIN:");
+
+    fetch('/api/pharmacy/suppliers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), mobile: phone || '', gstin: gstin || '' })
+    }).then(r => r.json()).then(d => {
+        if (d.success) {
+            alert('Supplier created successfully!');
+            fetchSuppliersList();
+        } else {
+            alert(d.message);
+        }
+    });
+}
+
+function openSupplierPay(id, name, bal) {
+    const amt = prompt(`Enter payment amount to ${name} (Outstanding: ₹${bal}):`, bal);
+    if (!amt || isNaN(parseFloat(amt)) || parseFloat(amt) <= 0) return;
+
+    fetch('/api/pharmacy/suppliers/payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            supplier_id: id,
+            amount: parseFloat(amt),
+            payment_mode: 'Bank Transfer',
+            username: document.getElementById('currentUsername').innerText || 'PHARMACIST'
+        })
+    }).then(r => r.json()).then(d => {
+        if (d.success) {
+            alert(`Payment recorded. Receipt: ${d.receipt_number}. Remaining: ₹${d.new_balance}`);
+            fetchSuppliersList();
+            loadDashboardStats();
+        } else {
+            alert(d.message);
+        }
+    });
+}
+
+// =========================================================================
+// 10. COMPREHENSIVE REPORTS
+// =========================================================================
+
+function openReportsModal() {
+    openModal('reportsModal');
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('repStartDate').value = today;
+    document.getElementById('repEndDate').value = today;
+    generateSelectedReport();
+}
+
+async function generateSelectedReport() {
+    const type = document.getElementById('reportTypeSelect').value;
+    const sDate = document.getElementById('repStartDate').value;
+    const eDate = document.getElementById('repEndDate').value;
+
+    const thead = document.getElementById('reportResultHead');
+    const tbody = document.getElementById('reportResultBody');
+    tbody.innerHTML = '<tr><td style="text-align:center;">Loading report data...</td></tr>';
+
+    try {
+        const res = await fetch(`/api/pharmacy/reports/${type}?startDate=${sDate}&endDate=${eDate}`);
+        const data = await res.json();
+        if (!data.success) {
+            tbody.innerHTML = `<tr><td style="color:red; text-align:center;">${data.message}</td></tr>`;
+            return;
+        }
+
+        renderReportTable(type, data.records, thead, tbody);
+    } catch (e) {
+        tbody.innerHTML = '<tr><td style="color:red; text-align:center;">Report generation failed</td></tr>';
+    }
+}
+
+function renderReportTable(type, rows, thead, tbody) {
+    if (!rows || !rows.length) {
+        thead.innerHTML = '';
+        tbody.innerHTML = '<tr><td style="text-align:center; padding: 20px; color:#64748b;">No records found for the selected date range.</td></tr>';
+        return;
+    }
+
+    const cols = Object.keys(rows[0]);
+    thead.innerHTML = '<tr>' + cols.map(c => `<th>${escapeHtml(c.replace(/_/g, ' ').toUpperCase())}</th>`).join('') + '</tr>';
+
+    tbody.innerHTML = '';
+    rows.forEach(r => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = cols.map(c => `<td>${escapeHtml(String(r[c] !== null && r[c] !== undefined ? r[c] : '-'))}</td>`).join('');
+        tbody.appendChild(tr);
+    });
+}
+
+function exportReportToCsv() {
+    const table = document.getElementById('reportResultTable');
+    if (!table) return;
+
+    let csv = [];
+    for (let row of table.rows) {
+        let cols = [];
+        for (let cell of row.cells) {
+            cols.push('"' + cell.innerText.replace(/"/g, '""') + '"');
+        }
+        csv.push(cols.join(','));
+    }
+
+    const csvFile = new Blob([csv.join('\n')], { type: 'text/csv' });
+    const downloadLink = document.createElement('a');
+    downloadLink.download = `pharmacy_report_${new Date().toISOString().split('T')[0]}.csv`;
+    downloadLink.href = window.URL.createObjectURL(csvFile);
+    downloadLink.style.display = 'none';
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
+}
+
+// =========================================================================
+// 11. GENERAL MODAL HELPERS & UTILITIES
+// =========================================================================
+
+function openModal(id) {
+    const m = document.getElementById(id);
+    if (m) m.classList.add('active');
+}
+
+function closeModal(id) {
+    const m = document.getElementById(id);
+    if (m) m.classList.remove('active');
+}
+
+function closeAllModals() {
+    document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+}
+
+// Secondary operational triggers for menu items
+function openCategoryModal() {
+    const name = prompt("Enter New Medicine Category Name:");
+    if (!name || !name.trim()) return;
+    fetch('/api/pharmacy/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() })
+    }).then(r => r.json()).then(d => alert(d.message));
+}
+
+function openManufacturerModal() {
+    const name = prompt("Enter Medicine Manufacturer Name:");
+    if (!name || !name.trim()) return;
+    fetch('/api/pharmacy/manufacturers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() })
+    }).then(r => r.json()).then(d => alert(d.message));
+}
+
+function openGenericModal() {
+    const name = prompt("Enter Salt / Generic Name:");
+    if (!name || !name.trim()) return;
+    fetch('/api/pharmacy/generics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ generic_name: name.trim() })
+    }).then(r => r.json()).then(d => alert(d.message));
+}
+
+function openUnitsModal() {
+    alert("Medicine units configured: Tablet, Capsule, Strip, Bottle, Vial, Ampoule, Tube, Box, Piece.");
+}
+
+function openImportModal() {
+    alert("CSV import format: Medicine Code, Brand Name, Generic Name, Category, Manufacturer, Unit, GST%, Min Stock. File upload interface ready.");
+}
+
+function openPurchaseListModal() {
+    document.getElementById('reportTypeSelect').value = 'purchase-register';
+    openReportsModal();
+}
+
+function openPurchaseReturnModal() {
+    document.getElementById('reportTypeSelect').value = 'purchase-returns';
+    openReportsModal();
+}
+
+function openStockLedgerModal() {
+    document.getElementById('reportTypeSelect').value = 'consumption';
+    openReportsModal();
+}
+
+function openSalesReturnModal() {
+    document.getElementById('reportTypeSelect').value = 'sales-returns';
+    openReportsModal();
+}
+
+function openCancelledBillsModal() {
+    document.getElementById('reportTypeSelect').value = 'cancelled-bills';
+    openReportsModal();
+}
+
+function openIPDIssueModal() {
+    openFastBillingModal();
+    document.getElementById('posPatientType').value = 'IPD';
+    onPatientTypeChange();
+}
+
+// =========================================================================
+// DEDICATED IN-APP CURRENT ADMISSIONS WORKSPACE & IPD INTEGRATION
+// =========================================================================
+
+let cachedAdmissions = [];
+let admissionsSearchTimer = null;
+let currentQuickFilter = null; // 'assigned', 'unassigned'
+
+/**
+ * Opens dedicated in-app Current Admissions workspace view
+ */
+function openCurrentAdmissionsView() {
+    closeAllModals();
+
+    const dash = document.getElementById('dashboardWorkspace');
+    const ord = document.getElementById('ordersWorkspace');
+    const adm = document.getElementById('admissionsWorkspace');
+    const rx = document.getElementById('prescriptionsWorkspace');
+    if (dash) dash.style.display = 'none';
+    if (ord) ord.style.display = 'none';
+    if (adm) adm.style.display = 'flex';
+    if (rx) rx.style.display = 'none';
+
+    // Update URL query parameter cleanly without reloading
+    const url = new URL(window.location);
+    if (url.searchParams.get('view') !== 'admissions') {
+        url.searchParams.set('view', 'admissions');
+        window.history.pushState({}, '', url.toString());
+    }
+
+    document.querySelectorAll('.top-menu-bar .nav-item').forEach(el => el.classList.remove('active'));
+    const ipdNav = document.getElementById('navIpdPharmacy');
+    if (ipdNav) ipdNav.classList.add('active');
+
+    loadCurrentAdmissions();
+}
+
+/**
+ * Backward compatibility alias (replaces legacy JS alert)
+ */
+function openIPDAdmissionsModal() {
+    openCurrentAdmissionsView();
+}
+
+/**
+ * Loads real active inpatient admissions from the authoritative database API
+ */
+async function loadCurrentAdmissions(forceRefresh = false) {
+    const errorBanner = document.getElementById('admErrorBanner');
+    const tbody = document.getElementById('admissionsTableBody');
+    if (errorBanner) errorBanner.style.display = 'none';
+
+    if (tbody && (!cachedAdmissions.length || forceRefresh)) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="13" style="text-align: center; padding: 35px; color: #94a3b8;">
+                    <i class="fas fa-spinner fa-spin" style="font-size: 20px; color: var(--primary-blue);"></i><br><br>
+                    Loading active inpatient admissions from hospital database...
+                </td>
+            </tr>
+        `;
+    }
+
+    const q = document.getElementById('admSearchInput')?.value.trim() || '';
+    const dept = document.getElementById('admDeptFilter')?.value || 'ALL';
+    const ward = document.getElementById('admWardFilter')?.value || 'ALL';
+    const date = document.getElementById('admDateFilter')?.value || '';
+
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (dept && dept !== 'ALL') params.set('department', dept);
+    if (ward && ward !== 'ALL') params.set('ward', ward);
+    if (date) params.set('date', date);
+
+    try {
+        const res = await fetch(`/api/pharmacy/ipd/admissions?${params.toString()}`);
+        if (!res.ok) {
+            throw new Error(`Server returned HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Failed to load admissions');
+        }
+
+        cachedAdmissions = data.admissions || [];
+
+        // Populate department filter options if not already initialized
+        const deptSelect = document.getElementById('admDeptFilter');
+        if (deptSelect && deptSelect.options.length <= 1 && data.departments && data.departments.length) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="ALL">All Departments</option>' + 
+                data.departments.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+            deptSelect.value = currentVal;
+        }
+
+        // Populate ward filter options if not already initialized
+        const wardSelect = document.getElementById('admWardFilter');
+        if (wardSelect && wardSelect.options.length <= 1 && data.wards && data.wards.length) {
+            const currentVal = wardSelect.value;
+            wardSelect.innerHTML = '<option value="ALL">All Wards</option>' + 
+                data.wards.map(w => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`).join('');
+            wardSelect.value = currentVal;
+        }
+
+        // Update KPI Counters
+        const totalActive = data.total_active !== undefined ? data.total_active : cachedAdmissions.length;
+        const assignedCount = cachedAdmissions.filter(a => a.ward && a.ward.trim() && a.bed_number && a.bed_number.trim()).length;
+        const unassignedCount = cachedAdmissions.filter(a => !a.ward || !a.ward.trim() || !a.bed_number || !a.bed_number.trim()).length;
+        const totalDepts = (data.departments && data.departments.length) || 0;
+
+        const kpiTotalEl = document.getElementById('kpiAdmTotal');
+        if (kpiTotalEl) kpiTotalEl.innerText = totalActive;
+
+        const kpiAssignedEl = document.getElementById('kpiAdmAssigned');
+        if (kpiAssignedEl) kpiAssignedEl.innerText = assignedCount;
+
+        const kpiUnassignedEl = document.getElementById('kpiAdmUnassigned');
+        if (kpiUnassignedEl) kpiUnassignedEl.innerText = unassignedCount;
+
+        const kpiDeptEl = document.getElementById('kpiAdmDepartments');
+        if (kpiDeptEl) kpiDeptEl.innerText = totalDepts;
+
+        const admBadgeEl = document.getElementById('admTotalBadge');
+        if (admBadgeEl) admBadgeEl.innerText = `${totalActive} Admitted`;
+
+        const refreshedEl = document.getElementById('admLastRefreshed');
+        if (refreshedEl) {
+            const timeStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            refreshedEl.innerHTML = `<i class="far fa-clock"></i> Last refreshed at ${timeStr}`;
+        }
+
+        renderAdmissionsTable(cachedAdmissions);
+
+    } catch (err) {
+        console.error("Error loading admissions:", err);
+        if (errorBanner) {
+            errorBanner.style.display = 'flex';
+            const msgEl = document.getElementById('admErrorMessage');
+            if (msgEl) msgEl.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Unable to load admissions: ${escapeHtml(err.message)}`;
+        }
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="13" style="text-align: center; padding: 40px; color: #dc2626;">
+                        <i class="fas fa-exclamation-circle" style="font-size: 24px; margin-bottom: 8px;"></i>
+                        <div style="font-size: 13px; font-weight: 600;">Unable to connect to hospital admissions service</div>
+                        <div style="font-size: 11.5px; color: #64748b; margin-top: 4px;">Please verify database connectivity and try again.</div>
+                        <button class="btn btn-outline" style="margin-top: 10px; padding: 4px 12px; font-size: 11px;" onclick="loadCurrentAdmissions(true)">
+                            <i class="fas fa-sync"></i> Retry
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }
+    }
+}
+
+/**
+ * Renders the admissions table with formatted fields and action triggers
+ */
+function renderAdmissionsTable(admissions) {
+    const tbody = document.getElementById('admissionsTableBody');
+    if (!tbody) return;
+
+    let list = admissions || [];
+
+    // Apply quick counter filter if active
+    if (currentQuickFilter === 'assigned') {
+        list = list.filter(a => a.ward && a.ward.trim() && a.bed_number && a.bed_number.trim());
+    } else if (currentQuickFilter === 'unassigned') {
+        list = list.filter(a => !a.ward || !a.ward.trim() || !a.bed_number || !a.bed_number.trim());
+    }
+
+    const countBadge = document.getElementById('admTableCountBadge');
+    if (countBadge) countBadge.innerText = `${list.length} records`;
+
+    const statusLabel = document.getElementById('admFilterStatusLabel');
+    if (statusLabel) {
+        if (currentQuickFilter === 'assigned') {
+            statusLabel.innerHTML = `Showing ward/bed allocated admissions (<strong>${list.length}</strong>)`;
+        } else if (currentQuickFilter === 'unassigned') {
+            statusLabel.innerHTML = `Showing unassigned bed allocations (<strong>${list.length}</strong>)`;
+        } else if (admissions.length !== cachedAdmissions.length) {
+            statusLabel.innerHTML = `Filtered: <strong>${list.length}</strong> of ${cachedAdmissions.length} active records`;
+        } else {
+            statusLabel.innerHTML = `Showing all <strong>${list.length}</strong> active inpatient records`;
+        }
+    }
+
+    if (list.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="13" style="text-align: center; padding: 45px 20px; color: #64748b;">
+                    <i class="fas fa-bed" style="font-size: 32px; color: #cbd5e1; margin-bottom: 10px;"></i>
+                    <div style="font-size: 14px; font-weight: 600; color: #334155;">No Current Inpatient Admissions Found</div>
+                    <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">No active admissions match your search or filter criteria.</div>
+                    <button class="btn btn-outline" style="margin-top: 12px; padding: 4px 12px; font-size: 11px;" onclick="resetAdmissionsFilters()">
+                        <i class="fas fa-undo"></i> Clear All Filters
+                    </button>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = list.map((a, idx) => {
+        const sNo = idx + 1;
+        const ipd = escapeHtml(a.ipd_number || '-');
+        const uhid = a.uhid ? escapeHtml(a.uhid) : '<span style="color: #94a3b8; font-style: italic;">Not Assigned</span>';
+        const name = escapeHtml(a.patient_name || 'Unknown Patient');
+        const age = a.age ? escapeHtml(a.age) : '-';
+        const gender = a.gender ? escapeHtml(a.gender) : '';
+        const ageGender = gender ? `${age} / ${gender}` : age;
+        const dept = a.department ? escapeHtml(a.department) : '<span style="color: #94a3b8; font-style: italic;">Not Assigned</span>';
+        const ward = (a.ward && a.ward.trim()) ? `<strong>${escapeHtml(a.ward)}</strong>` : '<span style="color: #94a3b8; font-style: italic;">Not Assigned</span>';
+        const bed = (a.bed_number && a.bed_number.trim()) ? `<span class="badge badge-warning" style="font-weight: 600; font-family: monospace;">${escapeHtml(a.bed_number)}</span>` : '<span style="color: #94a3b8; font-style: italic;">Not Assigned</span>';
+        const admDate = a.admission_date ? escapeHtml(a.admission_date) : '-';
+        const admTime = a.admission_time ? escapeHtml(a.admission_time) : '-';
+        const doctor = (a.attending_doctor || a.doctor_name) ? escapeHtml(a.attending_doctor || a.doctor_name) : '<span style="color: #94a3b8; font-style: italic;">Not Assigned</span>';
+        const status = `<span class="badge badge-success"><i class="fas fa-check-circle"></i> ${escapeHtml(a.status || 'Admitted')}</span>`;
+
+        return `
+            <tr style="transition: background 0.15s ease;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background=''">
+                <td style="text-align: center; font-weight: 600; color: #64748b;">${sNo}</td>
+                <td><strong style="color: var(--primary-blue); font-family: monospace;">${ipd}</strong></td>
+                <td><span style="font-family: monospace; font-weight: 600; color: #334155;">${uhid}</span></td>
+                <td><strong style="color: #0f172a;">${name}</strong></td>
+                <td style="text-align: center; color: #475569;">${ageGender}</td>
+                <td style="color: #334155;">${dept}</td>
+                <td style="color: #0f172a;">${ward}</td>
+                <td style="text-align: center;">${bed}</td>
+                <td style="color: #475569;">${admDate}</td>
+                <td style="color: #64748b;">${admTime}</td>
+                <td style="color: #334155;">${doctor}</td>
+                <td style="text-align: center;">${status}</td>
+                <td style="text-align: center; white-space: nowrap;">
+                    <button class="btn btn-outline" style="padding: 3px 8px; font-size: 11px; margin-right: 4px;" onclick="viewAdmissionDetails('${escapeHtml(a.ipd_number)}')" title="View Patient & Admission Details">
+                        <i class="fas fa-eye"></i> Details
+                    </button>
+                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11px;" onclick="openIPDIssueForAdmission('${escapeHtml(a.ipd_number)}')" title="Inpatient Medicine Issue (POS)">
+                        <i class="fas fa-syringe"></i> Issue Meds
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+/**
+ * Debounced search handler for real-time filtering
+ */
+function debounceAdmissionsSearch() {
+    clearTimeout(admissionsSearchTimer);
+    admissionsSearchTimer = setTimeout(() => {
+        applyAdmissionsFilters();
+    }, 300);
+}
+
+/**
+ * Applies search and multi-criteria filters to admissions
+ */
+function applyAdmissionsFilters() {
+    currentQuickFilter = null;
+    loadCurrentAdmissions();
+}
+
+/**
+ * Resets all admissions filters to initial view
+ */
+function resetAdmissionsFilters() {
+    currentQuickFilter = null;
+    const sInput = document.getElementById('admSearchInput');
+    if (sInput) sInput.value = '';
+    const dFilter = document.getElementById('admDeptFilter');
+    if (dFilter) dFilter.value = 'ALL';
+    const wFilter = document.getElementById('admWardFilter');
+    if (wFilter) wFilter.value = 'ALL';
+    const dtFilter = document.getElementById('admDateFilter');
+    if (dtFilter) dtFilter.value = '';
+    loadCurrentAdmissions();
+}
+
+/**
+ * Quick filter by ward allocation status
+ */
+function filterAdmissionsByQuickStatus(type) {
+    currentQuickFilter = type;
+    renderAdmissionsTable(cachedAdmissions);
+}
+
+/**
+ * Opens detailed admission view modal including patient demographics and medicine history
+ */
+async function viewAdmissionDetails(ipdNumber) {
+    if (!ipdNumber) return;
+    openModal('admissionDetailsModal');
+
+    // Reset modal fields with loading state
+    document.getElementById('modalAdmPatientName').innerText = 'Loading...';
+    document.getElementById('modalAdmIpdNumber').innerText = ipdNumber;
+    document.getElementById('modalAdmStatusBadge').innerText = 'Admitted';
+    document.getElementById('modalAdmUhid').innerText = '-';
+    document.getElementById('modalAdmAgeGender').innerText = '-';
+    document.getElementById('modalAdmPhone').innerText = '-';
+    document.getElementById('modalAdmCategory').innerText = '-';
+    document.getElementById('modalAdmAddress').innerText = '-';
+    document.getElementById('modalAdmDate').innerText = '-';
+    document.getElementById('modalAdmTime').innerText = '-';
+    document.getElementById('modalAdmDept').innerText = '-';
+    document.getElementById('modalAdmWard').innerText = '-';
+    document.getElementById('modalAdmBed').innerText = '-';
+    document.getElementById('modalAdmDoctor').innerText = '-';
+    document.getElementById('modalAdmMedCountBadge').innerText = 'Loading...';
+    document.getElementById('modalAdmMedTableBody').innerHTML = `
+        <tr>
+            <td colspan="7" style="text-align: center; padding: 18px; color: #94a3b8;">
+                <i class="fas fa-spinner fa-spin"></i> Loading admission records and medicine history...
+            </td>
+        </tr>
+    `;
+
+    try {
+        const res = await fetch(`/api/pharmacy/ipd/admissions/${encodeURIComponent(ipdNumber)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data.success || !data.admission) {
+            alert(data.message || 'Admission details not found.');
+            closeModal('admissionDetailsModal');
+            return;
+        }
+
+        const a = data.admission;
+        document.getElementById('modalAdmPatientName').innerText = a.patient_name || 'Unknown Patient';
+        document.getElementById('modalAdmIpdNumber').innerText = a.ipd_number || ipdNumber;
+        document.getElementById('modalAdmStatusBadge').innerText = a.status || 'Admitted';
+        document.getElementById('modalAdmUhid').innerText = a.uhid || 'Not Assigned';
+        document.getElementById('modalAdmAgeGender').innerText = `${a.age || '-'}${a.gender ? ' / ' + a.gender : ''}`;
+        document.getElementById('modalAdmPhone').innerText = a.phone || a.mobile || 'Not Available';
+        document.getElementById('modalAdmCategory').innerText = a.category || a.panel_name || 'General Inpatient';
+        document.getElementById('modalAdmAddress').innerText = a.address || a.city || 'Not Provided';
+        document.getElementById('modalAdmDate').innerText = a.admission_date || '-';
+        document.getElementById('modalAdmTime').innerText = a.admission_time || '-';
+        document.getElementById('modalAdmDept').innerText = a.department || 'Not Assigned';
+        document.getElementById('modalAdmWard').innerText = a.ward || 'Not Assigned';
+        document.getElementById('modalAdmBed').innerText = a.bed_number || 'Not Assigned';
+        document.getElementById('modalAdmDoctor').innerText = a.attending_doctor || a.doctor_name || 'Not Assigned';
+
+        // Connect the Issue Meds button in the modal footer
+        const btnIssue = document.getElementById('btnModalIssueMeds');
+        if (btnIssue) {
+            btnIssue.onclick = () => {
+                closeModal('admissionDetailsModal');
+                openIPDIssueForAdmission(a.ipd_number);
+            };
+        }
+
+        // Render pharmacy dispensing history for this admission
+        const issues = data.medicine_issues || [];
+        document.getElementById('modalAdmMedCountBadge').innerText = `${issues.length} items issued`;
+        const medTableBody = document.getElementById('modalAdmMedTableBody');
+
+        if (issues.length === 0) {
+            medTableBody.innerHTML = `
+                <tr>
+                    <td colspan="7" style="text-align: center; color: #64748b; padding: 18px;">
+                        <i class="fas fa-info-circle"></i> No pharmacy medicine issues recorded for this inpatient admission yet.
+                    </td>
+                </tr>
+            `;
+        } else {
+            medTableBody.innerHTML = issues.map(item => `
+                <tr>
+                    <td>${escapeHtml(formatDateStr(item.invoice_date))}</td>
+                    <td><strong style="color: var(--primary-blue); font-family: monospace;">${escapeHtml(item.invoice_number || '-')}</strong></td>
+                    <td><strong>${escapeHtml(item.medicine_name || '-')}</strong></td>
+                    <td><span class="badge badge-outline" style="font-family: monospace;">${escapeHtml(item.batch_number || '-')}</span></td>
+                    <td style="text-align: right; font-weight: 600;">${item.quantity || 0}</td>
+                    <td style="text-align: right;">₹${parseFloat(item.sale_rate || 0).toFixed(2)}</td>
+                    <td style="text-align: right; font-weight: 700; color: #0f172a;">₹${parseFloat(item.total_amount || 0).toFixed(2)}</td>
+                </tr>
+            `).join('');
+        }
+
+    } catch (e) {
+        console.error("Error loading admission details:", e);
+        alert("Failed to load admission details. Please check network connectivity.");
+        closeModal('admissionDetailsModal');
+    }
+}
+
+/**
+ * Seamlessly opens Inpatient Medicine Issue POS workflow with pre-filled patient info
+ * Safe: Does NOT automatically dispense medicines or deduct stock.
+ */
+async function openIPDIssueForAdmission(ipdNumber) {
+    if (!ipdNumber) return;
+
+    try {
+        let adm = cachedAdmissions.find(a => a.ipd_number === ipdNumber);
+        if (!adm) {
+            const res = await fetch(`/api/pharmacy/ipd/admissions/${encodeURIComponent(ipdNumber)}`);
+            const data = await res.json();
+            if (data.success && data.admission) {
+                adm = data.admission;
+            }
+        }
+
+        if (!adm) {
+            alert('Admission record could not be found.');
+            return;
+        }
+
+        // Verify that the admission is still active
+        if (adm.status && adm.status.toLowerCase() !== 'admitted') {
+            alert(`This admission is currently marked as '${adm.status}'. Inpatient medicine issues can only be opened for active admissions.`);
+            return;
+        }
+
+        // Open POS billing modal in IPD mode
+        openFastBillingModal();
+
+        const typeEl = document.getElementById('posPatientType');
+        if (typeEl) {
+            typeEl.value = 'IPD';
+            onPatientTypeChange();
+        }
+
+        const uhidEl = document.getElementById('posUhid');
+        if (uhidEl) uhidEl.value = adm.uhid || '';
+
+        const nameEl = document.getElementById('posPatientName');
+        if (nameEl) nameEl.value = adm.patient_name || '';
+
+        const phoneEl = document.getElementById('posPatientPhone');
+        if (phoneEl) phoneEl.value = adm.phone || adm.mobile || '';
+
+        const docEl = document.getElementById('posDoctorName');
+        if (docEl) docEl.value = adm.attending_doctor || adm.doctor_name || '';
+
+        const wardBedEl = document.getElementById('posWardBed');
+        if (wardBedEl) {
+            const wardStr = adm.ward || 'Not Assigned';
+            const bedStr = adm.bed_number ? ` (Bed: ${adm.bed_number})` : '';
+            wardBedEl.value = `${adm.ipd_number} | ${wardStr}${bedStr}`;
+        }
+
+        // Focus search input so pharmacist can quickly look up medicines to add
+        setTimeout(() => {
+            const searchInput = document.getElementById('posMedicineSearchInput');
+            if (searchInput) searchInput.focus();
+        }, 150);
+
+    } catch (e) {
+        console.error("Error preparing IPD medicine issue:", e);
+        alert("Failed to prepare inpatient medicine issue. Please try again.");
+    }
+}
+
+function openOPDIssueModal() {
+    openFastBillingModal();
+    document.getElementById('posPatientType').value = 'OPD';
+    onPatientTypeChange();
+}
+
+function openPrescriptionModal() {
+    openPrescriptionsView();
+}
+
+function openDailyCashSummaryModal() {
+    document.getElementById('reportTypeSelect').value = 'daily-sales';
+    openReportsModal();
+}
+
+function openPatientDuesModal() {
+    document.getElementById('salesTypeFilter').value = '';
+    openSalesRegisterModal();
+}
+
+function openSupplierPaymentModal() {
+    openSupplierListModal();
+}
+
+function openPharmacySettingsModal() {
+    openModal('settingsModal');
+}
+
+function openAuditLogsModal() {
+    document.getElementById('reportTypeSelect').value = 'audit-report';
+    openReportsModal();
+}
+
+function savePharmacySettings(e) {
+    e.preventDefault();
+    const settings = {
+        pharmacy_name: document.getElementById('cfgPharmName').value,
+        dl_number: document.getElementById('cfgDlNo').value,
+        gstin: document.getElementById('cfgGstin').value,
+        default_gst_rate: document.getElementById('cfgDefGst').value,
+        low_stock_threshold: document.getElementById('cfgLowStock').value,
+        near_expiry_days: document.getElementById('cfgNearExpDays').value,
+        invoice_prefix: document.getElementById('cfgInvPrefix').value,
+        purchase_prefix: document.getElementById('cfgPurchPrefix').value
+    };
+
+    fetch('/api/pharmacy/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings, username: document.getElementById('currentUsername').innerText || 'ADMIN' })
+    }).then(r => r.json()).then(d => {
+        alert(d.message);
+        closeModal('settingsModal');
+    });
+}
+
+function escapeHtml(text) {
+    if (!text) return '';
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function formatDateStr(dStr) {
+    if (!dStr) return '-';
+    if (window.GlobalDateUtils && typeof window.GlobalDateUtils.formatDate === 'function') {
+        const res = window.GlobalDateUtils.formatDate(dStr);
+        return res === 'INVALID DATE' ? dStr : res;
+    }
+    try {
+        const clean = String(dStr).trim().split('T')[0].split(' ')[0];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
+            const p = clean.split('-');
+            return `${p[2]}-${p[1]}-${p[0]}`;
+        }
+        const d = new Date(dStr);
+        if (isNaN(d.getTime())) return dStr;
+        return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
+    } catch (e) {
+        return dStr;
+    }
+}
+
+// =========================================================================
+// 12. PHARMACY MEDICINE ORDERS & PRESCRIPTION INTEGRATION FRONTEND
+// =========================================================================
+
+let currentActiveOrderData = null;
+let orderFilterDebounceTimer = null;
+let cachedMedicineOrders = [];
+
+function openMedicineOrdersView(filterTab = 'ALL') {
+    closeAllModals();
+
+    const dash = document.getElementById('dashboardWorkspace');
+    const ord = document.getElementById('ordersWorkspace');
+    const adm = document.getElementById('admissionsWorkspace');
+    const rx = document.getElementById('prescriptionsWorkspace');
+    if (dash) dash.style.display = 'none';
+    if (ord) ord.style.display = 'flex';
+    if (adm) adm.style.display = 'none';
+    if (rx) rx.style.display = 'none';
+
+    // Update URL parameter cleanly without full reload
+    const url = new URL(window.location);
+    if (url.searchParams.get('view') !== 'orders') {
+        url.searchParams.set('view', 'orders');
+        window.history.pushState({}, '', url.toString());
+    }
+
+    document.querySelectorAll('.top-menu-bar .nav-item').forEach(el => el.classList.remove('active'));
+    const ordersNav = document.getElementById('navMedicineOrders');
+    if (ordersNav) ordersNav.classList.add('active');
+
+    filterOrdersByTab(filterTab);
+}
+
+function filterOrdersByTab(tab = 'ALL', btn = null) {
+    document.querySelectorAll('#orderSourceFilterButtons .filter-btn').forEach(b => b.classList.remove('active'));
+
+    if (btn) {
+        btn.classList.add('active');
+    } else {
+        const tabBtnMap = {
+            'ALL': 'btnFilterAll',
+            'WARD_NURSE': 'btnFilterNurse',
+            'DOCTOR_RX': 'btnFilterDoctor',
+            'PENDING_APPROVAL': 'btnFilterPendingApp',
+            'PENDING_DISPENSING': 'btnFilterPendingDisp',
+            'PARTIALLY_DISPENSED': 'btnFilterPartDisp',
+            'FULLY_DISPENSED': 'btnFilterComp',
+            'CANCELLED': 'btnFilterAll'
+        };
+        const targetBtnId = tabBtnMap[tab] || 'btnFilterAll';
+        const targetBtn = document.getElementById(targetBtnId);
+        if (targetBtn) targetBtn.classList.add('active');
+    }
+
+    const srcSelect = document.getElementById('orderFilterSource');
+    const statusSelect = document.getElementById('orderFilterStatus');
+
+    if (tab === 'ALL') {
+        if (srcSelect) srcSelect.value = 'ALL';
+        if (statusSelect) statusSelect.value = 'ALL';
+    } else if (tab === 'WARD_NURSE') {
+        if (srcSelect) srcSelect.value = 'WARD_NURSE';
+        if (statusSelect) statusSelect.value = 'ALL';
+    } else if (tab === 'DOCTOR_RX') {
+        if (srcSelect) srcSelect.value = 'DOCTOR_RX';
+        if (statusSelect) statusSelect.value = 'ALL';
+    } else if (tab === 'PENDING_APPROVAL') {
+        if (srcSelect) srcSelect.value = 'WARD_NURSE';
+        if (statusSelect) statusSelect.value = 'Pending Approval';
+    } else if (tab === 'PENDING_DISPENSING') {
+        if (srcSelect) srcSelect.value = 'ALL';
+        if (statusSelect) statusSelect.value = 'Pending Dispensing';
+    } else if (tab === 'PARTIALLY_DISPENSED') {
+        if (srcSelect) srcSelect.value = 'ALL';
+        if (statusSelect) statusSelect.value = 'Partially Dispensed';
+    } else if (tab === 'FULLY_DISPENSED') {
+        if (srcSelect) srcSelect.value = 'ALL';
+        if (statusSelect) statusSelect.value = 'Fully Dispensed';
+    } else if (tab === 'CANCELLED') {
+        if (srcSelect) srcSelect.value = 'ALL';
+        if (statusSelect) statusSelect.value = 'Cancelled';
+    }
+
+    loadMedicineOrders();
+}
+
+function debounceFilterOrders() {
+    clearTimeout(orderFilterDebounceTimer);
+    orderFilterDebounceTimer = setTimeout(loadMedicineOrders, 300);
+}
+
+function resetOrderFilters() {
+    const ids = ['orderSearchInput', 'orderFilterWard', 'orderFilterBed', 'orderFilterDoctor', 'orderFilterNurse', 'orderFilterDateFrom', 'orderFilterDateTo'];
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    const s = document.getElementById('orderFilterSource');
+    if (s) s.value = 'ALL';
+    const st = document.getElementById('orderFilterStatus');
+    if (st) st.value = 'ALL';
+    filterOrdersByTab('ALL');
+}
+
+async function loadMedicineOrders() {
+    const tbody = document.getElementById('ordersTableBody');
+    if (!tbody) return;
+
+    const search = document.getElementById('orderSearchInput') ? document.getElementById('orderSearchInput').value.trim() : '';
+    const source = document.getElementById('orderFilterSource') ? document.getElementById('orderFilterSource').value : 'ALL';
+    const status = document.getElementById('orderFilterStatus') ? document.getElementById('orderFilterStatus').value : 'ALL';
+    const ward = document.getElementById('orderFilterWard') ? document.getElementById('orderFilterWard').value.trim() : '';
+    const bed = document.getElementById('orderFilterBed') ? document.getElementById('orderFilterBed').value.trim() : '';
+    const doctor = document.getElementById('orderFilterDoctor') ? document.getElementById('orderFilterDoctor').value.trim() : '';
+    const nurse = document.getElementById('orderFilterNurse') ? document.getElementById('orderFilterNurse').value.trim() : '';
+    const startDate = document.getElementById('orderFilterDateFrom') ? document.getElementById('orderFilterDateFrom').value : '';
+    const endDate = document.getElementById('orderFilterDateTo') ? document.getElementById('orderFilterDateTo').value : '';
+
+    tbody.innerHTML = `
+        <tr>
+            <td colspan="17" style="text-align: center; padding: 30px; color: #64748b;">
+                <i class="fas fa-spinner fa-spin" style="font-size: 20px; color: var(--primary-blue);"></i><br><br>
+                Fetching medicine orders from hospital database...
+            </td>
+        </tr>
+    `;
+
+    try {
+        let url = `/api/pharmacy/orders?source=${encodeURIComponent(source)}&status=${encodeURIComponent(status)}`;
+        if (search) url += `&search=${encodeURIComponent(search)}`;
+        if (ward) url += `&ward=${encodeURIComponent(ward)}`;
+        if (bed) url += `&bed=${encodeURIComponent(bed)}`;
+        if (doctor) url += `&doctor=${encodeURIComponent(doctor)}`;
+        if (nurse) url += `&nurse=${encodeURIComponent(nurse)}`;
+        if (startDate) url += `&startDate=${startDate}`;
+        if (endDate) url += `&endDate=${endDate}`;
+
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!data.success) {
+            tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Error: ${escapeHtml(data.message)}</td></tr>`;
+            return;
+        }
+
+        const orders = data.orders || [];
+        cachedMedicineOrders = orders;
+        document.getElementById('ordersRecordCount').innerText = orders.length;
+
+        // Update KPI Counters
+        updateOrdersKpis(orders);
+
+        if (orders.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="17" style="text-align: center; padding: 35px; color: #94a3b8;">
+                        <i class="fas fa-folder-open" style="font-size: 28px; margin-bottom: 8px;"></i><br>
+                        No medicine orders found matching the selected filter criteria.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        tbody.innerHTML = '';
+        orders.forEach((o, index) => {
+            const tr = document.createElement('tr');
+
+            // Format date & time
+            const orderDateStr = formatDateStr(o.order_date || o.created_at);
+            const orderTimeStr = o.order_time ? o.order_time.slice(0, 5) : '';
+
+            // Source badge
+            const isNurse = o.order_source === 'WARD_NURSE';
+            const sourceBadge = isNurse ?
+                `<span class="badge-source-nurse"><i class="fas fa-user-nurse"></i> Ward Nurse Order</span>` :
+                `<span class="badge-source-doctor"><i class="fas fa-user-md"></i> Doctor Rx</span>`;
+
+            // Status badge
+            const statusClass = getStatusBadgeClass(o.display_status || o.status);
+            const statusBadge = `<span class="${statusClass}">${o.display_status || o.status}</span>`;
+
+            // Priority badge
+            let prioBadge = `<span class="badge badge-info">${o.priority || 'Routine'}</span>`;
+            if (o.priority === 'STAT') prioBadge = `<span class="badge badge-danger">STAT</span>`;
+            else if (o.priority === 'Urgent') prioBadge = `<span class="badge badge-warning">Urgent</span>`;
+
+            // Patient type badge
+            const typeBadge = o.patient_type === 'IPD' ?
+                `<span class="badge badge-info">IPD</span>` :
+                `<span class="badge badge-success">OPD</span>`;
+
+            // Eligibility for dispensing
+            const canDispense = (o.status === 'Approved' || o.status === 'Partially Dispensed' || (o.order_source === 'DOCTOR_RX' && o.status !== 'Fully Dispensed' && o.status !== 'Cancelled'));
+
+            tr.innerHTML = `
+                <td style="text-align: center; color: #64748b;">${index + 1}</td>
+                <td>
+                    <strong>${orderDateStr}</strong>
+                    <div style="font-size: 11px; color: #64748b;">${orderTimeStr}</div>
+                </td>
+                <td>
+                    <span class="clickable-order-no" onclick="openOrderReceiptModal('${o.order_source}', ${o.id})">
+                        ${escapeHtml(o.order_number)}
+                    </span>
+                </td>
+                <td>
+                    <span class="clickable-patient-name" onclick="openOrderReceiptModal('${o.order_source}', ${o.id})">
+                        <i class="fas fa-user-circle"></i> <strong>${escapeHtml(o.patient_name)}</strong>
+                    </span>
+                    <div style="font-size: 11px; color: #64748b;">${escapeHtml(o.gender || '')} ${o.age ? '| ' + o.age + ' Y' : ''}</div>
+                </td>
+                <td><code>${escapeHtml(o.uhid)}</code></td>
+                <td><code>${escapeHtml(o.ipd_number || o.opd_number || '-')}</code></td>
+                <td>${typeBadge}</td>
+                <td>${escapeHtml(o.ward || '-')}</td>
+                <td>${escapeHtml(o.bed_number || '-')}</td>
+                <td>${escapeHtml(o.doctor_name || '-')}</td>
+                <td><small>${escapeHtml(o.ordered_by || '-')}</small></td>
+                <td>${sourceBadge}</td>
+                <td style="text-align: center;">
+                    <span class="badge badge-info" style="font-weight: 700;">${o.total_medicines}</span>
+                </td>
+                <td>${statusBadge}</td>
+                <td>${prioBadge}</td>
+                <td style="text-align: right; font-weight: 700; color: #0369a1;" title="Estimated catalogue amount">
+                    ₹${Number(o.estimated_amount || 0).toFixed(2)}*
+                </td>
+                <td style="text-align: center; white-space: nowrap;">
+                    <button class="btn btn-outline" style="padding: 3px 8px; font-size: 11px;" onclick="openOrderReceiptModal('${o.order_source}', ${o.id})" title="View Complete Order Details">
+                        <i class="fas fa-eye"></i> Receipt
+                    </button>
+                    ${canDispense ? `
+                        <button class="btn btn-success" style="padding: 3px 8px; font-size: 11px; margin-left: 4px;" onclick="openOrderDispenseModal('${o.order_source}', ${o.id})" title="Dispense & Deduct Stock">
+                            <i class="fas fa-pills"></i> Dispense
+                        </button>
+                    ` : ''}
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+    } catch (e) {
+        console.error("Error loading medicine orders:", e);
+        tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Network / Server error loading medicine orders.</td></tr>`;
+    }
+}
+
+function updateOrdersKpis(orders) {
+    let nurseCount = 0;
+    let doctorCount = 0;
+    let pendingAppCount = 0;
+    let pendingDispCount = 0;
+    let partDispCount = 0;
+    let fullyDispCount = 0;
+
+    orders.forEach(o => {
+        if (o.order_source === 'WARD_NURSE') nurseCount++;
+        if (o.order_source === 'DOCTOR_RX') doctorCount++;
+
+        const st = o.display_status || o.status;
+        if (st === 'Pending Approval' || o.status === 'Submitted') pendingAppCount++;
+        if (st === 'Pending Dispensing' || o.status === 'Approved') pendingDispCount++;
+        if (st === 'Partially Dispensed') partDispCount++;
+        if (st === 'Fully Dispensed') fullyDispCount++;
+    });
+
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = val;
+    };
+
+    setVal('kpiTotalOrders', orders.length);
+    setVal('kpiNurseOrders', nurseCount);
+    setVal('kpiDoctorOrders', doctorCount);
+    setVal('kpiPendingApproval', pendingAppCount);
+    setVal('kpiPendingDispensing', pendingDispCount);
+    setVal('kpiPartiallyDispensed', partDispCount);
+    setVal('kpiFullyDispensed', fullyDispCount);
+}
+
+function getStatusBadgeClass(status) {
+    switch (status) {
+        case 'Pending Approval':
+        case 'Submitted':
+            return 'badge-status-pending-app';
+        case 'Approved':
+            return 'badge-status-approved';
+        case 'Pending Dispensing':
+            return 'badge-status-pending-disp';
+        case 'Partially Dispensed':
+            return 'badge-status-part-disp';
+        case 'Fully Dispensed':
+        case 'Completed':
+            return 'badge-status-full-disp';
+        case 'Rejected':
+            return 'badge-status-rejected';
+        case 'Cancelled':
+        case 'Discontinued':
+            return 'badge-status-cancelled';
+        default:
+            return 'badge badge-info';
+    }
+}
+
+// =========================================================================
+// ORDER DETAILS & RECEIPT MODAL
+// =========================================================================
+
+async function openOrderReceiptModal(source, id) {
+    const area = document.getElementById('orderReceiptContentArea');
+    if (!area) return;
+
+    area.innerHTML = `
+        <div style="text-align: center; padding: 40px; color: #64748b;">
+            <i class="fas fa-spinner fa-spin fa-2x" style="color: var(--primary-blue);"></i><br><br>
+            Loading complete order details and financial receipt from database...
+        </div>
+    `;
+    openModal('orderReceiptModal');
+
+    try {
+        const res = await fetch(`/api/pharmacy/orders/${source}/${id}`);
+        const data = await res.json();
+
+        if (!data.success) {
+            area.innerHTML = `<div style="color: #ef4444; padding: 20px; text-align: center;">Failed to load order: ${escapeHtml(data.message)}</div>`;
+            return;
+        }
+
+        const o = data.order;
+        currentActiveOrderData = o;
+
+        // Render Doctor Approval Actions if applicable
+        const docActions = document.getElementById('receiptModalDoctorActionGroup');
+        if (docActions) {
+            docActions.innerHTML = '';
+            if (o.order_source === 'WARD_NURSE' && (o.status === 'Submitted' || o.status === 'Pending Approval')) {
+                docActions.innerHTML = `
+                    <span style="font-size: 11px; font-weight: 600; color: #b45309; align-self: center;">
+                        <i class="fas fa-exclamation-circle"></i> Requires Doctor Authorization:
+                    </span>
+                    <button class="btn btn-success" style="padding: 4px 10px; font-size: 11px;" onclick="approveOrderFromReceipt()">
+                        <i class="fas fa-check"></i> Authorize & Approve
+                    </button>
+                    <button class="btn btn-danger" style="padding: 4px 10px; font-size: 11px;" onclick="rejectOrderFromReceipt()">
+                        <i class="fas fa-times"></i> Reject
+                    </button>
+                `;
+            }
+        }
+
+        // Toggle Dispense shortcut button
+        const canDispense = (o.status === 'Approved' || o.status === 'Partially Dispensed' || (o.order_source === 'DOCTOR_RX' && o.status !== 'Fully Dispensed' && o.status !== 'Cancelled'));
+        const btnDispense = document.getElementById('btnReceiptDispenseShortcut');
+        if (btnDispense) {
+            btnDispense.style.display = canDispense ? 'inline-flex' : 'none';
+        }
+
+        // Toggle Tax Invoice print button if sales exist
+        const btnTaxInv = document.getElementById('btnReceiptPrintTaxInvoice');
+        if (btnTaxInv) {
+            btnTaxInv.style.display = (o.sales && o.sales.length > 0) ? 'inline-flex' : 'none';
+        }
+
+        // Build HTML
+        const isNurse = o.order_source === 'WARD_NURSE';
+        const sourceLabel = isNurse ? 'Ward Nurse Order' : (o.encounter_type === 'IPD' ? 'IPD Doctor Prescription' : 'OPD Doctor Prescription');
+        const statusClass = getStatusBadgeClass(o.display_status || o.status);
+
+        let itemsHtml = '';
+        let totalItemsGross = 0;
+        let totalItemsTax = 0;
+        let totalItemsNet = 0;
+
+        o.items.forEach((it, idx) => {
+            const reqQty = it.requested_quantity || 1;
+            const issQty = it.issued_quantity || 0;
+            const pendQty = it.pending_quantity !== undefined ? it.pending_quantity : Math.max(0, reqQty - issQty);
+            const rate = parseFloat(it.rate || it.mrp || 0);
+            const gstRate = parseFloat(it.gst_rate || 12);
+            const lineGross = rate * reqQty;
+            const taxPart = (lineGross * gstRate) / (100 + gstRate);
+            const lineTaxable = lineGross - taxPart;
+            const lineTotal = lineGross;
+
+            totalItemsGross += lineGross;
+            totalItemsTax += taxPart;
+            totalItemsNet += lineTotal;
+
+            itemsHtml += `
+                <tr>
+                    <td style="text-align: center; color: #64748b;">${idx + 1}</td>
+                    <td>
+                        <strong>${escapeHtml(it.medicine_name)}</strong>
+                        ${it.generic_name ? `<div style="font-size: 11px; color: #64748b;">Salt: ${escapeHtml(it.generic_name)}</div>` : ''}
+                    </td>
+                    <td>${escapeHtml(it.strength || '-')}</td>
+                    <td>${escapeHtml(it.dosage_form || 'Tablet')}</td>
+                    <td style="text-align: center; font-weight: 700;">${reqQty}</td>
+                    <td style="text-align: center; color: #166534; font-weight: 600;">${issQty}</td>
+                    <td style="text-align: center; color: ${pendQty > 0 ? '#b91c1c' : '#64748b'}; font-weight: 700;">${pendQty}</td>
+                    <td>${escapeHtml(it.unit || 'Tablet')}</td>
+                    <td>${escapeHtml(it.frequency || it.dose || '-')}</td>
+                    <td>${escapeHtml(it.duration || '-')}</td>
+                    <td>${escapeHtml(it.route || '-')}</td>
+                    <td>${it.batch_number ? `<code>${it.batch_number}</code>` : `<span style="color:#94a3b8;">Pending Dispensing</span>`}</td>
+                    <td style="text-align: right;">₹${rate.toFixed(2)}</td>
+                    <td style="text-align: right;">₹${lineTaxable.toFixed(2)}</td>
+                    <td style="text-align: center;">${gstRate}%</td>
+                    <td style="text-align: right;">₹${taxPart.toFixed(2)}</td>
+                    <td style="text-align: right; font-weight: 700;">₹${lineTotal.toFixed(2)}</td>
+                </tr>
+            `;
+        });
+
+        // Doctor Review Info Banner
+        let doctorReviewHtml = '';
+        if (isNurse) {
+            if (o.status === 'Approved') {
+                doctorReviewHtml = `
+                    <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 4px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #166534;">
+                        <i class="fas fa-check-circle" style="color: #16a34a;"></i> <strong>Doctor Authorization Verified:</strong>
+                        Approved by <strong>${escapeHtml(o.reviewed_by_doctor_name || 'Attending Doctor')}</strong> on ${formatDateStr(o.reviewed_at)}
+                        ${o.doctor_review_notes ? `<span style="margin-left: 8px;">(Notes: ${escapeHtml(o.doctor_review_notes)})</span>` : ''}
+                    </div>
+                `;
+            } else if (o.status === 'Rejected') {
+                doctorReviewHtml = `
+                    <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 4px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #991b1b;">
+                        <i class="fas fa-times-circle" style="color: #dc2626;"></i> <strong>Request Rejected by Doctor:</strong>
+                        ${escapeHtml(o.doctor_review_notes || 'Clinical justification inadequate')}
+                    </div>
+                `;
+            } else {
+                doctorReviewHtml = `
+                    <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 8px 12px; margin-bottom: 12px; font-size: 12px; color: #92400e;">
+                        <i class="fas fa-exclamation-triangle" style="color: #d97706;"></i> <strong>Pending Doctor Authorization:</strong>
+                        This ward nurse order is awaiting clinical sign-off by the attending doctor before medicines can be dispensed.
+                    </div>
+                `;
+            }
+        }
+
+        // Financial Summary values
+        const est = o.financial_summary || {};
+        const netPayable = est.net_amount || totalItemsNet;
+        const taxable = est.taxable_amount || (totalItemsGross - totalItemsTax);
+        const cgst = est.cgst_amount || (totalItemsTax / 2);
+        const sgst = est.sgst_amount || (totalItemsTax / 2);
+
+        // Linked Invoices Summary
+        let invoicesSummaryHtml = '';
+        if (o.sales && o.sales.length > 0) {
+            invoicesSummaryHtml = `
+                <div style="margin-top: 14px; background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 6px; padding: 10px 14px;">
+                    <div style="font-weight: 700; color: #0369a1; font-size: 12px; margin-bottom: 6px;">
+                        <i class="fas fa-receipt"></i> Linked Pharmacy Sales & Tax Invoices (${o.sales.length})
+                    </div>
+                    ${o.sales.map(s => `
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; padding: 4px 0; border-bottom: 1px dashed #cbd5e1;">
+                            <span>Invoice #: <strong>${escapeHtml(s.invoice_number)}</strong> | Date: ${formatDateStr(s.sale_date)}</span>
+                            <span>Net: <strong>₹${parseFloat(s.net_amount).toFixed(2)}</strong> | Paid: ₹${parseFloat(s.paid_amount).toFixed(2)} | Status: <span class="badge badge-success">${s.payment_status}</span></span>
+                            <button class="btn btn-outline" style="padding: 2px 7px; font-size: 11px;" onclick="printSavedTaxInvoice(${s.id})">
+                                <i class="fas fa-print"></i> Tax Invoice
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        area.innerHTML = `
+            <!-- Hospital Header -->
+            <div class="receipt-header">
+                <h2>MGU HOSPITAL CENTRAL PHARMACY</h2>
+                <p>Medical College & Super Speciality Hospital | Medicine Order & Prescription Record</p>
+                <div style="margin-top: 6px;">
+                    <span style="font-family: monospace; font-size: 13px; font-weight: 700; color: #0f172a; background: #f1f5f9; padding: 2px 8px; border-radius: 4px; border: 1px solid #cbd5e1;">
+                        Order #: ${escapeHtml(o.order_number)}
+                    </span>
+                    <span style="margin: 0 8px; color: #94a3b8;">|</span>
+                    <span>Date: <strong>${formatDateStr(o.order_date || o.created_at)}</strong> ${o.order_time ? '| Time: ' + o.order_time : ''}</span>
+                    <span style="margin: 0 8px; color: #94a3b8;">|</span>
+                    <span>Status: <span class="${statusClass}">${o.display_status || o.status}</span></span>
+                </div>
+            </div>
+
+            ${doctorReviewHtml}
+
+            <!-- Patient & Prescriber Metadata Grid -->
+            <div class="receipt-info-grid">
+                <div>
+                    <div class="receipt-section-title"><i class="fas fa-user-injured"></i> Patient Information</div>
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">Patient Name:</span>
+                        <span class="receipt-info-val">${escapeHtml(o.patient_name)}</span>
+                    </div>
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">UHID / Patient ID:</span>
+                        <span class="receipt-info-val"><code>${escapeHtml(o.uhid)}</code></span>
+                    </div>
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">Patient Type:</span>
+                        <span class="receipt-info-val"><span class="badge ${o.patient_type === 'IPD' ? 'badge-info' : 'badge-success'}">${o.patient_type}</span></span>
+                    </div>
+                    ${o.ipd_number ? `
+                        <div class="receipt-info-row">
+                            <span class="receipt-info-label">IPD Admission #:</span>
+                            <span class="receipt-info-val"><code>${escapeHtml(o.ipd_number)}</code></span>
+                        </div>
+                        <div class="receipt-info-row">
+                            <span class="receipt-info-label">Ward / Bed Number:</span>
+                            <span class="receipt-info-val">${escapeHtml(o.ward || '-')} / ${escapeHtml(o.bed_number || '-')}</span>
+                        </div>
+                    ` : ''}
+                    ${o.opd_number ? `
+                        <div class="receipt-info-row">
+                            <span class="receipt-info-label">OPD Reg Number:</span>
+                            <span class="receipt-info-val"><code>${escapeHtml(o.opd_number)}</code></span>
+                        </div>
+                    ` : ''}
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">Department:</span>
+                        <span class="receipt-info-val">${escapeHtml(o.department_name || 'General')}</span>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="receipt-section-title"><i class="fas fa-stethoscope"></i> Prescriber & Request Details</div>
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">Order Source:</span>
+                        <span class="receipt-info-val"><strong>${sourceLabel}</strong></span>
+                    </div>
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">Attending / Prescribing Doctor:</span>
+                        <span class="receipt-info-val"><strong>${escapeHtml(o.doctor_name || 'Dr. Attending')}</strong></span>
+                    </div>
+                    ${isNurse ? `
+                        <div class="receipt-info-row">
+                            <span class="receipt-info-label">Requested by Nurse:</span>
+                            <span class="receipt-info-val">${escapeHtml(o.requested_by || 'Staff Nurse')}</span>
+                        </div>
+                    ` : ''}
+                    <div class="receipt-info-row">
+                        <span class="receipt-info-label">Order Priority:</span>
+                        <span class="receipt-info-val"><span class="badge badge-info">${o.priority || 'Routine'}</span></span>
+                    </div>
+                    ${o.reason_notes ? `
+                        <div class="receipt-info-row">
+                            <span class="receipt-info-label">Clinical Indication:</span>
+                            <span class="receipt-info-val">${escapeHtml(o.reason_notes)}</span>
+                        </div>
+                    ` : ''}
+                    ${o.diagnosis ? `
+                        <div class="receipt-info-row">
+                            <span class="receipt-info-label">Diagnosis:</span>
+                            <span class="receipt-info-val">${escapeHtml(o.diagnosis)}</span>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+
+            <!-- Medicine Order Items Table -->
+            <div style="font-weight: 700; color: var(--primary-dark); font-size: 13px; margin-bottom: 8px;">
+                <i class="fas fa-pills"></i> Requested Medicines Details (${o.items.length} items):
+            </div>
+            <div class="table-responsive">
+                <table class="hims-table" style="font-size: 11.5px;">
+                    <thead>
+                        <tr>
+                            <th style="width: 30px;">S.No.</th>
+                            <th>Medicine Name</th>
+                            <th>Strength</th>
+                            <th>Form</th>
+                            <th style="text-align: center;">Req Qty</th>
+                            <th style="text-align: center;">Issued</th>
+                            <th style="text-align: center;">Pending</th>
+                            <th>Unit</th>
+                            <th>Frequency</th>
+                            <th>Duration</th>
+                            <th>Route</th>
+                            <th>Dispensed Batch</th>
+                            <th style="text-align: right;">Rate (₹)</th>
+                            <th style="text-align: right;">Taxable (₹)</th>
+                            <th style="text-align: center;">GST %</th>
+                            <th style="text-align: right;">GST (₹)</th>
+                            <th style="text-align: right;">Line Total (₹)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${itemsHtml}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Financial Summary Box -->
+            <div class="financial-summary-box">
+                <div class="financial-summary-grid">
+                    <div>
+                        <div style="font-size: 11.5px; color: #64748b; line-height: 1.5;">
+                            <i class="fas fa-info-circle" style="color: var(--primary-blue);"></i>
+                            <strong>Financial Notice:</strong> Prior to medicine issue, amounts shown are estimated based on active hospital formulary pricing. When pharmacy dispenses, actual batch stock and GST calculations are committed to the sales ledger.
+                        </div>
+                    </div>
+                    <div>
+                        <div class="financial-row">
+                            <span>Taxable Amount:</span>
+                            <strong>₹${taxable.toFixed(2)}</strong>
+                        </div>
+                        <div class="financial-row">
+                            <span>CGST Amount:</span>
+                            <span>₹${cgst.toFixed(2)}</span>
+                        </div>
+                        <div class="financial-row">
+                            <span>SGST Amount:</span>
+                            <span>₹${sgst.toFixed(2)}</span>
+                        </div>
+                        <div class="financial-row total">
+                            <span>ESTIMATED PAYABLE:</span>
+                            <strong>₹${netPayable.toFixed(2)}</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            ${invoicesSummaryHtml}
+        `;
+
+    } catch (e) {
+        console.error("openOrderReceiptModal error:", e);
+        area.innerHTML = `<div style="color: #ef4444; padding: 20px; text-align: center;">Error loading order receipt.</div>`;
+    }
+}
+
+function proceedToDispenseFromReceipt() {
+    if (!currentActiveOrderData) return;
+    closeModal('orderReceiptModal');
+    openOrderDispenseModal(currentActiveOrderData.order_source, currentActiveOrderData.id);
+}
+
+async function approveOrderFromReceipt() {
+    if (!currentActiveOrderData) return;
+    const docName = prompt("Enter Authorizing Doctor Name:", currentActiveOrderData.doctor_name || "Dr. Attending");
+    if (!docName || !docName.trim()) return;
+
+    try {
+        const res = await fetch(`/api/pharmacy/orders/${currentActiveOrderData.order_source}/${currentActiveOrderData.id}/approve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ doctor_name: docName.trim(), notes: 'Approved for pharmacy dispensing' })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('Order approved successfully! It is now ready for dispensing in Pharmacy.');
+            openOrderReceiptModal(currentActiveOrderData.order_source, currentActiveOrderData.id);
+            loadMedicineOrders();
+        } else {
+            alert('Approval failed: ' + data.message);
+        }
+    } catch (e) {
+        alert('Network error approving order');
+    }
+}
+
+async function rejectOrderFromReceipt() {
+    if (!currentActiveOrderData) return;
+    const reason = prompt("Enter Rejection Reason (Mandatory):");
+    if (!reason || !reason.trim()) {
+        alert("Rejection reason is required.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/pharmacy/orders/${currentActiveOrderData.order_source}/${currentActiveOrderData.id}/reject`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: reason.trim() })
+        });
+        const data = await res.json();
+        if (data.success) {
+            alert('Order rejected.');
+            openOrderReceiptModal(currentActiveOrderData.order_source, currentActiveOrderData.id);
+            loadMedicineOrders();
+        } else {
+            alert('Rejection failed: ' + data.message);
+        }
+    } catch (e) {
+        alert('Network error rejecting order');
+    }
+}
+
+// =========================================================================
+// DISPENSING WORKFLOW MODAL & EXECUTION
+// =========================================================================
+
+async function openOrderDispenseModal(source, id) {
+    if (!source || !id) {
+        if (currentActiveOrderData) {
+            source = currentActiveOrderData.order_source;
+            id = currentActiveOrderData.id;
+        } else {
+            return alert("No order selected for dispensing.");
+        }
+    }
+
+    try {
+        const res = await fetch(`/api/pharmacy/orders/${source}/${id}`);
+        const data = await res.json();
+        if (!data.success) return alert("Failed to fetch order: " + data.message);
+
+        const o = data.order;
+        currentActiveOrderData = o;
+
+        // Check Doctor Approval Rule for Nurse Orders
+        if (o.order_source === 'WARD_NURSE' && o.status !== 'Approved' && o.status !== 'Partially Dispensed') {
+            alert(`Cannot dispense order with status '${o.status}'. Ward Nurse medicine requests require Doctor Authorization prior to dispensing.`);
+            return;
+        }
+
+        if (o.status === 'Fully Dispensed') {
+            alert("This order has already been fully dispensed.");
+            return;
+        }
+
+        // Fill Banner
+        document.getElementById('dispenseOrderNo').innerText = o.order_number;
+        document.getElementById('dispensePatientName').innerText = o.patient_name;
+        document.getElementById('dispenseUhid').innerText = o.uhid;
+        document.getElementById('dispenseWardBed').innerText = `${o.ward || '-'} / ${o.bed_number || '-'}`;
+
+        const badgeEl = document.getElementById('dispenseOrderSourceBadge');
+        if (badgeEl) {
+            badgeEl.className = o.order_source === 'WARD_NURSE' ? 'badge-source-nurse' : 'badge-source-doctor';
+            badgeEl.innerText = o.order_source_label || (o.order_source === 'WARD_NURSE' ? 'Ward Nurse Order' : 'Doctor Rx');
+        }
+
+        // Build Dispensing Items Table
+        const tbody = document.getElementById('dispenseItemsTableBody');
+        tbody.innerHTML = '';
+
+        o.items.forEach((it, idx) => {
+            const reqQty = it.requested_quantity || 1;
+            const issQty = it.issued_quantity || 0;
+            const pendQty = it.pending_quantity !== undefined ? it.pending_quantity : Math.max(0, reqQty - issQty);
+
+            const tr = document.createElement('tr');
+            tr.dataset.itemId = it.id;
+            tr.dataset.medicineId = it.medicine_id || '';
+
+            // Build Batch Options (FEFO)
+            let batchOptionsHtml = '';
+            let selectedBatchRate = it.rate || 0;
+            let maxIssueAllowed = pendQty;
+
+            if (it.available_batches && it.available_batches.length > 0) {
+                it.available_batches.forEach((b, bIdx) => {
+                    const isSelected = bIdx === 0;
+                    if (isSelected) selectedBatchRate = b.sale_price || b.mrp || 0;
+                    batchOptionsHtml += `
+                        <option value="${b.batch_id}" data-rate="${b.sale_price || b.mrp}" data-stock="${b.available_stock}" ${isSelected ? 'selected' : ''}>
+                            Batch: ${b.batch_number} (Exp: ${formatDateStr(b.expiry_date)} | Stock: ${b.available_stock} | ₹${b.sale_price})
+                        </option>
+                    `;
+                });
+                maxIssueAllowed = Math.min(pendQty, it.available_batches[0].available_stock);
+            } else {
+                batchOptionsHtml = `<option value="">-- No Active Stock Available --</option>`;
+                maxIssueAllowed = 0;
+            }
+
+            const initialIssueQty = pendQty > 0 ? maxIssueAllowed : 0;
+            const lineTotal = initialIssueQty * selectedBatchRate;
+
+            tr.innerHTML = `
+                <td style="text-align: center; color: #64748b;">${idx + 1}</td>
+                <td>
+                    <strong>${escapeHtml(it.medicine_name)}</strong>
+                    <div style="font-size: 11px; color: #64748b;">${escapeHtml(it.strength || '')} ${escapeHtml(it.dosage_form || '')}</div>
+                </td>
+                <td style="text-align: center; font-weight: 600;">${reqQty}</td>
+                <td style="text-align: center; color: #166534; font-weight: 600;">${issQty}</td>
+                <td style="text-align: center; color: ${pendQty > 0 ? '#b91c1c' : '#64748b'}; font-weight: 700;">${pendQty}</td>
+                <td>
+                    <select class="form-control dispense-batch-select" style="font-size: 11.5px; padding: 4px; width: 100%;" onchange="onDispenseBatchChange(this, ${idx})">
+                        ${batchOptionsHtml}
+                    </select>
+                </td>
+                <td style="text-align: center;">
+                    <input type="number" class="dispense-qty-input" style="width: 70px; text-align: center; padding: 4px;"
+                           min="0" max="${pendQty}" value="${initialIssueQty}" oninput="calculateDispenseTotals()">
+                </td>
+                <td style="text-align: right;">
+                    <input type="number" class="dispense-rate-input" style="width: 75px; text-align: right; padding: 4px;"
+                           step="0.01" value="${selectedBatchRate.toFixed(2)}" oninput="calculateDispenseTotals()">
+                </td>
+                <td style="text-align: center;">
+                    <input type="hidden" class="dispense-gst-input" value="${it.gst_rate || 12}">
+                    <span>${it.gst_rate || 12}%</span>
+                </td>
+                <td style="text-align: right; font-weight: 700; color: #0369a1;">
+                    ₹<span class="dispense-linetotal-span">${lineTotal.toFixed(2)}</span>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        calculateDispenseTotals();
+        openModal('orderDispenseModal');
+
+    } catch (e) {
+        console.error("openOrderDispenseModal error:", e);
+        alert("Error loading dispensing form");
+    }
+}
+
+function onDispenseBatchChange(selectEl, rowIdx) {
+    const selectedOpt = selectEl.options[selectEl.selectedIndex];
+    if (!selectedOpt) return;
+
+    const row = selectEl.closest('tr');
+    if (!row) return;
+
+    const rate = parseFloat(selectedOpt.dataset.rate) || 0;
+    const rateInput = row.querySelector('.dispense-rate-input');
+    if (rateInput) rateInput.value = rate.toFixed(2);
+
+    const stock = parseInt(selectedOpt.dataset.stock, 10) || 0;
+    const qtyInput = row.querySelector('.dispense-qty-input');
+    if (qtyInput) {
+        const pending = parseInt(qtyInput.max, 10) || 0;
+        qtyInput.value = Math.min(pending, stock);
+    }
+
+    calculateDispenseTotals();
+}
+
+function calculateDispenseTotals() {
+    let grossTaxable = 0;
+    let cgstTotal = 0;
+    let sgstTotal = 0;
+    let netTotal = 0;
+
+    const rows = document.querySelectorAll('#dispenseItemsTableBody tr');
+    rows.forEach(tr => {
+        const qty = parseFloat(tr.querySelector('.dispense-qty-input') ? tr.querySelector('.dispense-qty-input').value : 0) || 0;
+        const rate = parseFloat(tr.querySelector('.dispense-rate-input') ? tr.querySelector('.dispense-rate-input').value : 0) || 0;
+        const gst = parseFloat(tr.querySelector('.dispense-gst-input') ? tr.querySelector('.dispense-gst-input').value : 12) || 12;
+
+        const lineGross = qty * rate;
+        const taxPart = (lineGross * gst) / (100 + gst);
+        const lineTaxable = lineGross - taxPart;
+
+        const lineTotalSpan = tr.querySelector('.dispense-linetotal-span');
+        if (lineTotalSpan) lineTotalSpan.innerText = lineGross.toFixed(2);
+
+        grossTaxable += lineTaxable;
+        cgstTotal += taxPart / 2;
+        sgstTotal += taxPart / 2;
+        netTotal += lineGross;
+    });
+
+    document.getElementById('dispenseTaxableTotal').innerText = grossTaxable.toFixed(2);
+    document.getElementById('dispenseCgstTotal').innerText = cgstTotal.toFixed(2);
+    document.getElementById('dispenseSgstTotal').innerText = sgstTotal.toFixed(2);
+    document.getElementById('dispenseNetTotal').innerText = netTotal.toFixed(2);
+
+    const paidInput = document.getElementById('dispensePaidAmount');
+    if (paidInput) {
+        if (!paidInput.dataset.manualEdit) {
+            paidInput.value = netTotal.toFixed(2);
+        }
+        const paid = parseFloat(paidInput.value) || 0;
+        const bal = Math.max(0, netTotal - paid);
+        document.getElementById('dispenseBalanceTotal').innerText = bal.toFixed(2);
+    }
+}
+
+async function submitOrderDispensing(e) {
+    e.preventDefault();
+    if (!currentActiveOrderData) return;
+
+    const btn = document.getElementById('btnConfirmDispense');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing Dispensing & Stock Deduction...';
+    }
+
+    const items = [];
+    const rows = document.querySelectorAll('#dispenseItemsTableBody tr');
+
+    rows.forEach(tr => {
+        const batchSelect = tr.querySelector('.dispense-batch-select');
+        const batchId = batchSelect ? batchSelect.value : null;
+        const qty = parseInt(tr.querySelector('.dispense-qty-input') ? tr.querySelector('.dispense-qty-input').value : 0, 10);
+        const rate = parseFloat(tr.querySelector('.dispense-rate-input') ? tr.querySelector('.dispense-rate-input').value : 0) || 0;
+
+        if (batchId && qty > 0) {
+            items.push({
+                item_id: tr.dataset.itemId,
+                medicine_id: tr.dataset.medicineId,
+                batch_id: batchId,
+                issue_quantity: qty,
+                rate: rate
+            });
+        }
+    });
+
+    if (items.length === 0) {
+        alert("Please specify a quantity greater than 0 for at least one in-stock medicine to dispense.");
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check-circle"></i> Confirm Dispensing & Deduct Stock';
+        }
+        return;
+    }
+
+    const payload = {
+        items,
+        payment_mode: document.getElementById('dispensePaymentMode').value,
+        paid_amount: parseFloat(document.getElementById('dispensePaidAmount').value) || 0,
+        billed_by: document.getElementById('currentUsername').innerText || 'PHARMACIST',
+        notes: document.getElementById('dispenseNotes').value.trim()
+    };
+
+    try {
+        const res = await fetch(`/api/pharmacy/orders/${currentActiveOrderData.order_source}/${currentActiveOrderData.id}/dispense`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        if (!data.success) {
+            alert("Dispensing failed: " + data.message);
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-check-circle"></i> Confirm Dispensing & Deduct Stock';
+            }
+            return;
+        }
+
+        alert(`✅ Dispensing Successful!\nInvoice Generated: ${data.invoice_number}\nOrder Status: ${data.order_status}\nNet Amount: ₹${parseFloat(data.net_amount).toFixed(2)}\nStock automatically deducted from pharmacy batches.`);
+
+        closeModal('orderDispenseModal');
+        closeModal('orderReceiptModal');
+
+        // Reload data
+        loadMedicineOrders();
+        loadDashboardStats();
+        loadDashboardCharts();
+
+        // Offer to view and print invoice
+        if (confirm("Would you like to print the finalized Pharmacy Tax Invoice now?")) {
+            reprintInvoice(data.sale_id);
+        }
+
+    } catch (err) {
+        console.error("submitOrderDispensing error:", err);
+        alert("Network communication error during dispensing. Please check console.");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check-circle"></i> Confirm Dispensing & Deduct Stock';
+        }
+    }
+}
+
+// =========================================================================
+// PRINTING ENGINE: DEDICATED PRINT IFRAME & DOCUMENT BUILDER
+// =========================================================================
+
+let currentLoadedInvoiceData = null;
+
+/**
+ * Universal, clean, non-blank printing function using an isolated hidden iframe.
+ * Ensures the main application DOM and open modals are NEVER modified or closed.
+ */
+function printHtmlContent(documentTitle, bodyHtml) {
+    let iframe = document.getElementById('himsPrintIframe');
+    if (!iframe) {
+        iframe = document.createElement('iframe');
+        iframe.id = 'himsPrintIframe';
+        iframe.style.position = 'fixed';
+        iframe.style.right = '100%';
+        iframe.style.bottom = '100%';
+        iframe.style.width = '0px';
+        iframe.style.height = '0px';
+        iframe.style.border = 'none';
+        iframe.style.visibility = 'hidden';
+        document.body.appendChild(iframe);
+    }
+
+    const fullDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>${escapeHtml(documentTitle)}</title>
+    <style>
+        @page {
+            size: A4 portrait;
+            margin: 12mm 15mm 15mm 15mm;
+        }
+        * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            color: #0f172a;
+            background: #ffffff;
+            margin: 0;
+            padding: 0;
+            font-size: 11.5px;
+            line-height: 1.4;
+        }
+        .print-container {
+            width: 100%;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .h-header {
+            text-align: center;
+            border-bottom: 2px solid #0f172a;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+        }
+        .h-header h1 {
+            margin: 0;
+            font-size: 21px;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: 0.5px;
+        }
+        .h-header h2 {
+            margin: 3px 0 0 0;
+            font-size: 13px;
+            font-weight: 700;
+            color: #1e3a8a;
+            text-transform: uppercase;
+        }
+        .h-header p {
+            margin: 2px 0 0 0;
+            font-size: 10.5px;
+            color: #475569;
+        }
+        .h-header h3 {
+            margin: 6px 0 0 0;
+            font-size: 14px;
+            font-weight: 800;
+            color: #0f172a;
+            text-decoration: underline;
+        }
+        .meta-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .meta-card {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 8px 10px;
+        }
+        .meta-title {
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #1e3a8a;
+            border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 2px;
+            margin-bottom: 4px;
+        }
+        .meta-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 3px;
+            font-size: 11px;
+        }
+        .meta-label { color: #64748b; font-weight: 500; }
+        .meta-val { font-weight: 600; color: #0f172a; text-align: right; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            page-break-inside: auto;
+            margin-top: 6px;
+            margin-bottom: 12px;
+        }
+        tr {
+            page-break-inside: avoid;
+            page-break-after: auto;
+        }
+        thead {
+            display: table-header-group;
+        }
+        th, td {
+            border: 1px solid #94a3b8;
+            padding: 5px 6px;
+            font-size: 10.5px;
+        }
+        th {
+            background-color: #f1f5f9 !important;
+            font-weight: 700;
+            color: #0f172a;
+            text-align: left;
+        }
+        .text-center { text-align: center; }
+        .text-right { text-align: right; }
+        .financial-box {
+            display: flex;
+            justify-content: space-between;
+            border-top: 1px solid #94a3b8;
+            padding-top: 8px;
+            margin-top: 4px;
+            font-size: 11.5px;
+        }
+        .financial-left {
+            width: 52%;
+            font-size: 10.5px;
+            color: #475569;
+        }
+        .financial-right {
+            width: 44%;
+            text-align: right;
+        }
+        .fin-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 3px;
+        }
+        .fin-row.total {
+            font-size: 14px;
+            font-weight: 800;
+            color: #0f172a;
+            border-top: 1.5px solid #0f172a;
+            border-bottom: 1.5px solid #0f172a;
+            padding: 4px 0;
+            margin-top: 4px;
+        }
+        .signatures {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 35px;
+            font-size: 11px;
+        }
+        .sign-col {
+            border-top: 1px solid #475569;
+            width: 190px;
+            text-align: center;
+            padding-top: 4px;
+            font-weight: 600;
+        }
+        .badge {
+            display: inline-block;
+            padding: 1px 5px;
+            font-size: 9.5px;
+            font-weight: 700;
+            border-radius: 3px;
+            border: 1px solid #94a3b8;
+        }
+    </style>
+</head>
+<body>
+    <div class="print-container">
+        ${bodyHtml}
+    </div>
+</body>
+</html>`;
+
+    try {
+        const frameDoc = iframe.contentWindow.document;
+        frameDoc.open();
+        frameDoc.write(fullDoc);
+        frameDoc.close();
+
+        setTimeout(() => {
+            try {
+                iframe.contentWindow.focus();
+                iframe.contentWindow.print();
+            } catch (err) {
+                console.error("iframe print execution failed:", err);
+                window.print();
+            }
+        }, 200);
+    } catch (e) {
+        console.error("printHtmlContent error:", e);
+        window.print();
+    }
+}
+
+/**
+ * Generate formatted A4 HTML for Medicine Order Requisition / Receipt
+ */
+function generateMedicineOrderReceiptHtml(o) {
+    if (!o) return '<div style="padding:20px; text-align:center;">No order data available.</div>';
+
+    const isNurse = o.order_source === 'WARD_NURSE';
+    const sourceLabel = isNurse ? 'Ward Nurse Order' : (o.encounter_type === 'IPD' ? 'IPD Doctor Prescription' : 'OPD Doctor Prescription');
+    const orderDateStr = formatDateStr(o.order_date || o.created_at);
+    const orderTimeStr = o.order_time || '';
+
+    let itemsRows = '';
+    let totalReq = 0;
+    let totalIss = 0;
+    let totalPend = 0;
+    let grossEst = 0;
+    let gstEst = 0;
+
+    (o.items || []).forEach((it, idx) => {
+        const reqQty = it.requested_quantity || it.quantity || 1;
+        const issQty = it.issued_quantity || 0;
+        const pendQty = it.pending_quantity !== undefined ? it.pending_quantity : Math.max(0, reqQty - issQty);
+        const rate = parseFloat(it.rate || it.mrp || 0);
+        const gstRate = parseFloat(it.gst_rate || 12);
+        const lineTotal = reqQty * rate;
+        const taxPart = (lineTotal * gstRate) / (100 + gstRate);
+
+        totalReq += reqQty;
+        totalIss += issQty;
+        totalPend += pendQty;
+        grossEst += lineTotal;
+        gstEst += taxPart;
+
+        itemsRows += `
+            <tr>
+                <td class="text-center">${idx + 1}</td>
+                <td>
+                    <strong>${escapeHtml(it.medicine_name)}</strong>
+                    <div style="font-size: 10px; color: #475569;">${escapeHtml(it.strength || '')} ${escapeHtml(it.dosage_form || '')}</div>
+                </td>
+                <td class="text-center"><strong>${reqQty}</strong></td>
+                <td class="text-center">${issQty}</td>
+                <td class="text-center" style="${pendQty > 0 ? 'font-weight:700;' : ''}">${pendQty}</td>
+                <td class="text-center">${escapeHtml(it.unit || 'Unit')}</td>
+                <td>${escapeHtml(it.frequency || '-')}</td>
+                <td>${escapeHtml(it.duration || '-')}</td>
+                <td>${escapeHtml(it.route || 'Oral')}</td>
+                <td>${escapeHtml(it.instructions || it.special_instructions || '-')}</td>
+                <td class="text-right">₹${rate.toFixed(2)}</td>
+                <td class="text-center">${gstRate}%</td>
+                <td class="text-right"><strong>₹${lineTotal.toFixed(2)}</strong></td>
+            </tr>
+        `;
+    });
+
+    const est = o.estimated_financials || {};
+    const netEst = est.net_payable || grossEst;
+    const taxableEst = est.taxable_amount || (grossEst - gstEst);
+    const cgstEst = est.cgst_amount || (gstEst / 2);
+    const sgstEst = est.sgst_amount || (gstEst / 2);
+
+    let linkedSalesNotice = '';
+    if (o.sales && o.sales.length > 0) {
+        linkedSalesNotice = `
+            <div style="background: #e0f2fe; border: 1px solid #7dd3fc; border-radius: 4px; padding: 6px 10px; margin-top: 8px; font-size: 10.5px;">
+                <strong>Dispensed Invoices:</strong> ${o.sales.map(s => `${s.invoice_number} (₹${parseFloat(s.net_amount).toFixed(2)}) - ${s.payment_status}`).join(' | ')}
+            </div>
+        `;
+    }
+
+    return `
+        <div class="h-header">
+            <h1>MGU HOSPITAL</h1>
+            <h2>DEPARTMENT OF PHARMACY & WARD MEDICINE DISPENSING</h2>
+            <p>Campus Road, Medical City, M.P. - 482001 | Phone: +91 761 2456789</p>
+            <h3>MEDICINE ORDER RECEIPT & CLINICAL REQUISITION</h3>
+        </div>
+
+        <div class="meta-grid">
+            <div class="meta-card">
+                <div class="meta-title">Patient Identification</div>
+                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val"><strong>${escapeHtml(o.patient_name)}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">UHID / Patient ID:</span><span class="meta-val"><code>${escapeHtml(o.uhid)}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><span class="badge">${escapeHtml(o.patient_type)}</span></span></div>
+                ${o.ipd_number ? `
+                    <div class="meta-row"><span class="meta-label">IPD Admission #:</span><span class="meta-val"><code>${escapeHtml(o.ipd_number)}</code></span></div>
+                    <div class="meta-row"><span class="meta-label">Ward / Bed:</span><span class="meta-val">${escapeHtml(o.ward || '-')} / ${escapeHtml(o.bed_number || '-')}</span></div>
+                ` : ''}
+                ${o.opd_number ? `
+                    <div class="meta-row"><span class="meta-label">OPD Reg #:</span><span class="meta-val"><code>${escapeHtml(o.opd_number)}</code></span></div>
+                ` : ''}
+                <div class="meta-row"><span class="meta-label">Department:</span><span class="meta-val">${escapeHtml(o.department_name || 'General')}</span></div>
+            </div>
+
+            <div class="meta-card">
+                <div class="meta-title">Order & Prescriber Details</div>
+                <div class="meta-row"><span class="meta-label">Order Number:</span><span class="meta-val"><code>${escapeHtml(o.order_number)}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Order Date & Time:</span><span class="meta-val">${orderDateStr} ${orderTimeStr}</span></div>
+                <div class="meta-row"><span class="meta-label">Order Source:</span><span class="meta-val"><strong>${sourceLabel}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Order Status:</span><span class="meta-val"><span class="badge">${escapeHtml(o.display_status || o.status)}</span></span></div>
+                <div class="meta-row"><span class="meta-label">Attending Doctor:</span><span class="meta-val">${escapeHtml(o.doctor_name || 'Dr. Attending')}</span></div>
+                ${isNurse ? `<div class="meta-row"><span class="meta-label">Requested by Nurse:</span><span class="meta-val">${escapeHtml(o.requested_by || 'Staff Nurse')}</span></div>` : ''}
+                ${o.reviewed_by_doctor_name ? `<div class="meta-row"><span class="meta-label">Approved By Doctor:</span><span class="meta-val">${escapeHtml(o.reviewed_by_doctor_name)}</span></div>` : ''}
+                ${o.reason_notes ? `<div class="meta-row"><span class="meta-label">Clinical Indication:</span><span class="meta-val">${escapeHtml(o.reason_notes)}</span></div>` : ''}
+                ${o.diagnosis ? `<div class="meta-row"><span class="meta-label">Diagnosis:</span><span class="meta-val">${escapeHtml(o.diagnosis)}</span></div>` : ''}
+            </div>
+        </div>
+
+        <div style="font-weight: 700; font-size: 11.5px; margin: 8px 0 3px 0; color: #1e3a8a;">
+            Requested Medicines (${(o.items || []).length} items):
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 25px;">#</th>
+                    <th>Medicine Description</th>
+                    <th class="text-center" style="width: 40px;">Req</th>
+                    <th class="text-center" style="width: 40px;">Iss</th>
+                    <th class="text-center" style="width: 40px;">Pend</th>
+                    <th class="text-center" style="width: 45px;">Unit</th>
+                    <th>Freq</th>
+                    <th>Dur</th>
+                    <th>Route</th>
+                    <th>Instructions</th>
+                    <th class="text-right" style="width: 55px;">Rate</th>
+                    <th class="text-center" style="width: 40px;">GST</th>
+                    <th class="text-right" style="width: 65px;">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${itemsRows}
+            </tbody>
+        </table>
+
+        <div class="financial-box">
+            <div class="financial-left">
+                <p style="margin: 0 0 4px 0;"><strong>Clinical & Requisition Notice:</strong></p>
+                <p style="margin: 0; line-height: 1.4;">
+                    Amounts shown are estimated based on active formulary pricing. Official billing, batch allocation, and inventory deduction occur strictly upon physical dispensing in Pharmacy.
+                </p>
+                ${linkedSalesNotice}
+            </div>
+
+            <div class="financial-right">
+                <div class="fin-row"><span>Taxable Amount (Est):</span><span>₹${taxableEst.toFixed(2)}</span></div>
+                <div class="fin-row"><span>CGST Amount (Est):</span><span>₹${cgstEst.toFixed(2)}</span></div>
+                <div class="fin-row"><span>SGST Amount (Est):</span><span>₹${sgstEst.toFixed(2)}</span></div>
+                <div class="fin-row total"><span>ESTIMATED AMOUNT:</span><span>₹${netEst.toFixed(2)}</span></div>
+            </div>
+        </div>
+
+        <div class="signatures">
+            <div>
+                <p style="margin: 0; font-size: 10px; color: #64748b;">Printed on: ${new Date().toLocaleString('en-IN')}</p>
+                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">MGU Hospital HIMS — Pharmacy Order Requisition</p>
+            </div>
+            <div class="sign-col">
+                Dispensing Pharmacist / Verifier
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * Generate formatted A4 HTML for Official Pharmacy Tax Invoice & Cash Receipt
+ */
+function generateTaxInvoiceHtml(sale, items, receiptNo = null) {
+    if (!sale) return '<div style="padding:20px; text-align:center;">No invoice data available.</div>';
+
+    const rcpNo = receiptNo || sale.receipt_number || '-';
+    let itemsRows = '';
+
+    (items || []).forEach((it, idx) => {
+        const rate = parseFloat(it.rate || it.mrp || 0);
+        const disc = parseFloat(it.discount_amount || 0);
+        const lineTot = parseFloat(it.line_total || 0);
+
+        itemsRows += `
+            <tr>
+                <td class="text-center">${idx + 1}</td>
+                <td>
+                    <strong>${escapeHtml(it.medicine_name)}</strong>
+                    ${it.medicine_code ? `<span style="font-size: 9.5px; color: #475569;">(${escapeHtml(it.medicine_code)})</span>` : ''}
+                </td>
+                <td class="text-center"><code>${escapeHtml(it.batch_number || '-')}</code></td>
+                <td class="text-center">${formatDateStr(it.expiry_date || '-')}</td>
+                <td class="text-center"><strong>${it.quantity}</strong> ${escapeHtml(it.unit || '')}</td>
+                <td class="text-right">₹${rate.toFixed(2)}</td>
+                <td class="text-right">₹${disc.toFixed(2)}</td>
+                <td class="text-center">${it.gst_rate || 12}%</td>
+                <td class="text-right"><strong>₹${lineTot.toFixed(2)}</strong></td>
+            </tr>
+        `;
+    });
+
+    const gross = parseFloat(sale.gross_amount || 0);
+    const discAmt = parseFloat(sale.discount_amount || 0);
+    const taxAmt = parseFloat((sale.cgst_amount || 0) + (sale.sgst_amount || 0));
+    const net = parseFloat(sale.net_amount || 0);
+    const paid = parseFloat(sale.paid_amount || 0);
+    const bal = parseFloat(sale.balance_amount || 0);
+
+    return `
+        <div class="h-header">
+            <h1>MGU HOSPITAL</h1>
+            <h2>DEPARTMENT OF PHARMACY & DRUG DISPENSING</h2>
+            <p>Campus Road, Medical City, M.P. - 482001 | Phone: +91 761 2456789</p>
+            <p>D.L. No: 20B/21B-MP-2024-99881 | GSTIN: 23AAACH1234F1Z5</p>
+            <h3>PHARMACY TAX INVOICE / CASH RECEIPT</h3>
+        </div>
+
+        <div class="meta-grid">
+            <div class="meta-card">
+                <div class="meta-title">Patient Information</div>
+                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val"><strong>${escapeHtml(sale.patient_name)}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">UHID / Reg No:</span><span class="meta-val"><code>${escapeHtml(sale.uhid || 'WALK-IN')}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><span class="badge">${escapeHtml(sale.patient_type || 'COUNTER')}</span></span></div>
+                ${sale.ipd_number ? `<div class="meta-row"><span class="meta-label">IPD Admission #:</span><span class="meta-val"><code>${escapeHtml(sale.ipd_number)}</code></span></div>` : ''}
+                ${sale.opd_number ? `<div class="meta-row"><span class="meta-label">OPD Number:</span><span class="meta-val"><code>${escapeHtml(sale.opd_number)}</code></span></div>` : ''}
+                <div class="meta-row"><span class="meta-label">Doctor / Ward:</span><span class="meta-val">${escapeHtml(sale.doctor_name || 'Attending Physician')} ${sale.ward_bed ? ' / ' + escapeHtml(sale.ward_bed) : ''}</span></div>
+            </div>
+
+            <div class="meta-card">
+                <div class="meta-title">Invoice Details</div>
+                <div class="meta-row"><span class="meta-label">Invoice Number:</span><span class="meta-val"><code>${escapeHtml(sale.invoice_number)}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Payment Receipt #:</span><span class="meta-val"><code>${escapeHtml(rcpNo)}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Date & Time:</span><span class="meta-val">${formatDateStr(sale.sale_date)} ${sale.sale_time || ''}</span></div>
+                <div class="meta-row"><span class="meta-label">Payment Mode:</span><span class="meta-val"><strong>${escapeHtml(sale.payment_mode || 'Cash')}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Payment Status:</span><span class="meta-val"><span class="badge">${escapeHtml(sale.payment_status || 'Paid')}</span></span></div>
+                ${sale.order_number ? `<div class="meta-row"><span class="meta-label">Order Ref #:</span><span class="meta-val"><code>${escapeHtml(sale.order_number)}</code></span></div>` : ''}
+            </div>
+        </div>
+
+        <div style="font-weight: 700; font-size: 11.5px; margin: 8px 0 3px 0; color: #1e3a8a;">
+            Dispensed Medicines:
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 25px;">#</th>
+                    <th>Medicine Description</th>
+                    <th class="text-center" style="width: 80px;">Batch</th>
+                    <th class="text-center" style="width: 65px;">Expiry</th>
+                    <th class="text-center" style="width: 55px;">Qty</th>
+                    <th class="text-right" style="width: 60px;">Rate (₹)</th>
+                    <th class="text-right" style="width: 55px;">Disc (₹)</th>
+                    <th class="text-center" style="width: 45px;">GST%</th>
+                    <th class="text-right" style="width: 75px;">Amount (₹)</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${itemsRows}
+            </tbody>
+        </table>
+
+        <div class="financial-box">
+            <div class="financial-left">
+                <p style="margin: 0 0 2px 0;"><strong>Terms & Policy:</strong></p>
+                <p style="margin: 0; line-height: 1.4;">
+                    * Goods once sold will be taken back only within 7 days with original invoice intact in sealed blister pack.<br>
+                    * Store medicines as directed on packaging. Keep out of reach of children.
+                </p>
+            </div>
+
+            <div class="financial-right">
+                <div class="fin-row"><span>Gross Amount:</span><span>₹${gross.toFixed(2)}</span></div>
+                <div class="fin-row"><span>Total Discount:</span><span>₹${discAmt.toFixed(2)}</span></div>
+                <div class="fin-row"><span>CGST + SGST:</span><span>₹${taxAmt.toFixed(2)}</span></div>
+                <div class="fin-row total"><span>NET AMOUNT:</span><span>₹${net.toFixed(2)}</span></div>
+                <div class="fin-row"><span>Paid Amount:</span><span>₹${paid.toFixed(2)}</span></div>
+                <div class="fin-row" style="${bal > 0 ? 'color:#b91c1c; font-weight:700;' : ''}"><span>Balance Due:</span><span>₹${bal.toFixed(2)}</span></div>
+            </div>
+        </div>
+
+        <div class="signatures">
+            <div>
+                <span>Billed By: <strong>${escapeHtml(sale.billed_by || 'PHARMACIST')}</strong></span>
+                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">Printed: ${new Date().toLocaleString('en-IN')}</p>
+            </div>
+            <div class="sign-col">
+                Authorized Pharmacist
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * Click handler: Print Medicine Order Receipt from Order Details modal
+ */
+function printMedicineOrderReceipt() {
+    if (!currentActiveOrderData) {
+        alert("No order details loaded to print. Please select an order first.");
+        return;
+    }
+
+    const html = generateMedicineOrderReceiptHtml(currentActiveOrderData);
+
+    // Also populate orderReceiptPrintArea for DOM backup
+    const prnArea = document.getElementById('orderReceiptPrintArea');
+    if (prnArea) {
+        prnArea.innerHTML = html;
+    }
+
+    printHtmlContent("Medicine Order Receipt - " + (currentActiveOrderData.order_number || 'Order'), html);
+}
+
+/**
+ * Click handler: Print Tax Invoice from Order Details modal (without closing modal!)
+ */
+async function printDispensedTaxInvoice(saleId = null) {
+    let targetSaleId = saleId;
+    if (!targetSaleId && currentActiveOrderData) {
+        if (currentActiveOrderData.sales && currentActiveOrderData.sales.length > 0) {
+            targetSaleId = currentActiveOrderData.sales[0].id;
+        } else if (currentActiveOrderData.sale_id) {
+            targetSaleId = currentActiveOrderData.sale_id;
+        }
+    }
+
+    if (!targetSaleId) {
+        alert("No dispensed tax invoices found for this order. Medicines must be dispensed before a tax invoice can be printed.");
+        return;
+    }
+
+    await printSavedTaxInvoice(targetSaleId);
+}
+
+/**
+ * Print any saved tax invoice by sale ID directly via iframe (non-blocking)
+ */
+async function printSavedTaxInvoice(saleId) {
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${saleId}`);
+        const data = await res.json();
+        if (!data.success || !data.sale) {
+            alert(data.message || "Failed to load invoice for printing.");
+            return;
+        }
+
+        const rcp = data.payments && data.payments.length ? data.payments[0].receipt_number : (data.sale.receipt_number || null);
+        const html = generateTaxInvoiceHtml(data.sale, data.items, rcp);
+
+        // Store active loaded invoice
+        currentLoadedInvoiceData = { sale: data.sale, items: data.items, receiptNo: rcp };
+
+        printHtmlContent("Pharmacy Tax Invoice - " + data.sale.invoice_number, html);
+    } catch (e) {
+        console.error("printSavedTaxInvoice error:", e);
+        alert("Error loading invoice for printing. Please check your network connection.");
+    }
+}
+
+/**
+ * Re-print invoice: loads data into print modal AND allows direct clean printing
+ */
+async function reprintInvoice(invoiceId) {
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${invoiceId}`);
+        const data = await res.json();
+        if (data.success && data.sale) {
+            const rcp = data.payments && data.payments.length ? data.payments[0].receipt_number : null;
+            currentLoadedInvoiceData = { sale: data.sale, items: data.items, receiptNo: rcp };
+            showInvoicePrintModal(data.sale, data.items, rcp);
+        } else {
+            alert(data.message || "Invoice not found.");
+        }
+    } catch (e) {
+        console.error("reprintInvoice error:", e);
+        alert('Could not fetch invoice for reprint');
+    }
+}
+
+/**
+ * Print currently loaded invoice inside #printInvoiceModal
+ */
+function printCurrentLoadedInvoice() {
+    if (currentLoadedInvoiceData && currentLoadedInvoiceData.sale) {
+        const html = generateTaxInvoiceHtml(currentLoadedInvoiceData.sale, currentLoadedInvoiceData.items, currentLoadedInvoiceData.receiptNo);
+        printHtmlContent("Pharmacy Tax Invoice - " + currentLoadedInvoiceData.sale.invoice_number, html);
+    } else {
+        const printArea = document.getElementById('printableInvoiceContent');
+        if (printArea) {
+            printHtmlContent("Pharmacy Tax Invoice", printArea.innerHTML);
+        } else {
+            window.print();
+        }
+    }
+}
+
+// =========================================================================
+// 14. PRESCRIPTION MANAGEMENT & DISPENSING REGISTER FRONTEND
+// =========================================================================
+
+let cachedPrescriptions = [];
+let rxSearchDebounceTimer = null;
+let currentRxQuickStatusFilter = null;
+let currentActivePrescriptionRecord = null;
+
+/**
+ * Opens dedicated in-app Prescription Management workspace view
+ */
+function openPrescriptionsView() {
+    closeAllModals();
+
+    const dash = document.getElementById('dashboardWorkspace');
+    const ord = document.getElementById('ordersWorkspace');
+    const adm = document.getElementById('admissionsWorkspace');
+    const rx = document.getElementById('prescriptionsWorkspace');
+    if (dash) dash.style.display = 'none';
+    if (ord) ord.style.display = 'none';
+    if (adm) adm.style.display = 'none';
+    if (rx) rx.style.display = 'flex';
+
+    // Update URL query parameter cleanly without reloading
+    const url = new URL(window.location);
+    if (url.searchParams.get('view') !== 'prescriptions') {
+        url.searchParams.set('view', 'prescriptions');
+        window.history.pushState({}, '', url.toString());
+    }
+
+    document.querySelectorAll('.top-menu-bar .nav-item').forEach(el => el.classList.remove('active'));
+    const rxNav = document.getElementById('navPrescriptions');
+    if (rxNav) rxNav.classList.add('active');
+
+    loadPrescriptionsRegister();
+}
+
+/**
+ * Loads real doctor prescriptions from the authoritative hospital database API
+ */
+async function loadPrescriptionsRegister(forceRefresh = false) {
+    const errorBanner = document.getElementById('rxErrorBanner');
+    const tbody = document.getElementById('prescriptionsTableBody');
+    if (errorBanner) errorBanner.style.display = 'none';
+
+    if (tbody && (!cachedPrescriptions.length || forceRefresh)) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="13" style="text-align: center; padding: 35px; color: #94a3b8;">
+                    <i class="fas fa-spinner fa-spin" style="font-size: 20px; color: var(--primary-blue);"></i><br><br>
+                    Loading authorized doctor prescriptions from hospital database...
+                </td>
+            </tr>
+        `;
+    }
+
+    const q = document.getElementById('rxSearchInput')?.value.trim() || '';
+    const patientType = document.getElementById('rxTypeFilter')?.value || 'ALL';
+    const dept = document.getElementById('rxDeptFilter')?.value || 'ALL';
+    const doctor = document.getElementById('rxDoctorFilter')?.value || 'ALL';
+    const status = document.getElementById('rxStatusFilter')?.value || 'ALL';
+    const dateFrom = document.getElementById('rxDateFrom')?.value || '';
+    const dateTo = document.getElementById('rxDateTo')?.value || '';
+
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (patientType && patientType !== 'ALL') params.set('patient_type', patientType);
+    if (dept && dept !== 'ALL') params.set('department', dept);
+    if (doctor && doctor !== 'ALL') params.set('doctor', doctor);
+    if (status && status !== 'ALL') params.set('status', status);
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
+
+    try {
+        const res = await fetch(`/api/pharmacy/prescriptions?${params.toString()}`);
+        if (!res.ok) {
+            throw new Error(`Server returned HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (!data.success) {
+            throw new Error(data.message || 'Failed to load prescriptions');
+        }
+
+        cachedPrescriptions = data.prescriptions || [];
+
+        // Populate department filter options if not yet populated
+        const deptSelect = document.getElementById('rxDeptFilter');
+        if (deptSelect && deptSelect.options.length <= 1 && data.departments && data.departments.length) {
+            const currentVal = deptSelect.value;
+            deptSelect.innerHTML = '<option value="ALL">All Departments</option>' +
+                data.departments.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+            deptSelect.value = currentVal;
+        }
+
+        // Populate doctor filter options if not yet populated
+        const docSelect = document.getElementById('rxDoctorFilter');
+        if (docSelect && docSelect.options.length <= 1 && data.doctors && data.doctors.length) {
+            const currentVal = docSelect.value;
+            docSelect.innerHTML = '<option value="ALL">All Doctors</option>' +
+                data.doctors.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+            docSelect.value = currentVal;
+        }
+
+        // Update KPI Counters
+        const totalCount = data.total_count !== undefined ? data.total_count : cachedPrescriptions.length;
+        const pendingCount = data.pending_count !== undefined ? data.pending_count : 0;
+        const partialCount = data.partial_count !== undefined ? data.partial_count : 0;
+        const fullCount = data.full_count !== undefined ? data.full_count : 0;
+        const docCount = data.doctor_count !== undefined ? data.doctor_count : 0;
+
+        const kpiTotal = document.getElementById('kpiRxTotal');
+        if (kpiTotal) kpiTotal.innerText = totalCount;
+
+        const kpiPending = document.getElementById('kpiRxPending');
+        if (kpiPending) kpiPending.innerText = pendingCount;
+
+        const kpiPartial = document.getElementById('kpiRxPartial');
+        if (kpiPartial) kpiPartial.innerText = partialCount;
+
+        const kpiFull = document.getElementById('kpiRxFull');
+        if (kpiFull) kpiFull.innerText = fullCount;
+
+        const kpiDocs = document.getElementById('kpiRxDoctors');
+        if (kpiDocs) kpiDocs.innerText = docCount;
+
+        const badgeTotal = document.getElementById('rxTotalBadge');
+        if (badgeTotal) badgeTotal.innerText = `${totalCount} Prescriptions`;
+
+        const refreshedEl = document.getElementById('rxLastRefreshed');
+        if (refreshedEl) {
+            const timeStr = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            refreshedEl.innerHTML = `<i class="far fa-clock"></i> Last refreshed at ${timeStr}`;
+        }
+
+        renderPrescriptionsTable(cachedPrescriptions);
+
+    } catch (err) {
+        console.error("Error loading prescriptions:", err);
+        if (errorBanner) {
+            errorBanner.style.display = 'flex';
+            const msgEl = document.getElementById('rxErrorMessage');
+            if (msgEl) msgEl.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Unable to load prescriptions: ${escapeHtml(err.message)}`;
+        }
+        if (tbody) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="13" style="text-align: center; padding: 40px; color: #dc2626;">
+                        <i class="fas fa-exclamation-circle" style="font-size: 24px; margin-bottom: 8px;"></i>
+                        <div style="font-size: 13px; font-weight: 600;">Unable to connect to hospital prescriptions database</div>
+                        <div style="font-size: 11.5px; color: #64748b; margin-top: 4px;">Please verify network/database connectivity and try again.</div>
+                        <button class="btn btn-outline" style="margin-top: 10px; padding: 4px 12px; font-size: 11px;" onclick="loadPrescriptionsRegister(true)">
+                            <i class="fas fa-sync"></i> Retry
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }
+    }
+}
+
+/**
+ * Renders the prescriptions register table with actions and status badges
+ */
+function renderPrescriptionsTable(prescriptions) {
+    const tbody = document.getElementById('prescriptionsTableBody');
+    if (!tbody) return;
+
+    let list = prescriptions || [];
+
+    // Apply quick counter filter if active
+    if (currentRxQuickStatusFilter) {
+        if (currentRxQuickStatusFilter === 'Submitted') {
+            list = list.filter(p => p.status === 'Submitted' || p.status === 'Pending' || p.status === 'Draft');
+        } else {
+            list = list.filter(p => p.status === currentRxQuickStatusFilter);
+        }
+    }
+
+    const countBadge = document.getElementById('rxTableCountBadge');
+    if (countBadge) countBadge.innerText = `${list.length} records`;
+
+    const statusLabel = document.getElementById('rxFilterStatusLabel');
+    if (statusLabel) {
+        if (currentRxQuickStatusFilter) {
+            statusLabel.innerHTML = `Filtered by quick status: <strong>${escapeHtml(currentRxQuickStatusFilter)}</strong> (${list.length})`;
+        } else if (prescriptions.length !== cachedPrescriptions.length) {
+            statusLabel.innerHTML = `Filtered: <strong>${list.length}</strong> of ${cachedPrescriptions.length} prescriptions`;
+        } else {
+            statusLabel.innerHTML = `Showing all <strong>${list.length}</strong> active doctor prescriptions`;
+        }
+    }
+
+    if (list.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="13" style="text-align: center; padding: 45px 20px; color: #64748b;">
+                    <i class="fas fa-prescription" style="font-size: 32px; color: #cbd5e1; margin-bottom: 10px;"></i>
+                    <div style="font-size: 14px; font-weight: 600; color: #334155;">No Doctor Prescriptions Found</div>
+                    <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">Try adjusting your search terms or clearing the status/date filters.</div>
+                    <button class="btn btn-outline" style="margin-top: 12px; padding: 5px 14px; font-size: 11.5px;" onclick="resetPrescriptionsFilters()">
+                        <i class="fas fa-undo"></i> Reset Filters
+                    </button>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = list.map((p, index) => {
+        const isIPD = (p.encounter_type || '').toUpperCase() === 'IPD';
+        const typeBadge = isIPD
+            ? `<span class="badge" style="background: #e0f2fe; color: #0369a1; font-weight: 700; border: 1px solid #bae6fd;">IPD</span>`
+            : `<span class="badge" style="background: #fef3c7; color: #92400e; font-weight: 700; border: 1px solid #fde68a;">OPD</span>`;
+
+        // Encounter reference: OPD Registration or IPD Admission
+        let encRefHtml = '-';
+        if (isIPD && p.ipd_number) {
+            encRefHtml = `<span style="font-family: monospace; font-weight: 700; color: #0369a1;"><i class="fas fa-procedures" style="font-size: 10px;"></i> ${escapeHtml(p.ipd_number)}</span>`;
+        } else if (p.opd_number) {
+            encRefHtml = `<span style="font-family: monospace; font-weight: 700; color: #b45309;"><i class="fas fa-stethoscope" style="font-size: 10px;"></i> ${escapeHtml(p.opd_number)}</span>`;
+        }
+
+        // Dispensing status badge
+        let statusBadge = '';
+        const st = p.status || 'Submitted';
+        if (st === 'Fully Dispensed') {
+            statusBadge = `<span class="badge" style="background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; font-weight: 700;"><i class="fas fa-check-double"></i> Fully Dispensed</span>`;
+        } else if (st === 'Partially Dispensed') {
+            statusBadge = `<span class="badge" style="background: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; font-weight: 700;"><i class="fas fa-hourglass-half"></i> Partial (${p.total_issued || 0}/${p.total_prescribed || 0})</span>`;
+        } else if (st === 'Cancelled') {
+            statusBadge = `<span class="badge" style="background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700;"><i class="fas fa-ban"></i> Cancelled</span>`;
+        } else {
+            statusBadge = `<span class="badge" style="background: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-weight: 700;"><i class="fas fa-clock"></i> Pending Dispense</span>`;
+        }
+
+        // Format Date and Time
+        const rxDate = formatDateStr(p.prescription_date || p.created_at);
+        const rxTime = p.created_at ? new Date(p.created_at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : '';
+
+        // Dispense button eligibility
+        const canDispense = (st !== 'Fully Dispensed' && st !== 'Cancelled');
+
+        return `
+            <tr style="border-bottom: 1px solid #e2e8f0; transition: background 0.15s;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background=''">
+                <td style="text-align: center; color: #64748b; font-weight: 500;">${index + 1}</td>
+                <td>
+                    <div style="font-family: monospace; font-weight: 700; color: #0284c7; cursor: pointer;" onclick="viewPrescriptionDetails(${p.id})">
+                        ${escapeHtml(p.prescription_number || `RX-${p.id}`)}
+                    </div>
+                </td>
+                <td style="white-space: nowrap;">
+                    <div style="font-weight: 600; color: #334155;">${rxDate}</div>
+                    ${rxTime ? `<div style="font-size: 10.5px; color: #94a3b8;">${rxTime}</div>` : ''}
+                </td>
+                <td>
+                    <div style="font-weight: 700; color: var(--primary-dark);">${escapeHtml(p.patient_name || 'Unknown Patient')}</div>
+                    ${p.gender || p.age ? `<div style="font-size: 11px; color: #64748b;">${escapeHtml(p.age || '')} ${escapeHtml(p.gender || '')}</div>` : ''}
+                </td>
+                <td>
+                    <span style="font-family: monospace; background: #f1f5f9; padding: 2px 6px; border-radius: 3px; font-weight: 600;">
+                        ${escapeHtml(p.uhid || '-')}
+                    </span>
+                </td>
+                <td>${encRefHtml}</td>
+                <td style="text-align: center;">${typeBadge}</td>
+                <td>${escapeHtml(p.department_name || '-')}</td>
+                <td>
+                    <div style="font-weight: 600; color: #1e293b;"><i class="fas fa-user-md" style="font-size: 10.5px; color: #0284c7;"></i> ${escapeHtml(p.doctor_name || 'Dr. Consultant')}</div>
+                </td>
+                <td style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(p.diagnosis || '')}">
+                    ${escapeHtml(p.diagnosis || '-')}
+                </td>
+                <td style="text-align: center;">
+                    <span class="badge" style="background: #f1f5f9; color: #475569; font-weight: 600;">${p.total_items || p.item_count || 0} items</span>
+                </td>
+                <td style="text-align: center;">${statusBadge}</td>
+                <td style="text-align: center; white-space: nowrap;">
+                    <div style="display: inline-flex; gap: 4px; align-items: center;">
+                        <button class="btn btn-outline" style="padding: 3px 8px; font-size: 11px;" title="View Complete Prescription Details" onclick="viewPrescriptionDetails(${p.id})">
+                            <i class="fas fa-eye"></i> Details
+                        </button>
+                        ${canDispense ? `
+                            <button class="btn btn-success" style="padding: 3px 8px; font-size: 11px; font-weight: 600;" title="Dispense Prescribed Medicines" onclick="openPrescriptionDispense(${p.id})">
+                                <i class="fas fa-pills"></i> Dispense
+                            </button>
+                        ` : ''}
+                        <button class="btn btn-outline" style="padding: 3px 7px; font-size: 11px;" title="Print Doctor Prescription" onclick="printPrescriptionReceipt(${p.id})">
+                            <i class="fas fa-print"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+/**
+ * Real-time debounced search handler for prescriptions register
+ */
+function debouncePrescriptionsSearch() {
+    clearTimeout(rxSearchDebounceTimer);
+    rxSearchDebounceTimer = setTimeout(() => {
+        applyPrescriptionsFilters();
+    }, 300);
+}
+
+/**
+ * Applies search and multi-criteria filters
+ */
+function applyPrescriptionsFilters() {
+    currentRxQuickStatusFilter = null;
+    loadPrescriptionsRegister();
+}
+
+/**
+ * Resets all prescription filters to default view
+ */
+function resetPrescriptionsFilters() {
+    currentRxQuickStatusFilter = null;
+    const sInput = document.getElementById('rxSearchInput');
+    if (sInput) sInput.value = '';
+    const tFilter = document.getElementById('rxTypeFilter');
+    if (tFilter) tFilter.value = 'ALL';
+    const dFilter = document.getElementById('rxDeptFilter');
+    if (dFilter) dFilter.value = 'ALL';
+    const docFilter = document.getElementById('rxDoctorFilter');
+    if (docFilter) docFilter.value = 'ALL';
+    const stFilter = document.getElementById('rxStatusFilter');
+    if (stFilter) stFilter.value = 'ALL';
+    const dfInput = document.getElementById('rxDateFrom');
+    if (dfInput) dfInput.value = '';
+    const dtInput = document.getElementById('rxDateTo');
+    if (dtInput) dtInput.value = '';
+    loadPrescriptionsRegister();
+}
+
+/**
+ * Quick filter by prescription status counter cards
+ */
+function filterPrescriptionsByQuickStatus(status) {
+    currentRxQuickStatusFilter = status;
+    renderPrescriptionsTable(cachedPrescriptions);
+}
+
+/**
+ * Opens detailed prescription view modal with real patient, doctor, medicine balances & history
+ */
+async function viewPrescriptionDetails(rxId) {
+    if (!rxId) return;
+
+    openModal('prescriptionDetailsModal');
+
+    const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = val !== undefined && val !== null ? val : '-';
+    };
+
+    setText('modalRxNumber', 'Loading...');
+    setText('modalRxPatientName', 'Loading patient details...');
+    setText('modalRxUhid', '-');
+    setText('modalRxAgeGender', '-');
+    setText('modalRxPatientType', '-');
+    setText('modalRxEncounterRef', '-');
+    setText('modalRxWardBed', '-');
+    setText('modalRxPhone', '-');
+    setText('modalRxDate', '-');
+    setText('modalRxDoctor', '-');
+    setText('modalRxDepartment', '-');
+    setText('modalRxDiagnosis', '-');
+    setText('modalRxAdvice', '-');
+
+    const itemsTbody = document.getElementById('modalRxItemsTableBody');
+    if (itemsTbody) {
+        itemsTbody.innerHTML = `<tr><td colspan="10" style="text-align: center; color: #94a3b8; padding: 15px;"><i class="fas fa-spinner fa-spin"></i> Loading prescribed medicines...</td></tr>`;
+    }
+
+    const histTbody = document.getElementById('modalRxDispenseHistoryBody');
+    if (histTbody) {
+        histTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: #94a3b8; padding: 15px;"><i class="fas fa-spinner fa-spin"></i> Loading dispensing history...</td></tr>`;
+    }
+
+    try {
+        const res = await fetch(`/api/pharmacy/prescriptions/${rxId}`);
+        const data = await res.json();
+        if (!data.success || !data.prescription) {
+            throw new Error(data.message || 'Prescription record not found');
+        }
+
+        const p = data.prescription;
+        currentActivePrescriptionRecord = p;
+
+        setText('modalRxNumber', p.prescription_number || `RX-${p.id}`);
+        setText('modalRxPatientName', p.patient_name || 'Patient');
+        setText('modalRxUhid', p.uhid || '-');
+        setText('modalRxAgeGender', `${p.age || '-'} / ${p.gender || '-'}`);
+        setText('modalRxPatientType', (p.encounter_type || 'OPD').toUpperCase());
+
+        const isIPD = (p.encounter_type || '').toUpperCase() === 'IPD';
+        const encRef = isIPD ? (p.ipd_number ? `IPD: ${p.ipd_number}` : '-') : (p.opd_number ? `OPD: ${p.opd_number}` : '-');
+        setText('modalRxEncounterRef', encRef);
+
+        const wardBedStr = (p.ward || p.bed_number) ? `${p.ward || '-'} / Bed: ${p.bed_number || '-'}` : (isIPD ? 'Not Assigned' : 'N/A (Outpatient)');
+        setText('modalRxWardBed', wardBedStr);
+        setText('modalRxPhone', p.phone || p.mobile || '-');
+
+        setText('modalRxDate', formatDateStr(p.prescription_date || p.created_at));
+        setText('modalRxDoctor', p.doctor_name || 'Attending Consultant');
+        setText('modalRxDepartment', p.department_name || 'General Medicine');
+        setText('modalRxDiagnosis', p.diagnosis || 'None Recorded');
+        setText('modalRxAdvice', p.advice_instructions || 'None');
+
+        const statusBadgeEl = document.getElementById('modalRxStatusBadge');
+        if (statusBadgeEl) {
+            statusBadgeEl.innerText = p.status || 'Submitted';
+            statusBadgeEl.className = p.status === 'Fully Dispensed' ? 'badge badge-success' : (p.status === 'Partially Dispensed' ? 'badge badge-warning' : 'badge badge-info');
+        }
+
+        // Render Prescribed Medicines with balance calculations
+        const items = p.items || [];
+        const itemsBadge = document.getElementById('modalRxItemCountBadge');
+        if (itemsBadge) itemsBadge.innerText = `${items.length} items`;
+
+        if (itemsTbody) {
+            if (items.length === 0) {
+                itemsTbody.innerHTML = `<tr><td colspan="10" style="text-align: center; color: #94a3b8; padding: 12px;">No medicine items recorded in this prescription.</td></tr>`;
+            } else {
+                itemsTbody.innerHTML = items.map((it, idx) => {
+                    const reqQty = it.quantity || 1;
+                    const issQty = it.issued_quantity || 0;
+                    const remQty = Math.max(0, reqQty - issQty);
+
+                    return `
+                        <tr>
+                            <td style="text-align: center; color: #64748b;">${idx + 1}</td>
+                            <td>
+                                <strong>${escapeHtml(it.medicine_name)}</strong>
+                                ${it.strength || it.dosage_form ? `<div style="font-size: 11px; color: #64748b;">${escapeHtml(it.strength || '')} ${escapeHtml(it.dosage_form || '')}</div>` : ''}
+                            </td>
+                            <td>${escapeHtml(it.dose || '-')}</td>
+                            <td>${escapeHtml(it.route || 'Oral')}</td>
+                            <td>${escapeHtml(it.frequency || '1-0-1')}</td>
+                            <td>${escapeHtml(it.duration || '-')}</td>
+                            <td style="text-align: center; font-weight: 700; color: #1e293b;">${reqQty}</td>
+                            <td style="text-align: center; font-weight: 700; color: #166534;">${issQty}</td>
+                            <td style="text-align: center; font-weight: 700; color: ${remQty > 0 ? '#b91c1c' : '#64748b'};">${remQty}</td>
+                            <td style="font-size: 11px; color: #475569;">${escapeHtml(it.special_instructions || '-')}</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        }
+
+        // Render Dispensing / Billing History
+        const dispHistory = p.dispensing_history || [];
+        const histBadge = document.getElementById('modalRxDispenseHistoryBadge');
+        if (histBadge) histBadge.innerText = `${dispHistory.length} issues`;
+
+        if (histTbody) {
+            if (dispHistory.length === 0) {
+                histTbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: #94a3b8; padding: 12px;">No medicine issues recorded yet for this prescription.</td></tr>`;
+            } else {
+                histTbody.innerHTML = dispHistory.map(d => `
+                    <tr>
+                        <td style="white-space: nowrap;">${formatDateStr(d.sale_date || d.created_at)}</td>
+                        <td><span style="font-family: monospace; font-weight: 600; color: #0284c7;">${escapeHtml(d.invoice_number)}</span></td>
+                        <td>${escapeHtml(d.medicine_name)}</td>
+                        <td>${escapeHtml(d.batch_number || '-')}</td>
+                        <td style="text-align: right; font-weight: 700; color: #166534;">${d.quantity}</td>
+                        <td style="text-align: right;">₹${parseFloat(d.unit_price || 0).toFixed(2)}</td>
+                        <td style="text-align: right; font-weight: 700;">₹${parseFloat(d.total_price || 0).toFixed(2)}</td>
+                    </tr>
+                `).join('');
+            }
+        }
+
+        // Configure Print and Dispense buttons
+        const btnPrint = document.getElementById('btnModalPrintRx');
+        if (btnPrint) {
+            btnPrint.onclick = () => printPrescriptionReceipt(rxId);
+        }
+
+        const btnDispense = document.getElementById('btnModalDispenseRx');
+        if (btnDispense) {
+            const canDispense = (p.status !== 'Fully Dispensed' && p.status !== 'Cancelled');
+            btnDispense.style.display = canDispense ? 'inline-flex' : 'none';
+            btnDispense.onclick = () => openPrescriptionDispense(rxId);
+        }
+
+    } catch (e) {
+        console.error("Error loading prescription details:", e);
+        alert("Failed to load prescription details: " + e.message);
+        closeModal('prescriptionDetailsModal');
+    }
+}
+
+/**
+ * Initiates the FEFO dispensing workflow for a prescription
+ */
+function openPrescriptionDispense(rxId) {
+    if (!rxId) return;
+    closeModal('prescriptionDetailsModal');
+    openOrderDispenseModal('DOCTOR_RX', rxId);
+}
+
+/**
+ * Prints the official Doctor Prescription receipt
+ */
+async function printPrescriptionReceipt(rxId) {
+    if (!rxId) return;
+
+    try {
+        let p = currentActivePrescriptionRecord;
+        if (!p || p.id !== Number(rxId)) {
+            const res = await fetch(`/api/pharmacy/prescriptions/${rxId}`);
+            const data = await res.json();
+            if (!data.success || !data.prescription) {
+                return alert("Failed to fetch prescription for printing");
+            }
+            p = data.prescription;
+        }
+
+        const html = generateDoctorPrescriptionPrintHtml(p);
+        printHtmlContent(`Doctor Prescription - ${p.prescription_number || p.id}`, html);
+
+    } catch (err) {
+        console.error("printPrescriptionReceipt error:", err);
+        alert("Unable to generate prescription print preview.");
+    }
+}
+
+/**
+ * Generates official A4 HTML document for Doctor Prescription
+ */
+function generateDoctorPrescriptionPrintHtml(p) {
+    const isIPD = (p.encounter_type || '').toUpperCase() === 'IPD';
+    const rxDate = formatDateStr(p.prescription_date || p.created_at);
+    const encRef = isIPD ? (p.ipd_number ? `IPD: ${p.ipd_number}` : '-') : (p.opd_number ? `OPD: ${p.opd_number}` : '-');
+
+    let itemsRows = '';
+    (p.items || []).forEach((it, idx) => {
+        itemsRows += `
+            <tr>
+                <td class="text-center">${idx + 1}</td>
+                <td>
+                    <strong>${escapeHtml(it.medicine_name)}</strong>
+                    ${it.strength || it.dosage_form ? `<span style="font-size: 9.5px; color: #475569;">(${escapeHtml(it.strength || '')} ${escapeHtml(it.dosage_form || '')})</span>` : ''}
+                </td>
+                <td class="text-center">${escapeHtml(it.dose || '-')}</td>
+                <td>${escapeHtml(it.route || 'Oral')}</td>
+                <td>${escapeHtml(it.frequency || '1-0-1')}</td>
+                <td>${escapeHtml(it.duration || '-')}</td>
+                <td class="text-center"><strong>${it.quantity || 1}</strong></td>
+                <td>${escapeHtml(it.special_instructions || '-')}</td>
+            </tr>
+        `;
+    });
+
+    return `
+        <div class="h-header">
+            <h1>MGU HOSPITAL & RESEARCH INSTITUTE</h1>
+            <h2>Department of Pharmacy & Clinical Pharmacology</h2>
+            <p>100 Feet Road, New Delhi &bull; Phone: +91 11 2345 6789 &bull; Pharmacy Emergency: +91 11 2345 6790</p>
+            <h3>OFFICIAL DOCTOR PRESCRIPTION</h3>
+        </div>
+
+        <div class="meta-grid">
+            <div class="meta-card">
+                <div class="meta-title"><i class="fas fa-user"></i> Patient Demographics</div>
+                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val">${escapeHtml(p.patient_name || 'Patient')}</span></div>
+                <div class="meta-row"><span class="meta-label">UHID:</span><span class="meta-val"><code>${escapeHtml(p.uhid || '-')}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Age / Sex:</span><span class="meta-val">${escapeHtml(p.age || '-')} / ${escapeHtml(p.gender || '-')}</span></div>
+                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><strong>${isIPD ? 'IPD Inpatient' : 'OPD Outpatient'}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Encounter Ref:</span><span class="meta-val">${encRef}</span></div>
+                ${isIPD && (p.ward || p.bed_number) ? `<div class="meta-row"><span class="meta-label">Ward / Bed:</span><span class="meta-val">${escapeHtml(p.ward || '')} / ${escapeHtml(p.bed_number || '')}</span></div>` : ''}
+            </div>
+
+            <div class="meta-card">
+                <div class="meta-title"><i class="fas fa-stethoscope"></i> Clinical & Prescriber Details</div>
+                <div class="meta-row"><span class="meta-label">Prescription No:</span><span class="meta-val"><strong style="color: #0284c7;">${escapeHtml(p.prescription_number || `RX-${p.id}`)}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Prescription Date:</span><span class="meta-val">${rxDate}</span></div>
+                <div class="meta-row"><span class="meta-label">Prescribing Doctor:</span><span class="meta-val"><strong>${escapeHtml(p.doctor_name || 'Dr. Consultant')}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Department:</span><span class="meta-val">${escapeHtml(p.department_name || 'General Medicine')}</span></div>
+                <div class="meta-row"><span class="meta-label">Prescription Status:</span><span class="meta-val"><span class="badge">${escapeHtml(p.status || 'Active')}</span></span></div>
+                ${p.diagnosis ? `<div class="meta-row"><span class="meta-label">Diagnosis:</span><span class="meta-val">${escapeHtml(p.diagnosis)}</span></div>` : ''}
+            </div>
+        </div>
+
+        <div style="margin-top: 8px;">
+            <div style="font-weight: 700; font-size: 11px; text-transform: uppercase; color: #1e3a8a; margin-bottom: 4px;">
+                <i class="fas fa-pills"></i> Prescribed Medicines:
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 28px;" class="text-center">#</th>
+                        <th>Medicine & Strength</th>
+                        <th class="text-center">Dose</th>
+                        <th>Route</th>
+                        <th>Frequency</th>
+                        <th>Duration</th>
+                        <th class="text-center">Total Qty</th>
+                        <th>Special Instructions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${itemsRows}
+                </tbody>
+            </table>
+        </div>
+
+        ${p.advice_instructions ? `
+            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 8px 10px; margin-bottom: 12px; font-size: 11px;">
+                <strong style="color: #1e3a8a;"><i class="fas fa-notes-medical"></i> Clinical Advice & Diet Instructions:</strong>
+                <div style="margin-top: 3px; color: #334155;">${escapeHtml(p.advice_instructions)}</div>
+            </div>
+        ` : ''}
+
+        <div class="signatures">
+            <div class="sign-col">
+                <br><br>
+                Dispensing Pharmacist
+            </div>
+            <div class="sign-col">
+                <br><br>
+                Prescribing Doctor (${escapeHtml(p.doctor_name || 'Signature')})
+            </div>
+        </div>
+
+        <div style="margin-top: 25px; text-align: center; font-size: 9.5px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 6px;">
+            This is a computer-generated prescription issued through MGU Hospital HIMS. Connected to Doctor Management, OPD, and EMR records.
+        </div>
+    `;
+}

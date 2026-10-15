@@ -138,13 +138,213 @@
     document.head.appendChild(style);
 })();
 
+// ===============================================================
+// CENTRALIZED GLOBAL DATE UTILITIES (DD-MM-YYYY STANDARD)
+// ===============================================================
+
+/**
+ * Validates whether a date string is a genuine calendar date.
+ * Rejects non-existent dates like 31-02-2026 or 2026-02-30.
+ * Supports DD-MM-YYYY, YYYY-MM-DD, DD/MM/YYYY, YYYY/MM/DD.
+ */
+function validateDate(dateString) {
+    if (!dateString) return false;
+    const str = String(dateString).trim();
+
+    let day, month, year;
+    let match;
+
+    if ((match = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/))) {
+        // DD-MM-YYYY or DD/MM/YYYY
+        day = parseInt(match[1], 10);
+        month = parseInt(match[2], 10);
+        year = parseInt(match[3], 10);
+    } else if ((match = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/))) {
+        // YYYY-MM-DD or YYYY/MM/DD
+        year = parseInt(match[1], 10);
+        month = parseInt(match[2], 10);
+        day = parseInt(match[3], 10);
+    } else {
+        return false;
+    }
+
+    if (month < 1 || month > 12) return false;
+    if (day < 1 || day > 31) return false;
+
+    // Days in month check (including leap year)
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+    const daysInMonth = [31, isLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+    if (day > daysInMonth[month - 1]) return false;
+    return true;
+}
+
+/**
+ * Formats any date input into the strict user-facing DD-MM-YYYY format.
+ * Returns '--' or fallback for empty/invalid inputs.
+ */
+function formatDate(dateInput) {
+    if (!dateInput) return '--';
+
+    // If input is an ISO string or contains YYYY-MM-DD
+    const str = String(dateInput).trim();
+    const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (isoMatch) {
+        const y = isoMatch[1];
+        const m = String(isoMatch[2]).padStart(2, '0');
+        const d = String(isoMatch[3]).padStart(2, '0');
+        if (!validateDate(`${y}-${m}-${d}`)) return 'INVALID DATE';
+        return `${d}-${m}-${y}`;
+    }
+
+    // If input is 3 parts (e.g. DD-MM-YYYY, DD/MM/YYYY, or MM/DD/YYYY)
+    const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+    if (dmyMatch) {
+        let p1 = parseInt(dmyMatch[1], 10);
+        let p2 = parseInt(dmyMatch[2], 10);
+        const y = dmyMatch[3];
+
+        let d, m;
+        // If p1 > 12 and p2 <= 12, definitely DD-MM-YYYY
+        // If p1 <= 12 and p2 > 12, it is MM/DD/YYYY (e.g. 10/15/2026)
+        if (p1 <= 12 && p2 > 12) {
+            m = String(p1).padStart(2, '0');
+            d = String(p2).padStart(2, '0');
+        } else {
+            // Default HIMS standard DD-MM-YYYY
+            d = String(p1).padStart(2, '0');
+            m = String(p2).padStart(2, '0');
+        }
+
+        if (!validateDate(`${d}-${m}-${y}`)) return 'INVALID DATE';
+        return `${d}-${m}-${y}`;
+    }
+
+    // Try Date object
+    const dt = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (!isNaN(dt.getTime())) {
+        const d = String(dt.getDate()).padStart(2, '0');
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        const y = dt.getFullYear();
+        return `${d}-${m}-${y}`;
+    }
+
+    return str;
+}
+
+/**
+ * Parses a supported date string into a Date object or standard YYYY-MM-DD.
+ * Interprets ambiguous formats strictly with day first (DD-MM-YYYY).
+ */
+function parseDate(dateString) {
+    if (!dateString) return null;
+    const str = String(dateString).trim();
+
+    // Check DD-MM-YYYY or DD/MM/YYYY
+    const dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+    if (dmyMatch) {
+        const day = parseInt(dmyMatch[1], 10);
+        const month = parseInt(dmyMatch[2], 10);
+        const year = parseInt(dmyMatch[3], 10);
+        if (!validateDate(`${day}-${month}-${year}`)) return null;
+        return new Date(year, month - 1, day);
+    }
+
+    // Check YYYY-MM-DD
+    const isoMatch = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (isoMatch) {
+        const year = parseInt(isoMatch[1], 10);
+        const month = parseInt(isoMatch[2], 10);
+        const day = parseInt(isoMatch[3], 10);
+        if (!validateDate(`${year}-${month}-${day}`)) return null;
+        return new Date(year, month - 1, day);
+    }
+
+    const dt = new Date(dateString);
+    return isNaN(dt.getTime()) ? null : dt;
+}
+
+/**
+ * Formats a date-time value preserving the time portion and standardizing the date to DD-MM-YYYY.
+ */
+function formatDateTime(dateTimeInput, timeStr = '') {
+    if (!dateTimeInput) return '--';
+
+    let datePart = '';
+    let timePart = timeStr;
+
+    const str = String(dateTimeInput).trim();
+    if (str.includes('T')) {
+        const parts = str.split('T');
+        datePart = parts[0];
+        timePart = timePart || (parts[1] ? parts[1].split('.')[0] : '');
+    } else if (str.includes(' ')) {
+        const parts = str.split(' ');
+        datePart = parts[0];
+        timePart = timePart || parts.slice(1).join(' ');
+    } else {
+        datePart = str;
+    }
+
+    const formattedDate = formatDate(datePart);
+    return timePart ? `${formattedDate} ${timePart}`.trim() : formattedDate;
+}
+
+/**
+ * Returns today's local hospital date (avoiding UTC offset bugs).
+ * Defaults to YYYY-MM-DD for APIs/input values. Pass format='DD-MM-YYYY' for display.
+ */
+function getTodayLocalDate(outputFormat = 'YYYY-MM-DD') {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return outputFormat === 'DD-MM-YYYY' ? `${day}-${month}-${year}` : `${year}-${month}-${day}`;
+}
+
+// Centralized GlobalDateUtils namespace
+window.GlobalDateUtils = {
+    formatDate,
+    parseDate,
+    formatDateTime,
+    getTodayLocalDate,
+    validateDate,
+    FLATPICKR_CONFIG: {
+        dateFormat: "Y-m-d",
+        altInput: true,
+        altFormat: "d-m-Y",
+        allowInput: true
+    }
+};
+
+// Backwards-compatibility aliases for all modules
+window.formatDate = formatDate;
+window.parseDate = parseDate;
+window.formatDateTime = formatDateTime;
+window.getTodayLocalDate = getTodayLocalDate;
+window.validateDate = validateDate;
+
+window.formatGlobalDate = function(dateInput) {
+    if (!dateInput) return '';
+    return formatDate(dateInput);
+};
+window.formatDisplayDate = function(dateInput) {
+    return formatDate(dateInput);
+};
+window.formatDisplayDateTime = function(dateStr, timeStr = '') {
+    return formatDateTime(dateStr, timeStr);
+};
+window.formatDateStr = function(dateInput) {
+    return formatDate(dateInput);
+};
+
 document.addEventListener('DOMContentLoaded', function() {
     if (typeof flatpickr === 'undefined') {
         console.warn('Flatpickr is not loaded. Date formatting will fall back to browser default.');
         return;
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayLocalDate('YYYY-MM-DD');
 
     // Function to apply Flatpickr to a specific input
     function applyGlobalDateFormat(input) {
@@ -155,7 +355,6 @@ document.addEventListener('DOMContentLoaded', function() {
         if (input.type !== 'date' && !input.classList.contains('flatpickr-input')) return;
 
         // Determine if it should default to today ("where appropriate")
-        // We set default unless it's explicitly marked not to, or if it's a DOB
         let shouldDefaultToToday = false;
         
         // Only set default if it's empty
@@ -178,7 +377,7 @@ document.addEventListener('DOMContentLoaded', function() {
         flatpickr(input, {
             dateFormat: "Y-m-d",      // Backend format
             altInput: true,           // Creates a secondary visible text input
-            altFormat: "d/m/Y",       // User display format: DD/MM/YYYY
+            altFormat: "d-m-Y",       // User display format: DD-MM-YYYY
             allowInput: true,         // Allow manual typing
             onReady: function(selectedDates, dateStr, instance) {
                 // Append custom "Today" button
