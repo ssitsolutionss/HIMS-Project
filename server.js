@@ -4629,178 +4629,7 @@ app.get('/api/dashboard/stats', async (req, res) => {
     }
 });
 
-// ============================================================
-// RIS RADIOLOGY REPORT APIs
-// ============================================================
-
-// Next Report Number Generator
-app.get('/api/ris/next-report-no', async (req, res) => {
-    try {
-        const yr = new Date().getFullYear();
-        const prefix = `RAD-${yr}-`;
-        const lastRec = await db.get(`SELECT report_no FROM radiology_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1`, [`${prefix}%`]);
-        let nextSeq = 1;
-        if (lastRec && lastRec.report_no) {
-            const parts = lastRec.report_no.split('-');
-            const lastNum = parseInt(parts[parts.length - 1], 10);
-            if (!isNaN(lastNum)) nextSeq = lastNum + 1;
-        }
-        res.json({ success: true, report_no: `${prefix}${String(nextSeq).padStart(4, '0')}` });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-// Search Patient for RIS by UHID / Name / Phone
-app.get('/api/ris/search-patient', async (req, res) => {
-    try {
-        const query = (req.query.q || '').trim();
-        if (!query) return res.json({ success: true, patients: [] });
-        const patients = await db.all(`
-            SELECT uhid, patient_name, age, gender, phone, city, address
-            FROM patients
-            WHERE uhid LIKE ? OR patient_name LIKE ? OR phone LIKE ?
-            ORDER BY created_at DESC LIMIT 15
-        `, [`%${query}%`, `%${query}%`, `%${query}%`]);
-        res.json({ success: true, patients });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-// Create / Save Radiology Report
-app.post('/api/ris/reports', async (req, res) => {
-    try {
-        const {
-            report_no,
-            uhid,
-            patient_name,
-            age,
-            gender,
-            modality,
-            study_name,
-            referring_doctor,
-            radiologist,
-            findings,
-            impression,
-            clinical_history,
-            report_date,
-            status
-        } = req.body;
-
-        if (!uhid || !patient_name || !modality || !study_name) {
-            return res.status(400).json({ success: false, error: 'Patient, Modality, and Study Name are required' });
-        }
-
-        let finalReportNo = report_no;
-        if (!finalReportNo) {
-            const yr = new Date().getFullYear();
-            const prefix = `RAD-${yr}-`;
-            const lastRec = await db.get(`SELECT report_no FROM radiology_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1`, [`${prefix}%`]);
-            let nextSeq = 1;
-            if (lastRec && lastRec.report_no) {
-                const parts = lastRec.report_no.split('-');
-                const lastNum = parseInt(parts[parts.length - 1], 10);
-                if (!isNaN(lastNum)) nextSeq = lastNum + 1;
-            }
-            finalReportNo = `${prefix}${String(nextSeq).padStart(4, '0')}`;
-        }
-
-        const dateStr = report_date || new Date().toISOString().split('T')[0];
-
-        const result = await db.run(`
-            INSERT INTO radiology_reports (
-                report_no, uhid, patient_name, age, gender, modality,
-                study_name, referring_doctor, radiologist, findings,
-                impression, clinical_history, report_date, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [
-            finalReportNo,
-            uhid,
-            patient_name,
-            age || null,
-            gender || 'Other',
-            modality,
-            study_name,
-            referring_doctor || '',
-            radiologist || 'Dr. Consultant Radiologist',
-            findings || '',
-            impression || '',
-            clinical_history || '',
-            dateStr,
-            status || 'Completed'
-        ]);
-
-        const savedReport = await db.get(`SELECT * FROM radiology_reports WHERE id = ?`, [result.lastID]);
-        res.json({ success: true, report: savedReport, message: 'Report created successfully' });
-    } catch (err) {
-        console.error('Error saving radiology report:', err);
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-// Get / Search Created Radiology Reports (for Print Report module)
-app.get('/api/ris/reports', async (req, res) => {
-    try {
-        const { search, modality, from_date, to_date, status } = req.query;
-        let query = `SELECT * FROM radiology_reports WHERE 1=1`;
-        const params = [];
-
-        if (search && search.trim()) {
-            const s = `%${search.trim()}%`;
-            query += ` AND (report_no LIKE ? OR uhid LIKE ? OR patient_name LIKE ? OR study_name LIKE ? OR referring_doctor LIKE ?)`;
-            params.push(s, s, s, s, s);
-        }
-
-        if (modality && modality !== 'ALL') {
-            query += ` AND modality = ?`;
-            params.push(modality);
-        }
-
-        if (status && status !== 'ALL') {
-            query += ` AND status = ?`;
-            params.push(status);
-        }
-
-        if (from_date) {
-            query += ` AND report_date >= ?`;
-            params.push(from_date);
-        }
-
-        if (to_date) {
-            query += ` AND report_date <= ?`;
-            params.push(to_date);
-        }
-
-        query += ` ORDER BY id DESC LIMIT 100`;
-
-        const reports = await db.all(query, params);
-        res.json({ success: true, reports });
-    } catch (err) {
-        console.error('Error fetching radiology reports:', err);
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
-
-// Get Single Radiology Report by ID or Report Number
-app.get('/api/ris/reports/:id', async (req, res) => {
-    try {
-        const param = req.params.id;
-        let report;
-        if (!isNaN(param)) {
-            report = await db.get(`SELECT * FROM radiology_reports WHERE id = ?`, [param]);
-        }
-        if (!report) {
-            report = await db.get(`SELECT * FROM radiology_reports WHERE report_no = ?`, [param]);
-        }
-        if (!report) {
-            return res.status(404).json({ success: false, error: 'Report not found' });
-        }
-        res.json({ success: true, report });
-    } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
-    }
-});
+// (RIS Radiology & Ultrasound API routes are defined in the canonical section below)
 
 // Start Server
 
@@ -5264,10 +5093,17 @@ app.post('/api/ris/reports', async (req, res) => {
             group_name TEXT,
             findings TEXT,
             impression TEXT,
+            clinical_history TEXT,
+            protocol TEXT,
+            advice TEXT,
             status TEXT DEFAULT 'Completed',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             created_by TEXT
         )`);
+
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN clinical_history TEXT'); } catch(e){}
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN protocol TEXT'); } catch(e){}
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN advice TEXT'); } catch(e){}
 
         const existing = await db.get("SELECT id FROM ris_reports WHERE report_no = ?", [d.report_no]);
         if (existing) {
@@ -5276,13 +5112,15 @@ app.post('/api/ris/reports', async (req, res) => {
                     modality = ?, patient_from = ?, cr_no = ?, uhid = ?, report_date = ?, report_time = ?,
                     patient_name = ?, guardian_name = ?, ip_no = ?, address = ?, state = ?, room_no = ?,
                     age = ?, sex = ?, contact = ?, source = ?, ref_by = ?, dept = ?, cons_by = ?,
-                    study_name = ?, group_name = ?, findings = ?, impression = ?, status = ?
+                    study_name = ?, group_name = ?, findings = ?, impression = ?,
+                    clinical_history = ?, protocol = ?, advice = ?, status = ?
                 WHERE report_no = ?
             `, [
                 d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
                 d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
                 d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
-                d.study_name, d.group_name, d.findings, d.impression || '', d.status || 'Completed',
+                d.study_name, d.group_name, d.findings, d.impression || '',
+                d.clinical_history || '', d.protocol || '', d.advice || '', d.status || 'Completed',
                 d.report_no
             ]);
             return res.json({ success: true, message: 'Report updated successfully', report_no: d.report_no });
@@ -5292,13 +5130,15 @@ app.post('/api/ris/reports', async (req, res) => {
                     report_no, modality, patient_from, cr_no, uhid, report_date, report_time,
                     patient_name, guardian_name, ip_no, address, state, room_no,
                     age, sex, contact, source, ref_by, dept, cons_by,
-                    study_name, group_name, findings, impression, status, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    study_name, group_name, findings, impression,
+                    clinical_history, protocol, advice, status, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 d.report_no, d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
                 d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
                 d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
-                d.study_name, d.group_name, d.findings, d.impression || '', d.status || 'Completed', d.created_by || 'Radiologist'
+                d.study_name, d.group_name, d.findings, d.impression || '',
+                d.clinical_history || '', d.protocol || '', d.advice || '', d.status || 'Completed', d.created_by || 'Radiologist'
             ]);
             return res.json({ success: true, message: 'Report saved successfully', report_no: d.report_no });
         }
@@ -5322,33 +5162,334 @@ app.get('/api/ris/reports/:report_no', async (req, res) => {
     }
 });
 
-// List reports
+// List reports with modality, date, status, dept, and search filters
 app.get('/api/ris/reports', async (req, res) => {
     try {
-        const { modality, from_date, to_date, search } = req.query;
+        const { modality, from_date, to_date, status, dept, search } = req.query;
+        const toIso = (str) => {
+            if (!str) return null;
+            str = String(str).trim();
+            if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+                const p = str.split('-');
+                return `${p[2]}-${p[1]}-${p[0]}`;
+            }
+            return str;
+        };
+        const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
+
         let sql = 'SELECT * FROM ris_reports WHERE 1=1';
         const params = [];
         if (modality) {
             sql += ' AND modality = ?';
             params.push(modality);
         }
+        if (status) {
+            sql += ' AND status = ?';
+            params.push(status);
+        }
+        if (dept) {
+            sql += ' AND dept = ?';
+            params.push(dept);
+        }
         if (from_date) {
-            sql += ' AND report_date >= ?';
-            params.push(from_date);
+            sql += ` AND ${isoDateCol} >= ?`;
+            params.push(toIso(from_date));
         }
         if (to_date) {
-            sql += ' AND report_date <= ?';
-            params.push(to_date);
+            sql += ` AND ${isoDateCol} <= ?`;
+            params.push(toIso(to_date));
         }
         if (search) {
-            sql += ' AND (report_no LIKE ? OR patient_name LIKE ? OR cr_no LIKE ?)';
+            sql += ' AND (report_no LIKE ? OR patient_name LIKE ? OR cr_no LIKE ? OR ip_no LIKE ?)';
             const q = `%${search}%`;
-            params.push(q, q, q);
+            params.push(q, q, q, q);
         }
-        sql += ' ORDER BY id DESC LIMIT 100';
+        sql += ` ORDER BY ${isoDateCol} DESC, id DESC LIMIT 150`;
         const reports = await db.all(sql, params);
         res.json({ success: true, reports });
     } catch (err) {
+        console.error("Error listing RIS reports:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Date Wise Summary Report Endpoint
+app.get('/api/ris/summary-report', async (req, res) => {
+    try {
+        const { from_date, to_date, modality } = req.query;
+        const toIso = (str) => {
+            if (!str) return null;
+            str = String(str).trim();
+            if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+                const p = str.split('-');
+                return `${p[2]}-${p[1]}-${p[0]}`;
+            }
+            return str;
+        };
+        const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
+
+        let sql = `
+            SELECT 
+                report_date,
+                modality,
+                COUNT(*) as total_investigations,
+                SUM(CASE WHEN patient_from = 'OPD' THEN 1 ELSE 0 END) as opd_count,
+                SUM(CASE WHEN patient_from = 'IPD' THEN 1 ELSE 0 END) as ipd_count,
+                SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed_count,
+                SUM(CASE WHEN status != 'Completed' THEN 1 ELSE 0 END) as pending_count
+            FROM ris_reports
+            WHERE 1=1
+        `;
+        const params = [];
+        if (modality) {
+            sql += ' AND modality = ?';
+            params.push(modality);
+        }
+        if (from_date) {
+            sql += ` AND ${isoDateCol} >= ?`;
+            params.push(toIso(from_date));
+        }
+        if (to_date) {
+            sql += ` AND ${isoDateCol} <= ?`;
+            params.push(toIso(to_date));
+        }
+        sql += ` GROUP BY report_date, modality ORDER BY ${isoDateCol} DESC, modality ASC`;
+
+        const summaryRows = await db.all(sql, params);
+
+        let totalAll = 0, totalOpd = 0, totalIpd = 0, totalCompleted = 0, totalPending = 0;
+        summaryRows.forEach(r => {
+            totalAll += r.total_investigations;
+            totalOpd += r.opd_count;
+            totalIpd += r.ipd_count;
+            totalCompleted += r.completed_count;
+            totalPending += r.pending_count;
+        });
+
+        res.json({
+            success: true,
+            summary: summaryRows,
+            totals: {
+                total_investigations: totalAll,
+                opd_count: totalOpd,
+                ipd_count: totalIpd,
+                completed_count: totalCompleted,
+                pending_count: totalPending
+            }
+        });
+    } catch (err) {
+        console.error("Error generating RIS summary report:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Radiology Patient Census Report Endpoint
+app.get('/api/ris/census-report', async (req, res) => {
+    try {
+        const { from_date, to_date, dept, modality, search } = req.query;
+        const toIso = (str) => {
+            if (!str) return null;
+            str = String(str).trim();
+            if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+                const p = str.split('-');
+                return `${p[2]}-${p[1]}-${p[0]}`;
+            }
+            return str;
+        };
+        const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
+
+        let baseFilter = ' WHERE 1=1';
+        const baseParams = [];
+        if (from_date) {
+            baseFilter += ` AND ${isoDateCol} >= ?`;
+            baseParams.push(toIso(from_date));
+        }
+        if (to_date) {
+            baseFilter += ` AND ${isoDateCol} <= ?`;
+            baseParams.push(toIso(to_date));
+        }
+        if (dept) {
+            baseFilter += ' AND dept = ?';
+            baseParams.push(dept);
+        }
+        if (modality) {
+            baseFilter += ' AND modality = ?';
+            baseParams.push(modality);
+        }
+        if (search) {
+            baseFilter += ' AND (patient_name LIKE ? OR cr_no LIKE ? OR uhid LIKE ? OR report_no LIKE ? OR modality LIKE ?)';
+            const q = `%${search}%`;
+            baseParams.push(q, q, q, q, q);
+        }
+
+        const dateCensus = await db.all(`
+            SELECT 
+                report_date as investigation_date,
+                modality as investigation_type,
+                COUNT(DISTINCT COALESCE(NULLIF(cr_no, ''), NULLIF(uhid, ''), patient_name)) as total_patients,
+                COUNT(*) as total_investigations,
+                SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as reports_completed,
+                SUM(CASE WHEN status != 'Completed' THEN 1 ELSE 0 END) as reports_pending
+            FROM ris_reports
+            ${baseFilter}
+            GROUP BY report_date, modality
+            ORDER BY ${isoDateCol} DESC, modality ASC
+        `, baseParams);
+
+        const modalityCensus = await db.all(`
+            SELECT modality,
+                   COUNT(*) as total,
+                   SUM(CASE WHEN patient_from = 'OPD' THEN 1 ELSE 0 END) as opd_count,
+                   SUM(CASE WHEN patient_from = 'IPD' THEN 1 ELSE 0 END) as ipd_count
+            FROM ris_reports
+            ${baseFilter}
+            GROUP BY modality
+            ORDER BY total DESC
+        `, baseParams);
+
+        const deptCensus = await db.all(`
+            SELECT dept,
+                   COUNT(*) as total,
+                   COUNT(DISTINCT uhid) as unique_patients
+            FROM ris_reports
+            ${baseFilter}
+            GROUP BY dept
+            ORDER BY total DESC
+        `, baseParams);
+
+        const genderCensus = await db.all(`
+            SELECT 
+                CASE 
+                    WHEN UPPER(sex) LIKE 'F%' THEN 'Female'
+                    WHEN UPPER(sex) LIKE 'M%' THEN 'Male'
+                    ELSE 'Other'
+                END as gender,
+                COUNT(*) as count
+            FROM ris_reports
+            ${baseFilter}
+            GROUP BY gender
+        `, baseParams);
+
+        const ageCensus = await db.all(`
+            SELECT 
+                CASE 
+                    WHEN CAST(age AS INTEGER) < 18 THEN 'Pediatric (<18y)'
+                    WHEN CAST(age AS INTEGER) BETWEEN 18 AND 60 THEN 'Adult (18-60y)'
+                    ELSE 'Senior (>60y)'
+                END as age_group,
+                COUNT(*) as count
+            FROM ris_reports
+            ${baseFilter}
+            GROUP BY age_group
+        `, baseParams);
+
+        const wardCensus = await db.all(`
+            SELECT room_no as ward_location,
+                   COUNT(*) as count
+            FROM ris_reports
+            ${baseFilter} AND patient_from = 'IPD' AND room_no IS NOT NULL AND room_no != ''
+            GROUP BY room_no
+            ORDER BY count DESC
+        `, baseParams);
+
+        const overall = await db.get(`
+            SELECT 
+                COUNT(*) as total_investigations,
+                COUNT(DISTINCT COALESCE(NULLIF(cr_no, ''), NULLIF(uhid, ''), patient_name)) as total_patients,
+                SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as reports_completed,
+                SUM(CASE WHEN status != 'Completed' THEN 1 ELSE 0 END) as reports_pending
+            FROM ris_reports 
+            ${baseFilter}
+        `, baseParams);
+
+        res.json({
+            success: true,
+            total_patients: overall?.total_patients || 0,
+            total_investigations: overall?.total_investigations || 0,
+            reports_completed: overall?.reports_completed || 0,
+            reports_pending: overall?.reports_pending || 0,
+            date_census: dateCensus,
+            modality_census: modalityCensus,
+            department_census: deptCensus,
+            gender_census: genderCensus,
+            age_census: ageCensus,
+            ward_census: wardCensus
+        });
+    } catch (err) {
+        console.error("Error generating RIS census report:", err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// Test Report Status Endpoint
+app.get('/api/ris/test-status', async (req, res) => {
+    try {
+        const { from_date, to_date, status, modality, search } = req.query;
+        const toIso = (str) => {
+            if (!str) return null;
+            str = String(str).trim();
+            if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
+                const p = str.split('-');
+                return `${p[2]}-${p[1]}-${p[0]}`;
+            }
+            return str;
+        };
+        const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
+
+        let sql = 'SELECT * FROM ris_reports WHERE 1=1';
+        const params = [];
+        if (status) {
+            sql += ' AND status = ?';
+            params.push(status);
+        }
+        if (modality) {
+            sql += ' AND modality = ?';
+            params.push(modality);
+        }
+        if (from_date) {
+            sql += ` AND ${isoDateCol} >= ?`;
+            params.push(toIso(from_date));
+        }
+        if (to_date) {
+            sql += ` AND ${isoDateCol} <= ?`;
+            params.push(toIso(to_date));
+        }
+        if (search) {
+            sql += ' AND (report_no LIKE ? OR patient_name LIKE ? OR cr_no LIKE ? OR ip_no LIKE ?)';
+            const q = `%${search}%`;
+            params.push(q, q, q, q);
+        }
+        sql += ` ORDER BY ${isoDateCol} DESC, id DESC LIMIT 150`;
+        const tests = await db.all(sql, params);
+
+        const counts = await db.all(`
+            SELECT 
+                status,
+                COUNT(*) as count
+            FROM ris_reports
+            GROUP BY status
+        `);
+
+        let pendingCount = 0, inProgressCount = 0, completedCount = 0, totalCount = 0;
+        counts.forEach(c => {
+            totalCount += c.count;
+            if (c.status === 'Pending') pendingCount += c.count;
+            else if (c.status === 'In Progress') inProgressCount += c.count;
+            else if (c.status === 'Completed') completedCount += c.count;
+        });
+
+        res.json({
+            success: true,
+            tests,
+            counts: {
+                total: totalCount,
+                pending: pendingCount,
+                in_progress: inProgressCount,
+                completed: completedCount
+            }
+        });
+    } catch (err) {
+        console.error("Error fetching RIS test status:", err);
         res.status(500).json({ success: false, message: err.message });
     }
 });
