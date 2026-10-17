@@ -4,6 +4,31 @@
  * Real-time Notifications, Dashboard Metrics, and File Attachments.
  */
 
+// Ensure all API calls inherit current authenticated user context
+(function installApiAuthInterceptor() {
+    const origFetch = window.fetch;
+    window.fetch = function(url, opts) {
+        opts = opts || {};
+        opts.headers = opts.headers || {};
+        try {
+            const stored = localStorage.getItem('himsUser');
+            if (stored) {
+                const u = JSON.parse(stored);
+                if (u && u.username) {
+                    if (opts.headers instanceof Headers) {
+                        if (!opts.headers.has('x-hims-username')) opts.headers.set('x-hims-username', u.username);
+                    } else if (Array.isArray(opts.headers)) {
+                        opts.headers.push(['x-hims-username', u.username]);
+                    } else {
+                        if (!opts.headers['x-hims-username']) opts.headers['x-hims-username'] = u.username;
+                    }
+                }
+            }
+        } catch(e) {}
+        return origFetch(url, opts);
+    };
+})();
+
 // Global State
 let currentUser = null;
 let currentView = 'dashboard';
@@ -95,16 +120,23 @@ async function initCurrentUser() {
         if (headerUsername) headers['x-hims-username'] = headerUsername;
 
         const res = await fetch('/api/mail-helpdesk/users', { headers });
+
+        if (res.status === 401) {
+            window.location.href = 'login.html';
+            return;
+        }
+
         const data = await res.json();
 
         if (data.success && data.currentUser) {
             currentUser = data.currentUser;
             allHimsUsers = data.users || [];
+            localStorage.setItem('himsUser', JSON.stringify(currentUser));
 
             const perms = currentUser.perms || {};
 
             // 1. Check No Access
-            if (perms.accessLevel === 'No Access') {
+            if (perms.accessLevel === 'No Access' || (!perms.canMail && !perms.canIt && !perms.canMaintenance)) {
                 document.body.innerHTML = `
                     <div style="height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Segoe UI', sans-serif; text-align: center; padding: 20px;">
                         <div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; font-size: 36px; color: #ef4444;">
@@ -138,8 +170,10 @@ async function initCurrentUser() {
             if (perms.canMail) {
                 switchView('dashboard');
             } else if (perms.canIt) {
+                currentTicketDomain = 'IT';
                 openComplaintSection('IT');
             } else if (perms.canMaintenance) {
+                currentTicketDomain = 'Maintenance';
                 openComplaintSection('Maintenance');
             }
         }
@@ -149,10 +183,10 @@ async function initCurrentUser() {
 }
 
 function applySidebarPermissions(perms) {
-    const canMail = perms.canMail !== false;
-    const canIt = perms.canIt !== false;
-    const canMaint = perms.canMaintenance !== false;
-    const isAdmin = currentUser.isAdmin || perms.isHelpdeskAdmin;
+    const canMail = Boolean(perms && perms.canMail);
+    const canIt = Boolean(perms && perms.canIt);
+    const canMaint = Boolean(perms && perms.canMaintenance);
+    const isAdmin = Boolean(currentUser?.isAdmin || (perms && perms.isHelpdeskAdmin));
 
     // 1. Mail Controls
     const mailElements = [
@@ -170,10 +204,15 @@ function applySidebarPermissions(perms) {
             el.classList.add('disabled');
             el.setAttribute('title', 'Mail Access Disabled');
             el.style.pointerEvents = 'none';
+            el.style.opacity = '0.4';
+            el.style.cursor = 'not-allowed';
+            el.classList.remove('active');
         } else {
             el.classList.remove('disabled');
             el.removeAttribute('title');
             el.style.pointerEvents = 'auto';
+            el.style.opacity = '';
+            el.style.cursor = '';
         }
     });
 
@@ -184,10 +223,17 @@ function applySidebarPermissions(perms) {
             navIt.classList.add('disabled');
             navIt.setAttribute('title', 'IT Complaints Access Disabled');
             navIt.style.pointerEvents = 'none';
+            navIt.style.opacity = '0.4';
+            navIt.style.cursor = 'not-allowed';
+            navIt.classList.remove('active');
+            const badge = document.getElementById('badgeItTickets');
+            if (badge) badge.innerText = '0';
         } else {
             navIt.classList.remove('disabled');
             navIt.removeAttribute('title');
             navIt.style.pointerEvents = 'auto';
+            navIt.style.opacity = '';
+            navIt.style.cursor = '';
         }
     }
 
@@ -198,10 +244,27 @@ function applySidebarPermissions(perms) {
             navMaint.classList.add('disabled');
             navMaint.setAttribute('title', 'Maintenance Access Disabled');
             navMaint.style.pointerEvents = 'none';
+            navMaint.style.opacity = '0.4';
+            navMaint.style.cursor = 'not-allowed';
+            navMaint.classList.remove('active');
+            const badge = document.getElementById('badgeMaintTickets');
+            if (badge) badge.innerText = '0';
         } else {
             navMaint.classList.remove('disabled');
             navMaint.removeAttribute('title');
             navMaint.style.pointerEvents = 'auto';
+            navMaint.style.opacity = '';
+            navMaint.style.cursor = '';
+        }
+    }
+
+    // Section title
+    const complaintsTitle = document.getElementById('sectionComplaintsTitle');
+    if (complaintsTitle) {
+        if (!canIt && !canMaint) {
+            complaintsTitle.style.opacity = '0.4';
+        } else {
+            complaintsTitle.style.opacity = '';
         }
     }
 
@@ -284,6 +347,33 @@ function switchView(viewName) {
 
         loadMailList(1);
     } else if (['my-tickets', 'assigned-tickets', 'all-tickets'].includes(viewName)) {
+        const perms = currentUser?.perms || {};
+        const canIt = Boolean(perms.canIt);
+        const canMaint = Boolean(perms.canMaintenance);
+        if (!canIt && !canMaint) {
+            alert("Access Denied: Complaints & Helpdesk access is disabled for your account.");
+            return;
+        }
+        if (!canIt && currentTicketDomain === 'IT') {
+            currentTicketDomain = 'Maintenance';
+        } else if (!canMaint && currentTicketDomain === 'Maintenance') {
+            currentTicketDomain = 'IT';
+        }
+
+        const isDomainSupport = (currentTicketDomain === 'IT' && perms.canSupportIt) ||
+                                (currentTicketDomain === 'Maintenance' && perms.canSupportMaint);
+        const isDomainManager = (currentTicketDomain === 'IT' && perms.isItManager) ||
+                                (currentTicketDomain === 'Maintenance' && perms.isMaintManager);
+
+        if (viewName === 'assigned-tickets' && !isDomainSupport) {
+            alert(`Access Denied: You do not have permission to view assigned ${currentTicketDomain} tickets.`);
+            return;
+        }
+        if (viewName === 'all-tickets' && !isDomainManager) {
+            alert(`Access Denied: Only authorized managers can view all ${currentTicketDomain} tickets.`);
+            return;
+        }
+
         currentTicketMode = viewName;
         const p = document.getElementById('view-tickets-list');
         if (p) p.classList.add('active');
@@ -301,6 +391,8 @@ function switchView(viewName) {
             advFilters.style.display = viewName === 'all-tickets' ? 'flex' : 'none';
         }
 
+        configureTicketSubtabs(currentTicketDomain);
+        populateDomainCategoryFilter(currentTicketDomain);
         loadTicketsList(1);
     } else if (viewName === 'settings') {
         const isAdmin = currentUser?.isAdmin || currentUser?.perms?.isHelpdeskAdmin;
@@ -316,11 +408,13 @@ function switchView(viewName) {
 
 function openComplaintSection(domain) {
     const perms = currentUser?.perms || {};
-    if (domain === 'IT' && perms.canIt === false) {
+    const canIt = Boolean(perms.canIt);
+    const canMaint = Boolean(perms.canMaintenance);
+    if (domain === 'IT' && !canIt) {
         alert("Access Denied: You do not have permission to access IT Complaints.");
         return;
     }
-    if (domain === 'Maintenance' && perms.canMaintenance === false) {
+    if (domain === 'Maintenance' && !canMaint) {
         alert("Access Denied: You do not have permission to access Maintenance Complaints.");
         return;
     }
@@ -362,11 +456,11 @@ function openComplaintSection(domain) {
 
 function configureTicketSubtabs(domain) {
     const perms = currentUser?.perms || {};
-    const isAdmin = currentUser?.isAdmin || perms.isHelpdeskAdmin;
-    const isDomainManager = (domain === 'IT' && (perms.isItManager || isAdmin)) ||
-                            (domain === 'Maintenance' && (perms.isMaintManager || isAdmin));
-    const isDomainSupport = (domain === 'IT' && (perms.canSupportIt || isAdmin)) ||
-                            (domain === 'Maintenance' && (perms.canSupportMaint || isAdmin));
+    const canIt = Boolean(perms.canIt);
+    const canMaint = Boolean(perms.canMaintenance);
+    const hasDomain = domain === 'IT' ? canIt : canMaint;
+    const isDomainManager = hasDomain && Boolean((domain === 'IT' && perms.isItManager) || (domain === 'Maintenance' && perms.isMaintManager));
+    const isDomainSupport = hasDomain && Boolean((domain === 'IT' && perms.canSupportIt) || (domain === 'Maintenance' && perms.canSupportMaint));
 
     const subtabsBar = document.getElementById('ticketSubtabsBar');
     const tabMy = document.getElementById('tabMyTickets');
@@ -386,6 +480,11 @@ function configureTicketSubtabs(domain) {
         tabAll.style.display = isDomainManager ? 'inline-flex' : 'none';
     }
 
+    const btnCreate = document.getElementById('btnCreateComplaint');
+    if (btnCreate) {
+        btnCreate.style.display = hasDomain ? 'inline-flex' : 'none';
+    }
+
     const advFilters = document.getElementById('allTicketsAdvancedFilters');
     if (advFilters) advFilters.style.display = 'none';
 
@@ -394,11 +493,17 @@ function configureTicketSubtabs(domain) {
 
 function switchTicketSubTab(mode) {
     const perms = currentUser?.perms || {};
-    const isAdmin = currentUser?.isAdmin || perms.isHelpdeskAdmin;
-    const isDomainManager = (currentTicketDomain === 'IT' && (perms.isItManager || isAdmin)) ||
-                            (currentTicketDomain === 'Maintenance' && (perms.isMaintManager || isAdmin));
-    const isDomainSupport = (currentTicketDomain === 'IT' && (perms.canSupportIt || isAdmin)) ||
-                            (currentTicketDomain === 'Maintenance' && (perms.canSupportMaint || isAdmin));
+    const canIt = Boolean(perms.canIt);
+    const canMaint = Boolean(perms.canMaintenance);
+    const hasDomain = currentTicketDomain === 'IT' ? canIt : canMaint;
+    if (!hasDomain) {
+        alert(`Access Denied: Access to ${currentTicketDomain} complaints is disabled for your account.`);
+        return;
+    }
+    const isDomainManager = (currentTicketDomain === 'IT' && perms.isItManager) ||
+                            (currentTicketDomain === 'Maintenance' && perms.isMaintManager);
+    const isDomainSupport = (currentTicketDomain === 'IT' && perms.canSupportIt) ||
+                            (currentTicketDomain === 'Maintenance' && perms.canSupportMaint);
 
     if (mode === 'assigned-tickets' && !isDomainSupport) {
         alert(`Access Denied: You do not have permission to view assigned ${currentTicketDomain} tickets.`);
@@ -540,24 +645,76 @@ async function markAllNotificationsRead() {
 // =========================================================================
 async function loadDashboard() {
     try {
+        const perms = currentUser?.perms || {};
+        const canMail = Boolean(perms.canMail);
+        const canIt = Boolean(perms.canIt);
+        const canMaint = Boolean(perms.canMaintenance);
+        const canComplaints = canIt || canMaint;
+
         const res = await fetch('/api/mail-helpdesk/dashboard');
         const data = await res.json();
         if (!data.success) return;
 
-        const s = data.stats;
-        setText('statReceived', s.totalReceived);
-        setText('statUnread', s.unreadMessages);
-        setText('statSent', s.sentMessages);
-        setText('statMyOpenTickets', s.myOpenTickets);
-        setText('statAssignedToMe', s.ticketsAssignedToMe);
-        setText('statInProgress', s.ticketsInProgress);
-        setText('statResolved', s.resolvedTickets);
-        setText('statCriticalOpen', s.criticalOpenTickets);
+        const s = data.stats || {};
+        setText('statReceived', canMail ? (s.totalReceived || 0) : 0);
+        setText('statUnread', canMail ? (s.unreadMessages || 0) : 0);
+        setText('statSent', canMail ? (s.sentMessages || 0) : 0);
+        setText('statMyOpenTickets', canComplaints ? (s.myOpenTickets || 0) : 0);
+        setText('statAssignedToMe', canComplaints ? (s.ticketsAssignedToMe || 0) : 0);
+        setText('statInProgress', canComplaints ? (s.ticketsInProgress || 0) : 0);
+        setText('statResolved', canComplaints ? (s.resolvedTickets || 0) : 0);
+        setText('statCriticalOpen', canComplaints ? (s.criticalOpenTickets || 0) : 0);
+
+        // Control ticket stat cards disabled state
+        const ticketCardIds = ['statMyOpenTickets', 'statAssignedToMe', 'statInProgress', 'statResolved', 'statCriticalOpen'];
+        ticketCardIds.forEach(id => {
+            const el = document.getElementById(id);
+            const card = el ? el.closest('.dash-card') : null;
+            if (card) {
+                if (!canComplaints) {
+                    card.classList.add('disabled');
+                    card.style.opacity = '0.4';
+                    card.style.pointerEvents = 'none';
+                    card.style.cursor = 'not-allowed';
+                    card.setAttribute('title', 'Helpdesk access disabled');
+                } else {
+                    card.classList.remove('disabled');
+                    card.style.opacity = '';
+                    card.style.pointerEvents = '';
+                    card.style.cursor = '';
+                    card.removeAttribute('title');
+                }
+            }
+        });
+
+        // Control mail stat cards disabled state
+        const mailCardIds = ['statReceived', 'statUnread', 'statSent'];
+        mailCardIds.forEach(id => {
+            const el = document.getElementById(id);
+            const card = el ? el.closest('.dash-card') : null;
+            if (card) {
+                if (!canMail) {
+                    card.classList.add('disabled');
+                    card.style.opacity = '0.4';
+                    card.style.pointerEvents = 'none';
+                    card.style.cursor = 'not-allowed';
+                    card.setAttribute('title', 'Mail access disabled');
+                } else {
+                    card.classList.remove('disabled');
+                    card.style.opacity = '';
+                    card.style.pointerEvents = '';
+                    card.style.cursor = '';
+                    card.removeAttribute('title');
+                }
+            }
+        });
 
         // Recent Messages Feed
         const msgContainer = document.getElementById('dashRecentMessagesList');
         if (msgContainer) {
-            if (!data.recentMessages || data.recentMessages.length === 0) {
+            if (!canMail) {
+                msgContainer.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;"><i class="fas fa-lock" style="margin-right: 6px;"></i>Internal Mail access is disabled for your account.</div>';
+            } else if (!data.recentMessages || data.recentMessages.length === 0) {
                 msgContainer.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;">No recent messages</div>';
             } else {
                 msgContainer.innerHTML = `
@@ -581,8 +738,14 @@ async function loadDashboard() {
 
         // Recent Tickets Feed
         const tktContainer = document.getElementById('dashRecentTicketsList');
+        const tktHeaderLink = tktContainer?.closest('.panel-card')?.querySelector('.panel-card-header a');
+        if (tktHeaderLink) {
+            tktHeaderLink.style.display = canComplaints ? 'inline-block' : 'none';
+        }
         if (tktContainer) {
-            if (!data.recentTickets || data.recentTickets.length === 0) {
+            if (!canComplaints) {
+                tktContainer.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;"><i class="fas fa-lock" style="margin-right: 6px;"></i>Complaints & Helpdesk access is disabled for your account.</div>';
+            } else if (!data.recentTickets || data.recentTickets.length === 0) {
                 tktContainer.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;">No recent tickets</div>';
             } else {
                 tktContainer.innerHTML = `
@@ -1393,12 +1556,20 @@ async function loadDepartments() {
 }
 
 function openTicketModal(domain) {
-    const activeDomain = domain || currentTicketDomain || 'IT';
     const perms = currentUser?.perms || {};
-    if (activeDomain === 'IT' && perms.canIt === false) {
+    const canIt = Boolean(perms.canIt);
+    const canMaint = Boolean(perms.canMaintenance);
+    let activeDomain = domain || currentTicketDomain;
+    if (!activeDomain) {
+        if (canIt) activeDomain = 'IT';
+        else if (canMaint) activeDomain = 'Maintenance';
+        else activeDomain = 'IT';
+    }
+
+    if (activeDomain === 'IT' && !canIt) {
         return alert("Access Denied: You do not have permission to create IT complaints.");
     }
-    if (activeDomain === 'Maintenance' && perms.canMaintenance === false) {
+    if (activeDomain === 'Maintenance' && !canMaint) {
         return alert("Access Denied: You do not have permission to create Maintenance complaints.");
     }
 
@@ -1492,6 +1663,28 @@ async function submitNewTicket(e) {
 async function loadTicketsList(page = 1) {
     currentTicketPage = page;
     const tbody = document.getElementById('ticketsTableBody');
+    const domain = currentTicketDomain || 'IT';
+    const perms = currentUser?.perms || {};
+    const canIt = Boolean(perms.canIt);
+    const canMaint = Boolean(perms.canMaintenance);
+
+    if (domain === 'IT' && !canIt) {
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#dc2626; font-weight: 600;"><i class="fas fa-ban" style="margin-right: 8px;"></i>Access Denied: You do not have permission to view IT complaints.</td></tr>';
+        }
+        const countEl = document.getElementById('ticketsCount');
+        if (countEl) countEl.innerText = '0 tickets';
+        return;
+    }
+    if (domain === 'Maintenance' && !canMaint) {
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#dc2626; font-weight: 600;"><i class="fas fa-ban" style="margin-right: 8px;"></i>Access Denied: You do not have permission to view Maintenance complaints.</td></tr>';
+        }
+        const countEl = document.getElementById('ticketsCount');
+        if (countEl) countEl.innerText = '0 tickets';
+        return;
+    }
+
     if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 30px; color:#94a3b8;">Loading tickets...</td></tr>';
 
     const search = document.getElementById('ticketSearchInput')?.value.trim() || '';
@@ -1782,6 +1975,7 @@ async function openTicketDetails(ticketId) {
 }
 
 function closeTicketDetailModal() {
+    closeResolveTicketModal();
     const modal = document.getElementById('ticketDetailModal');
     if (modal) modal.style.display = 'none';
 }
@@ -1823,22 +2017,109 @@ async function updateTicketStatus(newStatus, notes = '') {
             openTicketDetails(currentOpenTicketId);
             loadTicketsList(currentTicketPage);
             loadFolderCounts();
+            return true;
         } else {
-            alert(data.message);
+            showToast(data.message || `Failed to update status to ${newStatus}`, "error");
+            return false;
         }
     } catch (e) {
-        alert("Failed to update status");
+        showToast("Failed to update status", "error");
+        return false;
     }
 }
 
 function promptStatusNotes(status) {
+    if (status === 'Resolved') {
+        openResolveTicketModal();
+        return;
+    }
     let msg = `Enter notes for changing status to ${status}:`;
-    if (status === 'Resolved') msg = "Enter resolution details (solution implemented, steps taken):";
-    else if (status === 'Reopened') msg = "Enter justification / reason for reopening ticket:";
+    if (status === 'Reopened') msg = "Enter justification / reason for reopening ticket:";
 
     const notes = prompt(msg);
     if (notes !== null) {
         updateTicketStatus(status, notes);
+    }
+}
+
+function openResolveTicketModal() {
+    const ticketNo = document.getElementById('tdTicketNo')?.innerText?.trim() || (currentOpenTicketId ? `#${currentOpenTicketId}` : '-');
+    const modalNoEl = document.getElementById('resolveModalTicketNo');
+    if (modalNoEl) modalNoEl.innerText = ticketNo;
+
+    const textarea = document.getElementById('resolveTicketDetails');
+    if (textarea) {
+        textarea.value = '';
+        textarea.style.borderColor = '';
+        if (!textarea._hasInputListener) {
+            textarea._hasInputListener = true;
+            textarea.addEventListener('input', () => {
+                if (textarea.value.trim()) {
+                    const err = document.getElementById('resolveDetailsError');
+                    if (err) err.style.display = 'none';
+                    textarea.style.borderColor = '';
+                }
+            });
+        }
+    }
+
+    const err = document.getElementById('resolveDetailsError');
+    if (err) err.style.display = 'none';
+
+    const modal = document.getElementById('resolveTicketModal');
+    if (modal) {
+        modal.style.display = 'flex';
+        setTimeout(() => {
+            if (textarea) textarea.focus();
+        }, 60);
+    }
+}
+
+function closeResolveTicketModal() {
+    const modal = document.getElementById('resolveTicketModal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function submitResolveTicket(e) {
+    if (e && e.preventDefault) e.preventDefault();
+
+    const textarea = document.getElementById('resolveTicketDetails');
+    const details = textarea ? textarea.value.trim() : '';
+    const err = document.getElementById('resolveDetailsError');
+
+    if (!details) {
+        if (err) err.style.display = 'block';
+        if (textarea) {
+            textarea.style.borderColor = '#dc2626';
+            textarea.focus();
+        }
+        showToast("Resolution details are required to resolve the ticket.", "error");
+        return;
+    }
+
+    if (err) err.style.display = 'none';
+    if (textarea) textarea.style.borderColor = '';
+
+    const btn = document.getElementById('btnSubmitResolveTicket');
+    const originalText = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Resolving...';
+    }
+
+    try {
+        const success = await updateTicketStatus('Resolved', details);
+        if (success) {
+            closeResolveTicketModal();
+        }
+    } catch (err) {
+        console.error("Resolution error:", err);
+        showToast("Failed to resolve ticket", "error");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalText || '<i class="fas fa-check"></i> Resolve Ticket';
+        }
     }
 }
 

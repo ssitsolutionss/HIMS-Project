@@ -26,36 +26,46 @@ function updateClock() {
 setInterval(updateClock, 1000);
 updateClock();
 
-// Authentication Check
+// Authoritative Admin Authentication & Authorization Check
 async function authorizeAccess() {
-    const userData = localStorage.getItem('himsUser');
-    if (!userData) {
-        window.location.href = 'login.html';
-        return;
-    }
-    
     try {
-        const envRes = await fetch('/api/env');
-        const env = await envRes.json();
-        
-        if(env.success && env.DEVELOPMENT_MODE) {
-            // GLOBAL BYPASS
-            if(typeof currentUser !== 'undefined') currentUser = JSON.parse(userData);
-            const nameEl = document.getElementById('current_username');
-            if(nameEl) nameEl.innerText = JSON.parse(userData).username.toUpperCase();
+        const res = await fetch('/api/user/permissions');
+        if (res.status === 401) {
+            window.location.href = 'login.html?redirect=' + encodeURIComponent(window.location.pathname);
             return;
         }
-    } catch(e) {}
+        const data = await res.json();
+        if (!data.success || !data.user) {
+            window.location.href = 'login.html';
+            return;
+        }
 
-    const user = JSON.parse(userData);
-    if(typeof currentUser !== 'undefined') currentUser = user;
-    const nameEl = document.getElementById('current_username');
-    if(nameEl) nameEl.innerText = user.username.toUpperCase();
-    
-    const hasAccess = user.role === 'admin' || user.role === 'Administrator' || (user.permissions && user.permissions.some(p => p.startsWith('admin')));
-    if (!hasAccess) {
-        alert('You do not have permission to access the Admin module.');
-        window.location.href = 'dashboard.html';
+        const user = data.user;
+        const hasAdminAccess = Boolean(user.isAdmin && user.permissions && user.permissions['Admin']);
+
+        if (!hasAdminAccess) {
+            alert('Access Denied: You do not have permission to access the Admin Management System.');
+            window.location.href = 'dashboard.html';
+            return;
+        }
+
+        if (typeof currentUser !== 'undefined') currentUser = user;
+        const nameEl = document.getElementById('current_username');
+        if (nameEl) nameEl.innerText = user.username.toUpperCase();
+
+        localStorage.setItem('himsUser', JSON.stringify(user));
+    } catch (e) {
+        console.error("Authorization check failed:", e);
+        const userData = localStorage.getItem('himsUser');
+        if (!userData) {
+            window.location.href = 'login.html';
+            return;
+        }
+        const user = JSON.parse(userData);
+        if (!user.isAdmin || !user.permissions || !user.permissions['Admin']) {
+            window.location.href = 'dashboard.html';
+            return;
+        }
     }
 }
 

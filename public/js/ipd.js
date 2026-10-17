@@ -49,6 +49,17 @@ function closeWindow(id) {
     document.getElementById(id).style.display = 'none';
 }
 
+function notifyIpdLiveChange(type, ipdNumber) {
+    try {
+        localStorage.setItem('hims_ipd_updated', JSON.stringify({ type, ipdNumber, timestamp: Date.now() }));
+        if (typeof BroadcastChannel !== 'undefined') {
+            const bc = new BroadcastChannel('hims_ipd_channel');
+            bc.postMessage({ type, ipdNumber, timestamp: Date.now() });
+            setTimeout(() => bc.close(), 100);
+        }
+    } catch (e) {}
+}
+
 function updateClock() {
     document.getElementById('clock').innerText = new Date().toLocaleTimeString();
 }
@@ -308,6 +319,7 @@ document.getElementById('ipdTransferForm').addEventListener('submit', async (e) 
         const data = await res.json();
         
         if (data.success) {
+            notifyIpdLiveChange('TRANSFER', payload.ipd_number);
             alert('Patient transferred successfully.');
             // Reload patient details to show updated data
             searchTransferPatient();
@@ -434,7 +446,7 @@ async function searchDischargePatient(mode) {
             
             if (mode === 'discharge') {
                 if (p.status === 'Discharged') {
-                    alert('Patient is already discharged.');
+                    showDischargeErrorModal('Patient is already discharged.');
                     return;
                 }
                 
@@ -526,9 +538,9 @@ async function searchDischargePatient(mode) {
 }
 
 async function submitDischarge(method) {
-    const ipd_number = document.getElementById('d_ipd_number').value;
+    const ipd_number = document.getElementById('d_ipd_number')?.value;
     if (!ipd_number) {
-        alert("Please load a patient first.");
+        showDischargeErrorModal("Please load a patient first.");
         return;
     }
     
@@ -546,22 +558,80 @@ async function submitDischarge(method) {
         const data = await res.json();
         
         if (data.success) {
-            alert(data.message || 'Action completed successfully.');
-            closeWindow('dischargeWindow');
+            notifyIpdLiveChange('DISCHARGE', ipd_number);
             if (typeof loadDischargeAdviceList === 'function') {
                 loadDischargeAdviceList();
             }
             if (typeof loadIPDPatients === 'function') {
                 loadIPDPatients();
             }
+            const title = method === 'PUT' ? 'Discharge Updated Successfully' : 'Patient Discharged Successfully';
+            const msg = method === 'PUT' ? (data.message || 'Discharge details updated successfully.') : 'Patient has been discharged successfully.';
+            showDischargeSuccessModal(title, msg);
         } else {
-            alert('Error: ' + data.error);
+            showDischargeErrorModal(data.error || data.message || 'Failed to discharge patient.');
         }
     } catch (err) {
         console.error("Failed to process discharge", err);
-        alert('Failed to connect to server.');
+        showDischargeErrorModal('Failed to connect to server.');
     }
 }
+
+function showDischargeSuccessModal(title = 'Patient Discharged Successfully', message = 'Patient has been discharged successfully.') {
+    const titleEl = document.getElementById('ipdDischargeSuccessTitle');
+    const msgEl = document.getElementById('ipdDischargeSuccessMessage');
+    if (titleEl) titleEl.innerText = title;
+    if (msgEl) msgEl.innerText = message;
+
+    const modal = document.getElementById('ipdDischargeSuccessModal');
+    if (modal) {
+        modal.style.display = 'flex';
+        setTimeout(() => {
+            const btn = document.getElementById('btnDischargeSuccessOk');
+            if (btn) btn.focus();
+        }, 50);
+    }
+}
+
+function closeDischargeSuccessModal() {
+    const modal = document.getElementById('ipdDischargeSuccessModal');
+    if (modal) modal.style.display = 'none';
+    closeWindow('dischargeWindow');
+}
+
+function showDischargeErrorModal(message) {
+    const msgEl = document.getElementById('ipdDischargeErrorMessage');
+    if (msgEl) msgEl.innerText = message || 'An error occurred during discharge.';
+
+    const modal = document.getElementById('ipdDischargeErrorModal');
+    if (modal) {
+        modal.style.display = 'flex';
+        setTimeout(() => {
+            const btn = document.getElementById('btnDischargeErrorOk');
+            if (btn) btn.focus();
+        }, 50);
+    }
+}
+
+function closeDischargeErrorModal() {
+    const modal = document.getElementById('ipdDischargeErrorModal');
+    if (modal) modal.style.display = 'none';
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Enter') {
+        const successModal = document.getElementById('ipdDischargeSuccessModal');
+        if (successModal && successModal.style.display === 'flex') {
+            closeDischargeSuccessModal();
+            return;
+        }
+        const errModal = document.getElementById('ipdDischargeErrorModal');
+        if (errModal && errModal.style.display === 'flex') {
+            closeDischargeErrorModal();
+            return;
+        }
+    }
+});
 
 async function submitCancelDischarge() {
     const ipd_number = document.getElementById('cd_ipd_number').value;
@@ -589,6 +659,7 @@ async function submitCancelDischarge() {
         const data = await res.json();
         
         if (data.success) {
+            notifyIpdLiveChange('CANCEL_DISCHARGE', ipd_number);
             alert(data.message || 'Discharge cancelled successfully.');
             closeWindow('cancelDischargeWindow');
             if (typeof loadDischargeAdviceList === 'function') {
@@ -804,6 +875,7 @@ document.getElementById('ipdAdmissionForm').addEventListener('submit', async (e)
         const data = await res.json();
         
         if (data.success) {
+            notifyIpdLiveChange('ADMIT', data.ipd_number);
             alert(`Patient admitted successfully! IPD Number: ${data.ipd_number}`);
             e.target.reset();
             document.getElementById('patientName').value = '';

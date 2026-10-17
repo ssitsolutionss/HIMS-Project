@@ -25,24 +25,24 @@ function initMailHelpdeskRoutes(app, getDb) {
         if (!user) return null;
         let mhPerms = await database.get('SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?', [user.id]);
         const parentPerm = await database.get('SELECT has_permission FROM user_permissions WHERE user_id = ? AND module_name = ?', [user.id, 'Mail & Helpdesk']);
-        const parentGranted = parentPerm ? (parentPerm.has_permission === 1) : user.isAdmin;
+        const parentGranted = parentPerm ? (parentPerm.has_permission === 1) : false;
 
         if (!mhPerms) {
             mhPerms = {
                 access_level: parentGranted ? 'Granted' : 'No Access',
-                can_mail: (parentGranted || user.isAdmin) ? 1 : 0,
-                can_it: user.isAdmin ? 1 : 0,
-                can_maintenance: user.isAdmin ? 1 : 0,
-                can_support_it: user.isAdmin ? 1 : 0,
-                can_support_maint: user.isAdmin ? 1 : 0,
-                is_it_manager: user.isAdmin ? 1 : 0,
-                is_maint_manager: user.isAdmin ? 1 : 0,
-                is_helpdesk_admin: user.isAdmin ? 1 : 0
+                can_mail: parentGranted ? 1 : 0,
+                can_it: 0,
+                can_maintenance: 0,
+                can_support_it: 0,
+                can_support_maint: 0,
+                is_it_manager: 0,
+                is_maint_manager: 0,
+                is_helpdesk_admin: 0
             };
         }
 
-        // If parent module permission is revoked (0) and not admin, all access is denied
-        if (!parentGranted && !user.isAdmin) {
+        // If parent module permission is revoked (0) in user_permissions, all child access is denied
+        if (!parentGranted) {
             mhPerms.access_level = 'No Access';
             mhPerms.can_mail = 0;
             mhPerms.can_it = 0;
@@ -54,28 +54,33 @@ function initMailHelpdeskRoutes(app, getDb) {
             mhPerms.is_helpdesk_admin = 0;
         }
 
-        const canMail = Boolean(mhPerms.can_mail || user.isAdmin);
-        const canIt = Boolean(mhPerms.can_it || user.isAdmin);
-        const canMaint = Boolean(mhPerms.can_maintenance || user.isAdmin);
-        const isItMgr = Boolean((mhPerms.is_it_manager && canIt) || user.isAdmin || (mhPerms.is_helpdesk_admin && canIt));
-        const isMaintMgr = Boolean((mhPerms.is_maint_manager && canMaint) || user.isAdmin || (mhPerms.is_helpdesk_admin && canMaint));
-        const isHdAdmin = Boolean(mhPerms.is_helpdesk_admin || user.isAdmin);
+        const canMail = Boolean(parentGranted && mhPerms.can_mail);
+        const canIt = Boolean(parentGranted && mhPerms.can_it);
+        const canMaint = Boolean(parentGranted && mhPerms.can_maintenance);
 
-        // Explicit support/assignment permissions:
-        // User has explicit support flag, manager role, admin, or is marked support with team access
+        // IT Manager / Support only active if canIt is true
+        const isItMgr = Boolean(canIt && (mhPerms.is_it_manager || (user.isAdmin && canIt) || (mhPerms.is_helpdesk_admin && canIt)));
         const canSupportIt = Boolean(
-            (mhPerms.can_support_it && canIt) ||
-            isItMgr ||
-            (user.isSupport && canIt)
+            canIt && (
+                mhPerms.can_support_it ||
+                isItMgr ||
+                (user.isSupport && canIt)
+            )
         );
 
+        // Maintenance Manager / Support only active if canMaint is true
+        const isMaintMgr = Boolean(canMaint && (mhPerms.is_maint_manager || (user.isAdmin && canMaint) || (mhPerms.is_helpdesk_admin && canMaint)));
         const canSupportMaint = Boolean(
-            (mhPerms.can_support_maint && canMaint) ||
-            isMaintMgr ||
-            (user.isSupport && canMaint)
+            canMaint && (
+                mhPerms.can_support_maint ||
+                isMaintMgr ||
+                (user.isSupport && canMaint)
+            )
         );
 
-        const hasEffectiveAccess = user.isAdmin || (parentGranted && (canMail || canIt || canMaint));
+        const isHdAdmin = Boolean(parentGranted && (mhPerms.is_helpdesk_admin || user.isAdmin));
+
+        const hasEffectiveAccess = Boolean(parentGranted && (canMail || canIt || canMaint));
         const effectiveAccessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
 
         user.perms = {
@@ -98,8 +103,9 @@ function initMailHelpdeskRoutes(app, getDb) {
         if (!database) return null;
 
         let rawUser = null;
+        const headerUsername = req.headers['x-hims-username'] || req.headers['x-user'] || req.query.auth_user || (req.body && req.body.auth_username);
 
-        // 1. Check database session
+        // 1. Authoritative check via active database session
         const sessionId = extractSessionId(req);
         if (sessionId) {
             const session = await database.get(`
@@ -107,7 +113,7 @@ function initMailHelpdeskRoutes(app, getDb) {
                        u.id as db_user_id, u.authentication as user_auth, u.user_level,
                        u.user_type, u.department_id, d.name as department_name
                 FROM user_login_sessions s
-                LEFT JOIN users u ON s.user_id = u.id
+                LEFT JOIN users u ON (s.user_id = u.id OR LOWER(u.username) = LOWER(s.username))
                 LEFT JOIN departments d ON u.department_id = d.id
                 WHERE s.session_id = ? AND s.logout_date IS NULL
             `, [sessionId]);
@@ -135,13 +141,12 @@ function initMailHelpdeskRoutes(app, getDb) {
 
         // 2. Header-based or body-based fallback for Development Mode / Testing
         if (!rawUser) {
-            const headerUsername = req.headers['x-hims-username'] || req.headers['x-user'] || req.query.auth_user || (req.body && req.body.auth_username);
             if (headerUsername) {
                 const user = await database.get(`
                     SELECT u.id, u.username, u.authentication, u.user_level, u.user_type, u.department_id, d.name as department_name
                     FROM users u
                     LEFT JOIN departments d ON u.department_id = d.id
-                    WHERE u.username = ? OR u.id = ?
+                    WHERE LOWER(u.username) = LOWER(?) OR u.id = ?
                 `, [headerUsername, headerUsername]);
 
                 if (user) {
@@ -202,7 +207,7 @@ function initMailHelpdeskRoutes(app, getDb) {
             if (!user) {
                 return res.status(401).json({ success: false, message: "Authentication required to access HIMS Mail & Helpdesk." });
             }
-            if (user.perms && user.perms.accessLevel === 'No Access' && !user.isAdmin) {
+            if (req.path !== '/api/mail-helpdesk/users' && user.perms && user.perms.accessLevel === 'No Access') {
                 return res.status(403).json({
                     success: false,
                     message: "Access Denied: You do not have permission to access Mail & Helpdesk. Please contact an administrator."
@@ -218,11 +223,15 @@ function initMailHelpdeskRoutes(app, getDb) {
 
     // Middleware to enforce Internal Mail access
     function requireMailAccess(req, res, next) {
-        if (!req.authUser.perms.canMail && !req.authUser.isAdmin) {
+        if (!req.authUser || !req.authUser.perms || !req.authUser.perms.canMail) {
             return res.status(403).json({ success: false, message: "Forbidden: Internal mail access is disabled for your account." });
         }
         next();
     }
+
+    // Protect all Internal Mail routes with requireMailAccess
+    app.use('/api/mail/messages', requireAuth, requireMailAccess);
+    app.use('/api/mail/conversations', requireAuth, requireMailAccess);
 
     // Sequence Generator for Unique Ticket Numbers (TKT-YYYY-XXXXX)
     async function generateTicketNumber(database) {
@@ -248,6 +257,10 @@ function initMailHelpdeskRoutes(app, getDb) {
     // Helper to send in-app notification
     async function createNotification(database, { userId, type, title, message, linkType, linkId }) {
         try {
+            if (!userId) return;
+            const userExists = await database.get('SELECT id FROM users WHERE id = ?', [userId]);
+            if (!userExists) return;
+
             await database.run(`
                 INSERT INTO in_app_notifications (user_id, type, title, message, link_type, link_id)
                 VALUES (?, ?, ?, ?, ?, ?)
@@ -313,133 +326,162 @@ function initMailHelpdeskRoutes(app, getDb) {
     app.get('/api/mail/folders/counts', requireAuth, async (req, res) => {
         try {
             const database = db();
-            const userId = req.authUser.id;
+            const user = req.authUser;
+            const userId = user.id;
+            const canMail = Boolean(user.perms && user.perms.canMail);
+            const canIt = Boolean(user.perms && user.perms.canIt);
+            const canMaint = Boolean(user.perms && user.perms.canMaintenance);
 
-            // Unread messages in Inbox
-            const inboxUnread = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'recipient' 
-                  AND s.folder = 'INBOX' AND s.is_trashed = 0 AND s.is_archived = 0 
-                  AND s.is_deleted = 0 AND s.is_read = 0 AND m.is_draft = 0
-            `, [userId]);
+            let inboxUnread = 0, inboxTotal = 0, sentTotal = 0, draftsTotal = 0, starredTotal = 0, archiveTotal = 0, trashTotal = 0;
 
-            // Total messages in Inbox
-            const inboxTotal = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'recipient' 
-                  AND s.folder = 'INBOX' AND s.is_trashed = 0 AND s.is_archived = 0 
-                  AND s.is_deleted = 0 AND m.is_draft = 0
-            `, [userId]);
+            if (canMail) {
+                // Unread messages in Inbox
+                const unreadRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'recipient' 
+                      AND s.folder = 'INBOX' AND s.is_trashed = 0 AND s.is_archived = 0 
+                      AND s.is_deleted = 0 AND s.is_read = 0 AND m.is_draft = 0
+                `, [userId]);
+                inboxUnread = unreadRow ? unreadRow.cnt : 0;
 
-            // Sent Messages
-            const sentTotal = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'sender' 
-                  AND s.folder = 'SENT' AND s.is_trashed = 0 AND s.is_archived = 0 
-                  AND s.is_deleted = 0 AND m.is_draft = 0
-            `, [userId]);
+                // Total messages in Inbox
+                const totalRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'recipient' 
+                      AND s.folder = 'INBOX' AND s.is_trashed = 0 AND s.is_archived = 0 
+                      AND s.is_deleted = 0 AND m.is_draft = 0
+                `, [userId]);
+                inboxTotal = totalRow ? totalRow.cnt : 0;
 
-            // Drafts
-            const draftsTotal = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'sender' 
-                  AND s.is_trashed = 0 AND s.is_deleted = 0 AND m.is_draft = 1
-            `, [userId]);
+                // Sent Messages
+                const sentRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'sender' 
+                      AND s.folder = 'SENT' AND s.is_trashed = 0 AND s.is_archived = 0 
+                      AND s.is_deleted = 0 AND m.is_draft = 0
+                `, [userId]);
+                sentTotal = sentRow ? sentRow.cnt : 0;
 
-            // Starred
-            const starredTotal = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.is_starred = 1 
-                  AND s.is_trashed = 0 AND s.is_deleted = 0
-            `, [userId]);
+                // Drafts
+                const draftRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'sender' 
+                      AND s.is_trashed = 0 AND s.is_deleted = 0 AND m.is_draft = 1
+                `, [userId]);
+                draftsTotal = draftRow ? draftRow.cnt : 0;
 
-            // Archive
-            const archiveTotal = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.is_archived = 1 
-                  AND s.is_trashed = 0 AND s.is_deleted = 0
-            `, [userId]);
+                // Starred
+                const starRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.is_starred = 1 
+                      AND s.is_trashed = 0 AND s.is_deleted = 0
+                `, [userId]);
+                starredTotal = starRow ? starRow.cnt : 0;
 
-            // Trash
-            const trashTotal = await database.get(`
-                SELECT COUNT(*) as cnt 
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.is_trashed = 1 AND s.is_deleted = 0
-            `, [userId]);
+                // Archive
+                const arcRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.is_archived = 1 
+                      AND s.is_trashed = 0 AND s.is_deleted = 0
+                `, [userId]);
+                archiveTotal = arcRow ? arcRow.cnt : 0;
+
+                // Trash
+                const trashRow = await database.get(`
+                    SELECT COUNT(*) as cnt 
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.is_trashed = 1 AND s.is_deleted = 0
+                `, [userId]);
+                trashTotal = trashRow ? trashRow.cnt : 0;
+            }
 
             // Helpdesk ticket stats for IT and Maintenance badges
-            const itMyOpen = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets 
-                WHERE requested_by = ? AND (domain = 'IT' OR domain IS NULL) AND status NOT IN ('Resolved', 'Closed')
-            `, [userId]);
+            let itMyOpenCnt = 0, maintMyOpenCnt = 0;
+            let itAllOpenCnt = 0, maintAllOpenCnt = 0;
+            let itAssignedCnt = 0, maintAssignedCnt = 0;
 
-            const maintMyOpen = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets 
-                WHERE requested_by = ? AND domain = 'Maintenance' AND status NOT IN ('Resolved', 'Closed')
-            `, [userId]);
+            if (canIt) {
+                const itMyOpen = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets 
+                    WHERE requested_by = ? AND (domain = 'IT' OR domain IS NULL) AND status NOT IN ('Resolved', 'Closed')
+                `, [userId]);
+                itMyOpenCnt = itMyOpen ? itMyOpen.cnt : 0;
 
-            const itAllOpen = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets 
-                WHERE (domain = 'IT' OR domain IS NULL) AND status NOT IN ('Resolved', 'Closed')
-            `);
+                const itAllOpen = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets 
+                    WHERE (domain = 'IT' OR domain IS NULL) AND status NOT IN ('Resolved', 'Closed')
+                `);
+                itAllOpenCnt = itAllOpen ? itAllOpen.cnt : 0;
 
-            const maintAllOpen = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets 
-                WHERE domain = 'Maintenance' AND status NOT IN ('Resolved', 'Closed')
-            `);
+                const itAssigned = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets 
+                    WHERE assigned_to = ? AND (domain = 'IT' OR domain IS NULL) AND status NOT IN ('Resolved', 'Closed')
+                `, [userId]);
+                itAssignedCnt = itAssigned ? itAssigned.cnt : 0;
+            }
 
-            const itAssigned = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets 
-                WHERE assigned_to = ? AND (domain = 'IT' OR domain IS NULL) AND status NOT IN ('Resolved', 'Closed')
-            `, [userId]);
+            if (canMaint) {
+                const maintMyOpen = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets 
+                    WHERE requested_by = ? AND domain = 'Maintenance' AND status NOT IN ('Resolved', 'Closed')
+                `, [userId]);
+                maintMyOpenCnt = maintMyOpen ? maintMyOpen.cnt : 0;
 
-            const maintAssigned = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets 
-                WHERE assigned_to = ? AND domain = 'Maintenance' AND status NOT IN ('Resolved', 'Closed')
-            `, [userId]);
+                const maintAllOpen = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets 
+                    WHERE domain = 'Maintenance' AND status NOT IN ('Resolved', 'Closed')
+                `);
+                maintAllOpenCnt = maintAllOpen ? maintAllOpen.cnt : 0;
 
-            const myOpenTickets = (itMyOpen ? itMyOpen.cnt : 0) + (maintMyOpen ? maintMyOpen.cnt : 0);
-            const assignedTickets = (itAssigned ? itAssigned.cnt : 0) + (maintAssigned ? maintAssigned.cnt : 0);
-            const allOpenTickets = (itAllOpen ? itAllOpen.cnt : 0) + (maintAllOpen ? maintAllOpen.cnt : 0);
+                const maintAssigned = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets 
+                    WHERE assigned_to = ? AND domain = 'Maintenance' AND status NOT IN ('Resolved', 'Closed')
+                `, [userId]);
+                maintAssignedCnt = maintAssigned ? maintAssigned.cnt : 0;
+            }
+
+            const myOpenTickets = itMyOpenCnt + maintMyOpenCnt;
+            const assignedTickets = itAssignedCnt + maintAssignedCnt;
+            const allOpenTickets = itAllOpenCnt + maintAllOpenCnt;
 
             // Domain badge numbers: Managers see team-wide open count; Requesters see their own open count
-            const itBadge = req.authUser.perms.isItManager ? (itAllOpen ? itAllOpen.cnt : 0) : (itMyOpen ? itMyOpen.cnt : 0);
-            const maintBadge = req.authUser.perms.isMaintManager ? (maintAllOpen ? maintAllOpen.cnt : 0) : (maintMyOpen ? maintMyOpen.cnt : 0);
+            const itBadge = canIt ? (user.perms.isItManager ? itAllOpenCnt : itMyOpenCnt) : 0;
+            const maintBadge = canMaint ? (user.perms.isMaintManager ? maintAllOpenCnt : maintMyOpenCnt) : 0;
 
             res.json({
                 success: true,
                 counts: {
-                    inboxUnread: inboxUnread ? inboxUnread.cnt : 0,
-                    inboxTotal: inboxTotal ? inboxTotal.cnt : 0,
-                    sentTotal: sentTotal ? sentTotal.cnt : 0,
-                    draftsTotal: draftsTotal ? draftsTotal.cnt : 0,
-                    starredTotal: starredTotal ? starredTotal.cnt : 0,
-                    archiveTotal: archiveTotal ? archiveTotal.cnt : 0,
-                    trashTotal: trashTotal ? trashTotal.cnt : 0,
+                    inboxUnread,
+                    inboxTotal,
+                    sentTotal,
+                    draftsTotal,
+                    starredTotal,
+                    archiveTotal,
+                    trashTotal,
                     myOpenTickets,
                     assignedTickets,
                     allOpenTickets,
                     itOpenTickets: itBadge,
                     maintOpenTickets: maintBadge,
-                    itMyTickets: itMyOpen ? itMyOpen.cnt : 0,
-                    maintMyTickets: maintMyOpen ? maintMyOpen.cnt : 0,
-                    itAssignedTickets: itAssigned ? itAssigned.cnt : 0,
-                    maintAssignedTickets: maintAssigned ? maintAssigned.cnt : 0,
-                    itAllTickets: itAllOpen ? itAllOpen.cnt : 0,
-                    maintAllTickets: maintAllOpen ? maintAllOpen.cnt : 0
+                    itMyTickets: itMyOpenCnt,
+                    maintMyTickets: maintMyOpenCnt,
+                    itAssignedTickets: itAssignedCnt,
+                    maintAssignedTickets: maintAssignedCnt,
+                    itAllTickets: itAllOpenCnt,
+                    maintAllTickets: maintAllOpenCnt
                 }
             });
         } catch (e) {
@@ -1358,10 +1400,10 @@ function initMailHelpdeskRoutes(app, getDb) {
             if (!catName) catName = tDomain === 'Maintenance' ? 'Other Maintenance Request' : 'Other IT Request';
 
             // Strict Role-Based Ticket Creation Permission Check
-            if (tDomain === 'IT' && !requester.perms.canIt && !requester.isAdmin) {
+            if (tDomain === 'IT' && !requester.perms.canIt) {
                 return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
             }
-            if (tDomain === 'Maintenance' && !requester.perms.canMaintenance && !requester.isAdmin) {
+            if (tDomain === 'Maintenance' && !requester.perms.canMaintenance) {
                 return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
             }
 
@@ -1462,10 +1504,10 @@ function initMailHelpdeskRoutes(app, getDb) {
             const offset = (p - 1) * l;
 
             // Authorization
-            if (domain === 'IT' && !user.perms.canIt && !user.isAdmin) {
+            if (domain === 'IT' && !user.perms.canIt) {
                 return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
             }
-            if (domain === 'Maintenance' && !user.perms.canMaintenance && !user.isAdmin) {
+            if (domain === 'Maintenance' && !user.perms.canMaintenance) {
                 return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
             }
 
@@ -1532,6 +1574,13 @@ function initMailHelpdeskRoutes(app, getDb) {
             const p = Math.max(1, parseInt(page, 10));
             const l = Math.max(1, Math.min(100, parseInt(limit, 10)));
             const offset = (p - 1) * l;
+
+            if (domain === 'IT' && !user.perms.canIt) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            }
+            if (domain === 'Maintenance' && !user.perms.canMaintenance) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            }
 
             const isAuthorized = domain === 'IT' ? user.perms.canSupportIt : user.perms.canSupportMaint;
 
@@ -1627,6 +1676,13 @@ function initMailHelpdeskRoutes(app, getDb) {
                 page = 1,
                 limit = 20
             } = req.query;
+
+            if (domain === 'IT' && !user.perms.canIt) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            }
+            if (domain === 'Maintenance' && !user.perms.canMaintenance) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            }
 
             // Strict domain separation: IT Manager can view only IT tickets; Maintenance Manager can view only Maintenance tickets.
             let isAllowed = false;
@@ -1758,6 +1814,13 @@ function initMailHelpdeskRoutes(app, getDb) {
             }
 
             const tDomain = ticket.domain || 'IT';
+            if (tDomain === 'IT' && !user.perms.canIt) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            }
+            if (tDomain === 'Maintenance' && !user.perms.canMaintenance) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            }
+
             const isRequester = ticket.requested_by === user.id;
             const isAssignee = ticket.assigned_to === user.id;
             const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
@@ -1824,6 +1887,13 @@ function initMailHelpdeskRoutes(app, getDb) {
             if (!ticket) return res.status(404).json({ success: false, message: "Ticket not found." });
 
             const tDomain = ticket.domain || 'IT';
+            if (tDomain === 'IT' && !user.perms.canIt) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            }
+            if (tDomain === 'Maintenance' && !user.perms.canMaintenance) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            }
+
             const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
                                     (tDomain === 'Maintenance' && user.perms.isMaintManager);
 
@@ -1897,10 +1967,17 @@ function initMailHelpdeskRoutes(app, getDb) {
             const ticket = await database.get('SELECT * FROM helpdesk_tickets WHERE id = ?', [ticketId]);
             if (!ticket) return res.status(404).json({ success: false, message: "Ticket not found." });
 
+            const tDomain = ticket.domain || 'IT';
+            if (tDomain === 'IT' && !user.perms.canIt) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            }
+            if (tDomain === 'Maintenance' && !user.perms.canMaintenance) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            }
+
             const oldStatus = ticket.status;
             const isRequester = ticket.requested_by === user.id;
             const isAssignee = ticket.assigned_to === user.id;
-            const tDomain = ticket.domain || 'IT';
             const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
                                     (tDomain === 'Maintenance' && user.perms.isMaintManager);
 
@@ -1980,6 +2057,14 @@ function initMailHelpdeskRoutes(app, getDb) {
             const ticket = await database.get('SELECT * FROM helpdesk_tickets WHERE id = ?', [ticketId]);
             if (!ticket) return res.status(404).json({ success: false, message: "Ticket not found." });
 
+            const tDomain = ticket.domain || 'IT';
+            if (tDomain === 'IT' && !user.perms.canIt) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            }
+            if (tDomain === 'Maintenance' && !user.perms.canMaintenance) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            }
+
             const isRequester = ticket.requested_by === user.id;
             const isAssignee = ticket.assigned_to === user.id;
             const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
@@ -2044,110 +2129,146 @@ function initMailHelpdeskRoutes(app, getDb) {
             const user = req.authUser;
             const userId = user.id;
 
-            // 1. Total Received Messages
-            const totalReceived = await database.get(`
-                SELECT COUNT(*) as cnt FROM mail_user_states 
-                WHERE user_id = ? AND participant_role = 'recipient' AND is_deleted = 0
-            `, [userId]);
+            let totalReceivedCnt = 0;
+            let unreadMessagesCnt = 0;
+            let sentMessagesCnt = 0;
+            let recentMessages = [];
 
-            // 2. Unread Messages
-            const unreadMessages = await database.get(`
-                SELECT COUNT(*) as cnt FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'recipient' 
-                  AND s.folder = 'INBOX' AND s.is_read = 0 AND s.is_deleted = 0 
-                  AND s.is_trashed = 0 AND s.is_archived = 0 AND m.is_draft = 0
-            `, [userId]);
+            if (user.perms.canMail) {
+                // 1. Total Received Messages
+                const totalReceived = await database.get(`
+                    SELECT COUNT(*) as cnt FROM mail_user_states 
+                    WHERE user_id = ? AND participant_role = 'recipient' AND is_deleted = 0
+                `, [userId]);
+                totalReceivedCnt = totalReceived ? totalReceived.cnt : 0;
 
-            // 3. Sent Messages
-            const sentMessages = await database.get(`
-                SELECT COUNT(*) as cnt FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'sender' 
-                  AND s.folder = 'SENT' AND s.is_deleted = 0 
-                  AND s.is_trashed = 0 AND m.is_draft = 0
-            `, [userId]);
+                // 2. Unread Messages
+                const unreadMessages = await database.get(`
+                    SELECT COUNT(*) as cnt FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'recipient' 
+                      AND s.folder = 'INBOX' AND s.is_read = 0 AND s.is_deleted = 0 
+                      AND s.is_trashed = 0 AND s.is_archived = 0 AND m.is_draft = 0
+                `, [userId]);
+                unreadMessagesCnt = unreadMessages ? unreadMessages.cnt : 0;
 
-            // 4. My Open Tickets
-            const myOpenTickets = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets
-                WHERE requested_by = ? AND status NOT IN ('Resolved', 'Closed')
-            `, [userId]);
+                // 3. Sent Messages
+                const sentMessages = await database.get(`
+                    SELECT COUNT(*) as cnt FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'sender' 
+                      AND s.folder = 'SENT' AND s.is_deleted = 0 
+                      AND s.is_trashed = 0 AND m.is_draft = 0
+                `, [userId]);
+                sentMessagesCnt = sentMessages ? sentMessages.cnt : 0;
 
-            // 5. Tickets Assigned to Me
-            const ticketsAssignedToMe = await database.get(`
-                SELECT COUNT(*) as cnt FROM helpdesk_tickets
-                WHERE assigned_to = ? AND status NOT IN ('Closed')
-            `, [userId]);
-
-            // 6. Tickets In Progress
-            let inProgressQuery = `SELECT COUNT(*) as cnt FROM helpdesk_tickets WHERE status = 'In Progress'`;
-            const inProgressParams = [];
-            if (!user.isAdmin && !user.isSupport) {
-                inProgressQuery += ` AND requested_by = ?`;
-                inProgressParams.push(userId);
+                // Recent Messages (top 5)
+                recentMessages = await database.all(`
+                    SELECT m.id, m.subject, m.sender_username, m.priority, m.has_attachments,
+                           m.sent_at, m.created_at, s.is_read
+                    FROM mail_user_states s
+                    JOIN mail_messages m ON s.message_id = m.id
+                    WHERE s.user_id = ? AND s.participant_role = 'recipient' 
+                      AND s.is_trashed = 0 AND s.is_deleted = 0 AND m.is_draft = 0
+                    ORDER BY COALESCE(m.sent_at, m.created_at) DESC
+                    LIMIT 5
+                `, [userId]);
             }
-            const ticketsInProgress = await database.get(inProgressQuery, inProgressParams);
 
-            // 7. Resolved Tickets
-            let resolvedQuery = `SELECT COUNT(*) as cnt FROM helpdesk_tickets WHERE status = 'Resolved'`;
-            const resolvedParams = [];
-            if (!user.isAdmin && !user.isSupport) {
-                resolvedQuery += ` AND requested_by = ?`;
-                resolvedParams.push(userId);
+            // Ticket Stats & Feed strictly filtered by authorized domains
+            let myOpenTicketsCnt = 0;
+            let ticketsAssignedToMeCnt = 0;
+            let ticketsInProgressCnt = 0;
+            let resolvedTicketsCnt = 0;
+            let criticalOpenTicketsCnt = 0;
+            let recentTickets = [];
+
+            const canIt = Boolean(user.perms && user.perms.canIt);
+            const canMaint = Boolean(user.perms && user.perms.canMaintenance);
+
+            if (canIt || canMaint) {
+                let domainCondition = '';
+                const domainParams = [];
+                if (canIt && !canMaint) {
+                    domainCondition = ` AND (t.domain = 'IT' OR t.domain IS NULL)`;
+                } else if (!canIt && canMaint) {
+                    domainCondition = ` AND t.domain = 'Maintenance'`;
+                }
+
+                // 4. My Open Tickets
+                const myOpen = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets t
+                    WHERE t.requested_by = ? AND t.status NOT IN ('Resolved', 'Closed') ${domainCondition}
+                `, [userId, ...domainParams]);
+                myOpenTicketsCnt = myOpen ? myOpen.cnt : 0;
+
+                // 5. Tickets Assigned to Me
+                const assigned = await database.get(`
+                    SELECT COUNT(*) as cnt FROM helpdesk_tickets t
+                    WHERE t.assigned_to = ? AND t.status NOT IN ('Closed') ${domainCondition}
+                `, [userId, ...domainParams]);
+                ticketsAssignedToMeCnt = assigned ? assigned.cnt : 0;
+
+                // 6. Tickets In Progress
+                let inProgSql = `SELECT COUNT(*) as cnt FROM helpdesk_tickets t WHERE t.status = 'In Progress' ${domainCondition}`;
+                const inProgParams = [...domainParams];
+                if (!user.isAdmin && !user.isSupport) {
+                    inProgSql += ` AND t.requested_by = ?`;
+                    inProgParams.push(userId);
+                }
+                const inProg = await database.get(inProgSql, inProgParams);
+                ticketsInProgressCnt = inProg ? inProg.cnt : 0;
+
+                // 7. Resolved Tickets
+                let resSql = `SELECT COUNT(*) as cnt FROM helpdesk_tickets t WHERE t.status = 'Resolved' ${domainCondition}`;
+                const resParams = [...domainParams];
+                if (!user.isAdmin && !user.isSupport) {
+                    resSql += ` AND t.requested_by = ?`;
+                    resParams.push(userId);
+                }
+                const resRow = await database.get(resSql, resParams);
+                resolvedTicketsCnt = resRow ? resRow.cnt : 0;
+
+                // 8. Critical Priority Open Tickets
+                let critSql = `SELECT COUNT(*) as cnt FROM helpdesk_tickets t WHERE t.priority = 'Critical' AND t.status NOT IN ('Resolved', 'Closed') ${domainCondition}`;
+                const critParams = [...domainParams];
+                if (!user.isAdmin && !user.isSupport) {
+                    critSql += ` AND t.requested_by = ?`;
+                    critParams.push(userId);
+                }
+                const crit = await database.get(critSql, critParams);
+                criticalOpenTicketsCnt = crit ? crit.cnt : 0;
+
+                // Recent Ticket Activity (top 6 accessible to user)
+                let recentTicketsQuery = `
+                    SELECT t.id, t.ticket_no, t.subject, t.priority, t.status, t.category_name, t.domain,
+                           t.updated_at, t.created_at, u.username as requester_username,
+                           a.username as assigned_username
+                    FROM helpdesk_tickets t
+                    LEFT JOIN users u ON t.requested_by = u.id
+                    LEFT JOIN users a ON t.assigned_to = a.id
+                    WHERE 1=1 ${domainCondition}
+                `;
+                const recentTicketParams = [...domainParams];
+                if (!user.isAdmin && !user.isSupport) {
+                    recentTicketsQuery += ` AND (t.requested_by = ? OR t.assigned_to = ?)`;
+                    recentTicketParams.push(userId, userId);
+                }
+                recentTicketsQuery += ` ORDER BY t.updated_at DESC LIMIT 6`;
+                recentTickets = await database.all(recentTicketsQuery, recentTicketParams);
             }
-            const resolvedTickets = await database.get(resolvedQuery, resolvedParams);
-
-            // 8. Critical Priority Open Tickets
-            let criticalQuery = `SELECT COUNT(*) as cnt FROM helpdesk_tickets WHERE priority = 'Critical' AND status NOT IN ('Resolved', 'Closed')`;
-            const criticalParams = [];
-            if (!user.isAdmin && !user.isSupport) {
-                criticalQuery += ` AND requested_by = ?`;
-                criticalParams.push(userId);
-            }
-            const criticalOpen = await database.get(criticalQuery, criticalParams);
-
-            // Recent Messages (top 5)
-            const recentMessages = await database.all(`
-                SELECT m.id, m.subject, m.sender_username, m.priority, m.has_attachments,
-                       m.sent_at, m.created_at, s.is_read
-                FROM mail_user_states s
-                JOIN mail_messages m ON s.message_id = m.id
-                WHERE s.user_id = ? AND s.participant_role = 'recipient' 
-                  AND s.is_trashed = 0 AND s.is_deleted = 0 AND m.is_draft = 0
-                ORDER BY COALESCE(m.sent_at, m.created_at) DESC
-                LIMIT 5
-            `, [userId]);
-
-            // Recent Ticket Activity (top 6 accessible to user)
-            let recentTicketsQuery = `
-                SELECT t.id, t.ticket_no, t.subject, t.priority, t.status, t.category_name,
-                       t.updated_at, t.created_at, u.username as requester_username,
-                       a.username as assigned_username
-                FROM helpdesk_tickets t
-                LEFT JOIN users u ON t.requested_by = u.id
-                LEFT JOIN users a ON t.assigned_to = a.id
-                WHERE 1=1
-            `;
-            const recentTicketParams = [];
-            if (!user.isAdmin && !user.isSupport) {
-                recentTicketsQuery += ` AND (t.requested_by = ? OR t.assigned_to = ?)`;
-                recentTicketParams.push(userId, userId);
-            }
-            recentTicketsQuery += ` ORDER BY t.updated_at DESC LIMIT 6`;
-            const recentTickets = await database.all(recentTicketsQuery, recentTicketParams);
 
             res.json({
                 success: true,
                 stats: {
-                    totalReceived: totalReceived ? totalReceived.cnt : 0,
-                    unreadMessages: unreadMessages ? unreadMessages.cnt : 0,
-                    sentMessages: sentMessages ? sentMessages.cnt : 0,
-                    myOpenTickets: myOpenTickets ? myOpenTickets.cnt : 0,
-                    ticketsAssignedToMe: ticketsAssignedToMe ? ticketsAssignedToMe.cnt : 0,
-                    ticketsInProgress: ticketsInProgress ? ticketsInProgress.cnt : 0,
-                    resolvedTickets: resolvedTickets ? resolvedTickets.cnt : 0,
-                    criticalOpenTickets: criticalOpen ? criticalOpen.cnt : 0
+                    totalReceived: totalReceivedCnt,
+                    unreadMessages: unreadMessagesCnt,
+                    sentMessages: sentMessagesCnt,
+                    myOpenTickets: myOpenTicketsCnt,
+                    ticketsAssignedToMe: ticketsAssignedToMeCnt,
+                    ticketsInProgress: ticketsInProgressCnt,
+                    resolvedTickets: resolvedTicketsCnt,
+                    criticalOpenTickets: criticalOpenTicketsCnt
                 },
                 recentMessages,
                 recentTickets
@@ -2230,6 +2351,12 @@ function initMailHelpdeskRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: "Filename and file data are required." });
             }
 
+            if (messageId || req.body.type === 'mail' || (!ticketId && !req.body.ticketId)) {
+                if (!user.perms || !user.perms.canMail) {
+                    return res.status(403).json({ success: false, message: "Forbidden: Internal mail access is disabled for your account." });
+                }
+            }
+
             // Clean & sanitize filename
             const cleanName = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, '_');
             const ext = path.extname(cleanName).toLowerCase().replace('.', '');
@@ -2304,7 +2431,10 @@ function initMailHelpdeskRoutes(app, getDb) {
                 // The uploader can always download their uploaded file
                 authorized = true;
             } else if (att.message_id) {
-                // For mail attachments: Strictly verify user is an active participant in the conversation thread.
+                // For mail attachments: Strictly verify user has Mail Access and is an active participant in the conversation thread.
+                if (!user.perms || !user.perms.canMail) {
+                    return res.status(403).json({ success: false, message: "Forbidden: Internal mail access is disabled for your account." });
+                }
                 // An administrator does NOT gain access to private mail attachments solely due to their admin role.
                 const msgRow = await database.get('SELECT thread_id FROM mail_messages WHERE id = ?', [att.message_id]);
                 if (msgRow && msgRow.thread_id) {
@@ -2317,15 +2447,22 @@ function initMailHelpdeskRoutes(app, getDb) {
                     if (perm) authorized = true;
                 }
             } else if (att.ticket_id) {
-                // For helpdesk tickets: Requester, assignee, support staff, or admin
-                if (user.isAdmin || user.isSupport) {
-                    authorized = true;
-                } else {
-                    const tkt = await database.get(`
-                        SELECT requested_by, assigned_to FROM helpdesk_tickets WHERE id = ?
-                    `, [att.ticket_id]);
-                    if (tkt && (tkt.requested_by === user.id || tkt.assigned_to === user.id)) {
-                        authorized = true;
+                // For helpdesk tickets: Requester, assignee, support staff, or manager (requiring active domain permission)
+                const tkt = await database.get(`
+                    SELECT domain, requested_by, assigned_to FROM helpdesk_tickets WHERE id = ?
+                `, [att.ticket_id]);
+                if (tkt) {
+                    const tDomain = tkt.domain || 'IT';
+                    const hasDomainAccess = (tDomain === 'IT' && user.perms.canIt) ||
+                                            (tDomain === 'Maintenance' && user.perms.canMaintenance);
+                    if (hasDomainAccess) {
+                        const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
+                                                (tDomain === 'Maintenance' && user.perms.isMaintManager);
+                        const isDomainSupport = (tDomain === 'IT' && user.perms.canSupportIt) ||
+                                                (tDomain === 'Maintenance' && user.perms.canSupportMaint);
+                        if (tkt.requested_by === user.id || tkt.assigned_to === user.id || isDomainManager || isDomainSupport) {
+                            authorized = true;
+                        }
                     }
                 }
             }

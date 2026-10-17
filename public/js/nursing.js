@@ -2275,6 +2275,16 @@ function scrollHighlightedIntoView() {
 function handleMedKeydown(e) {
     if (!medAutocompleteEl || medAutocompleteEl.style.display !== 'block' || currentSuggestions.length === 0) {
         if (e.key === 'Escape') closeMedDropdown();
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            const tr = e.target.closest('tr');
+            const strengthInput = tr ? tr.querySelector('.med-strength') : null;
+            if (strengthInput) {
+                strengthInput.focus();
+                strengthInput.select();
+            }
+        }
         return;
     }
 
@@ -2364,8 +2374,11 @@ function selectMedicineSuggestion(index) {
 
     closeMedDropdown();
 
-    // Auto-focus quantity input for rapid nurse data entry
-    if (qtyInput) {
+    // Auto-focus Strength input (Step 2 in sequence: 1. Medicine Name -> 2. Strength -> 3. Dosage Form -> 4. Qty -> 5. Instructions -> 6. Add Medicine button)
+    if (strengthInput) {
+        strengthInput.focus();
+        strengthInput.select();
+    } else if (qtyInput) {
         qtyInput.focus();
         qtyInput.select();
     }
@@ -2388,21 +2401,21 @@ function updateRowStockBadge(tr, availableStock, unit = 'Tablet') {
     if (avail === 0) {
         badgeContainer.innerHTML = `
             <span class="stock-badge-live stock-badge-out" title="Available Stock: 0 | Status: Out of Stock">
-                <i class="fas fa-times-circle"></i> Available: 0 | Out of Stock
+                <i class="fas fa-times-circle"></i> Out of Stock (0)
             </span>
         `;
         if (qtyInput) qtyInput.style.borderColor = '#dc2626';
     } else if (requestedQty > avail) {
         badgeContainer.innerHTML = `
             <span class="stock-badge-live stock-badge-low" title="Available Stock: ${avail} | Requested: ${requestedQty} | Status: Insufficient Stock">
-                <i class="fas fa-exclamation-triangle"></i> Avail: ${avail} | Insufficient Stock
+                <i class="fas fa-exclamation-triangle"></i> Avail: ${avail}
             </span>
         `;
         if (qtyInput) qtyInput.style.borderColor = '#ea580c';
     } else {
         badgeContainer.innerHTML = `
             <span class="stock-badge-live stock-badge-available" title="Available: ${avail} ${escapeHtml(unit)} | Requested: ${requestedQty} | Status: Available">
-                <i class="fas fa-check-circle"></i> Avail: ${avail} ${escapeHtml(unit)} (Available)
+                <i class="fas fa-check-circle"></i> Avail: ${avail} ${escapeHtml(unit)}
             </span>
         `;
         if (qtyInput) qtyInput.style.borderColor = '#cbd5e1';
@@ -2441,9 +2454,23 @@ function populateAndOpenMedRequestModal(pat) {
 
     // Reset table rows
     document.getElementById('medItemsTableBody').innerHTML = '';
-    addMedRow();
+    const firstRow = addMedRow();
+
+    setupMedAddRowBtnEvents();
+    setupMedModalGlobalEvents();
 
     openModal('medRequestModal');
+
+    // Automatically focus the first medicine input
+    setTimeout(() => {
+        if (firstRow) {
+            const nameInput = firstRow.querySelector('.med-name');
+            if (nameInput) {
+                nameInput.focus();
+                nameInput.select();
+            }
+        }
+    }, 60);
 }
 
 function selectPatientForMedRequest(ipd) {
@@ -2470,7 +2497,7 @@ function addMedRow(name = '', strength = '', form = 'Tablet', qty = 1, inst = '1
 
     row.innerHTML = `
         <td style="position: relative;">
-            <input type="text" class="med-name" value="${escapeHtml(name)}" data-medicine-id="${medId || ''}" data-medicine-code="${code || ''}" data-available-stock="${availableStock !== null ? availableStock : ''}" data-stock-unit="${unit || 'Tablet'}" placeholder="Type 1–2 letters to search..." autocomplete="off" style="width:100%; padding:5px 7px; font-weight:600; font-size:12.5px;" required>
+            <input type="text" class="med-name" value="${escapeHtml(name)}" data-medicine-id="${medId || ''}" data-medicine-code="${code || ''}" data-available-stock="${availableStock !== null ? availableStock : ''}" data-stock-unit="${unit || 'Tablet'}" placeholder="Type 1–2 letters to search..." autocomplete="off" style="width:100%;" required>
             <input type="hidden" class="med-id" value="${medId || ''}">
             <input type="hidden" class="med-code" value="${code || ''}">
             <div class="med-selected-info" style="${medId ? 'display:block;' : 'display:none;'} font-size:11px; margin-top:2px;">
@@ -2479,9 +2506,9 @@ function addMedRow(name = '', strength = '', form = 'Tablet', qty = 1, inst = '1
                 </small>
             </div>
         </td>
-        <td><input type="text" class="med-strength" value="${escapeHtml(strength)}" style="width:100%; padding:5px 6px;" placeholder="Strength"></td>
+        <td><input type="text" class="med-strength" value="${escapeHtml(strength)}" style="width:100%;" placeholder="Strength"></td>
         <td>
-            <select class="med-form" style="width:100%; padding:5px 6px;">
+            <select class="med-form" style="width:100%;">
                 <option value="Tablet" ${form === 'Tablet' ? 'selected' : ''}>Tablet</option>
                 <option value="Capsule" ${form === 'Capsule' ? 'selected' : ''}>Capsule</option>
                 <option value="Injection" ${form === 'Injection' ? 'selected' : ''}>Injection</option>
@@ -2493,37 +2520,187 @@ function addMedRow(name = '', strength = '', form = 'Tablet', qty = 1, inst = '1
                 <option value="Ointment" ${form === 'Ointment' ? 'selected' : ''}>Ointment</option>
             </select>
         </td>
-        <td>
+        <td style="text-align:center;">
             <div class="med-stock-container">
                 <span class="stock-badge-live ${availableStock !== null ? (availableStock > 0 ? 'stock-badge-available' : 'stock-badge-out') : 'stock-badge-unselected'}">
                     ${availableStock !== null ? (availableStock > 0 ? `<i class="fas fa-check-circle"></i> ${availableStock} ${unit}` : `<i class="fas fa-times-circle"></i> Out of Stock`) : `<i class="fas fa-search"></i> Select Med`}
                 </span>
             </div>
         </td>
-        <td><input type="number" class="med-qty" value="${qty}" min="1" step="1" style="width:100%; padding:5px 6px;" required></td>
-        <td><input type="text" class="med-inst" value="${escapeHtml(inst)}" style="width:100%; padding:5px 6px;" placeholder="Dosage / instructions"></td>
-        <td style="text-align:center;"><button type="button" class="btn-action btn-danger" style="padding:4px 8px;" onclick="removeMedRow(this)" title="Remove medicine"><i class="fas fa-trash"></i></button></td>
+        <td><input type="number" class="med-qty" value="${qty}" min="1" step="1" style="width:100%; text-align:center;" required autocomplete="off"></td>
+        <td><input type="text" class="med-inst" value="${escapeHtml(inst)}" style="width:100%;" placeholder="Dosage / instructions"></td>
+        <td style="text-align:center;">
+            <button type="button" class="btn-action btn-danger med-delete-btn" tabindex="-1" onclick="removeMedRow(this)" title="Remove medicine (Click or press Shift+Delete)" aria-label="Remove medicine row"><i class="fas fa-trash"></i></button>
+        </td>
     `;
 
     tbody.appendChild(row);
 
-    // Event Listeners for Autocomplete and Stock
+    // Event Listeners for Autocomplete, Stock, and Keyboard Navigation Order
     const nameInput = row.querySelector('.med-name');
+    const strengthInput = row.querySelector('.med-strength');
+    const formSelect = row.querySelector('.med-form');
+    const qtyInput = row.querySelector('.med-qty');
+    const instInput = row.querySelector('.med-inst');
+
     nameInput.addEventListener('input', handleMedInput);
     nameInput.addEventListener('focus', handleMedFocus);
     nameInput.addEventListener('keydown', handleMedKeydown);
 
-    const qtyInput = row.querySelector('.med-qty');
+    // Step 2: Strength Enter navigation -> moves to Dosage Form
+    strengthInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (formSelect) formSelect.focus();
+        }
+    });
+
+    // Step 3: Dosage Form Enter navigation -> moves to Qty
+    formSelect.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (qtyInput) {
+                qtyInput.focus();
+                qtyInput.select();
+            }
+        }
+    });
+
+    // Step 4: Qty Input and Enter navigation -> moves to Instructions
     qtyInput.addEventListener('input', handleQtyInput);
     qtyInput.addEventListener('change', handleQtyInput);
+    qtyInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (instInput) {
+                instInput.focus();
+                instInput.select();
+            }
+        }
+    });
+
+    // Step 5: Instructions navigation -> Moves directly to Add Medicine button on Tab or Enter
+    instInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Tab' && !e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            const addBtn = document.getElementById('medAddRowBtn');
+            if (addBtn) addBtn.focus();
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            const addBtn = document.getElementById('medAddRowBtn');
+            if (addBtn) addBtn.focus();
+        }
+    });
+
+    // Shift+Delete or Alt+Delete shortcut for accessible row deletion via keyboard
+    row.addEventListener('keydown', function(e) {
+        if (e.key === 'Delete' && (e.shiftKey || e.altKey)) {
+            e.preventDefault();
+            const deleteBtn = row.querySelector('.med-delete-btn');
+            if (deleteBtn) removeMedRow(deleteBtn);
+        }
+    });
 
     initMedAutocompleteDropdown();
+    setupMedAddRowBtnEvents();
+    return row;
+}
+
+// Guard against duplicate row creation on Enter or rapid clicks
+let isAddingMedRow = false;
+function handleAddMedRowClick(e) {
+    if (e) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    }
+    if (isAddingMedRow) return;
+    isAddingMedRow = true;
+    setTimeout(() => { isAddingMedRow = false; }, 250);
+
+    const newRow = addMedRow();
+    if (newRow) {
+        const nameInput = newRow.querySelector('.med-name');
+        if (nameInput) {
+            setTimeout(() => {
+                nameInput.focus();
+                nameInput.select();
+            }, 30);
+        }
+    }
+    return newRow;
+}
+
+function setupMedAddRowBtnEvents() {
+    const addBtn = document.getElementById('medAddRowBtn');
+    if (!addBtn || addBtn.dataset.eventsAttached === 'true') return;
+    addBtn.dataset.eventsAttached = 'true';
+
+    addBtn.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            handleAddMedRowClick(e);
+        } else if (e.key === 'Tab' && e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            // Focus instructions field of the last medicine row
+            const rows = document.querySelectorAll('#medItemsTableBody tr.med-item-row');
+            if (rows.length > 0) {
+                const lastInst = rows[rows.length - 1].querySelector('.med-inst');
+                if (lastInst) lastInst.focus();
+            }
+        } else if (e.key === 'Tab' && !e.shiftKey) {
+            e.preventDefault();
+            e.stopPropagation();
+            // Move focus to modal footer actions (Save Draft / Submit Request)
+            const draftBtn = document.getElementById('medSaveDraftBtn') || document.querySelector('#medRequestModal .modal-footer button');
+            if (draftBtn) draftBtn.focus();
+        }
+    });
+}
+
+function setupMedModalGlobalEvents() {
+    const modal = document.getElementById('medRequestModal');
+    if (!modal || modal.dataset.globalEventsAttached === 'true') return;
+    modal.dataset.globalEventsAttached = 'true';
+
+    modal.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') {
+            const target = e.target;
+            // Prevent Enter from submitting the entire medicine request when inside inputs/buttons
+            if (target && target.tagName !== 'TEXTAREA' && !target.classList.contains('btn-success') && target.id !== 'medSubmitBtn' && target.id !== 'medSaveDraftBtn') {
+                if (target.id !== 'medAddRowBtn') {
+                    e.preventDefault();
+                }
+            }
+        }
+    });
 }
 
 function removeMedRow(btn) {
     const tr = btn.closest('tr');
-    if (tr) tr.remove();
+    if (!tr) return;
+    const tbody = document.getElementById('medItemsTableBody');
+    const allRows = tbody ? Array.from(tbody.querySelectorAll('tr.med-item-row')) : [];
+    const index = allRows.indexOf(tr);
+
+    tr.remove();
     closeMedDropdown();
+
+    const remainingRows = tbody ? Array.from(tbody.querySelectorAll('tr.med-item-row')) : [];
+    if (remainingRows.length > 0) {
+        const nextRow = remainingRows[index] || remainingRows[remainingRows.length - 1];
+        const nextInput = nextRow ? nextRow.querySelector('.med-name') : null;
+        if (nextInput) nextInput.focus();
+    } else {
+        const addBtn = document.getElementById('medAddRowBtn');
+        if (addBtn) addBtn.focus();
+    }
 }
 
 async function saveMedicineRequest(status) {

@@ -8,7 +8,7 @@ const path = require('path');
 // ===============================================================
 // HIMS GLOBAL CONFIGURATION
 // ===============================================================
-const DEVELOPMENT_MODE = true;
+const DEVELOPMENT_MODE = false;
 // ===============================================================
 
 // --- DB MUTEX FOR CONCURRENCY ---
@@ -69,10 +69,23 @@ app.use(bodyParser.urlencoded({ limit: '10mb', extended: true }));
 
 // DEV MODE OVERRIDE MIDDLEWARE (CENTRAL)
 app.use((req, res, next) => {
-    // Inject DEV_MODE cookie for frontend centralized bypass
-    res.cookie('DEV_MODE', typeof DEVELOPMENT_MODE !== 'undefined' && DEVELOPMENT_MODE ? 'true' : 'false');
+    res.cookie('DEV_MODE', 'false');
     next();
 });
+
+// Auth & Authorization Middleware
+const {
+    createAuthMiddleware,
+    requirePermission,
+    requireAdmin,
+    requireRole,
+    createPageGateMiddleware,
+    resolveUserAndPermissions,
+    MODULES_LIST
+} = require('./auth_middleware');
+
+// Page Gate Middleware: intercepts .html requests and denies unpermitted direct URL access
+app.use(createPageGateMiddleware(() => db));
 
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -106,12 +119,15 @@ initNursingRoutes(app, () => db);
 const { initDoctorRoutes } = require('./doctor_routes');
 initDoctorRoutes(app, () => db);
 
+// Initialize Billing Module API Routes (Investigation Bills & Doctor Orders)
+const { initBillingRoutes } = require('./billing_routes');
+initBillingRoutes(app, () => db);
+
 // Initialize Mail & Helpdesk Module API Routes
 const { initMailHelpdeskRoutes } = require('./mail_helpdesk_routes');
 initMailHelpdeskRoutes(app, () => db);
 
 // Auth Middleware & Role Guards for IPD Discharge
-const { createAuthMiddleware, requireRole } = require('./auth_middleware');
 const authenticateSession = createAuthMiddleware(() => db);
 const allowStaffOrDoctor = requireRole(['Doctor', 'doctor', 'Physician', 'Consultant', 'Administrator', 'admin', 'Receptionist', 'reception', 'Staff', 'staff', 'Nurse', 'nurse']);
 const allowDischargeAdmin = requireRole(['Administrator', 'admin', 'Receptionist', 'reception', 'Staff', 'staff']);
@@ -157,6 +173,17 @@ app.get('/api/env', (req, res) => {
 });
 
 // --- OT MODULE APIS ---
+app.use(['/api/ot', '/api/patient/search_reg_for_ot'], requirePermission(() => db, 'OT'));
+app.use('/api/ot', (req, res, next) => {
+    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission for OT operations." });
+    }
+    if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission for OT operations." });
+    }
+    next();
+});
+
 app.get('/api/patient/search_reg_for_ot', async (req, res) => {
     try {
         const regNo = req.query.regNo;
@@ -311,58 +338,118 @@ app.put('/api/ot/update_registration', async (req, res) => {
 // Update Save Registration to also ensure cols exist
 app.post('/api/ot/save_registration_migrated', async (req, res) => {}); // Placeholder just to remember
 
-// Serve Dashboard directly for testing without login
-app.get('/', (req, res) => {
-    res.sendFile('dashboard.html', { root: path.join(__dirname, 'public') });
+// Root dashboard route with authentication check
+app.get('/', async (req, res) => {
+    try {
+        const user = db ? await resolveUserAndPermissions(db, req) : null;
+        if (!user) {
+            return res.redirect('/login.html');
+        }
+        res.sendFile('dashboard.html', { root: path.join(__dirname, 'public') });
+    } catch (e) {
+        res.redirect('/login.html');
+    }
 });
 
-
-
-// Dummy Login API (Bypassed for Development)
+// Authoritative Login API
 app.post('/api/login', async (req, res) => {
-    const { username, password } = req.body;
-    
-    // Accept any username/password during development
-    const loginUser = username ? String(username).trim() : 'Developer';
-    
-    let userRole = 'Administrator';
-    let userId = null;
     try {
-        const dbUser = await db.get(`SELECT id, authentication FROM users WHERE username = ?`, [loginUser]);
-        if (dbUser) {
-            userRole = dbUser.authentication || 'Administrator';
-            userId = dbUser.id;
+        const { username, password } = req.body;
+        const loginUser = username ? String(username).trim() : '';
+        if (!loginUser) {
+            return res.status(400).json({ success: false, message: 'Username is required' });
         }
-    } catch(e) { console.error("Error fetching user", e); }
-    
-    const user = {
-        id: userId,
-        username: loginUser,
-        name: loginUser.toUpperCase(),
-        role: userRole,
-        permissions: ['opd', 'ipd', 'emr', 'billing', 'pharmacy', 'reports', 'nursing', 'doctor']
-    };
 
-    console.log(`[AUTH-DEV] Any-login bypass used by: '${user.username}'`);
+        const dbUser = await db.get(
+            `SELECT id, username, password_hash, authentication, user_level, user_type, department_id 
+             FROM users WHERE LOWER(username) = LOWER(?)`,
+            [loginUser]
+        );
 
-    // Create Login Session Record
-    let sessionId = crypto.randomUUID();
-    let now = new Date();
-    let loginDate = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
-    let loginTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-    let machineName = req.ip || 'Unknown';
-    try {
-        await db.run(`INSERT INTO user_login_sessions (user_id, username, authentication, login_date, login_time, machine_name, session_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [userId, loginUser, userRole, loginDate, loginTime, machineName, sessionId]);
-        user.session_id = sessionId;
+        if (!dbUser) {
+            return res.status(401).json({ success: false, message: 'Invalid username or password' });
+        }
+
+        // Verify password hash if set
+        if (dbUser.password_hash && password) {
+            const hash = crypto.createHash('sha256').update(password).digest('hex');
+            if (hash !== dbUser.password_hash && password !== dbUser.password_hash) {
+                return res.status(401).json({ success: false, message: 'Invalid username or password' });
+            }
+        }
+
+        // Authoritatively query permissions for user
+        const permRows = await db.all(
+            `SELECT module_name, has_permission FROM user_permissions WHERE user_id = ?`,
+            [dbUser.id]
+        );
+
+        // Explicit default-deny: initialize all 26 modules to false
+        const permissions = {};
+        for (const m of MODULES_LIST) {
+            permissions[m] = false;
+        }
+        for (const r of permRows) {
+            permissions[r.module_name] = Boolean(r.has_permission === 1);
+        }
+
+        // Child Mail & Helpdesk permissions
+        const mhRow = await db.get(`SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?`, [dbUser.id]);
+        const parentHasMh = Boolean(permissions['Mail & Helpdesk']);
+        const canMail = Boolean(parentHasMh && mhRow && mhRow.can_mail);
+        const canIt = Boolean(parentHasMh && mhRow && mhRow.can_it);
+        const canMaint = Boolean(parentHasMh && mhRow && mhRow.can_maintenance);
+
+        const role = dbUser.authentication || 'User';
+        const normRole = role.toLowerCase();
+        const isAdmin = normRole.includes('admin') || normRole.includes('management');
+
+        const mailHelpdesk = {
+            parentGranted: parentHasMh,
+            canMail: canMail,
+            canIt: canIt,
+            canMaintenance: canMaint,
+            canSupportIt: Boolean(canIt && mhRow && mhRow.can_support_it),
+            canSupportMaint: Boolean(canMaint && mhRow && mhRow.can_support_maint),
+            isItManager: Boolean(canIt && mhRow && mhRow.is_it_manager),
+            isMaintManager: Boolean(canMaint && mhRow && mhRow.is_maint_manager),
+            isHelpdeskAdmin: Boolean(parentHasMh && ((mhRow && mhRow.is_helpdesk_admin) || isAdmin))
+        };
+
+        // Create authoritative session record
+        const sessionId = crypto.randomUUID();
+        const now = new Date();
+        const loginDate = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+        const loginTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        const machineName = req.ip || 'Unknown';
+
+        await db.run(
+            `INSERT INTO user_login_sessions (user_id, username, authentication, login_date, login_time, machine_name, session_id) 
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [dbUser.id, dbUser.username, role, loginDate, loginTime, machineName, sessionId]
+        );
+
+        // Set authoritative cookies
         res.cookie('hims_session', sessionId, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
-    } catch(e) {
-        console.error("Error creating login session", e);
-    }
+        res.cookie('hims_username', dbUser.username, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
 
-    setTimeout(() => {
+        const user = {
+            id: dbUser.id,
+            userId: dbUser.id,
+            username: dbUser.username,
+            name: dbUser.username.toUpperCase(),
+            role: role,
+            isAdmin: isAdmin,
+            permissions: permissions,
+            mailHelpdesk: mailHelpdesk,
+            session_id: sessionId
+        };
+
         res.json({ success: true, redirect: '/dashboard.html', user });
-    }, 500);
+    } catch (e) {
+        console.error("Login Error:", e);
+        res.status(500).json({ success: false, message: 'Authentication error' });
+    }
 });
 
 // Logout API
@@ -383,7 +470,95 @@ app.post('/api/logout', async (req, res) => {
         }
     }
     res.clearCookie('hims_session');
+    res.clearCookie('hims_username');
     res.json({ success: true });
+});
+
+// User Authoritative Permissions API Endpoint
+app.get('/api/user/permissions', async (req, res) => {
+    try {
+        const user = await resolveUserAndPermissions(db, req);
+        if (!user) {
+            return res.status(401).json({ success: false, message: "Unauthenticated" });
+        }
+        res.json({
+            success: true,
+            user: {
+                id: user.id,
+                username: user.username,
+                role: user.role,
+                isAdmin: user.isAdmin,
+                permissions: user.permissions,
+                mailHelpdesk: user.mailHelpdesk
+            }
+        });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// User Change Password API Endpoint (Authenticated Self-Service)
+app.post('/api/user/change-password', async (req, res) => {
+    try {
+        const user = await resolveUserAndPermissions(db, req);
+        if (!user || !user.id) {
+            return res.status(401).json({ success: false, message: "Authentication required. Please log in." });
+        }
+
+        const { currentPassword, newPassword, confirmPassword } = req.body;
+
+        if (!currentPassword || !newPassword || !confirmPassword) {
+            return res.status(400).json({ success: false, message: "All password fields are required." });
+        }
+
+        if (newPassword !== confirmPassword) {
+            return res.status(400).json({ success: false, message: "New password and confirm password do not match." });
+        }
+
+        if (newPassword.length < 4) {
+            return res.status(400).json({ success: false, message: "New password must be at least 4 characters long." });
+        }
+
+        if (currentPassword === newPassword) {
+            return res.status(400).json({ success: false, message: "New password cannot be the same as current password." });
+        }
+
+        const dbUser = await db.get("SELECT id, username, password_hash FROM users WHERE id = ?", [user.id]);
+        if (!dbUser) {
+            return res.status(404).json({ success: false, message: "User account not found." });
+        }
+
+        if (dbUser.password_hash) {
+            const currentHash = crypto.createHash('sha256').update(currentPassword).digest('hex');
+            const isMatch = (currentHash.toLowerCase() === dbUser.password_hash.toLowerCase()) || (currentPassword === dbUser.password_hash);
+            if (!isMatch) {
+                return res.status(400).json({ success: false, message: "Incorrect current password." });
+            }
+        }
+
+        // Store new password strictly as SHA-256 hash
+        const newPasswordHash = crypto.createHash('sha256').update(newPassword).digest('hex');
+        await db.run("UPDATE users SET password_hash = ? WHERE id = ?", [newPasswordHash, user.id]);
+
+        res.json({ success: true, message: "Password changed successfully." });
+    } catch (e) {
+        console.error("Change Password Error:", e);
+        res.status(500).json({ success: false, message: "Internal server error while changing password." });
+    }
+});
+
+// ===============================================================
+// ADMIN MANAGEMENT SYSTEM AUTHORIZATION GUARDS
+// ===============================================================
+app.use('/api/admin', requireAdmin(() => db));
+app.use('/api/admin', (req, res, next) => {
+    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission in Admin." });
+    }
+    if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission in Admin." });
+    }
+    next();
 });
 
 // Admin Login Information API
@@ -455,6 +630,39 @@ app.get('/api/departments/:id/units', async (req, res) => {
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
+});
+
+// ===============================================================
+// OPD MODULE AUTHORIZATION GUARDS
+// ===============================================================
+const opdRoutes = [
+    '/api/register_visit',
+    '/api/register_patient_only',
+    '/api/search_visits',
+    '/api/bulk/eligible_revisits',
+    '/api/bulk_entry_summary',
+    '/api/statistics_report',
+    '/api/patient_detail_report',
+    '/api/department_wise_report',
+    '/api/unit_wise_report',
+    '/api/reports/opd',
+    '/api/daily_summary',
+    '/api/death_registration',
+    '/api/edit_patient',
+    '/api/next_uhid'
+];
+app.use(opdRoutes, requirePermission(() => db, 'OPD'));
+app.use(['/api/register_visit', '/api/register_patient_only', '/api/death_registration'], (req, res, next) => {
+    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission for OPD registrations." });
+    }
+    next();
+});
+app.use(['/api/edit_patient'], (req, res, next) => {
+    if (['PUT', 'PATCH', 'POST'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission for OPD patient updates." });
+    }
+    next();
 });
 
 // Get eligible revisit patients for bulk entry
@@ -1499,6 +1707,20 @@ async function getNextOpdNumber() {
     }
 }
 
+// ===============================================================
+// IPD MODULE AUTHORIZATION GUARDS
+// ===============================================================
+app.use('/api/ipd', requirePermission(() => db, 'IPD'));
+app.use('/api/ipd', (req, res, next) => {
+    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission for IPD operations." });
+    }
+    if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission for IPD operations." });
+    }
+    next();
+});
+
 app.get('/api/ipd/next-id', async (req, res) => {
     try {
         await beginTx();
@@ -1513,7 +1735,54 @@ app.get('/api/ipd/next-id', async (req, res) => {
 
 app.post('/api/ipd/admit', async (req, res) => {
     try {
-        const { uhid, department_id, doctor_id, ward, bed_number, diagnosis, unit } = req.body;
+        const { uhid, department_id, doctor_id, ward, bed_number, diagnosis, unit, admission_advice_number, advice_number } = req.body;
+        const advNo = admission_advice_number || advice_number || null;
+
+        if (!uhid) {
+            return res.status(400).json({ success: false, error: "UHID No. is required for admission." });
+        }
+
+        await beginTx();
+
+        // 1. Prevent duplicate active IPD admission for the same patient
+        const activeAdmission = await db.get(
+            `SELECT ipd_number, ward, bed_number, admission_date FROM ipd_admissions WHERE uhid = ? AND status = 'Admitted'`,
+            [uhid]
+        );
+        if (activeAdmission) {
+            await rollbackTx();
+            return res.status(400).json({
+                success: false,
+                error: `Patient is already actively admitted under IPD No: ${activeAdmission.ipd_number} (${activeAdmission.ward || 'General'} / Bed ${activeAdmission.bed_number || '--'}). Duplicate active admission is not permitted.`
+            });
+        }
+
+        // 2. Validate admission advice if provided
+        let adviceRecord = null;
+        if (advNo) {
+            adviceRecord = await db.get(`SELECT * FROM doctor_admission_advices WHERE advice_number = ?`, [advNo]);
+            if (!adviceRecord) {
+                await rollbackTx();
+                return res.status(404).json({
+                    success: false,
+                    error: `Admission advice '${advNo}' not found.`
+                });
+            }
+            if (adviceRecord.status === 'Admitted') {
+                await rollbackTx();
+                return res.status(400).json({
+                    success: false,
+                    error: `Admission advice '${advNo}' has already been processed and admitted under IPD No: ${adviceRecord.admitted_ipd_number}.`
+                });
+            }
+            if (adviceRecord.status === 'Cancelled') {
+                await rollbackTx();
+                return res.status(400).json({
+                    success: false,
+                    error: `Admission advice '${advNo}' was cancelled and cannot be admitted.`
+                });
+            }
+        }
 
         let dept = null;
         if (department_id) {
@@ -1527,6 +1796,7 @@ app.post('/api/ipd/admit', async (req, res) => {
         if (isObGyn && patient) {
             const g = (patient.gender || '').toLowerCase();
             if (g !== 'female' && g !== 'f') {
+                await rollbackTx();
                 return res.status(400).json({
                     success: false,
                     error: "Obstetrics & Gynaecology is available only for Female patients."
@@ -1540,6 +1810,7 @@ app.post('/api/ipd/admit', async (req, res) => {
             const ageNum = parseInt(patient.age) || 0;
             const ageUnit = (patient.age_unit || 'Years').toLowerCase();
             if (ageUnit === 'years' && ageNum >= 18) {
+                await rollbackTx();
                 return res.status(400).json({
                     success: false,
                     error: "Pediatrics patients must be below 18 years of age."
@@ -1550,9 +1821,9 @@ app.post('/api/ipd/admit', async (req, res) => {
         const ipd_number = await getNextIPDNumber();
         
         await db.run(`
-            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, admission_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
-        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit || null, diagnosis || null]);
+            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, admission_advice_number, admission_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
+        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit || null, diagnosis || null, advNo]);
 
         if (diagnosis) {
             await db.run(`
@@ -1560,9 +1831,78 @@ app.post('/api/ipd/admit', async (req, res) => {
                 VALUES (?, ?)
             `, [ipd_number, diagnosis]);
         }
-        
+
+        if (advNo) {
+            const admittedBy = req.user ? (req.user.name || req.user.username) : 'RECEPTION';
+            await db.run(`
+                UPDATE doctor_admission_advices
+                SET status = 'Admitted',
+                    admitted_ipd_number = ?,
+                    admitted_at = datetime('now', 'localtime'),
+                    admitted_by = ?
+                WHERE advice_number = ?
+            `, [ipd_number, admittedBy, advNo]);
+        }
+
+        await commitTx();
         res.json({ success: true, ipd_number });
     } catch (e) {
+        await rollbackTx();
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// GET /api/ipd/admission-advices - List doctor admission advice awaiting reception admission
+app.get('/api/ipd/admission-advices', async (req, res) => {
+    try {
+        const { search, status, from_date, to_date, department_id } = req.query;
+
+        let query = `
+            SELECT 
+                a.*,
+                p.patient_name as master_patient_name,
+                p.phone as master_phone,
+                p.guardian_name,
+                p.address,
+                p.city,
+                p.state
+            FROM doctor_admission_advices a
+            LEFT JOIN patients p ON a.uhid = p.uhid
+            WHERE 1=1
+        `;
+        const params = [];
+
+        if (search) {
+            query += ` AND (a.advice_number LIKE ? OR a.uhid LIKE ? OR a.patient_name LIKE ? OR a.opd_number LIKE ? OR p.patient_name LIKE ?)`;
+            const s = `%${search.trim()}%`;
+            params.push(s, s, s, s, s);
+        }
+        if (status && status !== 'all' && status !== 'All') {
+            query += ` AND a.status = ?`;
+            params.push(status);
+        } else if (!status) {
+            // Default: show Pending Reception
+            query += ` AND a.status = 'Pending Reception'`;
+        }
+        if (department_id && department_id !== 'all' && department_id !== 'All') {
+            query += ` AND (a.department_id = ? OR a.department_name = ?)`;
+            params.push(department_id, department_id);
+        }
+        if (from_date) {
+            query += ` AND date(a.created_at) >= date(?)`;
+            params.push(from_date);
+        }
+        if (to_date) {
+            query += ` AND date(a.created_at) <= date(?)`;
+            params.push(to_date);
+        }
+
+        query += ` ORDER BY a.created_at DESC LIMIT 150`;
+
+        const rows = await db.all(query, params);
+        res.json({ success: true, count: rows.length, data: rows });
+    } catch (e) {
+        console.error("Fetch IPD Admission Advices Error:", e);
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -3289,6 +3629,20 @@ app.get('/api/ipd/patients', async (req, res) => {
     }
 });
 
+// ===============================================================
+// EMR / M.R.D. MODULE AUTHORIZATION GUARDS
+// ===============================================================
+app.use('/api/emr', requirePermission(() => db, 'M.R.D'));
+app.use('/api/emr', (req, res, next) => {
+    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission in M.R.D." });
+    }
+    if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission in M.R.D." });
+    }
+    next();
+});
+
 // ================= EMR API =====================
 // Patient Clinical Summary & Complete EMR Report for EMR
 app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async (req, res) => {
@@ -4592,7 +4946,9 @@ app.put('/api/admin/users/:id', async (req, res) => {
         const canSupportMaint = (parentHasMh && canMaint) ? (mh.can_support_maint !== undefined ? (mh.can_support_maint ? 1 : 0) : (currentPermRow?.can_support_maint || 0)) : 0;
         const isItMgr = (parentHasMh && canIt) ? (mh.is_it_manager !== undefined ? (mh.is_it_manager ? 1 : 0) : (currentPermRow?.is_it_manager || 0)) : 0;
         const isMaintMgr = (parentHasMh && canMaint) ? (mh.is_maint_manager !== undefined ? (mh.is_maint_manager ? 1 : 0) : (currentPermRow?.is_maint_manager || 0)) : 0;
-        const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin !== undefined ? (mh.is_helpdesk_admin ? 1 : 0) : (currentPermRow?.is_helpdesk_admin || 0)) : 0;
+        const targetUser = await db.get('SELECT authentication FROM users WHERE id = ?', [userId]);
+        const targetIsAdmin = targetUser && (targetUser.authentication || '').toLowerCase().includes('admin');
+        const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin !== undefined ? (mh.is_helpdesk_admin ? 1 : 0) : (targetIsAdmin ? 1 : (currentPermRow?.is_helpdesk_admin || 0))) : 0;
 
         await db.run(`
             INSERT INTO user_mail_helpdesk_permissions (
@@ -4649,77 +5005,99 @@ app.get('/api/dashboard/stats', async (req, res) => {
     try {
         const queryDate = req.query.date || new Date().toISOString().split('T')[0];
         
-        // 1. Total OPD Stats (New/Old, Male/Female, Emergency)
-        const opdQuery = `
-            SELECT 
-                SUM(CASE WHEN f.first_visit = date(v.visit_date) AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
-                SUM(CASE WHEN f.first_visit = date(v.visit_date) AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
-                SUM(CASE WHEN f.first_visit != date(v.visit_date) AND p.gender = 'Male' THEN 1 ELSE 0 END) as old_male,
-                SUM(CASE WHEN f.first_visit != date(v.visit_date) AND p.gender = 'Female' THEN 1 ELSE 0 END) as old_female,
-                SUM(CASE WHEN d.name LIKE '%Emergency%' THEN 1 ELSE 0 END) as emergency,
-                COUNT(v.opd_number) as total
-            FROM opd_visits v
-            JOIN patients p ON v.uhid = p.uhid
-            JOIN departments d ON v.department_id = d.id
-            JOIN (
-                SELECT uhid, MIN(date(visit_date)) as first_visit
-                FROM opd_visits
-                GROUP BY uhid
-            ) f ON f.uhid = v.uhid
-            WHERE date(v.visit_date) = date(?)
-        `;
-        const opdStats = await db.get(opdQuery, [queryDate]);
+        // Resolve caller permissions authoritatively
+        const user = await resolveUserAndPermissions(db, req);
+        const perms = user ? user.permissions : {};
 
-        // 2. Admissions and Discharges
-        const admStats = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE date(admission_date) = date(?)`, [queryDate]);
-        const disStats = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE status = 'Discharged' AND date(discharge_date) = date(?)`, [queryDate]);
+        // 1. Total OPD Stats (only if OPD is permitted)
+        let opdStats = { new_male: 0, new_female: 0, old_male: 0, old_female: 0, emergency: 0, total: 0 };
+        if (perms['OPD']) {
+            const opdQuery = `
+                SELECT 
+                    SUM(CASE WHEN f.first_visit = date(v.visit_date) AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
+                    SUM(CASE WHEN f.first_visit = date(v.visit_date) AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
+                    SUM(CASE WHEN f.first_visit != date(v.visit_date) AND p.gender = 'Male' THEN 1 ELSE 0 END) as old_male,
+                    SUM(CASE WHEN f.first_visit != date(v.visit_date) AND p.gender = 'Female' THEN 1 ELSE 0 END) as old_female,
+                    SUM(CASE WHEN d.name LIKE '%Emergency%' THEN 1 ELSE 0 END) as emergency,
+                    COUNT(v.opd_number) as total
+                FROM opd_visits v
+                JOIN patients p ON v.uhid = p.uhid
+                JOIN departments d ON v.department_id = d.id
+                JOIN (
+                    SELECT uhid, MIN(date(visit_date)) as first_visit
+                    FROM opd_visits
+                    GROUP BY uhid
+                ) f ON f.uhid = v.uhid
+                WHERE date(v.visit_date) = date(?)
+            `;
+            const row = await db.get(opdQuery, [queryDate]);
+            if (row) {
+                opdStats = {
+                    new_male: row.new_male || 0,
+                    new_female: row.new_female || 0,
+                    old_male: row.old_male || 0,
+                    old_female: row.old_female || 0,
+                    emergency: row.emergency || 0,
+                    total: row.total || 0
+                };
+            }
+        }
 
-        // 3. Births (assuming Obstetrics/Delivery in admissions or services, here we fallback to sample logic if empty)
-        // Let's count admissions in Obstetrics for LSCS/ND approximation, or return 0 if unsupported to let the UI handle it cleanly.
-        const birthStats = { lscs: 0, nd: 0, total: 0 };
-        
-        // 4. Deaths
-        const deathStats = await db.get(`SELECT COUNT(*) as total FROM opd_death_registrations WHERE date(death_date) = date(?)`, [queryDate]);
+        // 2. Admissions and Discharges (only if IPD is permitted)
+        let admTotal = 0;
+        let disTotal = 0;
+        let birthStats = { lscs: 0, nd: 0, total: 0 };
+        if (perms['IPD']) {
+            const adm = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE date(admission_date) = date(?)`, [queryDate]);
+            const dis = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE status = 'Discharged' AND date(discharge_date) = date(?)`, [queryDate]);
+            admTotal = adm?.total || 0;
+            disTotal = dis?.total || 0;
+        }
 
-        // 5. Total Lab Tests
-        // Group by generic service name prefixes or categories
-        const labQuery = `
-            SELECT service_name, COUNT(*) as count 
-            FROM (
-                SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
-                UNION ALL
-                SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
-            )
-            GROUP BY service_name
-        `;
-        const labData = await db.all(labQuery, [queryDate, queryDate]);
+        // 3. Deaths (OPD death registrations)
+        let deathTotal = 0;
+        if (perms['OPD']) {
+            const death = await db.get(`SELECT COUNT(*) as total FROM opd_death_registrations WHERE date(death_date) = date(?)`, [queryDate]);
+            deathTotal = death?.total || 0;
+        }
 
-        // 6. Total Radiology Tests
-        const radQuery = `
-            SELECT service_name, COUNT(*) as count 
-            FROM (
-                SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
-                UNION ALL
-                SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
-            )
-            GROUP BY service_name
-        `;
-        const radData = await db.all(radQuery, [queryDate, queryDate]);
+        // 4. Lab Tests (only if Laboratory is permitted)
+        let labData = [];
+        if (perms['Laboratory']) {
+            const labQuery = `
+                SELECT service_name, COUNT(*) as count 
+                FROM (
+                    SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
+                    UNION ALL
+                    SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
+                )
+                GROUP BY service_name
+            `;
+            labData = await db.all(labQuery, [queryDate, queryDate]);
+        }
+
+        // 5. Radiology Tests (only if Radiology is permitted)
+        let radData = [];
+        if (perms['Radiology']) {
+            const radQuery = `
+                SELECT service_name, COUNT(*) as count 
+                FROM (
+                    SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
+                    UNION ALL
+                    SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
+                )
+                GROUP BY service_name
+            `;
+            radData = await db.all(radQuery, [queryDate, queryDate]);
+        }
 
         res.json({
             success: true,
-            opd: {
-                new_male: opdStats.new_male || 0,
-                new_female: opdStats.new_female || 0,
-                old_male: opdStats.old_male || 0,
-                old_female: opdStats.old_female || 0,
-                emergency: opdStats.emergency || 0,
-                total: opdStats.total || 0
-            },
-            admissions: admStats.total || 0,
-            discharges: disStats.total || 0,
+            opd: opdStats,
+            admissions: admTotal,
+            discharges: disTotal,
             births: birthStats,
-            deaths: deathStats.total || 0,
+            deaths: deathTotal,
             labTests: labData,
             radiologyTests: radData
         });
@@ -4947,6 +5325,20 @@ setInterval(async () => {
 // ==========================================
 // RADIOLOGY / RIS MODULE ENDPOINTS
 // ==========================================
+
+// ===============================================================
+// RADIOLOGY / RIS MODULE AUTHORIZATION GUARDS
+// ===============================================================
+app.use('/api/ris', requirePermission(() => db, 'Radiology'));
+app.use('/api/ris', (req, res, next) => {
+    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission in Radiology." });
+    }
+    if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission in Radiology." });
+    }
+    next();
+});
 
 // Get next R. No. (Radiology Report Number)
 app.get('/api/ris/next-report-no', async (req, res) => {

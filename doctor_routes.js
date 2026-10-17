@@ -1,9 +1,21 @@
 const express = require('express');
-const { createAuthMiddleware, requireRole } = require('./auth_middleware');
+const { createAuthMiddleware, requireRole, requirePermission } = require('./auth_middleware');
 
 function initDoctorRoutes(app, getDb) {
     const router = express.Router();
     const db = () => getDb();
+
+    // Module-level and action-level permission enforcement
+    router.use(requirePermission(db, 'Doctor Desk'));
+    router.use((req, res, next) => {
+        if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission in Doctor Desk." });
+        }
+        if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission in Doctor Desk." });
+        }
+        next();
+    });
 
     const auth = createAuthMiddleware(db);
     const doctorOnly = requireRole(['Doctor', 'doctor', 'Physician', 'Consultant', 'Administrator', 'admin']);
@@ -114,7 +126,9 @@ function initDoctorRoutes(app, getDb) {
                 computedTo = todayStr;
             }
         } else if (effectivePreset === 'All Dates' || effectivePreset === 'All' || effectivePreset === 'ALL') {
-            // "All Dates" is removed per standardization rules. Default to Today.
+            if (options.allowAllDates) {
+                return { from: null, to: null, isInverted: false };
+            }
             computedFrom = todayStr;
             computedTo = todayStr;
         } else {
@@ -580,6 +594,86 @@ function initDoctorRoutes(app, getDb) {
         }
     });
 
+    // Discharged Patients Report for Doctor Management System
+    router.get('/discharged-patients', async (req, res) => {
+        try {
+            const d = db();
+            const { from_date, to_date, department, ward, search } = req.query;
+
+            let query = `
+                SELECT 
+                    dis.ipd_number, dis.discharge_date, dis.discharge_time, dis.discharge_status, dis.final_diagnosis,
+                    i.uhid, i.admission_date, i.bed_number, i.ward, i.unit,
+                    p.patient_name, p.guardian_name, p.age, p.age_unit, p.gender, p.patient_type,
+                    dept.name as department_name,
+                    doc.name as doctor_name
+                FROM ipd_discharges dis
+                JOIN ipd_admissions i ON dis.ipd_number = i.ipd_number
+                JOIN patients p ON dis.uhid = p.uhid
+                LEFT JOIN departments dept ON i.department_id = dept.id
+                LEFT JOIN doctors doc ON i.doctor_id = doc.id
+                WHERE dis.discharge_status != 'Cancelled'
+            `;
+            let params = [];
+
+            if (from_date && to_date) {
+                query += ` AND DATE(dis.discharge_date) BETWEEN DATE(?) AND DATE(?)`;
+                params.push(from_date, to_date);
+            } else if (from_date) {
+                query += ` AND DATE(dis.discharge_date) >= DATE(?)`;
+                params.push(from_date);
+            } else if (to_date) {
+                query += ` AND DATE(dis.discharge_date) <= DATE(?)`;
+                params.push(to_date);
+            }
+
+            if (department && department !== 'All Departments' && department !== 'ALL' && department !== '') {
+                query += ` AND (dept.name = ? OR CAST(dept.id AS TEXT) = ?)`;
+                params.push(department, department);
+            }
+            if (ward && ward !== 'All Wards' && ward !== 'ALL' && ward !== '') {
+                query += ` AND i.ward = ?`;
+                params.push(ward);
+            }
+
+            if (search && search.trim() !== '') {
+                const s = `%${search.trim()}%`;
+                query += ` AND (dis.ipd_number LIKE ? OR i.uhid LIKE ? OR p.patient_name LIKE ? OR p.guardian_name LIKE ?)`;
+                params.push(s, s, s, s);
+            }
+
+            query += ` ORDER BY DATE(dis.discharge_date) DESC, dis.discharge_time DESC, dis.id DESC`;
+
+            const rows = await d.all(query, params);
+
+            const data = rows.map((r, index) => ({
+                s_no: index + 1,
+                cr_no: r.uhid || '-',
+                ipd_no: r.ipd_number || '-',
+                pt_name: r.patient_name || '-',
+                guardian: r.guardian_name || '-',
+                age_sex: (r.age || r.gender) ? `${r.age || ''} ${r.age_unit || ''}/${(r.gender || '').charAt(0).toUpperCase()}` : '-',
+                adm_date: r.admission_date ? (r.admission_date || '').replace('T', ' ').substring(0, 10) : '-',
+                dis_date: r.discharge_date ? (r.discharge_date || '').replace('T', ' ').substring(0, 10) : '-',
+                d_time: r.discharge_time || '-',
+                bed_no: r.bed_number || '-',
+                ward: r.ward || '-',
+                department: r.department_name || '-',
+                unit: r.unit || '-',
+                diag: r.final_diagnosis || '-',
+                status: r.discharge_status || '-',
+                type: r.patient_type || '-',
+                consultant: r.doctor_name || '-',
+                user: '-'
+            }));
+
+            res.json({ success: true, data, count: data.length });
+        } catch (e) {
+            console.error("Doctor Discharged Patients API Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     // IPD Patients for Doctor Rounds
     router.get('/patients/ipd', async (req, res) => {
         try {
@@ -587,7 +681,24 @@ function initDoctorRoutes(app, getDb) {
             const { search, ward, department_id, department, doctor_id, status = 'Admitted', date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
 
-            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            // For IPD Inpatients, default view is ALL currently admitted patients regardless of admission date.
+            // Admission date filtering is applied only if an explicit preset (like Today, Yesterday, Last 7 Days)
+            // or explicit custom dates are specified.
+            let dateRange = { from: null, to: null, isInverted: false };
+            const effectivePreset = (date_preset || '').trim();
+            const rawFrom = from_date || startDate;
+            const rawTo = to_date || endDate;
+
+            if (effectivePreset && !['All Dates', 'All', 'ALL', 'all'].includes(effectivePreset)) {
+                dateRange = computeDateRange(effectivePreset, rawFrom, rawTo);
+            } else if (rawFrom || rawTo) {
+                dateRange = {
+                    from: rawFrom || null,
+                    to: rawTo || null,
+                    isInverted: !!(rawFrom && rawTo && rawFrom > rawTo)
+                };
+            }
+
             if (dateRange.isInverted) {
                 return res.json({
                     success: true,
@@ -600,7 +711,7 @@ function initDoctorRoutes(app, getDb) {
             let params = [];
 
             if (status && status !== 'all') {
-                whereClauses.push('ia.status = ?');
+                whereClauses.push("ia.status = ? AND (ia.discharge_date IS NULL OR ia.status != 'Discharged')");
                 params.push(status);
             }
             if (search && search.trim() !== '') {
@@ -681,7 +792,144 @@ function initDoctorRoutes(app, getDb) {
         }
     });
 
-    // Patient Comprehensive Clinical History
+    // =========================================================================
+    // 2.5 PATIENT SEARCH & COMPREHENSIVE MEDICAL HISTORY
+    // =========================================================================
+
+    // Patient Search (by IPD No, OPD No, UHID, Patient Name)
+    router.get('/patients/search', async (req, res) => {
+        try {
+            const d = db();
+            const { q } = req.query;
+            if (!q || !q.trim()) {
+                return res.json({ success: true, count: 0, patients: [] });
+            }
+
+            const term = `%${q.trim()}%`;
+            const exactTerm = q.trim();
+
+            const query = `
+                SELECT DISTINCT 
+                    p.uhid,
+                    p.patient_name,
+                    p.age,
+                    p.age_unit,
+                    p.gender,
+                    p.phone,
+                    p.city,
+                    p.address,
+                    p.guardian_name,
+                    p.guardian_relation,
+                    -- Active IPD admission if currently admitted
+                    act_ipd.ipd_number AS active_ipd_number,
+                    act_ipd.ward AS active_ward,
+                    act_ipd.bed_number AS active_bed_number,
+                    act_ipd.admission_date AS active_admission_date,
+                    act_dept.name AS active_department,
+                    -- Latest IPD admission (if any)
+                    last_ipd.ipd_number AS latest_ipd_number,
+                    last_ipd.status AS latest_ipd_status,
+                    last_ipd.ward AS latest_ipd_ward,
+                    last_ipd.bed_number AS latest_ipd_bed,
+                    last_ipd.admission_date AS latest_ipd_admission_date,
+                    last_ipd.discharge_date AS latest_ipd_discharge_date,
+                    last_ipd_dept.name AS latest_ipd_department,
+                    -- Latest OPD visit (if any)
+                    last_opd.opd_number AS latest_opd_number,
+                    last_opd.visit_date AS latest_opd_date,
+                    last_opd_dept.name AS latest_opd_department
+                FROM patients p
+                LEFT JOIN (
+                    SELECT ia1.* FROM ipd_admissions ia1
+                    INNER JOIN (
+                        SELECT uhid, MAX(admission_date) as max_date 
+                        FROM ipd_admissions WHERE status = 'Admitted'
+                        GROUP BY uhid
+                    ) ia2 ON ia1.uhid = ia2.uhid AND ia1.admission_date = ia2.max_date
+                    WHERE ia1.status = 'Admitted'
+                ) act_ipd ON p.uhid = act_ipd.uhid
+                LEFT JOIN departments act_dept ON act_ipd.department_id = act_dept.id
+                LEFT JOIN (
+                    SELECT ia3.* FROM ipd_admissions ia3
+                    INNER JOIN (
+                        SELECT uhid, MAX(admission_date) as max_date 
+                        FROM ipd_admissions 
+                        GROUP BY uhid
+                    ) ia4 ON ia3.uhid = ia4.uhid AND ia3.admission_date = ia4.max_date
+                ) last_ipd ON p.uhid = last_ipd.uhid
+                LEFT JOIN departments last_ipd_dept ON last_ipd.department_id = last_ipd_dept.id
+                LEFT JOIN (
+                    SELECT ov1.* FROM opd_visits ov1
+                    INNER JOIN (
+                        SELECT uhid, MAX(visit_date || ' ' || COALESCE(visit_time, '00:00:00')) as max_date
+                        FROM opd_visits
+                        GROUP BY uhid
+                    ) ov2 ON ov1.uhid = ov2.uhid AND (ov1.visit_date || ' ' || COALESCE(ov1.visit_time, '00:00:00')) = ov2.max_date
+                ) last_opd ON p.uhid = last_opd.uhid
+                LEFT JOIN departments last_opd_dept ON last_opd.department_id = last_opd_dept.id
+                WHERE 
+                    p.uhid LIKE ? 
+                    OR p.uhid = ?
+                    OR p.patient_name LIKE ?
+                    OR p.phone LIKE ?
+                    OR p.uhid IN (SELECT uhid FROM opd_visits WHERE opd_number LIKE ? OR opd_number = ?)
+                    OR p.uhid IN (SELECT uhid FROM ipd_admissions WHERE ipd_number LIKE ? OR ipd_number = ?)
+                ORDER BY 
+                    CASE WHEN act_ipd.ipd_number IS NOT NULL THEN 0 ELSE 1 END,
+                    p.patient_name ASC
+                LIMIT 50
+            `;
+
+            const params = [
+                term, exactTerm,
+                term,
+                term,
+                term, exactTerm,
+                term, exactTerm
+            ];
+
+            const rows = await d.all(query, params);
+
+            const patients = rows.map(r => {
+                const isAdmitted = !!r.active_ipd_number;
+                const patientType = isAdmitted ? 'IPD' : (r.latest_ipd_number ? 'IPD' : 'OPD');
+                const department = isAdmitted ? (r.active_department || '-') : (r.latest_opd_department || r.latest_ipd_department || '-');
+                const wardBed = isAdmitted ? `${r.active_ward || '-'} / ${r.active_bed_number || '-'}` : '-';
+
+                return {
+                    uhid: r.uhid,
+                    patient_name: r.patient_name,
+                    age: r.age,
+                    age_unit: r.age_unit || 'Y',
+                    gender: r.gender,
+                    phone: r.phone || '-',
+                    city: r.city || '',
+                    address: r.address || '',
+                    guardian_name: r.guardian_name || '',
+                    guardian_relation: r.guardian_relation || '',
+                    patient_type: patientType,
+                    is_admitted: isAdmitted,
+                    opd_number: r.latest_opd_number || null,
+                    ipd_number: r.active_ipd_number || r.latest_ipd_number || null,
+                    department: department,
+                    ward: isAdmitted ? r.active_ward : null,
+                    bed_number: isAdmitted ? r.active_bed_number : null,
+                    ward_bed: wardBed
+                };
+            });
+
+            res.json({
+                success: true,
+                count: patients.length,
+                patients
+            });
+        } catch (e) {
+            console.error("Patient Search Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // Patient Comprehensive Clinical History (All 9 Categories)
     router.get('/patients/:uhid/history', async (req, res) => {
         try {
             const d = db();
@@ -690,30 +938,199 @@ function initDoctorRoutes(app, getDb) {
             const patient = await d.get('SELECT * FROM patients WHERE uhid = ?', [uhid]);
             if (!patient) return res.status(404).json({ success: false, message: 'Patient not found' });
 
-            const consultations = await d.all('SELECT * FROM doctor_consultations WHERE uhid = ? ORDER BY consultation_date DESC, consultation_time DESC', [uhid]);
-            const progressNotes = await d.all('SELECT * FROM doctor_progress_notes WHERE uhid = ? ORDER BY round_date DESC, round_time DESC', [uhid]);
-            const vitals = await d.all('SELECT * FROM nursing_vital_signs WHERE uhid = ? ORDER BY recorded_date DESC, recorded_time DESC LIMIT 20', [uhid]);
-            const assessments = await d.all('SELECT * FROM nursing_assessments WHERE uhid = ? ORDER BY assessment_date DESC LIMIT 10', [uhid]);
+            // Active Admission details if currently admitted
+            const activeAdmission = await d.get(`
+                SELECT ia.*, dept.name as department_name, doc.name as doctor_name
+                FROM ipd_admissions ia
+                LEFT JOIN departments dept ON ia.department_id = dept.id
+                LEFT JOIN doctors doc ON ia.doctor_id = doc.id
+                WHERE ia.uhid = ? AND ia.status = 'Admitted'
+                ORDER BY ia.admission_date DESC LIMIT 1
+            `, [uhid]);
+
+            // Latest OPD visit
+            const latestOpd = await d.get(`
+                SELECT ov.*, dept.name as department_name, doc.name as doctor_name
+                FROM opd_visits ov
+                LEFT JOIN departments dept ON ov.department_id = dept.id
+                LEFT JOIN doctors doc ON ov.doctor_id = doc.id
+                WHERE ov.uhid = ?
+                ORDER BY ov.visit_date DESC, COALESCE(ov.visit_time, '00:00:00') DESC LIMIT 1
+            `, [uhid]);
+
+            // 1. Overview data assembled
+            const overview = {
+                ...patient,
+                is_admitted: !!activeAdmission,
+                active_admission: activeAdmission || null,
+                latest_opd: latestOpd || null
+            };
+
+            // 2. OPD History
+            const opdVisits = await d.all(`
+                SELECT ov.*, dept.name as department_name, doc.name as doctor_name
+                FROM opd_visits ov
+                LEFT JOIN departments dept ON ov.department_id = dept.id
+                LEFT JOIN doctors doc ON ov.doctor_id = doc.id
+                WHERE ov.uhid = ?
+                ORDER BY ov.visit_date DESC, COALESCE(ov.visit_time, '00:00:00') DESC
+            `, [uhid]);
+
+            // 3. IPD History
+            const ipdAdmissions = await d.all(`
+                SELECT ia.*, dept.name as department_name, doc.name as doctor_name,
+                       dis.discharge_date as recorded_discharge_date, dis.discharge_time as recorded_discharge_time,
+                       dis.discharge_status as recorded_discharge_status, dis.final_diagnosis as discharge_final_diagnosis
+                FROM ipd_admissions ia
+                LEFT JOIN departments dept ON ia.department_id = dept.id
+                LEFT JOIN doctors doc ON ia.doctor_id = doc.id
+                LEFT JOIN ipd_discharges dis ON ia.ipd_number = dis.ipd_number
+                WHERE ia.uhid = ?
+                ORDER BY ia.admission_date DESC
+            `, [uhid]);
+
+            // 4. Doctor Notes & Diagnosis (Consultations & Progress Notes)
+            const consultations = await d.all(`
+                SELECT dc.*, dept.name as dept_name_resolved, doc.name as doc_name_resolved
+                FROM doctor_consultations dc
+                LEFT JOIN departments dept ON dc.department_id = dept.id
+                LEFT JOIN doctors doc ON dc.doctor_id = doc.id
+                WHERE dc.uhid = ?
+                ORDER BY dc.consultation_date DESC, COALESCE(dc.consultation_time, '00:00:00') DESC
+            `, [uhid]);
+
+            const progressNotes = await d.all(`
+                SELECT dpn.*, doc.name as doc_name_resolved
+                FROM doctor_progress_notes dpn
+                LEFT JOIN doctors doc ON dpn.doctor_id = doc.id
+                WHERE dpn.uhid = ?
+                ORDER BY dpn.round_date DESC, COALESCE(dpn.round_time, '00:00:00') DESC
+            `, [uhid]);
+
+            // 5. Prescriptions & Medication (Doctor Prescriptions with Items)
             const prescriptions = await d.all(`
-                SELECT dp.*, 
-                       (SELECT COUNT(*) FROM doctor_prescription_items WHERE prescription_id = dp.id) as item_count
-                FROM doctor_prescriptions dp 
-                WHERE dp.uhid = ? 
-                ORDER BY dp.prescription_date DESC
+                SELECT dp.*
+                FROM doctor_prescriptions dp
+                WHERE dp.uhid = ?
+                ORDER BY dp.prescription_date DESC, dp.id DESC
+            `, [uhid]);
+
+            for (const rx of prescriptions) {
+                rx.items = await d.all(`
+                    SELECT * FROM doctor_prescription_items
+                    WHERE prescription_id = ?
+                    ORDER BY id ASC
+                `, [rx.id]);
+            }
+
+            // 6. Nursing Records (Assessments & Care Plans)
+            const nursingAssessments = await d.all(`
+                SELECT * FROM nursing_assessments
+                WHERE uhid = ?
+                ORDER BY assessment_date DESC, COALESCE(assessment_time, '00:00:00') DESC
+            `, [uhid]);
+
+            const nursingCarePlans = await d.all(`
+                SELECT * FROM nursing_care_plans
+                WHERE uhid = ?
+                ORDER BY start_date DESC, id DESC
+            `, [uhid]);
+
+            // 7. Vital Signs
+            const vitalSigns = await d.all(`
+                SELECT * FROM nursing_vital_signs
+                WHERE uhid = ?
+                ORDER BY reading_date DESC, COALESCE(reading_time, '00:00:00') DESC
+            `, [uhid]);
+
+            // 8. Investigation Reports (RIS, Radiology, OPD Services, IPD Services)
+            const risReports = await d.all(`
+                SELECT id, report_no, modality, study_name, report_date, report_time, 
+                       findings, impression, status, ref_by, advice, 'RIS' as service_source
+                FROM ris_reports
+                WHERE uhid = ?
+                ORDER BY report_date DESC, id DESC
+            `, [uhid]);
+
+            const radReports = await d.all(`
+                SELECT id, report_no, modality, study_name, report_date, '' as report_time,
+                       findings, impression, status, referring_doctor as ref_by, '' as advice, 'Radiology' as service_source
+                FROM radiology_reports
+                WHERE uhid = ?
+                ORDER BY report_date DESC, id DESC
+            `, [uhid]);
+
+            const opdServices = await d.all(`
+                SELECT id, opd_number, service_name, service_type, service_date, amount, status, 'OPD Service' as service_source
+                FROM opd_patient_services
+                WHERE uhid = ?
+                ORDER BY service_date DESC, id DESC
+            `, [uhid]);
+
+            const ipdServices = await d.all(`
+                SELECT id, ipd_number, service_name, service_type, service_date, amount, status, 'IPD Service' as service_source
+                FROM ipd_patient_services
+                WHERE uhid = ?
+                ORDER BY service_date DESC, id DESC
+            `, [uhid]);
+
+            const investigations = [
+                ...risReports,
+                ...radReports,
+                ...opdServices,
+                ...ipdServices
+            ];
+
+            // 9. Discharge Summaries & Advices
+            const dischargeSummaries = await d.all(`
+                SELECT * FROM ipd_discharge_summaries
+                WHERE uhid = ?
+                ORDER BY date_discharge DESC, id DESC
+            `, [uhid]);
+
+            const dischargeAdvices = await d.all(`
+                SELECT * FROM ipd_discharge_advices
+                WHERE uhid = ?
+                ORDER BY issue_date DESC, id DESC
+            `, [uhid]);
+
+            const discharges = await d.all(`
+                SELECT * FROM ipd_discharges
+                WHERE uhid = ?
+                ORDER BY discharge_date DESC, id DESC
             `, [uhid]);
 
             res.json({
                 success: true,
                 patient,
+                overview,
                 history: {
+                    overview,
+                    opd_history: opdVisits,
+                    ipd_history: ipdAdmissions,
+                    doctor_notes: {
+                        consultations,
+                        progress_notes: progressNotes
+                    },
                     consultations,
                     progress_notes: progressNotes,
-                    vital_signs: vitals,
-                    nursing_assessments: assessments,
-                    prescriptions
+                    prescriptions,
+                    nursing_records: {
+                        assessments: nursingAssessments,
+                        care_plans: nursingCarePlans
+                    },
+                    nursing_assessments: nursingAssessments,
+                    vital_signs: vitalSigns,
+                    investigations,
+                    discharge_summary: {
+                        summaries: dischargeSummaries,
+                        advices: dischargeAdvices,
+                        discharges
+                    }
                 }
             });
         } catch (e) {
+            console.error("Patient History Error:", e);
             res.status(500).json({ success: false, message: e.message });
         }
     });
@@ -2383,6 +2800,422 @@ function initDoctorRoutes(app, getDb) {
                 return res.json({ success: false, message: 'No discharge advice found for this IPD admission.' });
             }
             res.json({ success: true, advice });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // ========================================================================
+    // DOCTOR TEST ORDERS & INVESTIGATIONS CATALOG
+    // ========================================================================
+
+    // GET /api/doctor/investigation-master - Catalog of available tests
+    router.get('/investigation-master', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const { category, search } = req.query;
+            let query = `SELECT * FROM investigation_master WHERE status = 'Active'`;
+            const params = [];
+            if (category && category !== 'All') {
+                query += ` AND category = ?`;
+                params.push(category);
+            }
+            if (search) {
+                query += ` AND (test_name LIKE ? OR test_code LIKE ? OR sub_category LIKE ?)`;
+                params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+            }
+            query += ` ORDER BY category ASC, test_name ASC`;
+            const items = await d.all(query, params);
+            
+            const categories = ['Laboratory', 'Radiology', 'Cardiology', 'Other'];
+            res.json({ success: true, investigations: items, categories });
+        } catch (e) {
+            console.error("Fetch Investigation Master Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // POST /api/doctor/test-orders - Save test orders from OPD Queue
+    router.post('/test-orders', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const body = req.body;
+            if (!body.uhid) {
+                return res.status(400).json({ success: false, message: 'Patient UHID is required.' });
+            }
+            if (!Array.isArray(body.items) || body.items.length === 0) {
+                return res.status(400).json({ success: false, message: 'At least one investigation must be selected.' });
+            }
+
+            const orderNo = await getNextDoctorNumber('MGU-ORD-', 'TEST_ORDER');
+            const now = new Date();
+            const todayStr = getHospitalLocalDate(now);
+            const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+            const doctorId = req.user?.doctor_id || parseInt(body.doctor_id, 10) || 1;
+            const doctorName = req.user?.doctor_name || body.doctor_name || (req.user?.username ? 'Dr. ' + req.user.username : 'Dr. Attending');
+            
+            let totalAmount = 0;
+            for (const item of body.items) {
+                totalAmount += parseFloat(item.rate || 0);
+            }
+
+            const resOrder = await d.run(`
+                INSERT INTO doctor_test_orders (
+                    order_number, encounter_type, opd_number, ipd_number, uhid, patient_name,
+                    age, gender, department_id, department_name, doctor_id, doctor_name,
+                    order_date, order_time, clinical_notes, status, total_amount, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?, ?)
+            `, [
+                orderNo,
+                body.encounter_type || 'OPD',
+                body.opd_number || null,
+                body.ipd_number || null,
+                body.uhid,
+                body.patient_name || '',
+                body.age || '',
+                body.gender || '',
+                body.department_id || null,
+                body.department_name || '',
+                doctorId,
+                doctorName,
+                todayStr,
+                timeStr,
+                body.clinical_notes || '',
+                totalAmount,
+                req.user?.username || 'DOCTOR'
+            ]);
+
+            const orderId = resOrder.lastID;
+
+            for (const item of body.items) {
+                await d.run(`
+                    INSERT INTO doctor_test_order_items (
+                        order_id, order_number, test_id, test_code, test_name,
+                        category, rate, instructions, billing_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing')
+                `, [
+                    orderId,
+                    orderNo,
+                    parseInt(item.test_id, 10) || 0,
+                    item.test_code || '',
+                    item.test_name || '',
+                    item.category || 'Laboratory',
+                    parseFloat(item.rate || 0),
+                    item.instructions || body.clinical_notes || ''
+                ]);
+            }
+
+            await logAudit(
+                req.user?.username || 'DOCTOR',
+                'CREATE_TEST_ORDER',
+                'TEST_ORDER',
+                orderId,
+                orderNo,
+                `Ordered ${body.items.length} investigation(s) for patient ${body.patient_name} (${body.uhid})`
+            );
+
+            res.json({
+                success: true,
+                order_id: orderId,
+                order_number: orderNo,
+                total_amount: totalAmount,
+                message: `Test order ${orderNo} created successfully with ${body.items.length} test(s).`
+            });
+        } catch (e) {
+            console.error("Create Test Order Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET /api/doctor/test-orders - Search & list orders
+    router.get('/test-orders', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const { uhid, opd_number, status, from_date, to_date } = req.query;
+            let query = `
+                SELECT o.*, 
+                       COUNT(i.id) as total_tests,
+                       SUM(CASE WHEN i.billing_status = 'Billed' THEN 1 ELSE 0 END) as billed_tests
+                FROM doctor_test_orders o
+                LEFT JOIN doctor_test_order_items i ON o.id = i.order_id
+                WHERE 1=1
+            `;
+            const params = [];
+            if (uhid) {
+                query += ` AND o.uhid = ?`;
+                params.push(uhid);
+            }
+            if (opd_number) {
+                query += ` AND o.opd_number = ?`;
+                params.push(opd_number);
+            }
+            if (status && status !== 'All') {
+                query += ` AND o.status = ?`;
+                params.push(status);
+            }
+            if (from_date) {
+                query += ` AND o.order_date >= ?`;
+                params.push(from_date);
+            }
+            if (to_date) {
+                query += ` AND o.order_date <= ?`;
+                params.push(to_date);
+            }
+            query += ` GROUP BY o.id ORDER BY o.id DESC LIMIT 100`;
+
+            const orders = await d.all(query, params);
+            res.json({ success: true, orders });
+        } catch (e) {
+            console.error("Fetch Test Orders Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET /api/doctor/test-orders/:orderNumber - Order details with items
+    router.get('/test-orders/:orderNumber', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const order = await d.get(`SELECT * FROM doctor_test_orders WHERE order_number = ? OR id = ?`, [req.params.orderNumber, req.params.orderNumber]);
+            if (!order) return res.status(404).json({ success: false, message: 'Test order not found.' });
+
+            const items = await d.all(`SELECT * FROM doctor_test_order_items WHERE order_id = ? ORDER BY id ASC`, [order.id]);
+            res.json({ success: true, order, items });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // ===============================================================
+    // DOCTOR ADMISSION ADVICE ENDPOINTS
+    // ===============================================================
+
+    // POST /api/doctor/admission-advices - Create a new admission recommendation
+    router.post('/admission-advices', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const {
+                uhid,
+                opd_number,
+                patient_name,
+                doctor_id,
+                doctor_name,
+                department_id,
+                department_name,
+                provisional_diagnosis,
+                admission_reason,
+                clinical_notes,
+                priority
+            } = req.body;
+
+            if (!uhid || !admission_reason || (!department_id && !department_name)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Missing required fields: UHID No., Department, and Clinical Reason for Admission are mandatory."
+                });
+            }
+
+            // Verify patient exists in master record
+            const patient = await d.get(`SELECT * FROM patients WHERE uhid = ?`, [uhid]);
+            if (!patient) {
+                return res.status(404).json({
+                    success: false,
+                    message: `Patient with UHID No. ${uhid} not found in hospital master.`
+                });
+            }
+
+            // Check if patient is currently already admitted (active IPD admission)
+            const activeAdmission = await d.get(
+                `SELECT ipd_number, ward, bed_number, admission_date FROM ipd_admissions WHERE uhid = ? AND status = 'Admitted'`,
+                [uhid]
+            );
+            if (activeAdmission) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Patient is already actively admitted under IPD No. ${activeAdmission.ipd_number} (${activeAdmission.ward || 'General'} / Bed ${activeAdmission.bed_number || '--'}). Duplicate active admission advice cannot be issued.`
+                });
+            }
+
+            // Check if there is already an active Pending Reception advice for this patient
+            const existingPending = await d.get(
+                `SELECT advice_number, created_at, doctor_name FROM doctor_admission_advices WHERE uhid = ? AND status = 'Pending Reception'`,
+                [uhid]
+            );
+            if (existingPending) {
+                return res.status(400).json({
+                    success: false,
+                    message: `An active Admission Advice (${existingPending.advice_number}) issued by ${existingPending.doctor_name} is already awaiting IPD Reception action for this patient.`
+                });
+            }
+
+            // Resolve department details
+            let finalDeptId = department_id;
+            let finalDeptName = department_name;
+            if (department_id && !department_name) {
+                const deptRow = await d.get(`SELECT name FROM departments WHERE id = ?`, [department_id]);
+                if (deptRow) finalDeptName = deptRow.name;
+            } else if (!department_id && department_name) {
+                const deptRow = await d.get(`SELECT id FROM departments WHERE name = ?`, [department_name]);
+                if (deptRow) finalDeptId = deptRow.id;
+            }
+
+            // Resolve doctor details
+            let finalDocId = doctor_id;
+            let finalDocName = doctor_name || (req.user ? (req.user.name || req.user.username) : 'Dr. Consultant');
+            if (doctor_id && !doctor_name) {
+                const docRow = await d.get(`SELECT name FROM doctors WHERE id = ?`, [doctor_id]);
+                if (docRow) finalDocName = docRow.name;
+            }
+
+            const patName = patient.patient_name || patient_name || 'Unknown Patient';
+            const patGender = patient.gender || '';
+            const patAge = patient.age ? `${patient.age} ${patient.age_unit || 'Y'}` : '';
+            const patPhone = patient.phone || '';
+
+            const adviceNumber = await getNextDoctorNumber('ADV', 'ADMISSION_ADVICE');
+
+            await d.run(`
+                INSERT INTO doctor_admission_advices (
+                    advice_number, uhid, opd_number, patient_name, gender, age, phone,
+                    doctor_id, doctor_name, department_id, department_name,
+                    provisional_diagnosis, admission_reason, clinical_notes, priority,
+                    status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Reception', datetime('now', 'localtime'))
+            `, [
+                adviceNumber,
+                uhid,
+                opd_number || null,
+                patName,
+                patGender,
+                patAge,
+                patPhone,
+                finalDocId || null,
+                finalDocName,
+                finalDeptId || null,
+                finalDeptName || 'General Medicine',
+                provisional_diagnosis || null,
+                admission_reason,
+                clinical_notes || null,
+                priority || 'Routine'
+            ]);
+
+            await logAudit(
+                req.user ? req.user.username : 'DOCTOR',
+                'CREATE_ADMISSION_ADVICE',
+                'ADMISSION_ADVICE',
+                null,
+                adviceNumber,
+                { uhid, patient_name: patName, department: finalDeptName, reason: admission_reason }
+            );
+
+            res.json({
+                success: true,
+                message: "Admission Advice submitted successfully. It is now visible to IPD Reception for registration.",
+                advice_number: adviceNumber
+            });
+        } catch (e) {
+            console.error("Create Admission Advice Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET /api/doctor/admission-advices - List/Search admission advices
+    router.get('/admission-advices', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const { uhid, search, status, from_date, to_date, department_id } = req.query;
+
+            let query = `SELECT * FROM doctor_admission_advices WHERE 1=1`;
+            const params = [];
+
+            if (uhid) {
+                query += ` AND uhid = ?`;
+                params.push(uhid);
+            }
+            if (search) {
+                query += ` AND (advice_number LIKE ? OR uhid LIKE ? OR patient_name LIKE ? OR opd_number LIKE ?)`;
+                const s = `%${search.trim()}%`;
+                params.push(s, s, s, s);
+            }
+            if (status && status !== 'All') {
+                query += ` AND status = ?`;
+                params.push(status);
+            }
+            if (department_id && department_id !== 'All') {
+                query += ` AND (department_id = ? OR department_name = ?)`;
+                params.push(department_id, department_id);
+            }
+            if (from_date) {
+                query += ` AND date(created_at) >= date(?)`;
+                params.push(from_date);
+            }
+            if (to_date) {
+                query += ` AND date(created_at) <= date(?)`;
+                params.push(to_date);
+            }
+
+            query += ` ORDER BY created_at DESC LIMIT 150`;
+
+            const rows = await d.all(query, params);
+            res.json({ success: true, count: rows.length, data: rows });
+        } catch (e) {
+            console.error("Fetch Admission Advices Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET /api/doctor/admission-advices/:adviceNumber - Specific advice details
+    router.get('/admission-advices/:adviceNumber', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const advice = await d.get(
+                `SELECT * FROM doctor_admission_advices WHERE advice_number = ? OR id = ?`,
+                [req.params.adviceNumber, req.params.adviceNumber]
+            );
+            if (!advice) {
+                return res.status(404).json({ success: false, message: "Admission advice not found." });
+            }
+            res.json({ success: true, data: advice });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // POST /api/doctor/admission-advices/:adviceNumber/cancel - Cancel pending advice
+    router.post('/admission-advices/:adviceNumber/cancel', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const { reason } = req.body;
+            const advice = await d.get(`SELECT * FROM doctor_admission_advices WHERE advice_number = ?`, [req.params.adviceNumber]);
+            if (!advice) {
+                return res.status(404).json({ success: false, message: "Admission advice not found." });
+            }
+            if (advice.status === 'Admitted') {
+                return res.status(400).json({ success: false, message: "Cannot cancel advice: Patient has already been admitted under IPD No. " + advice.admitted_ipd_number });
+            }
+            if (advice.status === 'Cancelled') {
+                return res.status(400).json({ success: false, message: "Advice is already cancelled." });
+            }
+
+            await d.run(`
+                UPDATE doctor_admission_advices
+                SET status = 'Cancelled',
+                    cancelled_at = datetime('now', 'localtime'),
+                    cancelled_reason = ?,
+                    cancelled_by = ?
+                WHERE advice_number = ?
+            `, [reason || 'Cancelled by Doctor', req.user ? req.user.username : 'DOCTOR', req.params.adviceNumber]);
+
+            await logAudit(
+                req.user ? req.user.username : 'DOCTOR',
+                'CANCEL_ADMISSION_ADVICE',
+                'ADMISSION_ADVICE',
+                advice.id,
+                advice.advice_number,
+                { reason }
+            );
+
+            res.json({ success: true, message: "Admission advice cancelled successfully." });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }

@@ -357,6 +357,17 @@ async function updateExistingUser() {
         const data = await res.json();
         
         if (data.success) {
+            // Refresh authoritative permissions in localStorage and trigger broadcast
+            try {
+                const pRes = await fetch('/api/user/permissions');
+                const pData = await pRes.json();
+                if (pData.success && pData.user) {
+                    localStorage.setItem('himsUser', JSON.stringify(pData.user));
+                    localStorage.setItem('himsPermissionsUpdated', Date.now().toString());
+                }
+            } catch (err) {
+                console.error("Error refreshing permissions:", err);
+            }
             alert('User details updated successfully.');
         } else {
             alert('Error: ' + data.message);

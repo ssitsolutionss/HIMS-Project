@@ -703,6 +703,42 @@
                 display: block !important;
             }
         }
+
+        /* Toast Notifications */
+        #toastContainer {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 100000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .toast {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 18px;
+            border-radius: 6px;
+            color: white;
+            font-size: 13px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+            animation: toastSlideIn 0.3s ease-out;
+            max-width: 420px;
+            pointer-events: auto;
+        }
+        @keyframes toastSlideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .toast-success { background: #16a34a; }
+        .toast-error { background: #dc2626; }
+        .toast-info { background: #0284c7; }
     </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -1577,9 +1613,40 @@
             }
         }
 
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function showToast(message, type = 'info') {
+            if (window.parent && window.parent !== window && typeof window.parent.showToast === 'function') {
+                window.parent.showToast(message, type);
+            }
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+
+            const toast = document.createElement('div');
+            toast.className = `toast toast-${type}`;
+            const icon = type === 'success' ? 'circle-check' : (type === 'error' ? 'circle-exclamation' : 'circle-info');
+            toast.innerHTML = `<i class="fa-solid fa-${icon}"></i> <span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-10px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        }
+
         function showIssueAdviceModal() {
             if (!currentIpdNumber || !currentAdmission) {
-                alert('No active IPD patient admission loaded. Cannot issue discharge advice.');
+                showToast('No active IPD patient admission loaded. Cannot issue discharge advice.', 'error');
                 return;
             }
 
@@ -1624,9 +1691,37 @@
             if (modal) modal.style.display = 'none';
         }
 
+        function showDischargeAdviceSuccessModal(adviceNo) {
+            const el = document.getElementById('successAdviceNumber');
+            if (el) el.innerText = adviceNo || 'N/A';
+
+            const modal = document.getElementById('adviceSuccessModal');
+            if (modal) {
+                modal.style.display = 'flex';
+                setTimeout(() => {
+                    const okBtn = document.getElementById('btnAdviceSuccessOk');
+                    if (okBtn) okBtn.focus();
+                }, 60);
+            }
+        }
+
+        function closeDischargeAdviceSuccessModal() {
+            const modal = document.getElementById('adviceSuccessModal');
+            if (modal) modal.style.display = 'none';
+        }
+
         async function executeIssueDischargeAdvice() {
+            const confirmBtn = document.getElementById('btnConfirmIssueAdvice');
+            const origHtml = confirmBtn ? confirmBtn.innerHTML : '';
+            if (confirmBtn) {
+                confirmBtn.disabled = true;
+                confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Issuing Advice...';
+            }
+
             const adviceNotes = document.getElementById('confAdviceNotes').value.trim();
             const summaryPayload = getFormData('Issued');
+            const valMsg = document.getElementById('confValidationMsg');
+            if (valMsg) valMsg.style.display = 'none';
 
             try {
                 const headers = getAuthHeaders();
@@ -1646,12 +1741,21 @@
                 });
 
                 if (res.status === 401) {
-                    alert('Session expired or authentication required. Please log in.');
-                    window.location.href = '/login.html';
+                    showToast('Session expired or authentication required. Please log in.', 'error');
+                    if (valMsg) {
+                        valMsg.style.display = 'block';
+                        valMsg.innerHTML = '<strong>Session Expired:</strong> Please log in again.';
+                    }
+                    setTimeout(() => { window.location.href = '/login.html'; }, 1500);
                     return;
                 }
                 if (res.status === 403) {
-                    alert('Permission denied: Only authorized doctors can issue discharge advice.');
+                    const errMsg = 'Permission denied: Only authorized doctors can issue discharge advice.';
+                    showToast(errMsg, 'error');
+                    if (valMsg) {
+                        valMsg.style.display = 'block';
+                        valMsg.innerHTML = `<strong>Permission Denied:</strong> ${escapeHtml(errMsg)}`;
+                    }
                     return;
                 }
 
@@ -1659,16 +1763,31 @@
                 if (data.success) {
                     closeIssueAdviceModal();
                     updateStatusBadge('Issued', 'ISSUED');
-                    alert(`✅ Discharge Advice #${data.advice_no} issued successfully!\n\nReception staff can now view the advice and proceed with final IPD discharge.`);
+                    showDischargeAdviceSuccessModal(data.advice_no);
                     if (window.parent && window.parent !== window) {
                         window.parent.postMessage({ action: 'dischargeAdviceIssued', ipd_number: currentIpdNumber, advice_no: data.advice_no }, '*');
                     }
                 } else {
-                    alert('Error issuing discharge advice: ' + (data.message || 'Server error'));
+                    const errMsg = data.message || 'Server error while issuing advice';
+                    showToast('Error issuing discharge advice: ' + errMsg, 'error');
+                    if (valMsg) {
+                        valMsg.style.display = 'block';
+                        valMsg.innerHTML = `<strong>Error:</strong> ${escapeHtml(errMsg)}`;
+                    }
                 }
             } catch (err) {
                 console.error("Execute Issue Advice Error:", err);
-                alert('Network/Server error while issuing discharge advice.');
+                const errMsg = 'Network or server error while issuing discharge advice.';
+                showToast(errMsg, 'error');
+                if (valMsg) {
+                    valMsg.style.display = 'block';
+                    valMsg.innerHTML = `<strong>Error:</strong> ${escapeHtml(errMsg)}`;
+                }
+            } finally {
+                if (confirmBtn) {
+                    confirmBtn.disabled = false;
+                    confirmBtn.innerHTML = origHtml || '<i class="fa-solid fa-check"></i> Issue Advice Now';
+                }
             }
         }
 
@@ -1679,11 +1798,20 @@
                 window.history.back();
             }
         }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' || e.key === 'Enter') {
+                const modal = document.getElementById('adviceSuccessModal');
+                if (modal && modal.style.display === 'flex') {
+                    closeDischargeAdviceSuccessModal();
+                }
+            }
+        });
     </script>
 
     <!-- Issue Discharge Advice Confirmation Modal -->
-    <div id="issueAdviceModal" class="no-print" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:9999; justify-content:center; align-items:center;">
-        <div style="background:#fff; border-radius:8px; width:480px; max-width:90%; padding:24px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
+    <div id="issueAdviceModal" class="no-print" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:9999; justify-content:center; align-items:center;" onclick="if(event.target === this) closeIssueAdviceModal();">
+        <div style="background:#fff; border-radius:8px; width:480px; max-width:90%; padding:24px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.2); font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
             <h3 style="margin-top:0; color:#0f172a; display:flex; align-items:center; gap:8px;">
                 <i class="fa-solid fa-triangle-exclamation" style="color:#f59e0b;"></i> Confirm Discharge Advice
             </h3>
@@ -1711,6 +1839,40 @@
             </div>
         </div>
     </div>
+
+    <!-- Custom Success Modal: Discharge Advice Issued -->
+    <div id="adviceSuccessModal" class="no-print" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:10000; justify-content:center; align-items:center;" onclick="if(event.target === this) closeDischargeAdviceSuccessModal();">
+        <div style="background:#ffffff; border-radius:10px; width:480px; max-width:92%; padding:24px 28px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.25); font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; text-align:center; position:relative;">
+            
+            <button type="button" onclick="closeDischargeAdviceSuccessModal()" style="position:absolute; top:14px; right:16px; background:none; border:none; font-size:20px; color:#94a3b8; cursor:pointer; line-height:1;" title="Close">&times;</button>
+
+            <div style="width:56px; height:56px; margin:0 auto 16px auto; background:#dcfce7; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#16a34a; font-size:28px;">
+                <i class="fa-solid fa-circle-check"></i>
+            </div>
+
+            <h3 style="margin:0 0 12px 0; color:#0f172a; font-size:18px; font-weight:700;">
+                Discharge Advice Issued Successfully
+            </h3>
+
+            <p style="margin:0 0 14px 0; color:#1e293b; font-size:14.5px; line-height:1.5;">
+                Discharge Advice #<strong id="successAdviceNumber" style="color:#0f2744; font-weight:700;">--</strong> has been issued successfully.
+            </p>
+
+            <div style="margin:0 0 20px 0; padding:12px 14px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:6px; color:#166534; font-size:13px; line-height:1.5; text-align:left; display:flex; align-items:flex-start; gap:10px;">
+                <i class="fa-solid fa-circle-info" style="color:#16a34a; font-size:15px; margin-top:2px; flex-shrink:0;"></i>
+                <div>Reception staff can now view the advice and proceed with final IPD discharge.</div>
+            </div>
+
+            <div style="display:flex; justify-content:center;">
+                <button type="button" class="btn btn-primary" id="btnAdviceSuccessOk" style="background:#16a34a; border-color:#16a34a; padding:8px 32px; font-size:14px; font-weight:600; min-width:120px;" onclick="closeDischargeAdviceSuccessModal()">
+                    OK
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toastContainer" class="no-print"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="js/global_date.js"></script>

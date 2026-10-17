@@ -583,6 +583,15 @@
         .btn-action.btn-primary:hover {
             background: var(--primary-dark);
         }
+        .btn-action.btn-success {
+            background: var(--success-green);
+            border-color: #15803d;
+            color: white;
+        }
+        .btn-action.btn-success:hover {
+            background: #15803d;
+            color: white;
+        }
         .btn-action.btn-danger {
             background: #fee2e2;
             border-color: #fca5a5;
@@ -2230,7 +2239,7 @@
                     <!-- Quick Status Buttons -->
                     <button class="btn-action" id="btnStartWork" onclick="updateTicketStatus('In Progress')"><i class="fas fa-play text-primary"></i> In Progress</button>
                     <button class="btn-action" id="btnPutHold" onclick="promptStatusNotes('On Hold')"><i class="fas fa-pause text-warning"></i> On Hold</button>
-                    <button class="btn-action" id="btnResolve" onclick="promptStatusNotes('Resolved')"><i class="fas fa-check text-success"></i> Resolve</button>
+                    <button class="btn-action" id="btnResolve" onclick="openResolveTicketModal()"><i class="fas fa-check text-success"></i> Resolve</button>
                     <button class="btn-action btn-danger" id="btnCloseTicket" onclick="updateTicketStatus('Closed')"><i class="fas fa-times-circle"></i> Close</button>
                     <button class="btn-action" id="btnReopenTicket" onclick="promptStatusNotes('Reopened')"><i class="fas fa-redo text-danger"></i> Reopen</button>
                 </div>
@@ -2287,6 +2296,49 @@
                     <div class="modal-footer" style="padding-left:0; padding-right:0; background:none; border:none;">
                         <button type="button" class="btn-action" onclick="closeCategoryModal()">Cancel</button>
                         <button type="submit" class="btn-action btn-primary">Save Category</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 5: RESOLVE TICKET -->
+    <div class="hims-modal-backdrop" id="resolveTicketModal" style="z-index: 2100;" onclick="if(event.target === this) closeResolveTicketModal();">
+        <div class="hims-modal" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-check-circle" style="color: var(--success-green);"></i>
+                    <span>Resolve Ticket</span>
+                </h3>
+                <button type="button" class="modal-close-btn" onclick="closeResolveTicketModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="resolveTicketForm" onsubmit="submitResolveTicket(event)">
+                    <!-- Ticket Number -->
+                    <div class="form-group" style="margin-bottom: 14px;">
+                        <label class="form-label" style="font-weight: 600; color: #475569;">Ticket Number</label>
+                        <div style="display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; font-size: 13px; font-weight: 700; color: #0f2744;">
+                            <i class="fas fa-ticket-alt" style="color: var(--primary-blue);"></i>
+                            <span id="resolveModalTicketNo">-</span>
+                        </div>
+                    </div>
+
+                    <!-- Resolution Details Textarea -->
+                    <div class="form-group" style="margin-bottom: 4px;">
+                        <label class="form-label" for="resolveTicketDetails">
+                            Resolution Details <span class="req">*</span>
+                        </label>
+                        <textarea class="form-control" id="resolveTicketDetails" rows="4" placeholder="Describe the solution implemented and steps taken..." required style="resize: vertical; min-height: 100px; font-family: inherit; font-size: 13px; line-height: 1.5;"></textarea>
+                        <div id="resolveDetailsError" style="display: none; color: #dc2626; font-size: 12px; margin-top: 5px; font-weight: 500;">
+                            <i class="fas fa-exclamation-circle"></i> Resolution details are required.
+                        </div>
+                    </div>
+
+                    <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none; margin-top: 14px;">
+                        <button type="button" class="btn-action" onclick="closeResolveTicketModal()">Cancel</button>
+                        <button type="submit" class="btn-action btn-success" id="btnSubmitResolveTicket">
+                            <i class="fas fa-check"></i> Resolve Ticket
+                        </button>
                     </div>
                 </form>
             </div>

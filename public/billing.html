@@ -3,17 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Billing Management System</title>
+    <title>Billing Management System — MGU Hospital</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
     <style>
         :root {
+            --primary: #1565c0;
+            --primary-dark: #0d47a1;
             --menu-bg: #e0e0e0;
             --menu-hover: #d0d0d0;
-            --status-bg: #228B22; 
-            --border-dark: #888;
-            --form-bg: #e6f0fa;
-            --header-text: #1a4980;
-            --label-color: #1a4980;
+            --status-bg: #1e3a5f;
+            --border-dark: #cbd5e1;
+            --form-bg: #f8fafc;
+            --header-text: #0f172a;
+            --success-green: #16a34a;
+            --danger-red: #dc2626;
+            --purple: #7c3aed;
         }
 
         body, html {
@@ -24,6 +29,7 @@
             overflow: hidden;
             display: flex;
             flex-direction: column;
+            background-color: #f1f5f9;
         }
 
         /* Top Menu Bar */
@@ -31,80 +37,378 @@
             background: linear-gradient(to bottom, #dedede, #bcbcbc);
             border-bottom: 1px solid #777;
             display: flex;
-            padding: 8px 10px;
+            padding: 6px 10px;
             font-size: 13px;
             align-items: center;
+            flex-shrink: 0;
         }
 
         .menu-item {
-            padding: 2px 10px;
+            padding: 4px 12px;
             cursor: pointer;
             display: flex;
             align-items: center;
             gap: 6px;
             color: #000;
-            font-family: 'Times New Roman', Times, serif;
-            font-size: 14px;
-            font-weight: normal;
+            font-size: 13px;
+            font-weight: 500;
             border: 1px solid transparent;
-            position: relative;
+            border-radius: 3px;
+            transition: all 0.2s;
         }
 
         .menu-item:hover {
             background-color: var(--menu-hover);
             border: 1px solid #aaa;
-            box-shadow: inset 1px 1px 2px #fff, inset -1px -1px 2px #999;
+        }
+
+        .menu-item.active {
+            background-color: #1e3a5f;
+            color: white;
+            font-weight: 600;
+        }
+        .menu-item.active i {
+            color: #60a5fa !important;
         }
 
         .menu-separator {
             color: #999;
-            margin: 0 5px;
-            font-size: 16px;
+            margin: 0 4px;
+            font-size: 15px;
         }
 
         /* Workspace */
         .workspace {
             flex: 1;
-            background-color: #bbdefb;
-            background-image: url('images/dashboard-bg.png');
-            background-size: cover;
-            background-position: center;
-            background-repeat: no-repeat;
             position: relative;
             overflow: hidden;
             display: flex;
-            align-items: center;
-            justify-content: center;
+            flex-direction: column;
+            background-color: #f8fafc;
         }
 
         .watermark {
             font-size: 3rem;
-            color: rgba(255, 255, 255, 0.4);
+            color: rgba(15, 23, 42, 0.08);
             font-weight: bold;
             text-align: center;
-            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            display: none;
+        }
+
+        /* Investigation Billing Workspace View */
+        .billing-workspace {
+            flex: 1;
+            padding: 14px 18px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+            padding: 12px 16px;
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .card-header h3 {
+            margin: 0;
+            font-size: 14px;
+            font-weight: 700;
+            color: #1e293b;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Search Bar */
+        .search-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .search-bar input {
+            flex: 1;
+            min-width: 260px;
+            padding: 8px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 13px;
+            outline: none;
+        }
+        .search-bar input:focus {
+            border-color: #0284c7;
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+        }
+
+        /* Buttons */
+        .btn {
+            padding: 6px 14px;
+            border-radius: 4px;
+            border: none;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+        .btn-primary { background: #0284c7; color: white; }
+        .btn-primary:hover { background: #0369a1; }
+        .btn-success { background: #16a34a; color: white; }
+        .btn-success:hover { background: #15803d; }
+        .btn-secondary { background: #64748b; color: white; }
+        .btn-secondary:hover { background: #475569; }
+        .btn-danger { background: #dc2626; color: white; }
+        .btn-danger:hover { background: #b91c1c; }
+        .btn-purple { background: #7c3aed; color: white; }
+        .btn-purple:hover { background: #6d28d9; }
+
+        /* Patient Banner */
+        .patient-banner {
+            background: #eff6ff;
+            border: 1px solid #bfdbfe;
+            border-radius: 6px;
+            padding: 10px 14px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            font-size: 13px;
+            align-items: center;
+        }
+        .patient-banner strong {
+            color: #1e40af;
+        }
+
+        /* Tables */
+        .table-responsive {
+            width: 100%;
+            overflow-x: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+
+        table.data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12.5px;
+            text-align: left;
+        }
+
+        table.data-table th {
+            background-color: #f1f5f9;
+            color: #334155;
+            font-weight: 600;
+            padding: 8px 12px;
+            border-bottom: 2px solid #cbd5e1;
+            white-space: nowrap;
+        }
+
+        table.data-table td {
+            padding: 8px 12px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+            color: #1e293b;
+        }
+
+        table.data-table tr:hover td {
+            background-color: #f8fafc;
+        }
+
+        /* Badges */
+        .badge {
+            display: inline-block;
+            padding: 2px 7px;
+            font-size: 11px;
+            font-weight: 600;
+            border-radius: 10px;
+            text-transform: uppercase;
+        }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-info { background: #e0f2fe; color: #0369a1; }
+        .badge-purple { background: #f3e8ff; color: #6b21a8; }
+
+        /* Calculation & Billing Form Grid */
+        .calc-panel {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 12px 14px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+            align-items: flex-end;
+        }
+
+        .calc-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .calc-field label {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #475569;
+        }
+        .calc-field input, .calc-field select {
+            padding: 7px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 13px;
+            outline: none;
+            background: white;
+        }
+        .calc-field input:focus, .calc-field select:focus {
+            border-color: #0284c7;
+        }
+        .calc-field .val-display {
+            padding: 7px 10px;
+            background: #e2e8f0;
+            border-radius: 4px;
+            font-weight: 700;
+            font-size: 14px;
+            color: #0f172a;
         }
 
         /* Status Bar */
         .status-bar {
             background-color: var(--status-bg);
             color: white;
-            padding: 2px 15px;
+            padding: 4px 15px;
             font-size: 12px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-family: 'Times New Roman', Times, serif;
-            border-top: 1px solid #145a14;
+            border-top: 1px solid #0f172a;
+            flex-shrink: 0;
         }
 
         #clock {
             font-weight: bold;
             font-family: monospace;
-            font-size: 14px;
+            font-size: 13px;
+        }
+
+        /* Modals */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(2px);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .modal-container {
+            background: white;
+            border-radius: 8px;
+            width: 100%;
+            max-width: 850px;
+            max-height: 92vh;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+        }
+
+        .modal-header {
+            background: #1e3a5f;
+            color: white;
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+        }
+
+        .modal-header h3 {
+            margin: 0;
+            font-size: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .modal-close-btn {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 18px;
+            cursor: pointer;
+        }
+
+        .modal-body {
+            padding: 16px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .modal-footer {
+            padding: 12px 16px;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
+
+        /* Toast Notifications */
+        #toastContainer {
+            position: fixed;
+            bottom: 25px;
+            right: 25px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            background: #1e293b;
+            color: white;
+            padding: 10px 16px;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            animation: slideIn 0.2s ease-out;
+        }
+        .toast-success { background: #16a34a; }
+        .toast-error { background: #dc2626; }
+        .toast-info { background: #0284c7; }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
         }
     </style>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 </head>
 <body>
 
@@ -114,7 +418,7 @@
             <i class="fa-solid fa-file-invoice" style="color: #1565c0;"></i> Procedure Receipt
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item" onclick="alert('Investigation Receipt Module - Under Construction')">
+        <div class="menu-item active" id="menuInvestigationReceipt" onclick="switchBillingModule('investigation')">
             <i class="fa-solid fa-file-invoice-dollar" style="color: #1565c0;"></i> Investigation Receipt
         </div>
         <span class="menu-separator">|</span>
@@ -141,23 +445,200 @@
 
     <!-- Workspace -->
     <div class="workspace">
-        <div class="watermark">
+        <div class="watermark" id="billingWatermark">
             <i class="fa-solid fa-indian-rupee-sign" style="font-size: 4rem; display: block; margin-bottom: 10px;"></i>
             Billing Management System
+        </div>
+
+        <!-- Investigation Billing & Receipt Module -->
+        <div class="billing-workspace" id="investigationBillingWorkspace">
+            <!-- Patient Search Card -->
+            <div class="card">
+                <div class="card-header">
+                    <h3><i class="fas fa-search" style="color:#0284c7;"></i> Patient Search for Investigation Billing</h3>
+                    <span style="font-size:12px; color:#64748b;">Search by UHID No. or Patient Name</span>
+                </div>
+                <div class="search-bar">
+                    <input type="text" id="patientSearchInput" placeholder="Enter UHID No. (e.g. UHID-...) or Patient Name..." onkeydown="if(event.key==='Enter') searchPatientInvestigationOrders()">
+                    <button type="button" class="btn btn-primary" id="btnSearchPatient" onclick="searchPatientInvestigationOrders()">
+                        <i class="fas fa-search"></i> Search Patient
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="clearPatientBillingSearch()">
+                        <i class="fas fa-undo"></i> Clear
+                    </button>
+                </div>
+            </div>
+
+            <!-- Patient Information Banner (Visible when patient loaded) -->
+            <div class="patient-banner" id="patientBanner" style="display:none;">
+                <div><strong>Patient Name:</strong> <span id="pbPatientName">--</span></div>
+                <div><strong>UHID No.:</strong> <span id="pbUHID">--</span></div>
+                <div><strong>Age / Gender:</strong> <span id="pbAgeGender">--</span></div>
+                <div><strong>Contact:</strong> <span id="pbContact">--</span></div>
+                <div><strong>Department:</strong> <span id="pbDept">--</span></div>
+                <div><strong>Attending Doctor:</strong> <span id="pbDoctor">--</span></div>
+            </div>
+
+            <!-- SECTION: PENDING INVESTIGATION ORDERS -->
+            <div class="card" id="pendingOrdersCard">
+                <div class="card-header">
+                    <h3>
+                        <i class="fas fa-clock" style="color:#f59e0b;"></i> Pending Doctor-Ordered Investigations
+                        <span class="badge badge-warning" id="pendingCountBadge" style="margin-left:8px;">0 Pending</span>
+                    </h3>
+                    <div style="font-size:12px; color:#64748b;">
+                        Select test items below to generate patient bill & receipt
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="pendingOrdersTable">
+                        <thead>
+                            <tr>
+                                <th style="width:36px; text-align:center;">
+                                    <input type="checkbox" id="selectAllPendingCheckbox" onchange="toggleSelectAllPending(this)" title="Select All">
+                                </th>
+                                <th>Order No</th>
+                                <th>Order Date/Time</th>
+                                <th>Test Code & Name</th>
+                                <th>Category</th>
+                                <th>Ordering Doctor</th>
+                                <th>Clinical Indication</th>
+                                <th style="text-align:right;">Price (₹)</th>
+                                <th style="text-align:center;">Billing Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pendingOrdersTbody">
+                            <tr>
+                                <td colspan="9" style="text-align:center; color:#94a3b8; padding:28px;">
+                                    <i class="fas fa-search" style="font-size:24px; color:#cbd5e1; display:block; margin-bottom:8px;"></i>
+                                    Please search for a patient by UHID No. above to view doctor-ordered investigations.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- BILLING SETTLEMENT & INVOICE GENERATION PANEL -->
+            <div class="card" id="billingSettlementCard" style="display:none;">
+                <div class="card-header">
+                    <h3><i class="fas fa-calculator" style="color:#16a34a;"></i> Bill Calculation & Payment Settlement</h3>
+                    <span id="settlementSelectionStatus" style="font-size:12px; font-weight:600; color:#0284c7;">0 Tests Selected</span>
+                </div>
+
+                <div class="calc-panel">
+                    <div class="calc-field">
+                        <label>Gross Amount (₹)</label>
+                        <div class="val-display" id="dispGrossAmount" style="color:#0284c7;">₹0.00</div>
+                    </div>
+                    <div class="calc-field">
+                        <label>Discount (₹)</label>
+                        <input type="number" id="inputDiscount" min="0" step="1" value="0" oninput="recalculateBillTotals()" style="font-weight:600; color:#dc2626;">
+                    </div>
+                    <div class="calc-field">
+                        <label>Net Payable (₹)</label>
+                        <div class="val-display" id="dispNetAmount" style="color:#166534; font-size:16px;">₹0.00</div>
+                    </div>
+                    <div class="calc-field">
+                        <label>Payment Mode *</label>
+                        <select id="selectPaymentMode" onchange="onPaymentModeChange()">
+                            <option value="Cash">Cash</option>
+                            <option value="UPI / QR">UPI / QR Code</option>
+                            <option value="Card">Debit / Credit Card</option>
+                            <option value="Net Banking">Net Banking</option>
+                        </select>
+                    </div>
+                    <div class="calc-field">
+                        <label>Amount Collected (₹) *</label>
+                        <input type="number" id="inputPaidAmount" min="0" step="1" value="0" oninput="recalculateBillTotals()" style="font-weight:700; color:#16a34a;">
+                    </div>
+                    <div class="calc-field">
+                        <label>Balance Due (₹)</label>
+                        <div class="val-display" id="dispDueAmount" style="color:#b91c1c;">₹0.00</div>
+                    </div>
+                    <div class="calc-field" style="grid-column: 1 / -1; display:flex; flex-direction:row; gap:12px; align-items:center;">
+                        <div style="flex:1;">
+                            <label style="font-size:11.5px; font-weight:600; color:#475569;">Remarks / Cashier Notes (Optional)</label>
+                            <input type="text" id="inputBillRemarks" placeholder="e.g. OPD walk-in, authorized discount, receipt remarks..." style="width:100%;">
+                        </div>
+                        <div style="display:flex; gap:10px; align-items:flex-end;">
+                            <button type="button" class="btn btn-success" id="btnGenerateBill" onclick="generateInvestigationBill()" style="padding:10px 20px; font-size:14px; font-weight:700;">
+                                <i class="fas fa-file-invoice-dollar"></i> Generate & Print Bill
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION: PREVIOUSLY BILLED INVESTIGATIONS (PATIENT HISTORY) -->
+            <div class="card" id="billedHistoryCard" style="display:none;">
+                <div class="card-header">
+                    <h3>
+                        <i class="fas fa-history" style="color:#6b21a8;"></i> Patient Investigation Billing History
+                        <span class="badge badge-success" id="billedCountBadge" style="margin-left:8px;">0 Billed</span>
+                    </h3>
+                    <span style="font-size:12px; color:#64748b;">Previously billed tests for this patient</span>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="data-table" id="billedHistoryTable">
+                        <thead>
+                            <tr>
+                                <th>Bill Number</th>
+                                <th>Bill Date & Time</th>
+                                <th>Order No</th>
+                                <th>Test Code & Name</th>
+                                <th>Category</th>
+                                <th>Ordering Doctor</th>
+                                <th style="text-align:right;">Price (₹)</th>
+                                <th style="text-align:center;">Status</th>
+                                <th style="text-align:center;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="billedHistoryTbody">
+                            <tr>
+                                <td colspan="9" style="text-align:center; color:#94a3b8; padding:16px;">No previous billed tests found for this patient.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
     
     <!-- Status Bar -->
     <div class="status-bar">
-        <div><i class="fa-solid fa-file-invoice-dollar"></i> Billing Module</div>
-        <div id="clock">00:00:00</div>
+        <div><i class="fa-solid fa-file-invoice-dollar"></i> Billing Module — Investigation Receipt Counter</div>
+        <div style="display:flex; gap:20px; align-items:center;">
+            <span>Operator: <strong id="current_username">CASHIER</strong></span>
+            <div id="clock">00:00:00</div>
+        </div>
     </div>
 
+    <!-- MODAL: INVESTIGATION RECEIPT / INVOICE PREVIEW -->
+    <div id="investigationInvoiceModal" class="modal-overlay" style="display:none;">
+        <div class="modal-container" style="max-width:800px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-receipt" style="color:#38bdf8;"></i> MGU Hospital Diagnostic Receipt</h3>
+                <button type="button" class="modal-close-btn" onclick="closeModal('investigationInvoiceModal')">&times;</button>
+            </div>
+            <div class="modal-body" id="invoiceModalBody">
+                <!-- Dynamically populated invoice preview -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('investigationInvoiceModal')">Close</button>
+                <button type="button" class="btn btn-primary" onclick="printCurrentLoadedBill()"><i class="fas fa-print"></i> Print Receipt</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer"></div>
+
     <script src="js/billing.js"></script>
-
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="js/global_date.js"></script>
-
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/global_date.js"></script>
 </body>
-
 </html>
+
