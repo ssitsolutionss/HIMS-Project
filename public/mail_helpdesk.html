@@ -1,0 +1,2356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mail & Helpdesk - MGU Hospital</title>
+    
+    <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Flatpickr CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+
+    <style>
+        :root {
+            --header-bg: #2b577a;
+            --sidebar-bg: #1e3a5f;
+            --sidebar-active: #0284c7;
+            --main-bg: #f1f5f9;
+            --card-bg: #ffffff;
+            --border-color: #cbd5e1;
+            --primary-blue: #0284c7;
+            --primary-dark: #0369a1;
+            --success-green: #16a34a;
+            --danger-red: #dc2626;
+            --warning-amber: #d97706;
+            --purple-accent: #7c3aed;
+            --text-dark: #0f172a;
+            --text-muted: #64748b;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.08);
+            --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.06);
+            --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.05);
+            --radius: 8px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body, html {
+            height: 100%;
+            width: 100vw;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--main-bg);
+            color: var(--text-dark);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 1. Header */
+        header {
+            background-color: var(--header-bg);
+            color: white;
+            padding: 0 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 48px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 100;
+            flex-shrink: 0;
+        }
+
+        .header-left {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .header-left a.back-btn {
+            color: #d1e9fa;
+            text-decoration: none;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255,255,255,0.12);
+            padding: 5px 12px;
+            border-radius: 6px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .header-left a.back-btn:hover {
+            background: rgba(255,255,255,0.25);
+            color: white;
+        }
+
+        .header-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+        }
+
+        .header-title .tag-badge {
+            background: #8b5cf6;
+            color: white;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 12px;
+            text-transform: uppercase;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            font-size: 13px;
+        }
+
+        .clock-badge {
+            font-family: monospace;
+            background: rgba(0,0,0,0.2);
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 13px;
+            color: #e2e8f0;
+            letter-spacing: 0.5px;
+        }
+
+        /* Notification Bell & Dropdown */
+        .notif-container {
+            position: relative;
+        }
+
+        .notif-btn {
+            background: rgba(255,255,255,0.15);
+            border: none;
+            color: white;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            position: relative;
+            transition: background 0.2s;
+        }
+        .notif-btn:hover {
+            background: rgba(255,255,255,0.25);
+        }
+
+        .notif-badge {
+            position: absolute;
+            top: -4px;
+            right: -4px;
+            background: #ef4444;
+            color: white;
+            font-size: 10px;
+            font-weight: bold;
+            padding: 1px 5px;
+            border-radius: 10px;
+            border: 2px solid var(--header-bg);
+            display: none;
+        }
+
+        .notif-dropdown {
+            position: absolute;
+            top: 42px;
+            right: 0;
+            width: 360px;
+            max-height: 480px;
+            background: white;
+            color: var(--text-dark);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-lg);
+            border: 1px solid var(--border-color);
+            display: none;
+            flex-direction: column;
+            z-index: 1000;
+            overflow: hidden;
+            animation: fadeIn 0.15s ease-out;
+        }
+
+        .notif-header {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #f8fafc;
+        }
+        .notif-header h4 { font-size: 14px; font-weight: 700; color: #1e293b; }
+        .notif-header button {
+            background: none; border: none; color: var(--primary-blue);
+            font-size: 12px; cursor: pointer; font-weight: 600;
+        }
+        .notif-header button:hover { text-decoration: underline; }
+
+        .notif-list {
+            overflow-y: auto;
+            max-height: 400px;
+        }
+
+        .notif-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid #f1f5f9;
+            cursor: pointer;
+            transition: background 0.15s;
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+        }
+        .notif-item:hover { background: #f8fafc; }
+        .notif-item.unread { background: #eff6ff; }
+        .notif-item:last-child { border-bottom: none; }
+
+        .notif-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            background: #e0f2fe;
+            color: var(--primary-blue);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            flex-shrink: 0;
+        }
+        .notif-item.unread .notif-icon { background: #0284c7; color: white; }
+
+        .notif-content { flex: 1; min-width: 0; }
+        .notif-title { font-size: 13px; font-weight: 600; margin-bottom: 2px; color: #0f172a; }
+        .notif-desc { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .notif-time { font-size: 11px; color: #94a3b8; margin-top: 4px; }
+
+        .user-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255,255,255,0.12);
+            padding: 4px 10px;
+            border-radius: 20px;
+        }
+        .user-avatar {
+            width: 24px;
+            height: 24px;
+            background: #38bdf8;
+            color: #0f2744;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: bold;
+        }
+        .user-info-text {
+            font-size: 12px;
+            line-height: 1.2;
+        }
+        .user-info-text strong { display: block; font-size: 12px; }
+        .user-info-text span { font-size: 10px; opacity: 0.85; }
+
+        .logout-btn {
+            background-color: #dc2626;
+            color: white;
+            border: 1px solid #b91c1c;
+            padding: 5px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: background 0.2s;
+        }
+        .logout-btn:hover { background-color: #b91c1c; }
+
+        /* 2. Main App Container */
+        .app-body {
+            display: flex;
+            height: calc(100vh - 48px);
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        /* 3. Left Navigation Sidebar */
+        aside.sidebar {
+            width: 240px;
+            background-color: var(--sidebar-bg);
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            padding: 16px 12px;
+            flex-shrink: 0;
+            overflow-y: auto;
+            border-right: 1px solid #1e293b;
+            gap: 6px;
+        }
+
+        .compose-btn-wrap {
+            margin-bottom: 12px;
+        }
+
+        .btn-compose {
+            width: 100%;
+            background: linear-gradient(135deg, #0284c7, #0369a1);
+            color: white;
+            border: none;
+            padding: 11px 16px;
+            border-radius: var(--radius);
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            box-shadow: 0 4px 10px rgba(2, 132, 199, 0.35);
+            transition: all 0.2s;
+        }
+        .btn-compose:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 14px rgba(2, 132, 199, 0.45);
+            background: linear-gradient(135deg, #0369a1, #075985);
+        }
+
+        .sidebar-section-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: #94a3b8;
+            padding: 8px 10px 4px 10px;
+            margin-top: 6px;
+        }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 12px;
+            color: #cbd5e1;
+            text-decoration: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .nav-item:hover {
+            background: rgba(255,255,255,0.08);
+            color: white;
+        }
+        .nav-item.active {
+            background: var(--sidebar-active);
+            color: white;
+            font-weight: 600;
+            box-shadow: 0 2px 6px rgba(2, 132, 199, 0.4);
+        }
+        .nav-item.disabled, .btn-compose.disabled, .compose-btn-wrap.disabled {
+            opacity: 0.4;
+            cursor: not-allowed !important;
+            pointer-events: none;
+            filter: grayscale(1);
+        }
+
+        .ticket-subtabs-bar {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .btn-tab {
+            padding: 6px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            border-radius: 4px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            color: #475569;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+        }
+        .btn-tab:hover {
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+        .btn-tab.active {
+            background: #0284c7;
+            color: white;
+            border-color: #0284c7;
+        }
+
+        .nav-item-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .nav-item-left i {
+            width: 18px;
+            text-align: center;
+            font-size: 14px;
+        }
+
+        .nav-badge {
+            background: rgba(255,255,255,0.18);
+            color: #f8fafc;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 10px;
+        }
+        .nav-badge.danger {
+            background: #ef4444;
+            color: white;
+        }
+        .nav-badge.warning {
+            background: #f59e0b;
+            color: #0f172a;
+        }
+
+        .btn-ticket-create {
+            width: 100%;
+            background: #f8fafc;
+            color: #0f2744;
+            border: 1px solid #cbd5e1;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            margin: 6px 0 10px 0;
+            transition: all 0.2s;
+        }
+        .btn-ticket-create:hover {
+            background: #e2e8f0;
+            border-color: #94a3b8;
+        }
+
+        .sidebar-footer-note {
+            margin-top: auto;
+            background: rgba(0,0,0,0.25);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 6px;
+            padding: 10px;
+            font-size: 11px;
+            color: #94a3b8;
+            line-height: 1.4;
+        }
+        .sidebar-footer-note i { color: #f59e0b; margin-right: 4px; }
+
+        /* 4. Main Work Area */
+        main.main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background-color: var(--main-bg);
+            position: relative;
+        }
+
+        .view-panel {
+            display: none;
+            flex: 1;
+            flex-direction: column;
+            overflow-y: auto;
+            padding: 18px 22px;
+            height: 100%;
+        }
+        .view-panel.active {
+            display: flex;
+        }
+
+        /* Common Page Header */
+        .page-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .page-header-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .page-header-title h2 {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 20px;
+            font-weight: 700;
+            color: #0f2744;
+        }
+        .page-header-title span.count-tag {
+            background: #e2e8f0;
+            color: #334155;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 3px 8px;
+            border-radius: 12px;
+        }
+
+        .page-actions-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .search-box {
+            position: relative;
+            min-width: 240px;
+        }
+        .search-box input {
+            width: 100%;
+            padding: 7px 12px 7px 32px;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
+            font-size: 13px;
+            outline: none;
+            background: white;
+            transition: border-color 0.2s;
+        }
+        .search-box input:focus {
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+        }
+        .search-box i {
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .filter-select {
+            padding: 7px 10px;
+            border-radius: 6px;
+            border: 1px solid var(--border-color);
+            font-size: 13px;
+            background: white;
+            outline: none;
+            color: #334155;
+        }
+
+        .btn-action {
+            background: white;
+            border: 1px solid var(--border-color);
+            color: #334155;
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s;
+        }
+        .btn-action:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+            color: #0f172a;
+        }
+        .btn-action.btn-primary {
+            background: var(--primary-blue);
+            border-color: var(--primary-dark);
+            color: white;
+        }
+        .btn-action.btn-primary:hover {
+            background: var(--primary-dark);
+        }
+        .btn-action.btn-success {
+            background: var(--success-green);
+            border-color: #15803d;
+            color: white;
+        }
+        .btn-action.btn-success:hover {
+            background: #15803d;
+            color: white;
+        }
+        .btn-action.btn-danger {
+            background: #fee2e2;
+            border-color: #fca5a5;
+            color: #b91c1c;
+        }
+        .btn-action.btn-danger:hover {
+            background: #fecaca;
+        }
+
+        /* 5. Dashboard Grid */
+        .dash-stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+
+        .dash-card {
+            background: white;
+            border-radius: var(--radius);
+            padding: 16px;
+            box-shadow: var(--shadow-sm);
+            border: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .dash-card:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-md);
+            border-color: #cbd5e1;
+        }
+
+        .dash-icon-box {
+            width: 46px;
+            height: 46px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+        .dash-info h3 {
+            font-size: 22px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.1;
+        }
+        .dash-info p {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .dash-panels-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            flex: 1;
+            min-height: 380px;
+        }
+        @media (max-width: 992px) {
+            .dash-panels-grid { grid-template-columns: 1fr; }
+        }
+
+        .panel-card {
+            background: white;
+            border-radius: var(--radius);
+            border: 1px solid #e2e8f0;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .panel-card-header {
+            padding: 12px 16px;
+            border-bottom: 1px solid #f1f5f9;
+            background: #f8fafc;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .panel-card-header h3 {
+            font-size: 14px;
+            font-weight: 700;
+            color: #1e293b;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .panel-card-header a {
+            font-size: 12px;
+            color: var(--primary-blue);
+            font-weight: 600;
+            text-decoration: none;
+        }
+        .panel-card-header a:hover { text-decoration: underline; }
+
+        .panel-card-body {
+            padding: 0;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        /* 6. Data Tables */
+        .table-container {
+            background: white;
+            border-radius: var(--radius);
+            border: 1px solid #e2e8f0;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+        }
+
+        .table-responsive {
+            overflow-x: auto;
+            flex: 1;
+        }
+
+        table.hims-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            text-align: left;
+        }
+
+        table.hims-table thead th {
+            background: #f8fafc;
+            color: #475569;
+            font-weight: 600;
+            padding: 10px 14px;
+            border-bottom: 1px solid #e2e8f0;
+            white-space: nowrap;
+        }
+
+        table.hims-table tbody td {
+            padding: 10px 14px;
+            border-bottom: 1px solid #f1f5f9;
+            color: #1e293b;
+            vertical-align: middle;
+        }
+
+        table.hims-table tbody tr {
+            transition: background 0.12s;
+            cursor: pointer;
+        }
+        table.hims-table tbody tr:hover {
+            background: #f8fafc;
+        }
+        table.hims-table tbody tr.unread-row {
+            background: #f0f7ff;
+            font-weight: 600;
+        }
+        table.hims-table tbody tr.unread-row:hover {
+            background: #e2effd;
+        }
+
+        .star-icon {
+            color: #cbd5e1;
+            font-size: 15px;
+            cursor: pointer;
+            transition: color 0.15s;
+        }
+        .star-icon:hover { color: #f59e0b; }
+        .star-icon.starred { color: #f59e0b; }
+
+        .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 12px;
+            text-transform: capitalize;
+            white-space: nowrap;
+        }
+        .status-open { background: #e0f2fe; color: #0369a1; }
+        .status-assigned { background: #ede9fe; color: #6d28d9; }
+        .status-in-progress { background: #dbeafe; color: #1d4ed8; }
+        .status-on-hold { background: #fef3c7; color: #b45309; }
+        .status-resolved { background: #dcfce7; color: #15803d; }
+        .status-closed { background: #f1f5f9; color: #475569; }
+        .status-reopened { background: #ffe4e6; color: #be123c; }
+
+        .priority-badge {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 4px;
+            text-transform: uppercase;
+        }
+        .priority-low { background: #f1f5f9; color: #475569; }
+        .priority-normal { background: #e0f2fe; color: #0369a1; }
+        .priority-high { background: #ffedd5; color: #c2410c; }
+        .priority-critical { background: #fee2e2; color: #b91c1c; font-weight: 800; animation: pulse 2s infinite; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.7; }
+        }
+
+        .table-pagination {
+            padding: 10px 16px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .pagination-btns {
+            display: flex;
+            gap: 6px;
+        }
+        .btn-page {
+            background: white;
+            border: 1px solid var(--border-color);
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .btn-page:hover:not(:disabled) {
+            background: #e2e8f0;
+        }
+        .btn-page:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* 7. Message Reading Pane */
+        .reading-pane {
+            background: white;
+            border-radius: var(--radius);
+            border: 1px solid #e2e8f0;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .pane-toolbar {
+            padding: 10px 16px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .pane-header {
+            padding: 18px 22px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .pane-subject-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            margin-bottom: 14px;
+            gap: 12px;
+        }
+        .pane-subject {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: #0f2744;
+        }
+
+        .pane-meta {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .pane-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #0284c7;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 15px;
+        }
+
+        .pane-sender-details {
+            flex: 1;
+            line-height: 1.3;
+        }
+        .pane-sender-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .pane-recipients {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        .pane-date {
+            font-size: 12px;
+            color: #64748b;
+        }
+
+        .pane-body {
+            padding: 24px 22px;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #1e293b;
+            min-height: 180px;
+            word-break: break-word;
+        }
+
+        .attachments-box {
+            margin: 16px 22px 24px 22px;
+            padding: 14px 16px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+        .attachments-title {
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #64748b;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .attachment-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: white;
+            border: 1px solid #cbd5e1;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #0f172a;
+            margin-right: 8px;
+            margin-bottom: 8px;
+            text-decoration: none;
+            transition: all 0.15s;
+        }
+        .attachment-pill:hover {
+            border-color: var(--primary-blue);
+            background: #f0f9ff;
+            color: var(--primary-blue);
+        }
+        .attachment-pill i { font-size: 14px; color: #0284c7; }
+        .attachment-pill span.file-size { font-size: 11px; color: #94a3b8; }
+
+        .thread-history {
+            margin: 0 22px 24px 22px;
+            border-top: 1px solid #e2e8f0;
+            padding-top: 16px;
+        }
+        .thread-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #475569;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .thread-message {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 12px 16px;
+            margin-bottom: 10px;
+        }
+        .thread-msg-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            margin-bottom: 6px;
+            color: #475569;
+        }
+        .thread-msg-body {
+            font-size: 13px;
+            color: #1e293b;
+            line-height: 1.5;
+        }
+
+        /* Private Conversation View Styles */
+        .conv-container {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            padding: 18px 22px;
+            background: #f8fafc;
+            min-height: 200px;
+        }
+
+        .conv-participants-bar {
+            background: white;
+            border-bottom: 1px solid #e2e8f0;
+            padding: 10px 22px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .conv-participants-label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .conv-participants-chips {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .conv-participant-chip {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 20px;
+            padding: 3px 10px;
+            font-size: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 600;
+            color: #1e293b;
+        }
+        .badge-dept {
+            background: #e0f2fe;
+            color: #0369a1;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 10px;
+            text-transform: uppercase;
+        }
+        .badge-you {
+            background: #dcfce7;
+            color: #15803d;
+            font-size: 10px;
+            font-weight: 800;
+            padding: 1px 6px;
+            border-radius: 8px;
+            text-transform: uppercase;
+        }
+        .badge-unread-count {
+            background: #dc2626;
+            color: white;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 10px;
+            white-space: nowrap;
+        }
+        .badge-thread-count {
+            background: #e2e8f0;
+            color: #334155;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 7px;
+            border-radius: 10px;
+            white-space: nowrap;
+        }
+
+        .conv-msg-card {
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+            transition: border-color 0.15s;
+        }
+        .conv-msg-card:hover {
+            border-color: #cbd5e1;
+        }
+        .conv-msg-card.from-me {
+            border-left: 4px solid #0284c7;
+        }
+        .conv-msg-header {
+            padding: 12px 16px;
+            background: #f8fafc;
+            border-bottom: 1px solid #f1f5f9;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .conv-msg-header-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .conv-msg-avatar {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            background: #0284c7;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 13px;
+            flex-shrink: 0;
+        }
+        .conv-msg-header-right {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 12px;
+            color: #64748b;
+        }
+        .conv-msg-body {
+            padding: 16px;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #1e293b;
+            word-break: break-word;
+        }
+        .conv-msg-attachments {
+            padding: 0 16px 14px 16px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .conv-reply-box {
+            margin: 0 22px 22px 22px;
+            background: white;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 16px;
+            box-shadow: var(--shadow-sm);
+        }
+        .conv-reply-header {
+            font-size: 13px;
+            font-weight: 700;
+            color: #0f2744;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .conv-reply-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 10px;
+        }
+
+        /* 8. Modals (Compose, Ticket Form, Ticket Details) */
+        .hims-modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(2px);
+            z-index: 2000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .hims-modal {
+            background: white;
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-lg);
+            width: 100%;
+            max-width: 720px;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            animation: modalPop 0.2s ease-out;
+        }
+        @keyframes modalPop {
+            from { opacity: 0; transform: scale(0.96); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        .modal-header {
+            padding: 14px 20px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .modal-header h3 {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 16px;
+            font-weight: 700;
+            color: #0f2744;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .modal-close-btn {
+            background: none;
+            border: none;
+            font-size: 18px;
+            color: #94a3b8;
+            cursor: pointer;
+            transition: color 0.15s;
+        }
+        .modal-close-btn:hover { color: #dc2626; }
+
+        .modal-body {
+            padding: 18px 20px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .modal-footer {
+            padding: 12px 20px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        /* Form Controls */
+        .form-group {
+            margin-bottom: 14px;
+        }
+        .form-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 5px;
+        }
+        .form-label span.req { color: #dc2626; }
+
+        .form-control {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            font-size: 13px;
+            outline: none;
+            font-family: inherit;
+            color: #0f172a;
+            transition: border-color 0.2s;
+        }
+        .form-control:focus {
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+        }
+        .form-control[readonly], .form-control:disabled {
+            background-color: #f1f5f9;
+            color: #64748b;
+            cursor: not-allowed;
+        }
+
+        /* Rich Editor Toolbar */
+        .editor-toolbar {
+            display: flex;
+            gap: 4px;
+            background: #f8fafc;
+            border: 1px solid var(--border-color);
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            padding: 6px 8px;
+            flex-wrap: wrap;
+        }
+        .tool-btn {
+            background: none;
+            border: 1px solid transparent;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #475569;
+            cursor: pointer;
+        }
+        .tool-btn:hover {
+            background: #e2e8f0;
+            border-color: #cbd5e1;
+            color: #0f172a;
+        }
+
+        .rich-editor {
+            min-height: 140px;
+            max-height: 320px;
+            overflow-y: auto;
+            border: 1px solid var(--border-color);
+            border-radius: 0 0 6px 6px;
+            padding: 10px 12px;
+            font-size: 14px;
+            line-height: 1.5;
+            outline: none;
+            background: white;
+        }
+        .rich-editor:focus {
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+        }
+
+        /* Multi-select recipient tag container */
+        .tag-select-container {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 4px 8px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            background: white;
+            align-items: center;
+            min-height: 38px;
+        }
+        .recipient-tag {
+            background: #e0f2fe;
+            color: #0369a1;
+            border-radius: 4px;
+            padding: 2px 8px;
+            font-size: 12px;
+            font-weight: 500;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .recipient-tag i {
+            cursor: pointer;
+            color: #0284c7;
+        }
+        .recipient-tag i:hover { color: #dc2626; }
+
+        .tag-input {
+            border: none;
+            outline: none;
+            font-size: 13px;
+            flex: 1;
+            min-width: 120px;
+            padding: 4px;
+        }
+
+        .user-autocomplete-dropdown {
+            position: absolute;
+            background: white;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            box-shadow: var(--shadow-md);
+            max-height: 200px;
+            overflow-y: auto;
+            width: 100%;
+            z-index: 2500;
+            display: none;
+        }
+        .user-autocomplete-item {
+            padding: 8px 12px;
+            font-size: 13px;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .user-autocomplete-item:hover { background: #f0f9ff; }
+
+        /* File dropzone */
+        .dropzone-box {
+            border: 2px dashed #cbd5e1;
+            border-radius: 6px;
+            padding: 12px;
+            text-align: center;
+            background: #f8fafc;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .dropzone-box:hover {
+            border-color: var(--primary-blue);
+            background: #f0f9ff;
+        }
+        .dropzone-box i { font-size: 20px; color: #64748b; margin-bottom: 4px; }
+        .dropzone-box p { font-size: 12px; color: var(--text-muted); }
+
+        .staged-files-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .staged-file-chip {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 4px 8px;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .staged-file-chip i.remove-file {
+            cursor: pointer;
+            color: #dc2626;
+        }
+
+        /* 9. Ticket Timeline in Details Modal */
+        .ticket-timeline {
+            position: relative;
+            padding-left: 24px;
+            margin-top: 16px;
+        }
+        .ticket-timeline::before {
+            content: '';
+            position: absolute;
+            top: 6px;
+            bottom: 6px;
+            left: 7px;
+            width: 2px;
+            background: #e2e8f0;
+        }
+
+        .timeline-item {
+            position: relative;
+            margin-bottom: 16px;
+        }
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: -21px;
+            top: 4px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--primary-blue);
+            border: 2px solid white;
+            box-shadow: 0 0 0 2px #cbd5e1;
+        }
+        .timeline-item.comment::before { background: #8b5cf6; }
+        .timeline-item.status::before { background: #16a34a; }
+
+        .timeline-bubble {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 10px 14px;
+            font-size: 13px;
+        }
+        .timeline-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+        .timeline-header strong { color: #0f172a; }
+
+        /* Toast Notifications */
+        .toast-container {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 3000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .hims-toast {
+            background: white;
+            border-radius: 6px;
+            box-shadow: var(--shadow-lg);
+            border-left: 4px solid var(--primary-blue);
+            padding: 12px 16px;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 280px;
+            animation: slideInRight 0.2s ease-out;
+        }
+        .hims-toast.success { border-left-color: #16a34a; }
+        .hims-toast.error { border-left-color: #dc2626; }
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Responsive helper */
+        @media (max-width: 768px) {
+            aside.sidebar { width: 68px; padding: 10px 6px; }
+            aside.sidebar .sidebar-section-title,
+            aside.sidebar .compose-btn-wrap span,
+            aside.sidebar .nav-item-left span,
+            aside.sidebar .nav-badge,
+            aside.sidebar .sidebar-footer-note { display: none; }
+            aside.sidebar .btn-compose { padding: 10px; border-radius: 50%; width: 44px; height: 44px; margin: 0 auto 10px auto; }
+            aside.sidebar .nav-item { justify-content: center; padding: 12px 0; }
+            aside.sidebar .nav-item-left i { font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top Header -->
+    <header>
+        <div class="header-left">
+            <a href="dashboard.html" class="back-btn" title="Back to HIMS Dashboard">
+                <i class="fas fa-arrow-left"></i> Dashboard
+            </a>
+            <div class="header-title">
+                <i class="fas fa-hospital-user text-info"></i>
+                <span>Mail & Helpdesk</span>
+                <span class="tag-badge">Internal Enterprise</span>
+            </div>
+        </div>
+        <div class="header-right">
+            <div class="clock-badge" id="liveClock">DD-MM-YYYY 00:00:00</div>
+            
+            <!-- In-App Notification Bell -->
+            <div class="notif-container">
+                <button class="notif-btn" id="notifBellBtn" title="In-App Notifications" onclick="toggleNotifDropdown()">
+                    <i class="fas fa-bell"></i>
+                    <span class="notif-badge" id="notifBadge">0</span>
+                </button>
+                <div class="notif-dropdown" id="notifDropdown">
+                    <div class="notif-header">
+                        <h4><i class="fas fa-bell me-1"></i> Notifications</h4>
+                        <button onclick="markAllNotificationsRead()">Mark all as read</button>
+                    </div>
+                    <div class="notif-list" id="notifList">
+                        <div style="padding: 20px; text-align: center; color: #94a3b8; font-size: 13px;">
+                            No notifications yet
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Current Logged In User Pill -->
+            <div class="user-pill" id="userPill">
+                <div class="user-avatar" id="userAvatar">U</div>
+                <div class="user-info-text">
+                    <strong id="userFullName">User</strong>
+                    <span id="userRoleDept">Staff</span>
+                </div>
+            </div>
+
+            <button class="logout-btn" onclick="logoutHIMS()"><i class="fas fa-sign-out-alt"></i> Exit</button>
+        </div>
+    </header>
+
+    <!-- App Body -->
+    <div class="app-body">
+        
+        <!-- Left Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="compose-btn-wrap" id="sidebarComposeWrap">
+                <button class="btn-compose" id="btnComposeMail" onclick="openComposeModal()">
+                    <i class="fas fa-plus"></i> <span>Compose Mail</span>
+                </button>
+            </div>
+
+            <div class="sidebar-section-title">Navigation</div>
+            <div class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+                <div class="nav-item-left"><i class="fas fa-chart-pie"></i> <span>Dashboard</span></div>
+            </div>
+
+            <div class="sidebar-section-title" id="sectionMailTitle">Internal Mail</div>
+            <div class="nav-item" id="navMailInbox" data-view="inbox" onclick="switchView('inbox')">
+                <div class="nav-item-left"><i class="fas fa-inbox"></i> <span>Inbox</span></div>
+                <span class="nav-badge danger" id="badgeInbox">0</span>
+            </div>
+            <div class="nav-item" id="navMailSent" data-view="sent" onclick="switchView('sent')">
+                <div class="nav-item-left"><i class="fas fa-paper-plane"></i> <span>Sent</span></div>
+                <span class="nav-badge" id="badgeSent">0</span>
+            </div>
+            <div class="nav-item" id="navMailDrafts" data-view="drafts" onclick="switchView('drafts')">
+                <div class="nav-item-left"><i class="fas fa-file-alt"></i> <span>Drafts</span></div>
+                <span class="nav-badge" id="badgeDrafts">0</span>
+            </div>
+            <div class="nav-item" id="navMailStarred" data-view="starred" onclick="switchView('starred')">
+                <div class="nav-item-left"><i class="fas fa-star" style="color: #f59e0b;"></i> <span>Starred</span></div>
+                <span class="nav-badge" id="badgeStarred">0</span>
+            </div>
+            <div class="nav-item" id="navMailArchive" data-view="archive" onclick="switchView('archive')">
+                <div class="nav-item-left"><i class="fas fa-archive"></i> <span>Archive</span></div>
+            </div>
+            <div class="nav-item" id="navMailTrash" data-view="trash" onclick="switchView('trash')">
+                <div class="nav-item-left"><i class="fas fa-trash-alt"></i> <span>Trash</span></div>
+            </div>
+
+            <div class="sidebar-section-title" id="sectionComplaintsTitle">COMPLAINTS & HELPDESK</div>
+            <div class="nav-item" id="navComplaintsIT" data-view="complaints-it" onclick="openComplaintSection('IT')">
+                <div class="nav-item-left"><i class="fas fa-laptop-code"></i> <span>IT</span></div>
+                <span class="nav-badge warning" id="badgeItTickets">0</span>
+            </div>
+            <div class="nav-item" id="navComplaintsMaint" data-view="complaints-maint" onclick="openComplaintSection('Maintenance')">
+                <div class="nav-item-left"><i class="fas fa-tools"></i> <span>Maintenance</span></div>
+                <span class="nav-badge warning" id="badgeMaintTickets">0</span>
+            </div>
+
+            <!-- Admin Settings -->
+            <div id="navAdminSettingsGroup" style="display: none;">
+                <div class="sidebar-section-title">Administration</div>
+                <div class="nav-item" data-view="settings" onclick="switchView('settings')">
+                    <div class="nav-item-left"><i class="fas fa-cog"></i> <span>Settings</span></div>
+                </div>
+            </div>
+
+            <div class="sidebar-footer-note">
+                <i class="fas fa-shield-alt"></i>
+                <strong>HIMS Secure Mail:</strong> Confidential hospital communication. Patient records must use verified UHID references.
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            
+            <!-- 1. VIEW: DASHBOARD -->
+            <div class="view-panel active" id="view-dashboard">
+                <div class="page-header-row">
+                    <div class="page-header-title">
+                        <h2>Hospital Communications & Service Desk</h2>
+                        <span class="count-tag" id="dashTodayDate">DD-MM-YYYY</span>
+                    </div>
+                    <div class="page-actions-row">
+                        <button class="btn-action" onclick="loadDashboard()"><i class="fas fa-sync-alt"></i> Refresh</button>
+                    </div>
+                </div>
+
+                <!-- Metrics Grid -->
+                <div class="dash-stats-grid">
+                    <div class="dash-card" onclick="switchView('inbox')">
+                        <div class="dash-icon-box" style="background: #e0f2fe; color: #0284c7;">
+                            <i class="fas fa-inbox"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statReceived">0</h3>
+                            <p>Received Messages</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('inbox')">
+                        <div class="dash-icon-box" style="background: #fee2e2; color: #dc2626;">
+                            <i class="fas fa-envelope-open"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statUnread">0</h3>
+                            <p>Unread Messages</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('sent')">
+                        <div class="dash-icon-box" style="background: #eff6ff; color: #3b82f6;">
+                            <i class="fas fa-paper-plane"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statSent">0</h3>
+                            <p>Sent Messages</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('my-tickets')">
+                        <div class="dash-icon-box" style="background: #fef3c7; color: #d97706;">
+                            <i class="fas fa-ticket-alt"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statMyOpenTickets">0</h3>
+                            <p>My Open Tickets</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('assigned-tickets')">
+                        <div class="dash-icon-box" style="background: #ede9fe; color: #7c3aed;">
+                            <i class="fas fa-user-clock"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statAssignedToMe">0</h3>
+                            <p>Assigned to Me</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('all-tickets')">
+                        <div class="dash-icon-box" style="background: #dbeafe; color: #2563eb;">
+                            <i class="fas fa-spinner fa-spin"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statInProgress">0</h3>
+                            <p>Tickets In Progress</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('all-tickets')">
+                        <div class="dash-icon-box" style="background: #dcfce7; color: #16a34a;">
+                            <i class="fas fa-check-circle"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statResolved">0</h3>
+                            <p>Resolved Tickets</p>
+                        </div>
+                    </div>
+                    <div class="dash-card" onclick="switchView('all-tickets')">
+                        <div class="dash-icon-box" style="background: #ffe4e6; color: #e11d48;">
+                            <i class="fas fa-exclamation-triangle"></i>
+                        </div>
+                        <div class="dash-info">
+                            <h3 id="statCriticalOpen">0</h3>
+                            <p>Critical Open Tickets</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Two-Column Feed Grid -->
+                <div class="dash-panels-grid">
+                    <!-- Recent Messages -->
+                    <div class="panel-card">
+                        <div class="panel-card-header">
+                            <h3><i class="fas fa-envelope text-primary"></i> Recent Messages</h3>
+                            <a href="javascript:void(0)" onclick="switchView('inbox')">View All Inbox &rarr;</a>
+                        </div>
+                        <div class="panel-card-body" id="dashRecentMessagesList">
+                            <div style="padding: 24px; text-align: center; color: #94a3b8;">Loading recent messages...</div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Tickets Activity -->
+                    <div class="panel-card">
+                        <div class="panel-card-header">
+                            <h3><i class="fas fa-history text-warning"></i> Recent Helpdesk Activity</h3>
+                            <a href="javascript:void(0)" onclick="switchView('my-tickets')">View Tickets &rarr;</a>
+                        </div>
+                        <div class="panel-card-body" id="dashRecentTicketsList">
+                            <div style="padding: 24px; text-align: center; color: #94a3b8;">Loading recent tickets...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. VIEW: MAIL LIST (INBOX, SENT, DRAFTS, STARRED, ARCHIVE, TRASH) -->
+            <div class="view-panel" id="view-mail-list">
+                <div class="page-header-row">
+                    <div class="page-header-title">
+                        <h2 id="mailFolderTitle">Inbox</h2>
+                        <span class="count-tag" id="mailFolderCount">0 messages</span>
+                    </div>
+                    <div class="page-actions-row">
+                        <div class="search-box">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="mailSearchInput" placeholder="Search subject, body, user..." onkeyup="handleMailSearch(event)">
+                        </div>
+                        <select class="filter-select" id="mailFilterSelect" onchange="loadMailList(1)">
+                            <option value="all">All Messages</option>
+                            <option value="unread">Unread Only</option>
+                            <option value="read">Read Only</option>
+                            <option value="attachment">Has Attachments</option>
+                        </select>
+                        <button class="btn-action" onclick="batchMailAction('mark_read')" title="Mark as Read"><i class="fas fa-envelope-open"></i></button>
+                        <button class="btn-action" onclick="batchMailAction('archive')" title="Archive"><i class="fas fa-archive"></i></button>
+                        <button class="btn-action btn-danger" onclick="batchMailAction('trash')" title="Delete"><i class="fas fa-trash-alt"></i></button>
+                        <button class="btn-action" onclick="loadMailList(1)" title="Refresh"><i class="fas fa-sync-alt"></i></button>
+                    </div>
+                </div>
+
+                <div class="table-container">
+                    <div class="table-responsive">
+                        <table class="hims-table" id="mailTable">
+                            <thead>
+                                <tr>
+                                    <th style="width: 36px;"><input type="checkbox" id="mailSelectAll" onchange="toggleSelectAllMails(this)"></th>
+                                    <th style="width: 32px;"><i class="fas fa-star text-muted"></i></th>
+                                    <th style="width: 40px;">S.No.</th>
+                                    <th style="width: 200px;" id="colSenderRecipient">Participant & Department</th>
+                                    <th>Subject & Latest Preview</th>
+                                    <th style="width: 60px; text-align: center;"><i class="fas fa-paperclip" title="Attachments"></i></th>
+                                    <th style="width: 140px;">Date & Time</th>
+                                    <th style="width: 100px; text-align: center;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="mailTableBody">
+                                <tr><td colspan="8" style="text-align:center; padding: 30px; color:#94a3b8;">Loading conversations...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="table-pagination">
+                        <div id="mailPaginationInfo">Showing 0-0 of 0</div>
+                        <div class="pagination-btns">
+                            <button class="btn-page" id="btnMailPrev" onclick="navigateMailPage(-1)">&larr; Previous</button>
+                            <button class="btn-page" id="btnMailNext" onclick="navigateMailPage(1)">Next &rarr;</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. VIEW: PRIVATE CONVERSATION VIEW -->
+            <div class="view-panel" id="view-mail-detail">
+                <div class="page-header-row">
+                    <div class="page-header-title">
+                        <button class="btn-action" onclick="backToMailList()"><i class="fas fa-arrow-left"></i> Back</button>
+                        <h2 style="font-size: 16px; margin-left: 8px;" id="convDetailSubject">Private Conversation</h2>
+                    </div>
+                    <div class="page-actions-row">
+                        <button class="btn-action" id="btnDetailArchive" onclick="toggleArchiveCurrentMail()" title="Archive"><i class="fas fa-archive"></i> Archive</button>
+                        <button class="btn-action btn-danger" onclick="trashCurrentMail()" title="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
+                    </div>
+                </div>
+
+                <div class="reading-pane" id="mailReadingPane">
+                    <!-- Participants Bar -->
+                    <div class="conv-participants-bar" id="convParticipantsBar">
+                        <span class="conv-participants-label"><i class="fas fa-users text-primary"></i> Participants:</span>
+                        <div id="convParticipantsList" class="conv-participants-chips">
+                            <!-- Populated with participant chips -->
+                        </div>
+                    </div>
+
+                    <!-- Chronological Message History Container -->
+                    <div id="convMessagesContainer" class="conv-container">
+                        <div style="text-align: center; padding: 40px; color: #94a3b8;">Loading conversation messages...</div>
+                    </div>
+
+                    <!-- Bottom Inline Reply Box -->
+                    <div class="conv-reply-box" id="convReplyBox">
+                        <div class="conv-reply-header">
+                            <i class="fas fa-reply text-primary"></i>
+                            <span>Reply to this conversation</span>
+                        </div>
+                        <textarea id="convReplyText" class="form-control" rows="3" placeholder="Write your reply to this conversation..."></textarea>
+                        
+                        <div id="convReplyStagedFiles" class="staged-files-list"></div>
+
+                        <div class="conv-reply-footer">
+                            <button type="button" class="btn-action" onclick="document.getElementById('convReplyFileInput').click()">
+                                <i class="fas fa-paperclip"></i> Attach File
+                            </button>
+                            <input type="file" id="convReplyFileInput" multiple style="display: none;" onchange="handleConvReplyFile(event)">
+
+                            <button type="button" class="btn-action btn-primary" id="btnSendConvReply" onclick="submitConversationReply()">
+                                <i class="fas fa-paper-plane"></i> Send Reply
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. VIEW: TICKETS LISTING (MY, ASSIGNED, ALL) -->
+            <div class="view-panel" id="view-tickets-list">
+                <div class="page-header-row">
+                    <div class="page-header-title">
+                        <h2 id="ticketsViewTitle">Complaints & Helpdesk</h2>
+                        <span class="count-tag" id="ticketsCount">0 tickets</span>
+                    </div>
+                    <div class="page-actions-row">
+                        <button class="btn-action btn-primary" id="btnCreateComplaint" onclick="openTicketModal()"><i class="fas fa-plus"></i> <span id="btnCreateComplaintText">New Complaint</span></button>
+                        <button class="btn-action" onclick="loadTicketsList(1)"><i class="fas fa-sync-alt"></i> Refresh</button>
+                    </div>
+                </div>
+
+                <!-- Sub-tabs bar for authorized managers / support -->
+                <div class="ticket-subtabs-bar" id="ticketSubtabsBar" style="display: flex;">
+                    <button class="btn-tab active" id="tabMyTickets" onclick="switchTicketSubTab('my-tickets')">
+                        <i class="fas fa-user"></i> My Tickets
+                    </button>
+                    <button class="btn-tab" id="tabAssignedTickets" onclick="switchTicketSubTab('assigned-tickets')">
+                        <i class="fas fa-user-check"></i> Assigned Tickets
+                    </button>
+                    <button class="btn-tab" id="tabAllTickets" onclick="switchTicketSubTab('all-tickets')">
+                        <i class="fas fa-tasks"></i> All Tickets
+                    </button>
+                </div>
+
+                <!-- Comprehensive Multi-criteria Filter Bar -->
+                <div style="background: white; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+                    <div class="search-box" style="min-width: 180px;">
+                        <i class="fas fa-search"></i>
+                        <input type="text" id="ticketSearchInput" placeholder="Search ticket #, subject..." onkeyup="handleTicketSearch(event)">
+                    </div>
+
+                    <select class="filter-select" id="ticketStatusFilter" onchange="loadTicketsList(1)">
+                        <option value="">All Statuses</option>
+                        <option value="Open">Open</option>
+                        <option value="Assigned">Assigned</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="On Hold">On Hold</option>
+                        <option value="Resolved">Resolved</option>
+                        <option value="Closed">Closed</option>
+                        <option value="Reopened">Reopened</option>
+                    </select>
+
+                    <select class="filter-select" id="ticketPriorityFilter" onchange="loadTicketsList(1)">
+                        <option value="">All Priorities</option>
+                        <option value="Low">Low</option>
+                        <option value="Normal">Normal</option>
+                        <option value="High">High</option>
+                        <option value="Critical">Critical</option>
+                    </select>
+
+                    <select class="filter-select" id="ticketCategoryFilter" onchange="loadTicketsList(1)">
+                        <option value="">All Categories</option>
+                    </select>
+
+                    <!-- Advanced Filters for All Tickets View -->
+                    <div id="allTicketsAdvancedFilters" style="display: none; align-items: center; gap: 8px;">
+                        <select class="filter-select" id="ticketDeptFilter" onchange="loadTicketsList(1)">
+                            <option value="">All Departments</option>
+                        </select>
+                        <input type="text" id="ticketDateFrom" class="filter-select" placeholder="From Date" style="width: 120px;" onchange="loadTicketsList(1)">
+                        <input type="text" id="ticketDateTo" class="filter-select" placeholder="To Date" style="width: 120px;" onchange="loadTicketsList(1)">
+                    </div>
+
+                    <button class="btn-action" style="padding: 6px 10px;" onclick="resetTicketFilters()">Reset</button>
+                </div>
+
+                <div class="table-container">
+                    <div class="table-responsive">
+                        <table class="hims-table" id="ticketsTable">
+                            <thead>
+                                <tr>
+                                    <th style="width: 120px;">Ticket No.</th>
+                                    <th style="width: 130px;">Created Date</th>
+                                    <th style="width: 130px;">Requester</th>
+                                    <th style="width: 120px;">Department</th>
+                                    <th>Subject & Category</th>
+                                    <th style="width: 90px; text-align: center;">Priority</th>
+                                    <th style="width: 120px;">Assigned To</th>
+                                    <th style="width: 130px;">Last Updated</th>
+                                    <th style="width: 100px; text-align: center;">Status</th>
+                                    <th style="width: 80px; text-align: center;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ticketsTableBody">
+                                <tr><td colspan="10" style="text-align:center; padding: 30px; color:#94a3b8;">Loading tickets...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="table-pagination">
+                        <div id="ticketPaginationInfo">Showing 0-0 of 0</div>
+                        <div class="pagination-btns">
+                            <button class="btn-page" id="btnTicketPrev" onclick="navigateTicketPage(-1)">&larr; Previous</button>
+                            <button class="btn-page" id="btnTicketNext" onclick="navigateTicketPage(1)">Next &rarr;</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. VIEW: SETTINGS (ADMINISTRATORS ONLY) -->
+            <div class="view-panel" id="view-settings">
+                <div class="page-header-row">
+                    <div class="page-header-title">
+                        <h2>Helpdesk Configuration & Settings</h2>
+                    </div>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                    <!-- Categories Management -->
+                    <div class="panel-card">
+                        <div class="panel-card-header">
+                            <h3><i class="fas fa-tags text-primary"></i> Configurable Ticket Categories</h3>
+                            <button class="btn-action btn-primary" style="padding: 4px 8px; font-size: 11px;" onclick="openAddCategoryModal()">+ Add Category</button>
+                        </div>
+                        <div class="panel-card-body">
+                            <table class="hims-table">
+                                <thead>
+                                    <tr>
+                                        <th>Name</th>
+                                        <th>Description</th>
+                                        <th>Status</th>
+                                        <th>Order</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="categoriesTableBody">
+                                    <tr><td colspan="4" style="text-align:center; padding: 20px;">Loading categories...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- System Parameters -->
+                    <div class="panel-card">
+                        <div class="panel-card-header">
+                            <h3><i class="fas fa-sliders-h text-primary"></i> Module System Parameters</h3>
+                        </div>
+                        <div class="panel-card-body" style="padding: 16px;">
+                            <form id="settingsForm" onsubmit="saveModuleSettings(event)">
+                                <div class="form-group">
+                                    <label class="form-label">Max Attachment File Size (MB)</label>
+                                    <input type="number" class="form-control" id="set_max_upload_size_mb" min="1" max="50" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Allowed File Extensions</label>
+                                    <input type="text" class="form-control" id="set_allowed_file_extensions" required>
+                                    <small class="text-muted">Comma-separated: jpg, png, pdf, docx, xlsx, etc.</small>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Auto-Refresh Interval (Seconds)</label>
+                                    <input type="number" class="form-control" id="set_auto_refresh_seconds" min="10" max="300" required>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label">Ticket Number Prefix</label>
+                                    <input type="text" class="form-control" id="set_ticket_prefix" required>
+                                </div>
+                                <button type="submit" class="btn-action btn-primary" style="margin-top: 10px;">Save Settings</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: COMPOSE MAIL -->
+    <!-- ===================================================================== -->
+    <div class="hims-modal-backdrop" id="composeModal">
+        <div class="hims-modal" style="max-width: 780px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-envelope-open-text text-primary"></i> Compose Internal Mail</h3>
+                <button class="modal-close-btn" onclick="closeComposeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="composeForm">
+                    <input type="hidden" id="composeDraftId" value="">
+                    <input type="hidden" id="composeParentId" value="">
+
+                    <!-- From (Read-only) -->
+                    <div class="form-group">
+                        <label class="form-label">From</label>
+                        <input type="text" class="form-control" id="composeFrom" readonly>
+                    </div>
+
+                    <!-- To (Searchable dropdown) -->
+                    <div class="form-group" style="position: relative;">
+                        <label class="form-label">To <span class="req">*</span></label>
+                        <div class="tag-select-container" id="composeToContainer" onclick="focusTagInput('composeToInput')">
+                            <!-- Selected recipient chips will appear here -->
+                            <input type="text" class="tag-input" id="composeToInput" placeholder="Type username or name to search..." oninput="handleUserSearch(this, 'composeTo')">
+                        </div>
+                        <div class="user-autocomplete-dropdown" id="composeToDropdown"></div>
+                    </div>
+
+                    <!-- CC -->
+                    <div class="form-group" style="position: relative;">
+                        <label class="form-label">CC (Optional)</label>
+                        <div class="tag-select-container" id="composeCcContainer" onclick="focusTagInput('composeCcInput')">
+                            <input type="text" class="tag-input" id="composeCcInput" placeholder="Type username to CC..." oninput="handleUserSearch(this, 'composeCc')">
+                        </div>
+                        <div class="user-autocomplete-dropdown" id="composeCcDropdown"></div>
+                    </div>
+
+                    <!-- Subject & Priority -->
+                    <div style="display: grid; grid-template-columns: 1fr 140px; gap: 12px;">
+                        <div class="form-group">
+                            <label class="form-label">Subject <span class="req">*</span></label>
+                            <input type="text" class="form-control" id="composeSubject" placeholder="Enter message subject..." required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Priority</label>
+                            <select class="form-control" id="composePriority">
+                                <option value="Normal">Normal</option>
+                                <option value="Low">Low</option>
+                                <option value="High">High</option>
+                                <option value="Urgent">Urgent</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Message Body (Formatted Safe Editor) -->
+                    <div class="form-group">
+                        <label class="form-label">Message Body <span class="req">*</span></label>
+                        <div class="editor-toolbar">
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('bold')" title="Bold"><i class="fas fa-bold"></i></button>
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('italic')" title="Italic"><i class="fas fa-italic"></i></button>
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('underline')" title="Underline"><i class="fas fa-underline"></i></button>
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('insertUnorderedList')" title="Bullet List"><i class="fas fa-list-ul"></i></button>
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('insertOrderedList')" title="Numbered List"><i class="fas fa-list-ol"></i></button>
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('formatBlock', '<blockquote>')" title="Quote"><i class="fas fa-quote-left"></i></button>
+                            <button type="button" class="tool-btn" onclick="execEditorCmd('removeFormat')" title="Clear Formatting"><i class="fas fa-remove-format"></i></button>
+                        </div>
+                        <div class="rich-editor" id="composeEditor" contenteditable="true" placeholder="Compose your hospital message here..."></div>
+                    </div>
+
+                    <!-- File Attachments -->
+                    <div class="form-group">
+                        <label class="form-label">Attachments (Optional)</label>
+                        <div class="dropzone-box" onclick="document.getElementById('composeFileInput').click()">
+                            <i class="fas fa-cloud-upload-alt"></i>
+                            <p>Click or drag files here to attach (Max 10MB per file: PDF, Images, Documents)</p>
+                            <input type="file" id="composeFileInput" multiple style="display: none;" onchange="handleFileUpload(event, 'compose')">
+                        </div>
+                        <div class="staged-files-list" id="composeStagedFiles"></div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-action" onclick="saveMailDraft()"><i class="fas fa-save"></i> Save Draft</button>
+                <button type="button" class="btn-action" onclick="closeComposeModal()">Discard</button>
+                <button type="button" class="btn-action btn-primary" onclick="submitSendMail()"><i class="fas fa-paper-plane"></i> Send Message</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: NEW IT COMPLAINT / SERVICE REQUEST -->
+    <!-- ===================================================================== -->
+    <div class="hims-modal-backdrop" id="ticketModal">
+        <div class="hims-modal" style="max-width: 680px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-headset text-warning"></i> <span id="ticketModalHeadingText">Log Complaint / Service Request</span></h3>
+                <button class="modal-close-btn" onclick="closeTicketModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="ticketForm" onsubmit="submitNewTicket(event)">
+                    <input type="hidden" id="ticketDomain" value="IT">
+                    <!-- Auto-filled Info Row -->
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div class="form-group">
+                            <label class="form-label">Requested By</label>
+                            <input type="text" class="form-control" id="ticketRequester" readonly>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Department</label>
+                            <input type="text" class="form-control" id="ticketDepartment" readonly>
+                        </div>
+                    </div>
+
+                    <!-- Category & Priority -->
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div class="form-group">
+                            <label class="form-label">Category <span class="req">*</span></label>
+                            <select class="form-control" id="ticketCategory" required>
+                                <option value="">Select Category...</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Priority <span class="req">*</span></label>
+                            <select class="form-control" id="ticketPriority" required>
+                                <option value="Normal">Normal</option>
+                                <option value="Low">Low</option>
+                                <option value="High">High</option>
+                                <option value="Critical">Critical (Immediate Care Impact)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Subject -->
+                    <div class="form-group">
+                        <label class="form-label">Subject / Issue Summary <span class="req">*</span></label>
+                        <input type="text" class="form-control" id="ticketSubject" placeholder="e.g. Pharmacy printer not printing barcode labels" required>
+                    </div>
+
+                    <!-- Detailed Description -->
+                    <div class="form-group">
+                        <label class="form-label">Detailed Description <span class="req">*</span></label>
+                        <textarea class="form-control" id="ticketDescription" rows="4" placeholder="Please describe the issue, room/counter number, workstation ID, and error messages..." required></textarea>
+                    </div>
+
+                    <!-- Screenshot / Attachment -->
+                    <div class="form-group">
+                        <label class="form-label">Attachment / Error Screenshot (Optional)</label>
+                        <div class="dropzone-box" onclick="document.getElementById('ticketFileInput').click()">
+                            <i class="fas fa-camera"></i>
+                            <p>Attach error screenshot, log file or photo (Max 10MB)</p>
+                            <input type="file" id="ticketFileInput" multiple style="display: none;" onchange="handleFileUpload(event, 'ticket')">
+                        </div>
+                        <div class="staged-files-list" id="ticketStagedFiles"></div>
+                    </div>
+
+                    <div class="modal-footer" style="padding-left: 0; padding-right: 0; background: none; border-top: none;">
+                        <button type="button" class="btn-action" onclick="closeTicketModal()">Cancel</button>
+                        <button type="submit" class="btn-action btn-primary"><i class="fas fa-paper-plane"></i> <span id="btnSubmitTicketText">Submit Ticket</span></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: TICKET DETAILS, WORKFLOW & ACTIVITY LOG -->
+    <!-- ===================================================================== -->
+    <div class="hims-modal-backdrop" id="ticketDetailModal">
+        <div class="hims-modal" style="max-width: 820px;">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-ticket-alt text-primary"></i>
+                    <span id="tdTicketNo">TKT-2026-00001</span>
+                    <span class="status-badge status-open" id="tdStatusBadge">Open</span>
+                    <span class="priority-badge priority-normal" id="tdPriorityBadge">Normal</span>
+                </h3>
+                <button class="modal-close-btn" onclick="closeTicketDetailModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="tdTicketId" value="">
+
+                <!-- Ticket Summary Card -->
+                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; margin-bottom: 16px;">
+                    <h4 id="tdSubject" style="font-size: 16px; font-weight: 700; color: #0f2744; margin-bottom: 8px;">Subject</h4>
+                    <p id="tdDescription" style="font-size: 13px; line-height: 1.5; color: #1e293b; white-space: pre-wrap; margin-bottom: 12px;"></p>
+                    
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; font-size: 12px; border-top: 1px solid #e2e8f0; padding-top: 10px; color: #475569;">
+                        <div><strong>Requester:</strong> <span id="tdRequester">-</span></div>
+                        <div><strong>Department:</strong> <span id="tdDepartment">-</span></div>
+                        <div><strong>Domain:</strong> <span id="tdDomain">IT</span></div>
+                        <div><strong>Category:</strong> <span id="tdCategory">-</span></div>
+                        <div><strong>Created:</strong> <span id="tdCreated">-</span></div>
+                        <div><strong>Assigned Team:</strong> <span id="tdAssignedTeam">-</span></div>
+                        <div><strong>Assigned Staff:</strong> <span id="tdAssignedTo">Unassigned</span></div>
+                        <div><strong>Last Updated:</strong> <span id="tdUpdated">-</span></div>
+                    </div>
+                </div>
+
+                <!-- Resolution Details Box (Visible if Resolved/Closed) -->
+                <div id="tdResolutionBox" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; color: #065f46;">
+                    <strong><i class="fas fa-check-circle"></i> Resolution Details:</strong>
+                    <div id="tdResolutionText" style="margin-top: 4px; white-space: pre-wrap;"></div>
+                </div>
+
+                <!-- Ticket Attachments -->
+                <div class="attachments-box" id="tdAttachmentsBox" style="margin: 0 0 16px 0; display: none;">
+                    <div class="attachments-title"><i class="fas fa-paperclip"></i> Ticket Attachments (<span id="tdAttCount">0</span>)</div>
+                    <div id="tdAttachmentsList"></div>
+                </div>
+
+                <!-- Workflow Actions Bar -->
+                <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 12px; margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;" id="tdWorkflowActions">
+                    <span style="font-size: 12px; font-weight: 700; color: #1e40af;"><i class="fas fa-bolt"></i> Actions:</span>
+                    
+                    <!-- Assign Dropdown (Support/Admin) -->
+                    <div id="tdAssignWrap" style="display: flex; gap: 6px; align-items: center;">
+                        <select class="filter-select" id="tdAssignStaffSelect">
+                            <option value="">Assign Staff...</option>
+                        </select>
+                        <button class="btn-action" style="padding: 5px 8px; font-size: 11px;" onclick="submitAssignTicket()">Assign</button>
+                    </div>
+
+                    <!-- Quick Status Buttons -->
+                    <button class="btn-action" id="btnStartWork" onclick="updateTicketStatus('In Progress')"><i class="fas fa-play text-primary"></i> In Progress</button>
+                    <button class="btn-action" id="btnPutHold" onclick="promptStatusNotes('On Hold')"><i class="fas fa-pause text-warning"></i> On Hold</button>
+                    <button class="btn-action" id="btnResolve" onclick="openResolveTicketModal()"><i class="fas fa-check text-success"></i> Resolve</button>
+                    <button class="btn-action btn-danger" id="btnCloseTicket" onclick="updateTicketStatus('Closed')"><i class="fas fa-times-circle"></i> Close</button>
+                    <button class="btn-action" id="btnReopenTicket" onclick="promptStatusNotes('Reopened')"><i class="fas fa-redo text-danger"></i> Reopen</button>
+                </div>
+
+                <!-- Activity Log & Comments Timeline -->
+                <h4 style="font-size: 14px; font-weight: 700; color: #1e293b; margin-bottom: 10px;"><i class="fas fa-history text-muted me-1"></i> Chronological Activity & Comments</h4>
+                <div class="ticket-timeline" id="tdTimeline">
+                    <!-- Activities populated here -->
+                </div>
+
+                <!-- Add Comment Form -->
+                <div style="border-top: 1px solid #e2e8f0; padding-top: 14px; margin-top: 14px;">
+                    <label class="form-label">Add Reply / Progress Note</label>
+                    <textarea class="form-control" id="tdCommentInput" rows="2" placeholder="Write your comment or update here..."></textarea>
+                    
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px;">
+                        <label id="tdInternalNoteLabel" style="font-size: 12px; color: #64748b; cursor: pointer; display: none;">
+                            <input type="checkbox" id="tdIsInternal"> Internal Note (Support Team Only)
+                        </label>
+                        <div style="margin-left: auto;">
+                            <button type="button" class="btn-action btn-primary" onclick="submitTicketComment()"><i class="fas fa-comment"></i> Post Comment</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn-action" onclick="closeTicketDetailModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 4: ADD / EDIT CATEGORY (ADMIN) -->
+    <div class="hims-modal-backdrop" id="categoryModal">
+        <div class="hims-modal" style="max-width: 480px;">
+            <div class="modal-header">
+                <h3 id="catModalTitle"><i class="fas fa-tag text-primary"></i> Add Ticket Category</h3>
+                <button class="modal-close-btn" onclick="closeCategoryModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="catForm" onsubmit="submitCategoryForm(event)">
+                    <input type="hidden" id="catId" value="">
+                    <div class="form-group">
+                        <label class="form-label">Category Name <span class="req">*</span></label>
+                        <input type="text" class="form-control" id="catName" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Description</label>
+                        <textarea class="form-control" id="catDesc" rows="3"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Display Order</label>
+                        <input type="number" class="form-control" id="catOrder" value="0">
+                    </div>
+                    <div class="modal-footer" style="padding-left:0; padding-right:0; background:none; border:none;">
+                        <button type="button" class="btn-action" onclick="closeCategoryModal()">Cancel</button>
+                        <button type="submit" class="btn-action btn-primary">Save Category</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 5: RESOLVE TICKET -->
+    <div class="hims-modal-backdrop" id="resolveTicketModal" style="z-index: 2100;" onclick="if(event.target === this) closeResolveTicketModal();">
+        <div class="hims-modal" style="max-width: 500px;">
+            <div class="modal-header">
+                <h3>
+                    <i class="fas fa-check-circle" style="color: var(--success-green);"></i>
+                    <span>Resolve Ticket</span>
+                </h3>
+                <button type="button" class="modal-close-btn" onclick="closeResolveTicketModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <form id="resolveTicketForm" onsubmit="submitResolveTicket(event)">
+                    <!-- Ticket Number -->
+                    <div class="form-group" style="margin-bottom: 14px;">
+                        <label class="form-label" style="font-weight: 600; color: #475569;">Ticket Number</label>
+                        <div style="display: flex; align-items: center; gap: 8px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 12px; font-size: 13px; font-weight: 700; color: #0f2744;">
+                            <i class="fas fa-ticket-alt" style="color: var(--primary-blue);"></i>
+                            <span id="resolveModalTicketNo">-</span>
+                        </div>
+                    </div>
+
+                    <!-- Resolution Details Textarea -->
+                    <div class="form-group" style="margin-bottom: 4px;">
+                        <label class="form-label" for="resolveTicketDetails">
+                            Resolution Details <span class="req">*</span>
+                        </label>
+                        <textarea class="form-control" id="resolveTicketDetails" rows="4" placeholder="Describe the solution implemented and steps taken..." required style="resize: vertical; min-height: 100px; font-family: inherit; font-size: 13px; line-height: 1.5;"></textarea>
+                        <div id="resolveDetailsError" style="display: none; color: #dc2626; font-size: 12px; margin-top: 5px; font-weight: 500;">
+                            <i class="fas fa-exclamation-circle"></i> Resolution details are required.
+                        </div>
+                    </div>
+
+                    <div class="modal-footer" style="padding: 16px 0 0 0; background: transparent; border: none; margin-top: 14px;">
+                        <button type="button" class="btn-action" onclick="closeResolveTicketModal()">Cancel</button>
+                        <button type="submit" class="btn-action btn-success" id="btnSubmitResolveTicket">
+                            <i class="fas fa-check"></i> Resolve Ticket
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/global_date.js"></script>
+    <script src="js/mail_helpdesk.js"></script>
+</body>
+</html>

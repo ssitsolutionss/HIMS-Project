@@ -31,15 +31,56 @@ document.addEventListener('DOMContentLoaded', () => {
         modulesList.forEach((mod, index) => {
             uuSelectedPermissions[mod] = false; // default NO
             
-            const html = `
-                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; padding-bottom: 2px;">
-                    <span style="font-weight: bold;">${mod}</span>
-                    <div style="display: flex; gap: 10px;">
-                        <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="YES" onchange="updatePermUU('${mod}', true)"> Yes</label>
-                        <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="NO" checked onchange="updatePermUU('${mod}', false)"> No</label>
+            let html = '';
+            if (mod === "Mail & Helpdesk") {
+                html = `
+                    <div style="border-bottom: 1px dotted #ccc; padding: 4px 0;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-weight: bold;">${mod}</span>
+                            <div style="display: flex; gap: 10px;">
+                                <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="YES" onchange="updatePermUU('${mod}', true); onMailHelpdeskParentChangeUU(true);"> Yes</label>
+                                <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="NO" checked onchange="updatePermUU('${mod}', false); onMailHelpdeskParentChangeUU(false);"> No</label>
+                            </div>
+                        </div>
+                        <div id="uu_mh_children_wrap" style="display: none; flex-direction: column; gap: 3px; margin-top: 4px; padding: 4px 6px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px;">
+                            <!-- 1. Mail Access -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #cbd5e1; padding-bottom: 2px;">
+                                <span style="font-size: 11px; font-weight: bold; color: #1e293b;">Mail Access</span>
+                                <div style="display: flex; gap: 10px;">
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_mail" value="YES" checked> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_mail" value="NO"> No</label>
+                                </div>
+                            </div>
+                            <!-- 2. IT Complaints -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #cbd5e1; padding-bottom: 2px;">
+                                <span style="font-size: 11px; font-weight: bold; color: #1e293b;">IT Complaints</span>
+                                <div style="display: flex; gap: 10px;">
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_it" value="YES"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_it" value="NO" checked> No</label>
+                                </div>
+                            </div>
+                            <!-- 3. Maintenance -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 2px;">
+                                <span style="font-size: 11px; font-weight: bold; color: #1e293b;">Maintenance</span>
+                                <div style="display: flex; gap: 10px;">
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_maint" value="YES"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_maint" value="NO" checked> No</label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                </div>
-            `;
+                `;
+            } else {
+                html = `
+                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; padding-bottom: 2px;">
+                        <span style="font-weight: bold;">${mod}</span>
+                        <div style="display: flex; gap: 10px;">
+                            <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="YES" onchange="updatePermUU('${mod}', true)"> Yes</label>
+                            <label style="cursor:pointer;"><input type="radio" name="uu_perm_${index}" value="NO" checked onchange="updatePermUU('${mod}', false)"> No</label>
+                        </div>
+                    </div>
+                `;
+            }
             
             if (index < mid) leftHtml += html;
             else rightHtml += html;
@@ -64,6 +105,19 @@ document.addEventListener('DOMContentLoaded', () => {
         observer.observe(targetNode, { attributes: true, attributeFilter: ['style'] });
     }
 });
+
+function onMailHelpdeskParentChangeUU(isYes) {
+    const wrap = document.getElementById('uu_mh_children_wrap');
+    if (!wrap) return;
+
+    if (!isYes) {
+        wrap.style.display = 'none';
+        wrap.querySelectorAll('input').forEach(inp => inp.disabled = true);
+    } else {
+        wrap.style.display = 'flex';
+        wrap.querySelectorAll('input').forEach(inp => inp.disabled = false);
+    }
+}
 
 function loadAllUsersForUpdate() {
     fetch('/api/admin/users')
@@ -117,6 +171,9 @@ function selectAllModulesUU(isYes) {
             if (isYes) radios[0].checked = true;
             else radios[1].checked = true;
         }
+        if (mod === "Mail & Helpdesk") {
+            onMailHelpdeskParentChangeUU(isYes);
+        }
     });
 }
 
@@ -160,6 +217,46 @@ function loadUserDetails() {
                     });
                 }
 
+                // Handle Mail & Helpdesk permissions
+                const parentHasMh = uuSelectedPermissions['Mail & Helpdesk'] === true;
+                onMailHelpdeskParentChangeUU(parentHasMh);
+
+                if (res.mail_helpdesk_permissions) {
+                    const mhp = res.mail_helpdesk_permissions;
+
+                    // Set child radio buttons independently from database
+                    const rMailYes = document.querySelector('input[name="uu_can_mail"][value="YES"]');
+                    const rMailNo = document.querySelector('input[name="uu_can_mail"][value="NO"]');
+                    if (mhp.can_mail) {
+                        if (rMailYes) rMailYes.checked = true;
+                    } else {
+                        if (rMailNo) rMailNo.checked = true;
+                    }
+
+                    const rItYes = document.querySelector('input[name="uu_can_it"][value="YES"]');
+                    const rItNo = document.querySelector('input[name="uu_can_it"][value="NO"]');
+                    if (mhp.can_it) {
+                        if (rItYes) rItYes.checked = true;
+                    } else {
+                        if (rItNo) rItNo.checked = true;
+                    }
+
+                    const rMaintYes = document.querySelector('input[name="uu_can_maint"][value="YES"]');
+                    const rMaintNo = document.querySelector('input[name="uu_can_maint"][value="NO"]');
+                    if (mhp.can_maintenance) {
+                        if (rMaintYes) rMaintYes.checked = true;
+                    } else {
+                        if (rMaintNo) rMaintNo.checked = true;
+                    }
+                } else {
+                    const rMailYes = document.querySelector('input[name="uu_can_mail"][value="YES"]');
+                    if (rMailYes) rMailYes.checked = true;
+                    const rItNo = document.querySelector('input[name="uu_can_it"][value="NO"]');
+                    if (rItNo) rItNo.checked = true;
+                    const rMaintNo = document.querySelector('input[name="uu_can_maint"][value="NO"]');
+                    if (rMaintNo) rMaintNo.checked = true;
+                }
+
                 if (res.laboratory) {
                     document.getElementById('uu_lab_print').value = res.laboratory.lab_print === 1 ? 'YES' : 'NO';
                     document.getElementById('uu_lab_save').value = res.laboratory.lab_save === 1 ? 'YES' : 'NO';
@@ -197,6 +294,13 @@ function clearUpdateUserForm() {
     document.getElementById('uu_lab_designation').value = 'USER';
     
     selectAllModulesUU(false);
+    onMailHelpdeskParentChangeUU(false);
+    const uuMailYes = document.querySelector('input[name="uu_can_mail"][value="YES"]');
+    if (uuMailYes) uuMailYes.checked = true;
+    const uuItNo = document.querySelector('input[name="uu_can_it"][value="NO"]');
+    if (uuItNo) uuItNo.checked = true;
+    const uuMaintNo = document.querySelector('input[name="uu_can_maint"][value="NO"]');
+    if (uuMaintNo) uuMaintNo.checked = true;
 }
 
 async function updateExistingUser() {
@@ -210,6 +314,21 @@ async function updateExistingUser() {
         return { module_name: mod, has_permission: uuSelectedPermissions[mod] };
     });
 
+    const hasMhParent = uuSelectedPermissions['Mail & Helpdesk'] === true;
+    const uuMailVal = document.querySelector('input[name="uu_can_mail"]:checked')?.value || 'YES';
+    const uuItVal = document.querySelector('input[name="uu_can_it"]:checked')?.value || 'NO';
+    const uuMaintVal = document.querySelector('input[name="uu_can_maint"]:checked')?.value || 'NO';
+
+    const canMail = hasMhParent && uuMailVal === 'YES' ? 1 : 0;
+    const canIt = hasMhParent && uuItVal === 'YES' ? 1 : 0;
+    const canMaint = hasMhParent && uuMaintVal === 'YES' ? 1 : 0;
+
+    const mailHelpdeskPerms = {
+        can_mail: canMail,
+        can_it: canIt,
+        can_maintenance: canMaint
+    };
+
     const payload = {
         billing_summary: document.getElementById('uu_billing').value,
         authentication: document.getElementById('uu_auth').value,
@@ -220,6 +339,7 @@ async function updateExistingUser() {
         start_date: document.getElementById('uu_start_date').value,
         end_date: document.getElementById('uu_end_date').value,
         permissions: permsArray,
+        mail_helpdesk_permissions: mailHelpdeskPerms,
         lab_print: document.getElementById('uu_lab_print').value === 'YES',
         lab_save: document.getElementById('uu_lab_save').value === 'YES',
         lab_edit: document.getElementById('uu_lab_edit').value === 'YES',
@@ -237,6 +357,17 @@ async function updateExistingUser() {
         const data = await res.json();
         
         if (data.success) {
+            // Refresh authoritative permissions in localStorage and trigger broadcast
+            try {
+                const pRes = await fetch('/api/user/permissions');
+                const pData = await pRes.json();
+                if (pData.success && pData.user) {
+                    localStorage.setItem('himsUser', JSON.stringify(pData.user));
+                    localStorage.setItem('himsPermissionsUpdated', Date.now().toString());
+                }
+            } catch (err) {
+                console.error("Error refreshing permissions:", err);
+            }
             alert('User details updated successfully.');
         } else {
             alert('Error: ' + data.message);

@@ -302,9 +302,175 @@
             text-decoration: underline;
         }
         
-        .footer-right {
+        /* ========================================================================= */
+        /* CHANGE PASSWORD MODAL STYLES                                              */
+        /* ========================================================================= */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(2px);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            padding: 16px;
+        }
+        .modal-overlay.show {
+            display: flex;
+        }
+        .modal-container {
+            background: #ffffff;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 440px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.25);
+            animation: modalFadeIn 0.2s ease-out;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #cbd5e1;
+        }
+        @keyframes modalFadeIn {
+            from { transform: scale(0.96); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        .modal-header {
+            background: var(--header-bg);
+            color: white;
+            padding: 13px 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .modal-header h3 {
+            margin: 0;
+            font-size: 15px;
             font-weight: 600;
-            color: #2b709e;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #ffffff;
+        }
+        .modal-close-btn {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+            line-height: 1;
+            opacity: 0.85;
+            transition: opacity 0.15s;
+        }
+        .modal-close-btn:hover {
+            opacity: 1;
+        }
+        .modal-body {
+            padding: 18px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .form-group label {
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #334155;
+        }
+        .password-input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        .password-input-wrapper input {
+            width: 100%;
+            padding: 8px 36px 8px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 13.5px;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .password-input-wrapper input:focus {
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 3px rgba(28, 114, 184, 0.15);
+        }
+        .password-toggle-btn {
+            position: absolute;
+            right: 8px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            color: #64748b;
+            padding: 4px 6px;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .password-toggle-btn:hover {
+            color: #1e293b;
+        }
+        .modal-message {
+            padding: 9px 12px;
+            border-radius: 6px;
+            font-size: 12.5px;
+            display: none;
+            line-height: 1.4;
+        }
+        .modal-message.error {
+            display: block;
+            background: #fee2e2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+        }
+        .modal-message.success {
+            display: block;
+            background: #dcfce7;
+            border: 1px solid #bbf7d0;
+            color: #166534;
+        }
+        .modal-footer {
+            padding: 12px 18px;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        .btn-modal {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s;
+        }
+        .btn-modal-cancel {
+            background: #e2e8f0;
+            color: #334155;
+        }
+        .btn-modal-cancel:hover {
+            background: #cbd5e1;
+        }
+        .btn-modal-submit {
+            background: var(--primary-blue);
+            color: white;
+        }
+        .btn-modal-submit:hover {
+            background: #155d96;
+        }
+        .btn-modal-submit:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
         }
 
     </style>
@@ -324,17 +490,18 @@
     <div class="app-container">
         <!-- Sidebar Navigation -->
         <div class="sidebar">
-            <a href="opd.html"><i class="fas fa-stethoscope"></i> Out Patient (OPD)</a>
-            <a href="ipd.html"><i class="fas fa-procedures"></i> In Patient (IPD)</a>
-            <a href="billing.html"><i class="fas fa-file-invoice-dollar"></i> Patient Billing</a>
-            <a href="emr.html"><i class="fas fa-notes-medical"></i> E.M.R</a>
-            <a href="nursing.html" style="background: #eef6fc; border-left: 4px solid #0284c7;"><i class="fas fa-user-nurse" style="color: #0284c7;"></i> Nursing Management</a>
-            <a href="doctor.html" style="background: #eef6fc; border-left: 4px solid #16a34a;"><i class="fas fa-user-md" style="color: #16a34a;"></i> Doctor Management</a>
-            <a href="ot.html"><i class="fas fa-syringe"></i> O.T. Department</a>
-            <a href="pharmacy.html"><i class="fas fa-pills"></i> Pharmacy</a>
-            <a href="admin.html"><i class="fas fa-user-shield"></i> Admin</a>
-            <a href="lis.html"><i class="fas fa-flask"></i> LIS</a>
-            <a href="ris.html"><i class="fas fa-x-ray"></i> RIS</a>
+            <a href="opd.html" data-module="OPD"><i class="fas fa-stethoscope"></i> Out Patient (OPD)</a>
+            <a href="ipd.html" data-module="IPD"><i class="fas fa-procedures"></i> In Patient (IPD)</a>
+            <a href="billing.html" data-module="Billing"><i class="fas fa-file-invoice-dollar"></i> Patient Billing</a>
+            <a href="emr.html" data-module="M.R.D"><i class="fas fa-notes-medical"></i> E.M.R</a>
+            <a href="nursing.html" data-module="N Desk" style="background: #eef6fc; border-left: 4px solid #0284c7;"><i class="fas fa-user-nurse" style="color: #0284c7;"></i> Nursing Management</a>
+            <a href="doctor.html" data-module="Doctor Desk" style="background: #eef6fc; border-left: 4px solid #16a34a;"><i class="fas fa-user-md" style="color: #16a34a;"></i> Doctor Management</a>
+            <a href="ot.html" data-module="OT"><i class="fas fa-syringe"></i> O.T. Department</a>
+            <a href="pharmacy.html" data-module="Pharmacy"><i class="fas fa-pills"></i> Pharmacy</a>
+            <a href="admin.html" data-module="Admin"><i class="fas fa-user-shield"></i> Admin</a>
+            <a href="mail_helpdesk.html" data-module="Mail & Helpdesk" id="sidebarLinkMailHelpdesk" style="background: #eef6fc; border-left: 4px solid #8b5cf6;"><i class="fas fa-envelope-open-text" style="color: #8b5cf6;"></i> Mail & Helpdesk</a>
+            <a href="lis.html" data-module="Laboratory"><i class="fas fa-flask"></i> LIS</a>
+            <a href="ris.html" data-module="Radiology"><i class="fas fa-x-ray"></i> RIS</a>
         </div>
 
         <!-- Main Dashboard -->
@@ -424,12 +591,65 @@
     <footer>
         <div class="footer-left">
             <i class="fas fa-user" style="color: #0d84a3;"></i> User Name : <strong id="footerUserName">USER</strong>
-            | <a href="javascript:void(0)"><i class="fas fa-lock" style="color: #636e72;"></i> Change Password</a>
+            | <a href="javascript:void(0)" onclick="openChangePasswordModal()" id="footerChangePasswordLink"><i class="fas fa-lock" style="color: #636e72;"></i> Change Password</a>
         </div>
         <div class="footer-right" id="footerDateTimeDisplay">
             <!-- Date/Time will populate here -->
         </div>
     </footer>
+
+    <!-- Change Password Modal -->
+    <div id="changePasswordModal" class="modal-overlay" onclick="handlePasswordModalBackdropClick(event)">
+        <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="changePasswordModalTitle">
+            <div class="modal-header">
+                <h3 id="changePasswordModalTitle"><i class="fas fa-key"></i> Change Password</h3>
+                <button type="button" class="modal-close-btn" onclick="closeChangePasswordModal()" aria-label="Close modal">&times;</button>
+            </div>
+            <form id="changePasswordForm" onsubmit="submitChangePassword(event)" autocomplete="off">
+                <div class="modal-body">
+                    <div id="passwordModalMessage" class="modal-message"></div>
+
+                    <div class="form-group">
+                        <label for="currentPassword">Current Password <span style="color:#e11d48;">*</span></label>
+                        <div class="password-input-wrapper">
+                            <input type="password" id="currentPassword" name="currentPassword" placeholder="Enter current password" required autocomplete="current-password">
+                            <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('currentPassword', this)" title="Show/Hide password" aria-label="Toggle Current Password visibility">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="newPassword">New Password <span style="color:#e11d48;">*</span></label>
+                        <div class="password-input-wrapper">
+                            <input type="password" id="newPassword" name="newPassword" placeholder="Enter new password (min. 4 characters)" required autocomplete="new-password">
+                            <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('newPassword', this)" title="Show/Hide password" aria-label="Toggle New Password visibility">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="confirmNewPassword">Confirm New Password <span style="color:#e11d48;">*</span></label>
+                        <div class="password-input-wrapper">
+                            <input type="password" id="confirmNewPassword" name="confirmNewPassword" placeholder="Re-enter new password" required autocomplete="new-password">
+                            <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('confirmNewPassword', this)" title="Show/Hide password" aria-label="Toggle Confirm New Password visibility">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal btn-modal-cancel" onclick="closeChangePasswordModal()">
+                        <i class="fas fa-times"></i> Cancel
+                    </button>
+                    <button type="submit" id="btnSubmitPassword" class="btn-modal btn-modal-submit">
+                        <i class="fas fa-check"></i> Change Password
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <script>
         // Check Authentication
@@ -645,8 +865,268 @@
             createDoughnutChart('radChart', radLabels, radCounts);
         }
 
+        // Enforce Global Module Permissions Authoritatively
+        async function enforceGlobalPermissions() {
+            try {
+                const res = await fetch('/api/user/permissions');
+                if (res.status === 401) {
+                    window.location.href = '/login.html';
+                    return;
+                }
+                const data = await res.json();
+                if (!data.success || !data.user) return;
+
+                const user = data.user;
+                const perms = user.permissions || {};
+                const isAdmin = user.isAdmin;
+
+                // Cache authoritative user profile locally
+                localStorage.setItem('himsUser', JSON.stringify(user));
+
+                const sidebarLinks = document.querySelectorAll('.sidebar a[data-module]');
+                sidebarLinks.forEach(link => {
+                    const mod = link.getAttribute('data-module');
+                    let isAllowed = false;
+
+                    if (mod === 'Admin') {
+                        isAllowed = Boolean(isAdmin && perms['Admin']);
+                    } else if (mod === 'Mail & Helpdesk') {
+                        const mh = user.mailHelpdesk;
+                        const hasChildAccess = mh && (mh.canMail || mh.canIt || mh.canMaintenance || mh.canSupportIt || mh.canSupportMaint || mh.isItManager || mh.isMaintManager || mh.isHelpdeskAdmin);
+                        isAllowed = Boolean(perms['Mail & Helpdesk'] && hasChildAccess);
+                    } else {
+                        isAllowed = Boolean(perms[mod]);
+                    }
+
+                    if (!isAllowed) {
+                        link.classList.add('permission-disabled');
+                        link.style.opacity = '0.38';
+                        link.style.cursor = 'not-allowed';
+                        link.style.pointerEvents = 'none';
+                        link.style.filter = 'grayscale(100%)';
+                        link.setAttribute('tabindex', '-1');
+                        link.setAttribute('aria-disabled', 'true');
+                        link.setAttribute('title', `Access Denied: '${mod}' permission is set to No in Admin Management System`);
+                        link.onclick = (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            return false;
+                        };
+                    } else {
+                        link.classList.remove('permission-disabled');
+                        link.style.opacity = '';
+                        link.style.cursor = '';
+                        link.style.pointerEvents = '';
+                        link.style.filter = '';
+                        link.removeAttribute('tabindex');
+                        link.removeAttribute('aria-disabled');
+                        link.removeAttribute('title');
+                        link.onclick = null;
+                    }
+                });
+            } catch (e) {
+                console.error("Error loading user permissions:", e);
+            }
+        }
+
+        // Listen for real-time permission updates from Admin window
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'himsPermissionsUpdated' || e.key === 'himsUser') {
+                enforceGlobalPermissions();
+            }
+        });
+
+        // ===============================================================
+        // CHANGE PASSWORD MODAL LOGIC
+        // ===============================================================
+        function openChangePasswordModal() {
+            const modal = document.getElementById('changePasswordModal');
+            const form = document.getElementById('changePasswordForm');
+            const msgBox = document.getElementById('passwordModalMessage');
+            const submitBtn = document.getElementById('btnSubmitPassword');
+
+            if (form) form.reset();
+            if (msgBox) {
+                msgBox.className = 'modal-message';
+                msgBox.textContent = '';
+                msgBox.style.display = 'none';
+            }
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-check"></i> Change Password';
+            }
+
+            // Reset password field types and eye icons
+            ['currentPassword', 'newPassword', 'confirmNewPassword'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.type = 'password';
+                    el.disabled = false;
+                    const icon = el.parentElement.querySelector('.password-toggle-btn i');
+                    if (icon) {
+                        icon.className = 'fas fa-eye';
+                    }
+                }
+            });
+
+            if (modal) {
+                modal.classList.add('show');
+                setTimeout(() => {
+                    const curInput = document.getElementById('currentPassword');
+                    if (curInput) curInput.focus();
+                }, 100);
+            }
+        }
+
+        function closeChangePasswordModal() {
+            const modal = document.getElementById('changePasswordModal');
+            if (modal) {
+                modal.classList.remove('show');
+            }
+            const form = document.getElementById('changePasswordForm');
+            if (form) form.reset();
+            const msgBox = document.getElementById('passwordModalMessage');
+            if (msgBox) {
+                msgBox.className = 'modal-message';
+                msgBox.textContent = '';
+                msgBox.style.display = 'none';
+            }
+        }
+
+        function handlePasswordModalBackdropClick(event) {
+            if (event.target && event.target.id === 'changePasswordModal') {
+                closeChangePasswordModal();
+            }
+        }
+
+        function togglePasswordVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            const icon = btn.querySelector('i');
+            if (input.type === 'password') {
+                input.type = 'text';
+                if (icon) {
+                    icon.classList.remove('fa-eye');
+                    icon.classList.add('fa-eye-slash');
+                }
+            } else {
+                input.type = 'password';
+                if (icon) {
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                }
+            }
+        }
+
+        function showPasswordModalMessage(text, type) {
+            const msgBox = document.getElementById('passwordModalMessage');
+            if (!msgBox) return;
+            msgBox.className = `modal-message ${type}`;
+            msgBox.textContent = text;
+            msgBox.style.display = 'block';
+        }
+
+        async function submitChangePassword(event) {
+            event.preventDefault();
+
+            const curInput = document.getElementById('currentPassword');
+            const newInput = document.getElementById('newPassword');
+            const confInput = document.getElementById('confirmNewPassword');
+            const submitBtn = document.getElementById('btnSubmitPassword');
+
+            const currentPassword = curInput ? curInput.value : '';
+            const newPassword = newInput ? newInput.value : '';
+            const confirmNewPassword = confInput ? confInput.value : '';
+
+            // Validation rules
+            if (!currentPassword || !newPassword || !confirmNewPassword) {
+                showPasswordModalMessage('All fields are required.', 'error');
+                return;
+            }
+
+            if (newPassword !== confirmNewPassword) {
+                showPasswordModalMessage('New password and confirm password do not match.', 'error');
+                return;
+            }
+
+            if (newPassword.length < 4) {
+                showPasswordModalMessage('New password must be at least 4 characters long.', 'error');
+                return;
+            }
+
+            if (currentPassword === newPassword) {
+                showPasswordModalMessage('New password cannot be the same as current password.', 'error');
+                return;
+            }
+
+            // Disable button & show spinner
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Changing...';
+            }
+
+            try {
+                const response = await fetch('/api/user/change-password', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        currentPassword,
+                        newPassword,
+                        confirmPassword: confirmNewPassword
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    showPasswordModalMessage(data.message || 'Failed to change password. Please check your current password.', 'error');
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = '<i class="fas fa-check"></i> Change Password';
+                    }
+                    return;
+                }
+
+                // Success
+                showPasswordModalMessage(data.message || 'Password changed successfully!', 'success');
+                if (curInput) curInput.disabled = true;
+                if (newInput) newInput.disabled = true;
+                if (confInput) confInput.disabled = true;
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = '<i class="fas fa-check-circle"></i> Password Changed';
+                }
+
+                // Close modal after brief delay so user sees confirmation
+                setTimeout(() => {
+                    closeChangePasswordModal();
+                }, 1600);
+
+            } catch (err) {
+                console.error('Password change error:', err);
+                showPasswordModalMessage('Network error occurred. Please try again.', 'error');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-check"></i> Change Password';
+                }
+            }
+        }
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('changePasswordModal');
+                if (modal && modal.classList.contains('show')) {
+                    closeChangePasswordModal();
+                }
+            }
+        });
+
         // Initialize
         document.addEventListener('DOMContentLoaded', () => {
+            enforceGlobalPermissions();
             fetchDashboardStats();
             // Auto refresh every 30 seconds
             setInterval(fetchDashboardStats, 30000);

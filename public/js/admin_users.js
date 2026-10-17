@@ -19,7 +19,7 @@ const modulesList = [
     "Enquiry", "OPD", "IPD", "Billing", "Laboratory", "Radiology", 
     "M.R.D", "OT", "Doctor Desk", "Blood Bank", "Store", "Pharmacy", 
     "Dept-Store", "CSSD", "DIET", "Laundry", "MIS", "CHFM", 
-    "Admin", "Save", "Edit", "TPA", "N Desk", "BME", "Approvals"
+    "Admin", "Save", "Edit", "TPA", "N Desk", "BME", "Approvals", "Mail & Helpdesk"
 ];
 
 let selectedPermissions = {};
@@ -38,15 +38,56 @@ document.addEventListener('DOMContentLoaded', () => {
         modulesList.forEach((mod, index) => {
             selectedPermissions[mod] = false; // default NO
             
-            const html = `
-                <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; padding-bottom: 2px;">
-                    <span style="font-weight: bold;">${mod}</span>
-                    <div style="display: flex; gap: 10px;">
-                        <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="YES" onchange="updatePerm('${mod}', true)"> Yes</label>
-                        <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="NO" checked onchange="updatePerm('${mod}', false)"> No</label>
+            let html = '';
+            if (mod === "Mail & Helpdesk") {
+                html = `
+                    <div style="border-bottom: 1px dotted #ccc; padding: 4px 0;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-weight: bold;">${mod}</span>
+                            <div style="display: flex; gap: 10px;">
+                                <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="YES" onchange="updatePerm('${mod}', true); onMailHelpdeskParentChange(true);"> Yes</label>
+                                <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="NO" checked onchange="updatePerm('${mod}', false); onMailHelpdeskParentChange(false);"> No</label>
+                            </div>
+                        </div>
+                        <div id="cu_mh_children_wrap" style="display: none; flex-direction: column; gap: 3px; margin-top: 4px; padding: 4px 6px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px;">
+                            <!-- 1. Mail Access -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #cbd5e1; padding-bottom: 2px;">
+                                <span style="font-size: 11px; font-weight: bold; color: #1e293b;">Mail Access</span>
+                                <div style="display: flex; gap: 10px;">
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_mail" value="YES" checked> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_mail" value="NO"> No</label>
+                                </div>
+                            </div>
+                            <!-- 2. IT Complaints -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #cbd5e1; padding-bottom: 2px;">
+                                <span style="font-size: 11px; font-weight: bold; color: #1e293b;">IT Complaints</span>
+                                <div style="display: flex; gap: 10px;">
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_it" value="YES"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_it" value="NO" checked> No</label>
+                                </div>
+                            </div>
+                            <!-- 3. Maintenance -->
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 2px;">
+                                <span style="font-size: 11px; font-weight: bold; color: #1e293b;">Maintenance</span>
+                                <div style="display: flex; gap: 10px;">
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_maint" value="YES"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_maint" value="NO" checked> No</label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
-                </div>
-            `;
+                `;
+            } else {
+                html = `
+                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; padding-bottom: 2px;">
+                        <span style="font-weight: bold;">${mod}</span>
+                        <div style="display: flex; gap: 10px;">
+                            <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="YES" onchange="updatePerm('${mod}', true)"> Yes</label>
+                            <label style="cursor:pointer;"><input type="radio" name="perm_${index}" value="NO" checked onchange="updatePerm('${mod}', false)"> No</label>
+                        </div>
+                    </div>
+                `;
+            }
             
             if (index < mid) leftHtml += html;
             else rightHtml += html;
@@ -74,6 +115,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }).catch(e => console.error("Error loading departments", e));
 });
 
+function onMailHelpdeskParentChange(isYes) {
+    const wrap = document.getElementById('cu_mh_children_wrap');
+    if (!wrap) return;
+
+    if (!isYes) {
+        wrap.style.display = 'none';
+        wrap.querySelectorAll('input').forEach(inp => inp.disabled = true);
+    } else {
+        wrap.style.display = 'flex';
+        wrap.querySelectorAll('input').forEach(inp => inp.disabled = false);
+    }
+}
+
 function updatePerm(mod, val) {
     selectedPermissions[mod] = val;
 }
@@ -85,6 +139,9 @@ function selectAllModules(isYes) {
         if (radios.length === 2) {
             if (isYes) radios[0].checked = true;
             else radios[1].checked = true;
+        }
+        if (mod === "Mail & Helpdesk") {
+            onMailHelpdeskParentChange(isYes);
         }
     });
 }
@@ -108,6 +165,15 @@ function clearUserForm() {
     document.getElementById('lab_designation').value = 'USER';
     
     selectAllModules(false);
+    onMailHelpdeskParentChange(false);
+    
+    // Default child permissions: Mail = Yes, IT = No, Maintenance = No
+    const cuMailYes = document.querySelector('input[name="cu_can_mail"][value="YES"]');
+    if (cuMailYes) cuMailYes.checked = true;
+    const cuItNo = document.querySelector('input[name="cu_can_it"][value="NO"]');
+    if (cuItNo) cuItNo.checked = true;
+    const cuMaintNo = document.querySelector('input[name="cu_can_maint"][value="NO"]');
+    if (cuMaintNo) cuMaintNo.checked = true;
 }
 
 async function saveUser() {
@@ -121,13 +187,25 @@ async function saveUser() {
     if (!pw) return alert('Please enter Password.');
     if (pw !== rpw) return alert('Passwords do not match.');
     if (!type) return alert('Please select User Type.');
-    
-    // dept validation?
-    // if(!dept) return alert('Please select User Department.');
 
     const permsArray = modulesList.map(mod => {
         return { module_name: mod, has_permission: selectedPermissions[mod] };
     });
+
+    const hasMhParent = selectedPermissions['Mail & Helpdesk'] === true;
+    const cuMailVal = document.querySelector('input[name="cu_can_mail"]:checked')?.value || 'YES';
+    const cuItVal = document.querySelector('input[name="cu_can_it"]:checked')?.value || 'NO';
+    const cuMaintVal = document.querySelector('input[name="cu_can_maint"]:checked')?.value || 'NO';
+
+    const canMail = hasMhParent && cuMailVal === 'YES' ? 1 : 0;
+    const canIt = hasMhParent && cuItVal === 'YES' ? 1 : 0;
+    const canMaint = hasMhParent && cuMaintVal === 'YES' ? 1 : 0;
+
+    const mailHelpdeskPerms = {
+        can_mail: canMail,
+        can_it: canIt,
+        can_maintenance: canMaint
+    };
 
     const payload = {
         username: un,
@@ -139,6 +217,7 @@ async function saveUser() {
         user_type: type,
         department_id: dept,
         permissions: permsArray,
+        mail_helpdesk_permissions: mailHelpdeskPerms,
         lab_print: document.getElementById('lab_print').value === 'YES',
         lab_save: document.getElementById('lab_save').value === 'YES',
         lab_edit: document.getElementById('lab_edit').value === 'YES',

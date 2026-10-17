@@ -1,9 +1,22 @@
 const express = require('express');
 const { getPatientClinicalSummary } = require('./clinical_summary_service');
+const { requirePermission } = require('./auth_middleware');
 
 function initNursingRoutes(app, getDb) {
     const router = express.Router();
     const db = () => getDb();
+
+    // Module-level and action-level permission enforcement
+    router.use(requirePermission(db, 'N Desk'));
+    router.use((req, res, next) => {
+        if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission in Nursing Desk." });
+        }
+        if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission in Nursing Desk." });
+        }
+        next();
+    });
 
     // Helper: Local Hospital Date & Time (prevents UTC off-by-one errors in IST/local time)
     const pad = n => String(n).padStart(2, '0');

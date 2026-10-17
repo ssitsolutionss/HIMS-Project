@@ -5,9 +5,22 @@
  */
 
 const express = require('express');
+const { requirePermission } = require('./auth_middleware');
 
 function initPharmacyRoutes(app, getDb) {
     const router = express.Router();
+
+    // Module-level and action-level permission enforcement
+    router.use(requirePermission(getDb, 'Pharmacy'));
+    router.use((req, res, next) => {
+        if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission in Pharmacy." });
+        }
+        if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
+            return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission in Pharmacy." });
+        }
+        next();
+    });
 
     // Helper to get active db
     const db = () => {

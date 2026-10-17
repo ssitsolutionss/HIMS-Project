@@ -105,7 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const result = await res.json();
                 
                 if (result.success) {
-                    alert(`Saved Successfully!\n\nUHID: ${result.uhid}\nOPD No: ${result.opd_number}\nToken: ${result.token_number}`);
+                    alert(`Saved Successfully!\n\nUHID No.: ${result.uhid}\nToken: ${result.token_number}`);
                     e.target.reset();
                     updateClock(); // reset dates
                     // Keep window open as per classic software for continuous entry, or close if preferred.

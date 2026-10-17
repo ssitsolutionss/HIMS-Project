@@ -28,6 +28,10 @@ async function initDB() {
         await dbInstance.exec("ALTER TABLE ipd_discharges ADD COLUMN discharge_no TEXT;");
     } catch(e) { /* ignore if exists */ }
 
+    try {
+        await dbInstance.exec("ALTER TABLE ipd_admissions ADD COLUMN admission_advice_number TEXT;");
+    } catch(e) { /* ignore if exists */ }
+
     // Enable foreign keys
     await dbInstance.exec('PRAGMA foreign_keys = ON;');
 
@@ -284,6 +288,39 @@ async function initDB() {
         CREATE INDEX IF NOT EXISTS idx_discharge_advice_uhid ON ipd_discharge_advices(uhid);
         CREATE INDEX IF NOT EXISTS idx_discharge_advice_status ON ipd_discharge_advices(advice_status);
         CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_ipd_discharge_advice ON ipd_discharge_advices(ipd_number) WHERE advice_status = 'ISSUED';
+
+        CREATE TABLE IF NOT EXISTS doctor_admission_advices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            advice_number TEXT NOT NULL UNIQUE,
+            uhid TEXT NOT NULL,
+            opd_number TEXT,
+            patient_name TEXT NOT NULL,
+            gender TEXT,
+            age TEXT,
+            phone TEXT,
+            doctor_id INTEGER,
+            doctor_name TEXT NOT NULL,
+            department_id INTEGER,
+            department_name TEXT NOT NULL,
+            provisional_diagnosis TEXT,
+            admission_reason TEXT NOT NULL,
+            clinical_notes TEXT,
+            priority TEXT DEFAULT 'Routine',
+            status TEXT DEFAULT 'Pending Reception',
+            admitted_ipd_number TEXT,
+            admitted_at DATETIME,
+            admitted_by TEXT,
+            cancelled_at DATETIME,
+            cancelled_reason TEXT,
+            cancelled_by TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(uhid) REFERENCES patients(uhid),
+            FOREIGN KEY(doctor_id) REFERENCES doctors(id),
+            FOREIGN KEY(department_id) REFERENCES departments(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_adm_adv_uhid ON doctor_admission_advices(uhid);
+        CREATE INDEX IF NOT EXISTS idx_adm_adv_status ON doctor_admission_advices(status);
+        CREATE INDEX IF NOT EXISTS idx_adm_adv_dept ON doctor_admission_advices(department_id);
 
         CREATE TABLE IF NOT EXISTS ipd_patient_services (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -735,6 +772,14 @@ async function initDB() {
         await initDoctorDB(dbInstance);
     } catch (doctorErr) {
         console.error("Error initializing Doctor DB:", doctorErr);
+    }
+
+    // Initialize Mail & Helpdesk Database
+    try {
+        const { initMailHelpdeskDB } = require('./mail_helpdesk_database');
+        await initMailHelpdeskDB(dbInstance);
+    } catch (mhErr) {
+        console.error("Error initializing Mail & Helpdesk DB:", mhErr);
     }
 
     console.log("Database initialized successfully with updated schema.");
