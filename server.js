@@ -106,6 +106,10 @@ initNursingRoutes(app, () => db);
 const { initDoctorRoutes } = require('./doctor_routes');
 initDoctorRoutes(app, () => db);
 
+// Initialize Mail & Helpdesk Module API Routes
+const { initMailHelpdeskRoutes } = require('./mail_helpdesk_routes');
+initMailHelpdeskRoutes(app, () => db);
+
 // Auth Middleware & Role Guards for IPD Discharge
 const { createAuthMiddleware, requireRole } = require('./auth_middleware');
 const authenticateSession = createAuthMiddleware(() => db);
@@ -4434,6 +4438,45 @@ app.post('/api/admin/users', async (req, res) => {
             p.lab_designation
         ]);
 
+        // Insert Mail & Helpdesk detailed role-based permissions
+        const mh = p.mail_helpdesk_permissions || {};
+        const parentHasMh = (p.permissions || []).some(perm => perm.module_name === 'Mail & Helpdesk' && perm.has_permission);
+
+        let canMail = 0, canIt = 0, canMaint = 0;
+        if (parentHasMh) {
+            canMail = mh.can_mail ? 1 : 0;
+            canIt = mh.can_it ? 1 : 0;
+            canMaint = mh.can_maintenance ? 1 : 0;
+        }
+
+        const hasEffectiveAccess = parentHasMh && (canMail || canIt || canMaint);
+        const accessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
+
+        const canSupportIt = (parentHasMh && canIt) ? (mh.can_support_it ? 1 : 0) : 0;
+        const canSupportMaint = (parentHasMh && canMaint) ? (mh.can_support_maint ? 1 : 0) : 0;
+        const isItMgr = (parentHasMh && canIt) ? (mh.is_it_manager ? 1 : 0) : 0;
+        const isMaintMgr = (parentHasMh && canMaint) ? (mh.is_maint_manager ? 1 : 0) : 0;
+        const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin ? 1 : 0) : 0;
+
+        await db.run(`
+            INSERT INTO user_mail_helpdesk_permissions (
+                user_id, access_level, can_mail, can_it, can_maintenance,
+                can_support_it, can_support_maint,
+                is_it_manager, is_maint_manager, is_helpdesk_admin, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id) DO UPDATE SET
+                access_level = excluded.access_level,
+                can_mail = excluded.can_mail,
+                can_it = excluded.can_it,
+                can_maintenance = excluded.can_maintenance,
+                can_support_it = excluded.can_support_it,
+                can_support_maint = excluded.can_support_maint,
+                is_it_manager = excluded.is_it_manager,
+                is_maint_manager = excluded.is_maint_manager,
+                is_helpdesk_admin = excluded.is_helpdesk_admin,
+                updated_at = CURRENT_TIMESTAMP
+        `, [userId, accessLevel, canMail, canIt, canMaint, canSupportIt, canSupportMaint, isItMgr, isMaintMgr, isHdAdmin]);
+
         await commitTx();
         res.json({ success: true, message: 'User created successfully', user_id: userId });
 
@@ -4466,7 +4509,24 @@ app.get('/api/admin/users/:id', async (req, res) => {
         const perms = await db.all('SELECT module_name, has_permission FROM user_permissions WHERE user_id = ?', [userId]);
         const lab = await db.get('SELECT * FROM user_laboratory WHERE user_id = ?', [userId]);
         
-        res.json({ success: true, user, permissions: perms, laboratory: lab });
+        let mailHelpdeskPerms = await db.get('SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?', [userId]);
+        if (!mailHelpdeskPerms) {
+            const hasParent = perms.some(p => p.module_name === 'Mail & Helpdesk' && p.has_permission === 1);
+            mailHelpdeskPerms = {
+                user_id: parseInt(userId, 10),
+                access_level: hasParent ? 'Granted' : 'No Access',
+                can_mail: hasParent ? 1 : 0,
+                can_it: 0,
+                can_maintenance: 0,
+                can_support_it: 0,
+                can_support_maint: 0,
+                is_it_manager: 0,
+                is_maint_manager: 0,
+                is_helpdesk_admin: 0
+            };
+        }
+
+        res.json({ success: true, user, permissions: perms, laboratory: lab, mail_helpdesk_permissions: mailHelpdeskPerms });
     } catch (err) {
         console.error(err);
         res.status(500).json({ success: false, message: err.message });
@@ -4512,6 +4572,46 @@ app.put('/api/admin/users/:id', async (req, res) => {
             userId, p.lab_print ? 1 : 0, p.lab_save ? 1 : 0, p.lab_edit ? 1 : 0, 
             p.lab_type, p.lab_designation
         ]);
+
+        // Update Mail & Helpdesk permissions
+        const mh = p.mail_helpdesk_permissions || {};
+        const parentHasMh = (p.permissions || []).some(perm => perm.module_name === 'Mail & Helpdesk' && perm.has_permission);
+
+        let canMail = 0, canIt = 0, canMaint = 0;
+        if (parentHasMh) {
+            canMail = mh.can_mail !== undefined ? (mh.can_mail ? 1 : 0) : 0;
+            canIt = mh.can_it !== undefined ? (mh.can_it ? 1 : 0) : 0;
+            canMaint = mh.can_maintenance !== undefined ? (mh.can_maintenance ? 1 : 0) : 0;
+        }
+
+        const hasEffectiveAccess = parentHasMh && (canMail || canIt || canMaint);
+        const accessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
+
+        const currentPermRow = await db.get('SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?', [userId]);
+        const canSupportIt = (parentHasMh && canIt) ? (mh.can_support_it !== undefined ? (mh.can_support_it ? 1 : 0) : (currentPermRow?.can_support_it || 0)) : 0;
+        const canSupportMaint = (parentHasMh && canMaint) ? (mh.can_support_maint !== undefined ? (mh.can_support_maint ? 1 : 0) : (currentPermRow?.can_support_maint || 0)) : 0;
+        const isItMgr = (parentHasMh && canIt) ? (mh.is_it_manager !== undefined ? (mh.is_it_manager ? 1 : 0) : (currentPermRow?.is_it_manager || 0)) : 0;
+        const isMaintMgr = (parentHasMh && canMaint) ? (mh.is_maint_manager !== undefined ? (mh.is_maint_manager ? 1 : 0) : (currentPermRow?.is_maint_manager || 0)) : 0;
+        const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin !== undefined ? (mh.is_helpdesk_admin ? 1 : 0) : (currentPermRow?.is_helpdesk_admin || 0)) : 0;
+
+        await db.run(`
+            INSERT INTO user_mail_helpdesk_permissions (
+                user_id, access_level, can_mail, can_it, can_maintenance,
+                can_support_it, can_support_maint,
+                is_it_manager, is_maint_manager, is_helpdesk_admin, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(user_id) DO UPDATE SET
+                access_level = excluded.access_level,
+                can_mail = excluded.can_mail,
+                can_it = excluded.can_it,
+                can_maintenance = excluded.can_maintenance,
+                can_support_it = excluded.can_support_it,
+                can_support_maint = excluded.can_support_maint,
+                is_it_manager = excluded.is_it_manager,
+                is_maint_manager = excluded.is_maint_manager,
+                is_helpdesk_admin = excluded.is_helpdesk_admin,
+                updated_at = CURRENT_TIMESTAMP
+        `, [userId, accessLevel, canMail, canIt, canMaint, canSupportIt, canSupportMaint, isItMgr, isMaintMgr, isHdAdmin]);
 
         await commitTx();
         res.json({ success: true, message: 'User details updated successfully.' });

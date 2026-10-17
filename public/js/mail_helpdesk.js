@@ -1,0 +1,2051 @@
+/**
+ * HIMS Mail & Helpdesk Client-Side Controller
+ * Manages Internal Mail, Helpdesk Tickets, Chronological Activities,
+ * Real-time Notifications, Dashboard Metrics, and File Attachments.
+ */
+
+// Global State
+let currentUser = null;
+let currentView = 'dashboard';
+let currentFolder = 'inbox';
+let currentMailPage = 1;
+let currentTicketPage = 1;
+let currentTicketDomain = 'IT'; // 'IT' or 'Maintenance'
+let currentTicketMode = 'my-tickets'; // 'my-tickets', 'assigned-tickets', 'all-tickets'
+let currentOpenMessageId = null;
+let currentOpenThreadId = null;
+let currentOpenTicketId = null;
+
+let allHimsUsers = [];
+let allCategories = [];
+let stagedComposeAttachments = [];
+let stagedTicketAttachments = [];
+let stagedConvReplyAttachments = [];
+let selectedComposeTo = [];
+let selectedComposeCc = [];
+
+// =========================================================================
+// 1. INITIALIZATION & SESSION
+// =========================================================================
+document.addEventListener('DOMContentLoaded', async () => {
+    initClock();
+    await initCurrentUser();
+    await loadInitialData();
+    initFlatpickrs();
+    
+    // Start periodic polling for notifications and badge counts (every 20s)
+    setInterval(() => {
+        loadNotifications(false);
+        loadFolderCounts();
+    }, 20000);
+
+    // Close popovers on click outside
+    document.addEventListener('click', (e) => {
+        const notifDropdown = document.getElementById('notifDropdown');
+        const notifBtn = document.getElementById('notifBellBtn');
+        if (notifDropdown && notifBtn && !notifDropdown.contains(e.target) && !notifBtn.contains(e.target)) {
+            notifDropdown.style.display = 'none';
+        }
+
+        const toDropdown = document.getElementById('composeToDropdown');
+        const ccDropdown = document.getElementById('composeCcDropdown');
+        if (toDropdown && !toDropdown.contains(e.target)) toDropdown.style.display = 'none';
+        if (ccDropdown && !ccDropdown.contains(e.target)) ccDropdown.style.display = 'none';
+    });
+});
+
+function initClock() {
+    function update() {
+        const now = new Date();
+        const d = String(now.getDate()).padStart(2, '0');
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const y = now.getFullYear();
+        const timeStr = now.toLocaleTimeString('en-US', { hour12: false });
+        const clockEl = document.getElementById('liveClock');
+        if (clockEl) clockEl.innerText = `${d}-${m}-${y} ${timeStr}`;
+
+        const dashDate = document.getElementById('dashTodayDate');
+        if (dashDate) dashDate.innerText = `${d}-${m}-${y}`;
+    }
+    update();
+    setInterval(update, 1000);
+}
+
+function initFlatpickrs() {
+    if (typeof flatpickr === 'function') {
+        const fromEl = document.getElementById('ticketDateFrom');
+        const toEl = document.getElementById('ticketDateTo');
+        if (fromEl) flatpickr(fromEl, { dateFormat: "Y-m-d", altInput: true, altFormat: "d-m-Y" });
+        if (toEl) flatpickr(toEl, { dateFormat: "Y-m-d", altInput: true, altFormat: "d-m-Y" });
+    }
+}
+
+async function initCurrentUser() {
+    try {
+        const stored = localStorage.getItem('himsUser');
+        let headerUsername = '';
+        if (stored) {
+            try {
+                const u = JSON.parse(stored);
+                headerUsername = u.username || '';
+            } catch (e) {}
+        }
+
+        const headers = {};
+        if (headerUsername) headers['x-hims-username'] = headerUsername;
+
+        const res = await fetch('/api/mail-helpdesk/users', { headers });
+        const data = await res.json();
+
+        if (data.success && data.currentUser) {
+            currentUser = data.currentUser;
+            allHimsUsers = data.users || [];
+
+            const perms = currentUser.perms || {};
+
+            // 1. Check No Access
+            if (perms.accessLevel === 'No Access') {
+                document.body.innerHTML = `
+                    <div style="height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Segoe UI', sans-serif; text-align: center; padding: 20px;">
+                        <div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; font-size: 36px; color: #ef4444;">
+                            <i class="fas fa-ban"></i>
+                        </div>
+                        <h2 style="font-size: 24px; margin-bottom: 10px; color: #f8fafc;">Access Denied</h2>
+                        <p style="font-size: 14px; color: #94a3b8; max-width: 480px; line-height: 1.6; margin-bottom: 24px;">
+                            You do not have permission to access the <strong>Mail & Helpdesk</strong> module. Please contact your Hospital Administrator to request permission.
+                        </p>
+                        <a href="dashboard.html" style="background: #0284c7; color: white; padding: 10px 22px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 8px;">
+                            <i class="fas fa-arrow-left"></i> Return to Main Dashboard
+                        </a>
+                    </div>
+                `;
+                return;
+            }
+
+            // Update Header User Pill
+            const avatar = document.getElementById('userAvatar');
+            const nameEl = document.getElementById('userFullName');
+            const roleEl = document.getElementById('userRoleDept');
+
+            if (avatar) avatar.innerText = (currentUser.username || 'U').substring(0, 2).toUpperCase();
+            if (nameEl) nameEl.innerText = (currentUser.username || 'User').toUpperCase();
+            if (roleEl) roleEl.innerText = `${currentUser.role || 'Staff'} (${currentUser.departmentName || 'General'})`;
+
+            // Apply Role & Permission Restrictions to Sidebar UI
+            applySidebarPermissions(perms);
+
+            // Determine initial view based on available permissions
+            if (perms.canMail) {
+                switchView('dashboard');
+            } else if (perms.canIt) {
+                openComplaintSection('IT');
+            } else if (perms.canMaintenance) {
+                openComplaintSection('Maintenance');
+            }
+        }
+    } catch (e) {
+        console.error("Failed to initialize user session:", e);
+    }
+}
+
+function applySidebarPermissions(perms) {
+    const canMail = perms.canMail !== false;
+    const canIt = perms.canIt !== false;
+    const canMaint = perms.canMaintenance !== false;
+    const isAdmin = currentUser.isAdmin || perms.isHelpdeskAdmin;
+
+    // 1. Mail Controls
+    const mailElements = [
+        document.getElementById('sidebarComposeWrap'),
+        document.getElementById('navMailInbox'),
+        document.getElementById('navMailSent'),
+        document.getElementById('navMailDrafts'),
+        document.getElementById('navMailStarred'),
+        document.getElementById('navMailArchive'),
+        document.getElementById('navMailTrash')
+    ];
+    mailElements.forEach(el => {
+        if (!el) return;
+        if (!canMail) {
+            el.classList.add('disabled');
+            el.setAttribute('title', 'Mail Access Disabled');
+            el.style.pointerEvents = 'none';
+        } else {
+            el.classList.remove('disabled');
+            el.removeAttribute('title');
+            el.style.pointerEvents = 'auto';
+        }
+    });
+
+    // 2. IT Option
+    const navIt = document.getElementById('navComplaintsIT');
+    if (navIt) {
+        if (!canIt) {
+            navIt.classList.add('disabled');
+            navIt.setAttribute('title', 'IT Complaints Access Disabled');
+            navIt.style.pointerEvents = 'none';
+        } else {
+            navIt.classList.remove('disabled');
+            navIt.removeAttribute('title');
+            navIt.style.pointerEvents = 'auto';
+        }
+    }
+
+    // 3. Maintenance Option
+    const navMaint = document.getElementById('navComplaintsMaint');
+    if (navMaint) {
+        if (!canMaint) {
+            navMaint.classList.add('disabled');
+            navMaint.setAttribute('title', 'Maintenance Access Disabled');
+            navMaint.style.pointerEvents = 'none';
+        } else {
+            navMaint.classList.remove('disabled');
+            navMaint.removeAttribute('title');
+            navMaint.style.pointerEvents = 'auto';
+        }
+    }
+
+    // 4. Admin Settings Group
+    const adminGrp = document.getElementById('navAdminSettingsGroup');
+    if (adminGrp) {
+        adminGrp.style.display = isAdmin ? 'block' : 'none';
+    }
+}
+
+async function loadInitialData() {
+    await Promise.all([
+        loadFolderCounts(),
+        loadNotifications(false),
+        loadCategories(),
+        loadDepartments(),
+        loadDashboard()
+    ]);
+}
+
+function logoutHIMS() {
+    if (confirm("Are you sure you want to log out of Mail & Helpdesk?")) {
+        fetch('/api/logout', { method: 'POST' }).finally(() => {
+            localStorage.removeItem('himsUser');
+            window.location.href = 'login.html';
+        });
+    }
+}
+
+// =========================================================================
+// 2. VIEW NAVIGATION
+// =========================================================================
+function switchView(viewName) {
+    currentView = viewName;
+
+    // Update Sidebar active state
+    document.querySelectorAll('aside.sidebar .nav-item').forEach(el => {
+        if (el.getAttribute('data-view') === viewName) {
+            el.classList.add('active');
+        } else {
+            el.classList.remove('active');
+        }
+    });
+
+    // Hide all view panels
+    document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+
+    if (viewName === 'dashboard') {
+        if (currentUser?.perms && currentUser.perms.canMail === false) {
+            alert("Access Denied: Internal Mail is disabled for your account.");
+            return;
+        }
+        const p = document.getElementById('view-dashboard');
+        if (p) p.classList.add('active');
+        loadDashboard();
+    } else if (['inbox', 'sent', 'drafts', 'starred', 'archive', 'trash'].includes(viewName)) {
+        if (currentUser?.perms && currentUser.perms.canMail === false) {
+            alert("Access Denied: Internal Mail is disabled for your account.");
+            return;
+        }
+        currentFolder = viewName;
+        const p = document.getElementById('view-mail-list');
+        if (p) p.classList.add('active');
+        
+        const titles = {
+            inbox: 'Inbox',
+            sent: 'Sent Mail',
+            drafts: 'Drafts',
+            starred: 'Starred Messages',
+            archive: 'Archived Mail',
+            trash: 'Trash'
+        };
+        const titleEl = document.getElementById('mailFolderTitle');
+        if (titleEl) titleEl.innerText = titles[viewName] || 'Mail';
+
+        const senderRecipientCol = document.getElementById('colSenderRecipient');
+        if (senderRecipientCol) {
+            senderRecipientCol.innerText = 'Participant & Department';
+        }
+
+        loadMailList(1);
+    } else if (['my-tickets', 'assigned-tickets', 'all-tickets'].includes(viewName)) {
+        currentTicketMode = viewName;
+        const p = document.getElementById('view-tickets-list');
+        if (p) p.classList.add('active');
+
+        const titleMap = {
+            'my-tickets': `${currentTicketDomain} Complaints (My Tickets)`,
+            'assigned-tickets': `${currentTicketDomain} Tickets Assigned to Staff`,
+            'all-tickets': `All Hospital ${currentTicketDomain} Tickets (Master View)`
+        };
+        const titleEl = document.getElementById('ticketsViewTitle');
+        if (titleEl) titleEl.innerText = titleMap[viewName];
+
+        const advFilters = document.getElementById('allTicketsAdvancedFilters');
+        if (advFilters) {
+            advFilters.style.display = viewName === 'all-tickets' ? 'flex' : 'none';
+        }
+
+        loadTicketsList(1);
+    } else if (viewName === 'settings') {
+        const isAdmin = currentUser?.isAdmin || currentUser?.perms?.isHelpdeskAdmin;
+        if (!isAdmin) {
+            alert("Access Denied: Only Helpdesk Administrators have access to Settings.");
+            return;
+        }
+        const p = document.getElementById('view-settings');
+        if (p) p.classList.add('active');
+        loadSettings();
+    }
+}
+
+function openComplaintSection(domain) {
+    const perms = currentUser?.perms || {};
+    if (domain === 'IT' && perms.canIt === false) {
+        alert("Access Denied: You do not have permission to access IT Complaints.");
+        return;
+    }
+    if (domain === 'Maintenance' && perms.canMaintenance === false) {
+        alert("Access Denied: You do not have permission to access Maintenance Complaints.");
+        return;
+    }
+
+    currentTicketDomain = domain || 'IT';
+    currentTicketMode = 'my-tickets'; // Normal staff see their own tickets
+
+    // Update active state in sidebar
+    document.querySelectorAll('aside.sidebar .nav-item').forEach(el => el.classList.remove('active'));
+    const navEl = document.getElementById(domain === 'IT' ? 'navComplaintsIT' : 'navComplaintsMaint');
+    if (navEl) navEl.classList.add('active');
+
+    // Switch view panel to tickets-list
+    document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+    const p = document.getElementById('view-tickets-list');
+    if (p) p.classList.add('active');
+
+    // Update Header Titles and Button Labels
+    const titleEl = document.getElementById('ticketsViewTitle');
+    if (titleEl) {
+        titleEl.innerText = domain === 'IT' ? 'IT Complaints & Helpdesk' : 'Maintenance Complaints & Helpdesk';
+    }
+
+    const btnCreateText = document.getElementById('btnCreateComplaintText');
+    if (btnCreateText) {
+        btnCreateText.innerText = domain === 'IT' ? 'New IT Complaint' : 'New Maintenance Complaint';
+    }
+
+    // Configure Manager Subtabs for this domain
+    configureTicketSubtabs(domain);
+
+    // Populate categories filter for this domain
+    populateDomainCategoryFilter(domain);
+
+    // Reset filters without reload and then load tickets
+    resetTicketFiltersWithoutReload();
+    loadTicketsList(1);
+}
+
+function configureTicketSubtabs(domain) {
+    const perms = currentUser?.perms || {};
+    const isAdmin = currentUser?.isAdmin || perms.isHelpdeskAdmin;
+    const isDomainManager = (domain === 'IT' && (perms.isItManager || isAdmin)) ||
+                            (domain === 'Maintenance' && (perms.isMaintManager || isAdmin));
+    const isDomainSupport = (domain === 'IT' && (perms.canSupportIt || isAdmin)) ||
+                            (domain === 'Maintenance' && (perms.canSupportMaint || isAdmin));
+
+    const subtabsBar = document.getElementById('ticketSubtabsBar');
+    const tabMy = document.getElementById('tabMyTickets');
+    const tabAssigned = document.getElementById('tabAssignedTickets');
+    const tabAll = document.getElementById('tabAllTickets');
+
+    if (tabMy) {
+        tabMy.className = 'btn-tab active';
+        tabMy.style.display = 'inline-flex';
+    }
+    if (tabAssigned) {
+        tabAssigned.className = 'btn-tab';
+        tabAssigned.style.display = isDomainSupport ? 'inline-flex' : 'none';
+    }
+    if (tabAll) {
+        tabAll.className = 'btn-tab';
+        tabAll.style.display = isDomainManager ? 'inline-flex' : 'none';
+    }
+
+    const advFilters = document.getElementById('allTicketsAdvancedFilters');
+    if (advFilters) advFilters.style.display = 'none';
+
+    if (subtabsBar) subtabsBar.style.display = 'flex';
+}
+
+function switchTicketSubTab(mode) {
+    const perms = currentUser?.perms || {};
+    const isAdmin = currentUser?.isAdmin || perms.isHelpdeskAdmin;
+    const isDomainManager = (currentTicketDomain === 'IT' && (perms.isItManager || isAdmin)) ||
+                            (currentTicketDomain === 'Maintenance' && (perms.isMaintManager || isAdmin));
+    const isDomainSupport = (currentTicketDomain === 'IT' && (perms.canSupportIt || isAdmin)) ||
+                            (currentTicketDomain === 'Maintenance' && (perms.canSupportMaint || isAdmin));
+
+    if (mode === 'assigned-tickets' && !isDomainSupport) {
+        alert(`Access Denied: You do not have permission to view assigned ${currentTicketDomain} tickets.`);
+        return;
+    }
+
+    if (mode === 'all-tickets' && !isDomainManager) {
+        alert(`Access Denied: Only authorized managers can view all ${currentTicketDomain} tickets.`);
+        return;
+    }
+
+    currentTicketMode = mode;
+    const tabMy = document.getElementById('tabMyTickets');
+    const tabAssigned = document.getElementById('tabAssignedTickets');
+    const tabAll = document.getElementById('tabAllTickets');
+
+    if (tabMy) tabMy.className = `btn-tab ${mode === 'my-tickets' ? 'active' : ''}`;
+    if (tabAssigned) tabAssigned.className = `btn-tab ${mode === 'assigned-tickets' ? 'active' : ''}`;
+    if (tabAll) tabAll.className = `btn-tab ${mode === 'all-tickets' ? 'active' : ''}`;
+
+    const advFilters = document.getElementById('allTicketsAdvancedFilters');
+    if (advFilters) {
+        advFilters.style.display = mode === 'all-tickets' ? 'flex' : 'none';
+    }
+
+    loadTicketsList(1);
+}
+
+// =========================================================================
+// 3. FOLDER COUNTS & NOTIFICATIONS
+// =========================================================================
+async function loadFolderCounts() {
+    try {
+        const res = await fetch('/api/mail/folders/counts');
+        const data = await res.json();
+        if (data.success && data.counts) {
+            const c = data.counts;
+            setBadge('badgeInbox', c.inboxUnread);
+            setBadge('badgeSent', c.sentTotal);
+            setBadge('badgeDrafts', c.draftsTotal);
+            setBadge('badgeStarred', c.starredTotal);
+            setBadge('badgeItTickets', c.itOpenTickets);
+            setBadge('badgeMaintTickets', c.maintOpenTickets);
+        }
+    } catch (e) {
+        console.error("Error loading folder counts:", e);
+    }
+}
+
+function setBadge(id, count) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerText = count || 0;
+    if (!count || count === 0) {
+        el.style.display = 'none';
+    } else {
+        el.style.display = 'inline-block';
+    }
+}
+
+function toggleNotifDropdown() {
+    const dd = document.getElementById('notifDropdown');
+    if (!dd) return;
+    if (dd.style.display === 'flex') {
+        dd.style.display = 'none';
+    } else {
+        dd.style.display = 'flex';
+        loadNotifications(true);
+    }
+}
+
+async function loadNotifications(markSeen = false) {
+    try {
+        const res = await fetch('/api/mail-helpdesk/notifications');
+        const data = await res.json();
+        if (data.success) {
+            const badge = document.getElementById('notifBadge');
+            if (badge) {
+                badge.innerText = data.unreadCount || 0;
+                badge.style.display = data.unreadCount > 0 ? 'inline-block' : 'none';
+            }
+
+            const listEl = document.getElementById('notifList');
+            if (listEl) {
+                if (!data.notifications || data.notifications.length === 0) {
+                    listEl.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;">No notifications yet</div>';
+                    return;
+                }
+
+                listEl.innerHTML = data.notifications.map(n => {
+                    const icon = n.link_type === 'ticket' ? 'fa-ticket-alt' : 'fa-envelope';
+                    const timeStr = formatHimsDateTime(n.created_at);
+                    return `
+                        <div class="notif-item ${n.is_read ? '' : 'unread'}" onclick="handleNotifClick(${n.id}, '${n.link_type}', ${n.link_id})">
+                            <div class="notif-icon"><i class="fas ${icon}"></i></div>
+                            <div class="notif-content">
+                                <div class="notif-title">${escapeHtml(n.title)}</div>
+                                <div class="notif-desc">${escapeHtml(n.message)}</div>
+                                <div class="notif-time">${timeStr}</div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+    } catch (e) {
+        console.error("Error loading notifications:", e);
+    }
+}
+
+async function handleNotifClick(notifId, linkType, linkId) {
+    try {
+        await fetch(`/api/mail-helpdesk/notifications/${notifId}/read`, { method: 'POST' });
+        loadNotifications(false);
+    } catch (e) {}
+
+    const dd = document.getElementById('notifDropdown');
+    if (dd) dd.style.display = 'none';
+
+    if (linkType === 'mail' && linkId) {
+        openMessage(linkId);
+    } else if (linkType === 'ticket' && linkId) {
+        openTicketDetails(linkId);
+    }
+}
+
+async function markAllNotificationsRead() {
+    try {
+        await fetch('/api/mail-helpdesk/notifications/mark-all-read', { method: 'POST' });
+        loadNotifications(false);
+        showToast("All notifications marked as read.", "success");
+    } catch (e) {
+        showToast("Failed to mark notifications read", "error");
+    }
+}
+
+// =========================================================================
+// 4. DASHBOARD
+// =========================================================================
+async function loadDashboard() {
+    try {
+        const res = await fetch('/api/mail-helpdesk/dashboard');
+        const data = await res.json();
+        if (!data.success) return;
+
+        const s = data.stats;
+        setText('statReceived', s.totalReceived);
+        setText('statUnread', s.unreadMessages);
+        setText('statSent', s.sentMessages);
+        setText('statMyOpenTickets', s.myOpenTickets);
+        setText('statAssignedToMe', s.ticketsAssignedToMe);
+        setText('statInProgress', s.ticketsInProgress);
+        setText('statResolved', s.resolvedTickets);
+        setText('statCriticalOpen', s.criticalOpenTickets);
+
+        // Recent Messages Feed
+        const msgContainer = document.getElementById('dashRecentMessagesList');
+        if (msgContainer) {
+            if (!data.recentMessages || data.recentMessages.length === 0) {
+                msgContainer.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;">No recent messages</div>';
+            } else {
+                msgContainer.innerHTML = `
+                    <table class="hims-table">
+                        <tbody>
+                            ${data.recentMessages.map(m => `
+                                <tr class="${m.is_read ? '' : 'unread-row'}" onclick="openMessage(${m.id})">
+                                    <td style="width: 24px;"><i class="fas ${m.is_read ? 'fa-envelope-open text-muted' : 'fa-envelope text-primary'}"></i></td>
+                                    <td style="width: 130px; font-weight: 600;">${escapeHtml(m.sender_username)}</td>
+                                    <td>
+                                        <div style="font-weight: ${m.is_read ? '500' : '700'};">${escapeHtml(m.subject)}</div>
+                                    </td>
+                                    <td style="width: 120px; font-size: 11px; color: #64748b; text-align: right;">${formatHimsDateTime(m.sent_at || m.created_at)}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+            }
+        }
+
+        // Recent Tickets Feed
+        const tktContainer = document.getElementById('dashRecentTicketsList');
+        if (tktContainer) {
+            if (!data.recentTickets || data.recentTickets.length === 0) {
+                tktContainer.innerHTML = '<div style="padding: 24px; text-align: center; color: #94a3b8; font-size: 13px;">No recent tickets</div>';
+            } else {
+                tktContainer.innerHTML = `
+                    <table class="hims-table">
+                        <tbody>
+                            ${data.recentTickets.map(t => `
+                                <tr onclick="openTicketDetails(${t.id})">
+                                    <td style="width: 120px; font-weight: 700; color: #0284c7;">${escapeHtml(t.ticket_no)}</td>
+                                    <td>
+                                        <div style="font-weight: 600;">${escapeHtml(t.subject)}</div>
+                                        <div style="font-size: 11px; color: #64748b;">By: ${escapeHtml(t.requester_username || 'Staff')} | ${escapeHtml(t.category_name)}</div>
+                                    </td>
+                                    <td style="width: 90px; text-align: center;">
+                                        <span class="priority-badge priority-${(t.priority || 'Normal').toLowerCase()}">${t.priority}</span>
+                                    </td>
+                                    <td style="width: 100px; text-align: center;">
+                                        <span class="status-badge status-${(t.status || 'Open').toLowerCase().replace(' ', '-')}">${t.status}</span>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+            }
+        }
+    } catch (e) {
+        console.error("Dashboard Load Error:", e);
+    }
+}
+
+// =========================================================================
+// 5. MAIL LISTING
+// =========================================================================
+async function loadMailList(page = 1) {
+    currentMailPage = page;
+    const tbody = document.getElementById('mailTableBody');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 30px; color:#94a3b8;">Loading conversations...</td></tr>';
+
+    const search = document.getElementById('mailSearchInput')?.value.trim() || '';
+    const filter = document.getElementById('mailFilterSelect')?.value || 'all';
+
+    try {
+        const url = `/api/mail/messages?folder=${currentFolder}&search=${encodeURIComponent(search)}&filter=${filter}&page=${page}&limit=20`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!data.success) {
+            if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 20px; color:#dc2626;">Error: ${data.message}</td></tr>`;
+            return;
+        }
+
+        const countEl = document.getElementById('mailFolderCount');
+        if (countEl) countEl.innerText = `${data.total} conversations`;
+
+        const prevBtn = document.getElementById('btnMailPrev');
+        const nextBtn = document.getElementById('btnMailNext');
+        if (prevBtn) prevBtn.disabled = page <= 1;
+        if (nextBtn) nextBtn.disabled = page >= data.totalPages;
+
+        const infoEl = document.getElementById('mailPaginationInfo');
+        if (infoEl) {
+            const start = data.total === 0 ? 0 : (page - 1) * 20 + 1;
+            const end = Math.min(page * 20, data.total);
+            infoEl.innerText = `Showing ${start}-${end} of ${data.total}`;
+        }
+
+        const list = data.conversations || data.messages || [];
+        if (!list || list.length === 0) {
+            if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 40px; color:#94a3b8;">No conversations found in ${currentFolder}</td></tr>`;
+            return;
+        }
+
+        if (tbody) {
+            tbody.innerHTML = list.map((m, idx) => {
+                const sNo = (page - 1) * 20 + idx + 1;
+
+                // Other participant name and department
+                let participantHtml = '';
+                if (m.other_participant_name) {
+                    participantHtml = `
+                        <div style="font-weight: 700; color: #0f2744; font-size: 13px;">${escapeHtml(m.other_participant_name)}</div>
+                        <div style="font-size: 11px; color: #0284c7; font-weight: 600;">
+                            <i class="fas fa-building" style="font-size: 10px; margin-right: 3px;"></i>${escapeHtml(m.other_participant_dept || 'General')}
+                        </div>
+                    `;
+                } else if (m.sender_username) {
+                    participantHtml = `
+                        <div style="font-weight: 700; color: #0f2744; font-size: 13px;">${escapeHtml(m.sender_username)}</div>
+                        <div style="font-size: 11px; color: #64748b;">${escapeHtml(m.sender_department || 'Staff')}</div>
+                    `;
+                } else {
+                    participantHtml = `<span style="color:#64748b;">(No other participants)</span>`;
+                }
+
+                const dateTime = formatHimsDateTime(m.latest_date || m.sent_at || m.created_at);
+                const hasClip = m.has_attachments ? '<i class="fas fa-paperclip text-primary" title="Has Attachments"></i>' : '-';
+                const isUnread = (m.unread_count && m.unread_count > 0) || (!m.is_read && m.unread_count === undefined);
+                const isStarred = m.is_starred ? 'starred' : '';
+                const msgId = m.latest_message_id || m.message_id || m.id;
+                const threadId = m.thread_id || msgId;
+
+                const unreadBadge = m.unread_count > 0 ? 
+                    `<span class="badge-unread-count" style="margin-right: 6px;">${m.unread_count} new</span>` : '';
+                const threadBadge = (m.total_messages && m.total_messages > 1) ? 
+                    `<span class="badge-thread-count" style="margin-right: 6px;"><i class="fas fa-comments" style="font-size: 10px; margin-right: 2px;"></i>${m.total_messages}</span>` : '';
+
+                return `
+                    <tr class="${isUnread ? 'unread-row' : ''}" data-thread-id="${threadId}" data-msg-id="${msgId}">
+                        <td onclick="event.stopPropagation()">
+                            <input type="checkbox" class="mail-row-checkbox" value="${msgId}">
+                        </td>
+                        <td onclick="event.stopPropagation()">
+                            <i class="fas fa-star star-icon ${isStarred}" onclick="toggleStarMail(${msgId}, this)"></i>
+                        </td>
+                        <td>${sNo}</td>
+                        <td onclick="openConversation('${threadId}', ${msgId})">${participantHtml}</td>
+                        <td onclick="openConversation('${threadId}', ${msgId})">
+                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
+                                ${unreadBadge}
+                                ${threadBadge}
+                                <span style="font-weight: ${isUnread ? '700' : '600'}; color: #0f2744;">${escapeHtml(m.subject || '(No subject)')}</span>
+                                ${m.priority && m.priority !== 'Normal' ? `<span class="priority-badge priority-${m.priority.toLowerCase()}">${m.priority}</span>` : ''}
+                            </div>
+                            <div style="color: #64748b; font-size: 12px; margin-top: 2px;">
+                                ${escapeHtml(m.snippet || m.body || '')}
+                            </div>
+                        </td>
+                        <td style="text-align: center;" onclick="openConversation('${threadId}', ${msgId})">${hasClip}</td>
+                        <td onclick="openConversation('${threadId}', ${msgId})" style="font-size: 12px; color: #64748b;">${dateTime}</td>
+                        <td style="text-align: center;" onclick="event.stopPropagation()">
+                            <button class="btn-action" style="padding: 3px 6px; font-size: 11px; display: inline-flex;" onclick="openConversation('${threadId}', ${msgId})" title="Open Conversation"><i class="fas fa-comments"></i></button>
+                            <button class="btn-action btn-danger" style="padding: 3px 6px; font-size: 11px; display: inline-flex;" onclick="quickTrashMail(${msgId})" title="Delete"><i class="fas fa-trash-alt"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+    } catch (e) {
+        console.error("Error loading mail list:", e);
+    }
+}
+
+function handleMailSearch(e) {
+    if (e.key === 'Enter') loadMailList(1);
+}
+
+function navigateMailPage(delta) {
+    loadMailList(currentMailPage + delta);
+}
+
+function toggleSelectAllMails(chk) {
+    document.querySelectorAll('.mail-row-checkbox').forEach(c => c.checked = chk.checked);
+}
+
+async function toggleStarMail(msgId, el) {
+    try {
+        const res = await fetch(`/api/mail/messages/${msgId}/star`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+            if (data.is_starred) el.classList.add('starred');
+            else el.classList.remove('starred');
+            loadFolderCounts();
+        }
+    } catch (e) {}
+}
+
+async function quickTrashMail(msgId) {
+    try {
+        const action = currentFolder === 'trash' ? 'permanent_delete' : 'trash';
+        const res = await fetch(`/api/mail/messages/${msgId}/trash`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(action === 'trash' ? "Message moved to trash" : "Message permanently deleted", "success");
+            loadMailList(currentMailPage);
+            loadFolderCounts();
+        }
+    } catch (e) {
+        showToast("Failed to delete message", "error");
+    }
+}
+
+async function batchMailAction(action) {
+    const selected = Array.from(document.querySelectorAll('.mail-row-checkbox:checked')).map(c => parseInt(c.value, 10));
+    if (selected.length === 0) {
+        return alert("Please select at least one message.");
+    }
+
+    try {
+        const res = await fetch('/api/mail/messages/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ messageIds: selected, action })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(`Batch operation applied to ${data.count} messages.`, "success");
+            loadMailList(currentMailPage);
+            loadFolderCounts();
+        }
+    } catch (e) {
+        showToast("Batch action failed", "error");
+    }
+}
+
+// =========================================================================
+// 6. PRIVATE CONVERSATION VIEW & INLINE REPLY
+// =========================================================================
+async function openConversation(threadId, fallbackMsgId) {
+    const target = threadId || fallbackMsgId;
+    if (!target) return;
+
+    try {
+        const res = await fetch(`/api/mail/conversations/${target}`);
+        const data = await res.json();
+        if (!data.success) {
+            return alert(data.message || "Failed to load conversation");
+        }
+
+        currentOpenThreadId = data.threadId || threadId;
+        currentOpenMessageId = data.message?.id || fallbackMsgId;
+
+        // Switch to conversation view panel
+        document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+        const detailPanel = document.getElementById('view-mail-detail');
+        if (detailPanel) detailPanel.classList.add('active');
+
+        // Set Subject
+        setText('convDetailSubject', data.subject || 'Private Conversation');
+
+        // Participants Chips Bar
+        const partChipsEl = document.getElementById('convParticipantsList');
+        if (partChipsEl) {
+            const parts = data.participants || [];
+            if (parts.length === 0) {
+                partChipsEl.innerHTML = '<span style="font-size:12px; color:#94a3b8;">No participants listed</span>';
+            } else {
+                partChipsEl.innerHTML = parts.map(p => {
+                    const isMe = currentUser && (p.id === currentUser.id || p.username === currentUser.username);
+                    const initials = (p.username || 'U').substring(0, 2).toUpperCase();
+                    return `
+                        <div class="conv-participant-chip" title="${escapeHtml(p.role || 'Staff')}">
+                            <span style="width:20px; height:20px; border-radius:50%; background:#0284c7; color:white; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700;">${initials}</span>
+                            <span>${escapeHtml(p.username)}</span>
+                            <span class="badge-dept">${escapeHtml(p.department_name || 'Staff')}</span>
+                            ${isMe ? '<span class="badge-you">You</span>' : ''}
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // Chronological Messages Timeline
+        const msgContainer = document.getElementById('convMessagesContainer');
+        if (msgContainer) {
+            const msgs = data.messages || (data.message ? [data.message] : []);
+            if (msgs.length === 0) {
+                msgContainer.innerHTML = '<div style="text-align: center; padding: 40px; color: #94a3b8;">No messages in this conversation</div>';
+            } else {
+                msgContainer.innerHTML = msgs.map(msg => {
+                    const isMe = currentUser && (msg.sender_id === currentUser.id || msg.sender_username === currentUser.username);
+                    const initials = (msg.sender_username || 'U').substring(0, 2).toUpperCase();
+                    const dateTime = formatHimsDateTime(msg.sent_at || msg.created_at);
+
+                    let attsHtml = '';
+                    if (msg.attachments && msg.attachments.length > 0) {
+                        attsHtml = `
+                            <div class="conv-msg-attachments">
+                                ${msg.attachments.map(a => `
+                                    <a href="/api/mail-helpdesk/attachments/${a.id}/download" target="_blank" class="attachment-pill">
+                                        <i class="fas fa-file-download"></i>
+                                        <span>${escapeHtml(a.original_filename)}</span>
+                                        <span class="file-size">(${formatBytes(a.file_size)})</span>
+                                    </a>
+                                `).join('')}
+                            </div>
+                        `;
+                    }
+
+                    // Body formatting
+                    let bodyHtml = '';
+                    if (/<[a-z][\s\S]*>/i.test(msg.body)) {
+                        bodyHtml = sanitizeHtmlContent(msg.body);
+                    } else {
+                        bodyHtml = escapeHtml(msg.body || '').replace(/\n/g, '<br>');
+                    }
+
+                    const priorityBadge = (msg.priority && msg.priority !== 'Normal') ?
+                        `<span class="priority-badge priority-${msg.priority.toLowerCase()}">${msg.priority}</span>` : '';
+
+                    return `
+                        <div class="conv-msg-card ${isMe ? 'from-me' : ''}">
+                            <div class="conv-msg-header">
+                                <div class="conv-msg-header-left">
+                                    <div class="conv-msg-avatar" style="${isMe ? 'background:#0369a1;' : ''}">${initials}</div>
+                                    <div>
+                                        <div style="font-weight: 700; color: #0f172a; font-size: 13px;">
+                                            ${escapeHtml(msg.sender_username)}
+                                            <span class="badge-dept" style="margin-left: 4px;">${escapeHtml(msg.sender_department || 'Staff')}</span>
+                                            ${isMe ? '<span class="badge-you" style="margin-left: 4px;">You</span>' : ''}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="conv-msg-header-right">
+                                    ${priorityBadge}
+                                    <i class="far fa-clock" style="font-size: 11px;"></i>
+                                    <span>${dateTime}</span>
+                                </div>
+                            </div>
+                            <div class="conv-msg-body">
+                                ${bodyHtml}
+                            </div>
+                            ${attsHtml}
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // Reset inline reply form
+        const replyInput = document.getElementById('convReplyText');
+        if (replyInput) replyInput.value = '';
+        stagedConvReplyAttachments = [];
+        renderConvReplyStagedFiles();
+
+        loadFolderCounts();
+    } catch (e) {
+        console.error("Error opening conversation:", e);
+    }
+}
+
+// Backward compatibility alias:
+function openMessage(messageId) {
+    openConversation(null, messageId);
+}
+
+function handleConvReplyFile(e) {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    files.forEach(file => {
+        const reader = new FileReader();
+        reader.onload = async (evt) => {
+            try {
+                const base64Data = evt.target.result;
+                const res = await fetch('/api/mail-helpdesk/attachments/upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        filename: file.name,
+                        mimeType: file.type,
+                        base64Data
+                    })
+                });
+                const data = await res.json();
+                if (data.success && data.attachment) {
+                    stagedConvReplyAttachments.push(data.attachment);
+                    renderConvReplyStagedFiles();
+                } else {
+                    showToast(data.message || "Failed to upload file", "error");
+                }
+            } catch (err) {
+                showToast("File upload failed", "error");
+            }
+        };
+        reader.readAsDataURL(file);
+    });
+    e.target.value = '';
+}
+
+function renderConvReplyStagedFiles() {
+    const container = document.getElementById('convReplyStagedFiles');
+    if (!container) return;
+    if (stagedConvReplyAttachments.length === 0) {
+        container.innerHTML = '';
+        return;
+    }
+    container.innerHTML = stagedConvReplyAttachments.map((f, idx) => `
+        <div class="staged-file-chip">
+            <i class="fas fa-paperclip"></i>
+            <span>${escapeHtml(f.original_filename)}</span>
+            <span style="font-size: 11px; color: #64748b;">(${formatBytes(f.file_size)})</span>
+            <i class="fas fa-times remove-file" onclick="removeConvReplyFile(${idx})" title="Remove"></i>
+        </div>
+    `).join('');
+}
+
+function removeConvReplyFile(index) {
+    stagedConvReplyAttachments.splice(index, 1);
+    renderConvReplyStagedFiles();
+}
+
+async function submitConversationReply() {
+    if (!currentOpenThreadId) {
+        return alert("No active conversation thread found.");
+    }
+
+    const replyInput = document.getElementById('convReplyText');
+    const body = replyInput?.value.trim() || '';
+    const attachmentIds = stagedConvReplyAttachments.map(a => a.id);
+
+    if (!body && attachmentIds.length === 0) {
+        return alert("Please enter a reply message or attach a file.");
+    }
+
+    const btn = document.getElementById('btnSendConvReply');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+    }
+
+    try {
+        const res = await fetch(`/api/mail/conversations/${currentOpenThreadId}/reply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ body, attachmentIds })
+        });
+        const data = await res.json();
+
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send Reply';
+        }
+
+        if (data.success) {
+            showToast("Reply sent successfully.", "success");
+            // Reload conversation to display the new reply immediately
+            await openConversation(currentOpenThreadId);
+            loadFolderCounts();
+        } else {
+            showToast(data.message || "Failed to send reply", "error");
+        }
+    } catch (e) {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send Reply';
+        }
+        showToast("Error sending reply", "error");
+    }
+}
+
+function backToMailList() {
+    switchView(currentFolder);
+}
+
+function replyCurrentMail(replyAll = false) {
+    if (!currentOpenThreadId) return;
+    openConversation(currentOpenThreadId);
+    document.getElementById('convReplyText')?.focus();
+}
+
+function forwardCurrentMail() {
+    if (!currentOpenMessageId) return;
+    fetch(`/api/mail/messages/${currentOpenMessageId}`).then(r => r.json()).then(data => {
+        if (!data.success) return;
+        const m = data.message;
+        openComposeModal({
+            subject: m.subject.startsWith('Fwd:') ? m.subject : `Fwd: ${m.subject}`,
+            body: `<br><br>---------- Forwarded message ---------<br>From: ${m.sender_username}<br>Date: ${m.sent_at}<br>Subject: ${m.subject}<br><br>${m.body}`
+        });
+    });
+}
+
+async function toggleArchiveCurrentMail() {
+    if (!currentOpenMessageId) return;
+    await fetch(`/api/mail/messages/${currentOpenMessageId}/archive`, { method: 'POST' });
+    showToast("Conversation archived.", "success");
+    backToMailList();
+}
+
+async function trashCurrentMail() {
+    if (!currentOpenMessageId) return;
+    await fetch(`/api/mail/messages/${currentOpenMessageId}/trash`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'trash' })
+    });
+    showToast("Conversation moved to trash.", "success");
+    backToMailList();
+}
+
+// =========================================================================
+// 7. COMPOSE MODAL & ATTACHMENT STAGING
+// =========================================================================
+function openComposeModal(prefill = {}) {
+    if (currentUser?.perms && currentUser.perms.canMail === false) {
+        alert("Access Denied: Internal Mail is disabled for your account.");
+        return;
+    }
+    stagedComposeAttachments = [];
+    selectedComposeTo = [];
+    selectedComposeCc = [];
+
+    // Reset Form
+    document.getElementById('composeForm')?.reset();
+    document.getElementById('composeDraftId').value = '';
+    document.getElementById('composeParentId').value = prefill.parentMessageId || '';
+    
+    const editor = document.getElementById('composeEditor');
+    if (editor) editor.innerHTML = prefill.body || '';
+
+    // Sender is current user (read only)
+    const fromInput = document.getElementById('composeFrom');
+    if (fromInput && currentUser) {
+        fromInput.value = `${currentUser.username} (${currentUser.role || 'Staff'})`;
+    }
+
+    // Prefill subject
+    if (prefill.subject) {
+        document.getElementById('composeSubject').value = prefill.subject;
+    }
+
+    // Prefill Reply To
+    if (prefill.replyToUser) {
+        addRecipient('composeTo', prefill.replyToUser.id, prefill.replyToUser.username);
+    }
+    if (prefill.replyAll && prefill.replyAll.to) {
+        prefill.replyAll.to.forEach(u => {
+            if (u.user_id !== currentUser.id && !selectedComposeTo.some(t => t.id === u.user_id)) {
+                addRecipient('composeTo', u.user_id, u.username);
+            }
+        });
+    }
+
+    renderRecipientTags('composeTo');
+    renderRecipientTags('composeCc');
+    renderStagedFiles('compose');
+
+    const modal = document.getElementById('composeModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeComposeModal() {
+    const modal = document.getElementById('composeModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function focusTagInput(id) {
+    document.getElementById(id)?.focus();
+}
+
+function handleUserSearch(inputEl, fieldType) {
+    const val = inputEl.value.trim().toLowerCase();
+    const dropdown = document.getElementById(`${fieldType}Dropdown`);
+    if (!dropdown) return;
+
+    if (!val) {
+        dropdown.style.display = 'none';
+        return;
+    }
+
+    const matches = allHimsUsers.filter(u => 
+        u.id !== currentUser.id &&
+        (u.username.toLowerCase().includes(val) || (u.displayName && u.displayName.toLowerCase().includes(val)))
+    );
+
+    if (matches.length === 0) {
+        dropdown.innerHTML = '<div style="padding: 8px 12px; color: #94a3b8; font-size: 12px;">No matching hospital staff found</div>';
+    } else {
+        dropdown.innerHTML = matches.map(u => `
+            <div class="user-autocomplete-item" onclick="selectUserRecipient('${fieldType}', ${u.id}, '${escapeHtml(u.username)}')">
+                <strong>${escapeHtml(u.username)}</strong> - <span style="color:#64748b;">${escapeHtml(u.role)} (${escapeHtml(u.department || 'Hospital')})</span>
+            </div>
+        `).join('');
+    }
+    dropdown.style.display = 'block';
+}
+
+function selectUserRecipient(fieldType, id, username) {
+    addRecipient(fieldType, id, username);
+    renderRecipientTags(fieldType);
+    const input = document.getElementById(`${fieldType}Input`);
+    if (input) input.value = '';
+    const dropdown = document.getElementById(`${fieldType}Dropdown`);
+    if (dropdown) dropdown.style.display = 'none';
+}
+
+function addRecipient(fieldType, id, username) {
+    const targetArr = fieldType === 'composeTo' ? selectedComposeTo : selectedComposeCc;
+    if (!targetArr.some(r => r.id === id)) {
+        targetArr.push({ id, username });
+    }
+}
+
+function removeRecipient(fieldType, id) {
+    if (fieldType === 'composeTo') {
+        selectedComposeTo = selectedComposeTo.filter(r => r.id !== id);
+    } else {
+        selectedComposeCc = selectedComposeCc.filter(r => r.id !== id);
+    }
+    renderRecipientTags(fieldType);
+}
+
+function renderRecipientTags(fieldType) {
+    const container = document.getElementById(`${fieldType}Container`);
+    const input = document.getElementById(`${fieldType}Input`);
+    if (!container || !input) return;
+
+    const list = fieldType === 'composeTo' ? selectedComposeTo : selectedComposeCc;
+    
+    // Clear chips but keep the input
+    const chips = container.querySelectorAll('.recipient-tag');
+    chips.forEach(c => c.remove());
+
+    list.forEach(r => {
+        const chip = document.createElement('span');
+        chip.className = 'recipient-tag';
+        chip.innerHTML = `${escapeHtml(r.username)} <i class="fas fa-times" onclick="removeRecipient('${fieldType}', ${r.id})"></i>`;
+        container.insertBefore(chip, input);
+    });
+}
+
+function execEditorCmd(cmd, value = null) {
+    document.execCommand(cmd, false, value);
+    document.getElementById('composeEditor')?.focus();
+}
+
+async function handleFileUpload(event, target) {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const staged = target === 'compose' ? stagedComposeAttachments : stagedTicketAttachments;
+
+    for (const f of files) {
+        if (f.size > 10 * 1024 * 1024) {
+            alert(`File "${f.name}" exceeds maximum allowed upload size (10 MB).`);
+            continue;
+        }
+
+        const base64 = await readFileAsBase64(f);
+        try {
+            const res = await fetch('/api/mail-helpdesk/attachments/upload', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    filename: f.name,
+                    mimeType: f.type,
+                    base64Data: base64
+                })
+            });
+            const data = await res.json();
+            if (data.success && data.attachment) {
+                staged.push(data.attachment);
+            } else {
+                alert(`Upload failed for ${f.name}: ${data.message}`);
+            }
+        } catch (e) {
+            alert(`Upload failed for ${f.name}`);
+        }
+    }
+
+    renderStagedFiles(target);
+    event.target.value = '';
+}
+
+function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+}
+
+function renderStagedFiles(target) {
+    const container = document.getElementById(`${target}StagedFiles`);
+    if (!container) return;
+
+    const files = target === 'compose' ? stagedComposeAttachments : stagedTicketAttachments;
+    container.innerHTML = files.map((f, idx) => `
+        <div class="staged-file-chip">
+            <i class="fas fa-file"></i>
+            <span>${escapeHtml(f.original_filename)} (${formatBytes(f.file_size)})</span>
+            <i class="fas fa-times remove-file" onclick="removeStagedFile('${target}', ${idx})"></i>
+        </div>
+    `).join('');
+}
+
+function removeStagedFile(target, idx) {
+    const files = target === 'compose' ? stagedComposeAttachments : stagedTicketAttachments;
+    files.splice(idx, 1);
+    renderStagedFiles(target);
+}
+
+async function submitSendMail() {
+    const toIds = selectedComposeTo.map(r => r.id);
+    const ccIds = selectedComposeCc.map(r => r.id);
+    const subject = document.getElementById('composeSubject')?.value.trim();
+    const editor = document.getElementById('composeEditor');
+    const body = editor ? editor.innerHTML : '';
+    const priority = document.getElementById('composePriority')?.value || 'Normal';
+    const parentMessageId = document.getElementById('composeParentId')?.value || null;
+    const draftId = document.getElementById('composeDraftId')?.value || null;
+    const attachmentIds = stagedComposeAttachments.map(a => a.id);
+
+    if (toIds.length === 0) {
+        return alert("Please select at least one recipient in the 'To' field.");
+    }
+    if (!subject) {
+        return alert("Subject is required.");
+    }
+
+    try {
+        const res = await fetch('/api/mail/messages/compose', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                toUserIds: toIds,
+                ccUserIds: ccIds,
+                subject,
+                body,
+                priority,
+                parentMessageId,
+                draftId,
+                attachmentIds,
+                isDraft: false
+            })
+        });
+
+        const data = await res.json();
+        if (data.success) {
+            closeComposeModal();
+            showToast("Mail sent successfully!", "success");
+            loadFolderCounts();
+            if (currentFolder === 'sent') loadMailList(1);
+        } else {
+            alert(`Error sending mail: ${data.message}`);
+        }
+    } catch (e) {
+        alert("Failed to send mail");
+    }
+}
+
+async function saveMailDraft() {
+    const toIds = selectedComposeTo.map(r => r.id);
+    const ccIds = selectedComposeCc.map(r => r.id);
+    const subject = document.getElementById('composeSubject')?.value.trim() || 'Untitled Draft';
+    const editor = document.getElementById('composeEditor');
+    const body = editor ? editor.innerHTML : '';
+    const priority = document.getElementById('composePriority')?.value || 'Normal';
+    const draftId = document.getElementById('composeDraftId')?.value || null;
+    const attachmentIds = stagedComposeAttachments.map(a => a.id);
+
+    try {
+        const res = await fetch('/api/mail/messages/compose', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                toUserIds: toIds,
+                ccUserIds: ccIds,
+                subject,
+                body,
+                priority,
+                draftId,
+                attachmentIds,
+                isDraft: true
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            closeComposeModal();
+            showToast("Draft saved successfully.", "success");
+            loadFolderCounts();
+            if (currentFolder === 'drafts') loadMailList(1);
+        }
+    } catch (e) {
+        alert("Failed to save draft");
+    }
+}
+
+// =========================================================================
+// 8. IT COMPLAINTS & TICKETS
+// =========================================================================
+async function loadCategories() {
+    try {
+        const res = await fetch('/api/helpdesk/categories?all=true');
+        const data = await res.json();
+        if (data.success && data.categories) {
+            allCategories = data.categories;
+            populateDomainCategoryFilter(currentTicketDomain || 'IT');
+        }
+    } catch (e) {}
+}
+
+function populateDomainCategoryFilter(domain) {
+    const filterSelect = document.getElementById('ticketCategoryFilter');
+    if (filterSelect) {
+        const cats = allCategories.filter(c => !c.domain || c.domain === domain);
+        filterSelect.innerHTML = '<option value="">All Categories</option>' +
+            cats.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+    }
+}
+
+async function loadDepartments() {
+    try {
+        const res = await fetch('/api/departments');
+        const data = await res.json();
+        const depts = data.data || data.departments || [];
+        const deptSelect = document.getElementById('ticketDeptFilter');
+        if (deptSelect && Array.isArray(depts)) {
+            deptSelect.innerHTML = '<option value="">All Departments</option>' +
+                depts.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
+        }
+    } catch (e) {}
+}
+
+function openTicketModal(domain) {
+    const activeDomain = domain || currentTicketDomain || 'IT';
+    const perms = currentUser?.perms || {};
+    if (activeDomain === 'IT' && perms.canIt === false) {
+        return alert("Access Denied: You do not have permission to create IT complaints.");
+    }
+    if (activeDomain === 'Maintenance' && perms.canMaintenance === false) {
+        return alert("Access Denied: You do not have permission to create Maintenance complaints.");
+    }
+
+    stagedTicketAttachments = [];
+    document.getElementById('ticketForm')?.reset();
+
+    const requesterInput = document.getElementById('ticketRequester');
+    const deptInput = document.getElementById('ticketDepartment');
+    const domainInput = document.getElementById('ticketDomain');
+
+    if (requesterInput && currentUser) {
+        requesterInput.value = `${currentUser.username} (${currentUser.role || 'Staff'})`;
+    }
+    if (deptInput && currentUser) {
+        deptInput.value = currentUser.departmentName || 'General Ward / Staff';
+    }
+    if (domainInput) {
+        domainInput.value = activeDomain;
+    }
+
+    // Modal title & button text
+    const titleText = document.getElementById('ticketModalHeadingText');
+    if (titleText) {
+        titleText.innerText = activeDomain === 'IT' ? 'Log IT Complaint / Service Request' : 'Log Maintenance Complaint / Service Request';
+    }
+    const btnText = document.getElementById('btnSubmitTicketText');
+    if (btnText) {
+        btnText.innerText = activeDomain === 'IT' ? 'Submit IT Ticket' : 'Submit Maintenance Ticket';
+    }
+
+    // Populate category dropdown for this domain
+    const catSelect = document.getElementById('ticketCategory');
+    if (catSelect) {
+        const cats = allCategories.filter(c => !c.domain || c.domain === activeDomain);
+        catSelect.innerHTML = '<option value="">Select Category...</option>' +
+            cats.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+    }
+
+    renderStagedFiles('ticket');
+
+    const modal = document.getElementById('ticketModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeTicketModal() {
+    const modal = document.getElementById('ticketModal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function submitNewTicket(e) {
+    e.preventDefault();
+    const domain = document.getElementById('ticketDomain')?.value || currentTicketDomain || 'IT';
+    const categoryId = document.getElementById('ticketCategory')?.value;
+    const priority = document.getElementById('ticketPriority')?.value || 'Normal';
+    const subject = document.getElementById('ticketSubject')?.value.trim();
+    const description = document.getElementById('ticketDescription')?.value.trim();
+    const attachmentIds = stagedTicketAttachments.map(a => a.id);
+
+    if (!categoryId) return alert("Please select an issue category.");
+    if (!subject) return alert("Please enter subject.");
+    if (!description) return alert("Please enter detailed description.");
+
+    try {
+        const res = await fetch('/api/helpdesk/tickets', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                domain,
+                categoryId: parseInt(categoryId, 10),
+                priority,
+                subject,
+                description,
+                attachmentIds
+            })
+        });
+
+        const data = await res.json();
+        if (data.success) {
+            closeTicketModal();
+            showToast(`${domain} ticket logged: ${data.ticketNo}`, "success");
+            loadFolderCounts();
+            openComplaintSection(domain);
+        } else {
+            alert(`Failed to log ticket: ${data.message}`);
+        }
+    } catch (err) {
+        alert("Server error submitting complaint");
+    }
+}
+
+async function loadTicketsList(page = 1) {
+    currentTicketPage = page;
+    const tbody = document.getElementById('ticketsTableBody');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 30px; color:#94a3b8;">Loading tickets...</td></tr>';
+
+    const search = document.getElementById('ticketSearchInput')?.value.trim() || '';
+    const status = document.getElementById('ticketStatusFilter')?.value || '';
+    const priority = document.getElementById('ticketPriorityFilter')?.value || '';
+    const category = document.getElementById('ticketCategoryFilter')?.value || '';
+    const deptId = document.getElementById('ticketDeptFilter')?.value || '';
+    const dateFrom = document.getElementById('ticketDateFrom')?.value || '';
+    const dateTo = document.getElementById('ticketDateTo')?.value || '';
+
+    let endpoint = '/api/helpdesk/tickets/my';
+    if (currentTicketMode === 'assigned-tickets') endpoint = '/api/helpdesk/tickets/assigned';
+    else if (currentTicketMode === 'all-tickets') endpoint = '/api/helpdesk/tickets/all';
+
+    const params = new URLSearchParams({
+        page,
+        limit: 20,
+        search,
+        status,
+        priority,
+        category,
+        domain: currentTicketDomain || 'IT'
+    });
+    if (currentTicketMode === 'all-tickets') {
+        if (deptId) params.append('department_id', deptId);
+        if (dateFrom) params.append('from_date', dateFrom);
+        if (dateTo) params.append('to_date', dateTo);
+    }
+
+    try {
+        const res = await fetch(`${endpoint}?${params.toString()}`);
+        const data = await res.json();
+
+        if (!data.success) {
+            if (tbody) tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding: 20px; color:#dc2626;">Error: ${data.message}</td></tr>`;
+            return;
+        }
+
+        const countEl = document.getElementById('ticketsCount');
+        if (countEl) countEl.innerText = `${data.total} tickets`;
+
+        const prevBtn = document.getElementById('btnTicketPrev');
+        const nextBtn = document.getElementById('btnTicketNext');
+        if (prevBtn) prevBtn.disabled = page <= 1;
+        if (nextBtn) nextBtn.disabled = page >= data.totalPages;
+
+        const infoEl = document.getElementById('ticketPaginationInfo');
+        if (infoEl) {
+            const start = data.total === 0 ? 0 : (page - 1) * 20 + 1;
+            const end = Math.min(page * 20, data.total);
+            infoEl.innerText = `Showing ${start}-${end} of ${data.total}`;
+        }
+
+        if (!data.tickets || data.tickets.length === 0) {
+            if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#94a3b8;">No tickets found matching criteria</td></tr>';
+            return;
+        }
+
+        if (tbody) {
+            tbody.innerHTML = data.tickets.map(t => {
+                const createdDate = formatHimsDateTime(t.created_at);
+                const updatedDate = formatHimsDateTime(t.updated_at);
+                const hasAtt = t.attachment_count > 0 ? `<i class="fas fa-paperclip text-primary ms-1" title="${t.attachment_count} attachments"></i>` : '';
+
+                return `
+                    <tr onclick="openTicketDetails(${t.id})">
+                        <td style="font-weight: 700; color: #0284c7;">${escapeHtml(t.ticket_no)}</td>
+                        <td style="font-size: 12px; color: #64748b;">${createdDate}</td>
+                        <td style="font-weight: 600;">${escapeHtml(t.requester_username || 'Staff')}</td>
+                        <td>${escapeHtml(t.department_name || '-')}</td>
+                        <td>
+                            <div style="font-weight: 600;">${escapeHtml(t.subject)} ${hasAtt}</div>
+                            <div style="font-size: 11px; color: #64748b;">${escapeHtml(t.category_name)}</div>
+                        </td>
+                        <td style="text-align: center;">
+                            <span class="priority-badge priority-${(t.priority || 'Normal').toLowerCase()}">${t.priority}</span>
+                        </td>
+                        <td>${t.assigned_username ? escapeHtml(t.assigned_username) : '<span style="color:#94a3b8; font-style:italic;">Unassigned</span>'}</td>
+                        <td style="font-size: 12px; color: #64748b;">${updatedDate}</td>
+                        <td style="text-align: center;">
+                            <span class="status-badge status-${(t.status || 'Open').toLowerCase().replace(' ', '-')}">${t.status}</span>
+                        </td>
+                        <td style="text-align: center;" onclick="event.stopPropagation()">
+                            <button class="btn-action" style="padding: 4px 8px; font-size: 11px;" onclick="openTicketDetails(${t.id})">View</button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+    } catch (e) {
+        console.error("Error loading tickets:", e);
+    }
+}
+
+function handleTicketSearch(e) {
+    if (e.key === 'Enter') loadTicketsList(1);
+}
+
+function navigateTicketPage(delta) {
+    loadTicketsList(currentTicketPage + delta);
+}
+
+function resetTicketFiltersWithoutReload() {
+    const sInput = document.getElementById('ticketSearchInput');
+    const sStat = document.getElementById('ticketStatusFilter');
+    const sPrio = document.getElementById('ticketPriorityFilter');
+    const sCat = document.getElementById('ticketCategoryFilter');
+    const sDept = document.getElementById('ticketDeptFilter');
+    const sD1 = document.getElementById('ticketDateFrom');
+    const sD2 = document.getElementById('ticketDateTo');
+
+    if (sInput) sInput.value = '';
+    if (sStat) sStat.value = '';
+    if (sPrio) sPrio.value = '';
+    if (sCat) sCat.value = '';
+    if (sDept) sDept.value = '';
+    if (sD1) sD1.value = '';
+    if (sD2) sD2.value = '';
+}
+
+function resetTicketFilters() {
+    resetTicketFiltersWithoutReload();
+    loadTicketsList(1);
+}
+
+// =========================================================================
+// 9. TICKET DETAILS MODAL & WORKFLOW LIFECYCLE
+// =========================================================================
+async function openTicketDetails(ticketId) {
+    currentOpenTicketId = ticketId;
+    try {
+        const res = await fetch(`/api/helpdesk/tickets/${ticketId}`);
+        const data = await res.json();
+        if (!data.success) return alert(data.message || "Failed to load ticket details");
+
+        const t = data.ticket;
+        const acts = data.activities || [];
+        const perms = data.permissions || {};
+
+        document.getElementById('tdTicketId').value = t.id;
+        setText('tdTicketNo', t.ticket_no);
+        setText('tdSubject', t.subject);
+        setText('tdDescription', t.description);
+        setText('tdRequester', `${t.requester_username || 'Staff'} (${t.requester_role || 'Staff'})`);
+        setText('tdDepartment', t.department_name || 'General');
+        setText('tdDomain', t.domain || 'IT');
+        setText('tdCategory', t.category_name);
+        setText('tdCreated', formatHimsDateTime(t.created_at));
+        setText('tdUpdated', formatHimsDateTime(t.updated_at));
+        setText('tdAssignedTeam', t.assigned_team || (t.domain === 'Maintenance' ? 'Maintenance Support' : 'IT Support'));
+        setText('tdAssignedTo', t.assigned_username ? `${t.assigned_username} (${t.assigned_role || 'Support'})` : 'Unassigned');
+
+        // Status & Priority Badges
+        const sBadge = document.getElementById('tdStatusBadge');
+        if (sBadge) {
+            sBadge.innerText = t.status;
+            sBadge.className = `status-badge status-${(t.status || 'Open').toLowerCase().replace(' ', '-')}`;
+        }
+        const pBadge = document.getElementById('tdPriorityBadge');
+        if (pBadge) {
+            pBadge.innerText = t.priority;
+            pBadge.className = `priority-badge priority-${(t.priority || 'Normal').toLowerCase()}`;
+        }
+
+        // Resolution Details Box
+        const resBox = document.getElementById('tdResolutionBox');
+        const resText = document.getElementById('tdResolutionText');
+        if (resBox && resText) {
+            if (t.resolution_notes && (t.status === 'Resolved' || t.status === 'Closed')) {
+                resText.innerText = t.resolution_notes;
+                resBox.style.display = 'block';
+            } else {
+                resBox.style.display = 'none';
+            }
+        }
+
+        // Attachments
+        const attBox = document.getElementById('tdAttachmentsBox');
+        const attList = document.getElementById('tdAttachmentsList');
+        if (data.attachments && data.attachments.length > 0) {
+            if (attBox) attBox.style.display = 'block';
+            setText('tdAttCount', data.attachments.length);
+            if (attList) {
+                attList.innerHTML = data.attachments.map(a => `
+                    <a href="/api/mail-helpdesk/attachments/${a.id}/download" target="_blank" class="attachment-pill">
+                        <i class="fas fa-file-download"></i>
+                        <span>${escapeHtml(a.original_filename)}</span>
+                        <span class="file-size">(${formatBytes(a.file_size)})</span>
+                    </a>
+                `).join('');
+            }
+        } else {
+            if (attBox) attBox.style.display = 'none';
+        }
+
+        // Workflow buttons visibility
+        const assignWrap = document.getElementById('tdAssignWrap');
+        if (assignWrap) {
+            assignWrap.style.display = perms.canAssign ? 'flex' : 'none';
+            if (perms.canAssign) {
+                const select = document.getElementById('tdAssignStaffSelect');
+                if (select) {
+                    let targetStaff = [];
+                    if (t.domain === 'Maintenance') {
+                        targetStaff = allHimsUsers.filter(u => 
+                            u.canSupportMaint || u.isMaintManager || u.isAdmin ||
+                            (u.department && u.department.toLowerCase().includes('maintenance')) ||
+                            (u.role && u.role.toLowerCase().includes('maintenance'))
+                        );
+                    } else {
+                        targetStaff = allHimsUsers.filter(u => 
+                            u.canSupportIt || u.isItManager || u.isAdmin ||
+                            (u.role && (u.role.toLowerCase().includes('support') || u.role.toLowerCase().includes('admin') || u.role.toLowerCase().includes('technical'))) ||
+                            (u.department && (u.department.toLowerCase().includes('it') || u.department.toLowerCase().includes('information technology')))
+                        );
+                    }
+                    if (targetStaff.length === 0) targetStaff = allHimsUsers;
+
+                    select.innerHTML = '<option value="">Assign Staff...</option>' +
+                        targetStaff.map(s => `<option value="${s.id}" ${t.assigned_to === s.id ? 'selected' : ''}>${escapeHtml(s.username)} (${escapeHtml(s.role || s.department || 'Staff')})</option>`).join('');
+                }
+            }
+        }
+
+        const btnStart = document.getElementById('btnStartWork');
+        const btnHold = document.getElementById('btnPutHold');
+        const btnResolve = document.getElementById('btnResolve');
+        const btnClose = document.getElementById('btnCloseTicket');
+        const btnReopen = document.getElementById('btnReopenTicket');
+
+        if (btnStart) btnStart.style.display = (perms.canChangeStatus && t.status !== 'In Progress' && t.status !== 'Closed') ? 'inline-flex' : 'none';
+        if (btnHold) btnHold.style.display = (perms.canChangeStatus && t.status !== 'On Hold' && t.status !== 'Closed' && t.status !== 'Resolved') ? 'inline-flex' : 'none';
+        if (btnResolve) btnResolve.style.display = (perms.canChangeStatus && t.status !== 'Resolved' && t.status !== 'Closed') ? 'inline-flex' : 'none';
+        if (btnClose) btnClose.style.display = (perms.canClose && t.status !== 'Closed') ? 'inline-flex' : 'none';
+        if (btnReopen) btnReopen.style.display = (perms.canReopen && (t.status === 'Closed' || t.status === 'Resolved')) ? 'inline-flex' : 'none';
+
+        const internalLabel = document.getElementById('tdInternalNoteLabel');
+        if (internalLabel) {
+            internalLabel.style.display = perms.canInternalNote ? 'inline-block' : 'none';
+            const chk = document.getElementById('tdIsInternal');
+            if (chk) chk.checked = false;
+        }
+
+        // Chronological Activity Timeline
+        const timeline = document.getElementById('tdTimeline');
+        if (timeline) {
+            if (acts.length === 0) {
+                timeline.innerHTML = '<div style="color:#94a3b8; font-size:12px;">No activity logged yet.</div>';
+            } else {
+                timeline.innerHTML = acts.map(a => {
+                    const timeStr = formatHimsDateTime(a.created_at);
+                    let title = '';
+                    let itemClass = '';
+
+                    if (a.activity_type === 'created') {
+                        title = `Ticket Created by <strong>${escapeHtml(a.username || 'Requester')}</strong>`;
+                    } else if (a.activity_type === 'assigned') {
+                        title = `Assigned to <strong>${escapeHtml(a.new_value || '')}</strong> by ${escapeHtml(a.username)}`;
+                        itemClass = 'status';
+                    } else if (a.activity_type === 'status_change') {
+                        title = `Status changed to <strong>${escapeHtml(a.new_value || '')}</strong> by ${escapeHtml(a.username)}`;
+                        itemClass = 'status';
+                    } else if (a.activity_type === 'comment') {
+                        title = `Comment by <strong>${escapeHtml(a.username)}</strong> ${a.is_internal ? '<span class="tag-badge" style="background:#f59e0b; font-size:10px;">INTERNAL</span>' : ''}`;
+                        itemClass = 'comment';
+                    }
+
+                    return `
+                        <div class="timeline-item ${itemClass}">
+                            <div class="timeline-bubble">
+                                <div class="timeline-header">
+                                    <span>${title}</span>
+                                    <span>${timeStr}</span>
+                                </div>
+                                ${a.comment ? `<div style="margin-top: 4px; color: #1e293b;">${escapeHtml(a.comment).replace(/\n/g, '<br>')}</div>` : ''}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        const modal = document.getElementById('ticketDetailModal');
+        if (modal) modal.style.display = 'flex';
+    } catch (e) {
+        console.error("Error opening ticket details:", e);
+    }
+}
+
+function closeTicketDetailModal() {
+    const modal = document.getElementById('ticketDetailModal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function submitAssignTicket() {
+    const staffId = document.getElementById('tdAssignStaffSelect')?.value;
+    if (!staffId) return alert("Please select a staff member to assign.");
+
+    try {
+        const res = await fetch(`/api/helpdesk/tickets/${currentOpenTicketId}/assign`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ assignedToUserId: parseInt(staffId, 10) })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(data.message, "success");
+            openTicketDetails(currentOpenTicketId);
+            loadTicketsList(currentTicketPage);
+            loadFolderCounts();
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert("Failed to assign ticket");
+    }
+}
+
+async function updateTicketStatus(newStatus, notes = '') {
+    try {
+        const res = await fetch(`/api/helpdesk/tickets/${currentOpenTicketId}/status`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus, notes, resolutionNotes: notes })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(`Ticket status updated to ${newStatus}`, "success");
+            openTicketDetails(currentOpenTicketId);
+            loadTicketsList(currentTicketPage);
+            loadFolderCounts();
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert("Failed to update status");
+    }
+}
+
+function promptStatusNotes(status) {
+    let msg = `Enter notes for changing status to ${status}:`;
+    if (status === 'Resolved') msg = "Enter resolution details (solution implemented, steps taken):";
+    else if (status === 'Reopened') msg = "Enter justification / reason for reopening ticket:";
+
+    const notes = prompt(msg);
+    if (notes !== null) {
+        updateTicketStatus(status, notes);
+    }
+}
+
+async function submitTicketComment() {
+    const comment = document.getElementById('tdCommentInput')?.value.trim();
+    const isInternal = document.getElementById('tdIsInternal')?.checked || false;
+
+    if (!comment) return alert("Please write a comment before posting.");
+
+    try {
+        const res = await fetch(`/api/helpdesk/tickets/${currentOpenTicketId}/comments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ comment, isInternal })
+        });
+        const data = await res.json();
+        if (data.success) {
+            document.getElementById('tdCommentInput').value = '';
+            showToast("Comment posted.", "success");
+            openTicketDetails(currentOpenTicketId);
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert("Failed to post comment");
+    }
+}
+
+// =========================================================================
+// 10. SETTINGS & CATEGORIES MANAGEMENT
+// =========================================================================
+async function loadSettings() {
+    try {
+        // Load Categories Table
+        const catRes = await fetch('/api/helpdesk/categories?all=true');
+        const catData = await catRes.json();
+        const tbody = document.getElementById('categoriesTableBody');
+        if (tbody && catData.categories) {
+            tbody.innerHTML = catData.categories.map(c => `
+                <tr>
+                    <td style="font-weight: 600;">${escapeHtml(c.name)}</td>
+                    <td style="font-size: 12px; color: #64748b;">${escapeHtml(c.description || '-')}</td>
+                    <td>
+                        <span class="status-badge ${c.is_active ? 'status-resolved' : 'status-closed'}">
+                            ${c.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                    </td>
+                    <td>${c.display_order}</td>
+                </tr>
+            `).join('');
+        }
+
+        // Load System Settings
+        const setRes = await fetch('/api/mail-helpdesk/settings');
+        const setData = await setRes.json();
+        if (setData.success && setData.settings) {
+            const s = setData.settings;
+            setValue('set_max_upload_size_mb', s.max_upload_size_mb || 10);
+            setValue('set_allowed_file_extensions', s.allowed_file_extensions || 'jpg,png,pdf,docx,xlsx');
+            setValue('set_auto_refresh_seconds', s.auto_refresh_seconds || 25);
+            setValue('set_ticket_prefix', s.ticket_prefix || 'TKT');
+        }
+    } catch (e) {
+        console.error("Error loading settings:", e);
+    }
+}
+
+function openAddCategoryModal() {
+    document.getElementById('catForm')?.reset();
+    document.getElementById('catId').value = '';
+    const modal = document.getElementById('categoryModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeCategoryModal() {
+    const modal = document.getElementById('categoryModal');
+    if (modal) modal.style.display = 'none';
+}
+
+async function submitCategoryForm(e) {
+    e.preventDefault();
+    const name = document.getElementById('catName')?.value.trim();
+    const desc = document.getElementById('catDesc')?.value.trim();
+    const order = document.getElementById('catOrder')?.value || 0;
+
+    try {
+        const res = await fetch('/api/helpdesk/categories', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, description: desc, display_order: parseInt(order, 10) })
+        });
+        const data = await res.json();
+        if (data.success) {
+            closeCategoryModal();
+            showToast("Category added successfully.", "success");
+            loadCategories();
+            loadSettings();
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert("Failed to save category");
+    }
+}
+
+async function saveModuleSettings(e) {
+    e.preventDefault();
+    const settings = {
+        max_upload_size_mb: document.getElementById('set_max_upload_size_mb')?.value,
+        allowed_file_extensions: document.getElementById('set_allowed_file_extensions')?.value,
+        auto_refresh_seconds: document.getElementById('set_auto_refresh_seconds')?.value,
+        ticket_prefix: document.getElementById('set_ticket_prefix')?.value
+    };
+
+    try {
+        const res = await fetch('/api/mail-helpdesk/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(settings)
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast("System settings updated successfully.", "success");
+        } else {
+            alert(data.message);
+        }
+    } catch (e) {
+        alert("Failed to save settings");
+    }
+}
+
+// =========================================================================
+// 11. UTILITIES & TOASTS
+// =========================================================================
+function formatHimsDateTime(dtInput) {
+    if (!dtInput) return '-';
+    // If global_date.js is available
+    if (window.formatDateTime && typeof window.formatDateTime === 'function') {
+        const formatted = window.formatDateTime(dtInput);
+        if (formatted && formatted !== 'INVALID DATE') return formatted;
+    }
+    try {
+        const d = new Date(dtInput);
+        if (isNaN(d.getTime())) return String(dtInput);
+        const day = String(d.getDate()).padStart(2, '0');
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const year = d.getFullYear();
+        const hours = String(d.getHours()).padStart(2, '0');
+        const mins = String(d.getMinutes()).padStart(2, '0');
+        return `${day}-${month}-${year} ${hours}:${mins}`;
+    } catch (e) {
+        return String(dtInput);
+    }
+}
+
+function formatBytes(bytes) {
+    if (!bytes || bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sanitizeHtmlContent(html) {
+    if (!html) return '';
+    // Strip dangerous tags (script, iframe, object, embed, style)
+    return html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+               .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
+               .replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '')
+               .replace(/<embed\b[^<]*(?:(?!<\/embed>)<[^<]*)*<\/embed>/gi, '')
+               .replace(/on\w+="[^"]*"/gi, '');
+}
+
+function setText(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.innerText = val !== undefined && val !== null ? val : '';
+}
+
+function setValue(id, val) {
+    const el = document.getElementById(id);
+    if (el) el.value = val !== undefined && val !== null ? val : '';
+}
+
+function showToast(message, type = 'info') {
+    const container = document.getElementById('toastContainer');
+    if (!container) return;
+
+    const toast = document.createElement('div');
+    toast.className = `hims-toast ${type}`;
+    const icon = type === 'success' ? 'fa-check-circle text-success' : (type === 'error' ? 'fa-exclamation-circle text-danger' : 'fa-info-circle text-primary');
+    toast.innerHTML = `<i class="fas ${icon}"></i> <span>${escapeHtml(message)}</span>`;
+
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateX(100%)';
+        toast.style.transition = 'all 0.3s ease-out';
+        setTimeout(() => toast.remove(), 300);
+    }, 3500);
+}

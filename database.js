@@ -737,6 +737,14 @@ async function initDB() {
         console.error("Error initializing Doctor DB:", doctorErr);
     }
 
+    // Initialize Mail & Helpdesk Database
+    try {
+        const { initMailHelpdeskDB } = require('./mail_helpdesk_database');
+        await initMailHelpdeskDB(dbInstance);
+    } catch (mhErr) {
+        console.error("Error initializing Mail & Helpdesk DB:", mhErr);
+    }
+
     console.log("Database initialized successfully with updated schema.");
     return dbInstance;
 }

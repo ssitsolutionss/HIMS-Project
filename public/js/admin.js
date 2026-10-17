@@ -64,9 +64,26 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function openAdminWindow(id) {
-    document.getElementById(id).style.display = 'flex';
+    const adminWindows = ['createUserWindow', 'updateUserWindow', 'loginInfoWindow'];
+    adminWindows.forEach(wId => {
+        const el = document.getElementById(wId);
+        if (el) {
+            el.style.display = (wId === id) ? 'flex' : 'none';
+        }
+    });
+
+    document.querySelectorAll('.menu-item').forEach(item => item.classList.remove('active'));
+    if (id === 'createUserWindow') {
+        document.getElementById('nav_createUser')?.classList.add('active');
+    } else if (id === 'updateUserWindow') {
+        document.getElementById('nav_updateUser')?.classList.add('active');
+    } else if (id === 'loginInfoWindow') {
+        document.getElementById('nav_loginInfo')?.classList.add('active');
+    }
 }
 
 function closeAdminWindow(id) {
-    document.getElementById(id).style.display = 'none';
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+    document.querySelectorAll('.menu-item').forEach(item => item.classList.remove('active'));
 }
