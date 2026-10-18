@@ -1,9 +1,12 @@
 const express = require('express');
-const { createAuthMiddleware, requireRole } = require('./auth_middleware');
+const { createAuthMiddleware, requireRole, requirePermission } = require('./auth_middleware');
 
 function initBillingRoutes(app, getDb) {
     const router = express.Router();
     const db = () => getDb();
+
+    // Authoritative module-level permission enforcement
+    router.use(requirePermission(getDb, 'Billing'));
 
     const auth = createAuthMiddleware(db);
     const billingStaff = requireRole([

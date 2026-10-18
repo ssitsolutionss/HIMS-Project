@@ -481,8 +481,8 @@ async function runSuite() {
         assert("nursing.html contains taskDatePreset", html.includes('id="taskDatePreset"'));
         assert("nursing.html contains taskFromDate", html.includes('id="taskFromDate"'));
         assert("nursing.html contains taskToDate", html.includes('id="taskToDate"'));
-        assert("nursing.html contains Due From: label", html.includes('Due From:'));
-        assert("nursing.html contains Due To: label", html.includes('Due To:'));
+        assert("nursing.html contains From: label", html.includes('From:'));
+        assert("nursing.html contains To: label", html.includes('To:'));
         assert("nursing.html contains taskStatusFilter", html.includes('id="taskStatusFilter"'));
         assert("nursing.html contains taskTypeFilter", html.includes('id="taskTypeFilter"'));
         assert("nursing.html contains taskSearchInput", html.includes('id="taskSearchInput"'));

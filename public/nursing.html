@@ -61,22 +61,7 @@
         .header-left {
             display: flex;
             align-items: center;
-            gap: 15px;
         }
-
-        .header-left a.back-btn {
-            color: #d1e9fa;
-            text-decoration: none;
-            font-size: 13px;
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            background: rgba(255,255,255,0.12);
-            padding: 4px 10px;
-            border-radius: 4px;
-            transition: background 0.2s;
-        }
-        .header-left a.back-btn:hover { background: rgba(255,255,255,0.25); color: white; }
 
         .header-left h1 {
             margin: 0;
@@ -1232,7 +1217,6 @@
     <!-- 1. HEADER -->
     <header>
         <div class="header-left">
-            <a href="dashboard.html" class="back-btn"><i class="fas fa-arrow-left"></i> Dashboard</a>
             <h1><i class="fas fa-user-nurse"></i> Nursing Management System</h1>
         </div>
         <div class="header-right">
@@ -1466,11 +1450,11 @@
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
                     <div id="assessmentFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="assessmentFromDate" style="font-size:12px; color:#475569; font-weight:600;">Assessment From:</label>
+                        <label for="assessmentFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
                         <input type="date" id="assessmentFromDate" style="width:130px;" onchange="onAssessmentCustomDateChange('from')" oninput="onAssessmentCustomDateChange('from')">
                     </div>
                     <div id="assessmentToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="assessmentToDate" style="font-size:12px; color:#475569; font-weight:600;">Assessment To:</label>
+                        <label for="assessmentToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
                         <input type="date" id="assessmentToDate" style="width:130px;" onchange="onAssessmentCustomDateChange('to')" oninput="onAssessmentCustomDateChange('to')">
                     </div>
                     <select id="assessmentStatusFilter" onchange="loadAssessments()">
@@ -1532,11 +1516,11 @@
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
                     <div id="vitalsFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="vitalsFromDate" style="font-size:12px; color:#475569; font-weight:600;">Vitals From:</label>
+                        <label for="vitalsFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
                         <input type="date" id="vitalsFromDate" style="width:130px;" onchange="onVitalsCustomDateChange('from')" oninput="onVitalsCustomDateChange('from')">
                     </div>
                     <div id="vitalsToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="vitalsToDate" style="font-size:12px; color:#475569; font-weight:600;">Vitals To:</label>
+                        <label for="vitalsToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
                         <input type="date" id="vitalsToDate" style="width:130px;" onchange="onVitalsCustomDateChange('to')" oninput="onVitalsCustomDateChange('to')">
                     </div>
                     <select id="vitalsAlertFilter" onchange="loadVitals()">
@@ -1599,11 +1583,11 @@
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
                     <div id="cpFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="cpFromDate" style="font-size:12px; color:#475569; font-weight:600;">Plan From:</label>
+                        <label for="cpFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
                         <input type="date" id="cpFromDate" style="width:130px;" onchange="onCarePlanCustomDateChange('from')" oninput="onCarePlanCustomDateChange('from')">
                     </div>
                     <div id="cpToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="cpToDate" style="font-size:12px; color:#475569; font-weight:600;">Plan To:</label>
+                        <label for="cpToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
                         <input type="date" id="cpToDate" style="width:130px;" onchange="onCarePlanCustomDateChange('to')" oninput="onCarePlanCustomDateChange('to')">
                     </div>
                     <select id="cpStatusFilter" onchange="loadCarePlans()">
@@ -1660,11 +1644,11 @@
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
                     <div id="taskFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="taskFromDate" style="font-size:12px; color:#475569; font-weight:600;">Due From:</label>
+                        <label for="taskFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
                         <input type="date" id="taskFromDate" style="width:130px;" onchange="onTaskCustomDateChange('from')" oninput="onTaskCustomDateChange('from')">
                     </div>
                     <div id="taskToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="taskToDate" style="font-size:12px; color:#475569; font-weight:600;">Due To:</label>
+                        <label for="taskToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
                         <input type="date" id="taskToDate" style="width:130px;" onchange="onTaskCustomDateChange('to')" oninput="onTaskCustomDateChange('to')">
                     </div>
                     <select id="taskStatusFilter" onchange="loadTasks()">
@@ -1735,11 +1719,11 @@
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
                     <div id="medReqFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="medReqFromDate" style="font-size:12px; color:#475569; font-weight:600;">Request From:</label>
+                        <label for="medReqFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
                         <input type="date" id="medReqFromDate" style="width:130px;" onchange="onMedReqCustomDateChange('from')" oninput="onMedReqCustomDateChange('from')">
                     </div>
                     <div id="medReqToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="medReqToDate" style="font-size:12px; color:#475569; font-weight:600;">Request To:</label>
+                        <label for="medReqToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
                         <input type="date" id="medReqToDate" style="width:130px;" onchange="onMedReqCustomDateChange('to')" oninput="onMedReqCustomDateChange('to')">
                     </div>
                     <select id="medReqStatusFilter" onchange="loadMedicineRequests()">
@@ -1803,11 +1787,11 @@
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
                     <div id="shFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="shFromDate" style="font-size:12px; color:#475569; font-weight:600;">Handover From:</label>
+                        <label for="shFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
                         <input type="date" id="shFromDate" style="width:130px;" onchange="onShiftHandoverCustomDateChange('from')" oninput="onShiftHandoverCustomDateChange('from')">
                     </div>
                     <div id="shToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="shToDate" style="font-size:12px; color:#475569; font-weight:600;">Handover To:</label>
+                        <label for="shToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
                         <input type="date" id="shToDate" style="width:130px;" onchange="onShiftHandoverCustomDateChange('to')" oninput="onShiftHandoverCustomDateChange('to')">
                     </div>
                     <button class="btn-action btn-secondary" id="btnResetShiftHandoverFilters" onclick="resetShiftHandoverFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
@@ -3352,7 +3336,7 @@
         <div class="modal-container" style="max-width:850px; width:95vw; max-height:92vh; display:flex; flex-direction:column;">
             <div class="modal-header" style="background:#0284c7; color:#fff;">
                 <h3 style="margin:0; font-size:16px; display:flex; align-items:center; gap:8px;">
-                    <i class="fas fa-vial"></i> Nursing Test Order (Laboratory & Diagnostics)
+                    <i class="fas fa-file-medical"></i> Nursing Order (Investigation & Procedure)
                 </h3>
                 <button class="modal-close-btn" onclick="closeModal('nursingTestOrderModal')">&times;</button>
             </div>
@@ -3382,28 +3366,25 @@
                 <!-- Investigation Selection Controls -->
                 <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:12px; margin-bottom:16px;">
                     <div style="font-weight:700; color:#0369a1; font-size:13px; margin-bottom:10px; display:flex; align-items:center; gap:6px;">
-                        <i class="fas fa-search-plus"></i> Select Investigation from Hospital Master Catalogue
+                        <i class="fas fa-search-plus"></i> Select Investigation or Procedure from Hospital Master Catalogue
                     </div>
                     <div style="display:grid; grid-template-columns: 160px 1fr auto; gap:10px; align-items:flex-end;">
                         <div class="form-group">
                             <label style="font-size:11px; font-weight:700; color:#475569;">Category</label>
                             <select id="ntoCategoryFilter" onchange="onNursingTestOrderCategoryChange()" style="padding:7px; font-size:13px; border-radius:4px; border:1px solid #cbd5e1; width:100%;">
-                                <option value="All">All Categories</option>
-                                <option value="Laboratory">Laboratory</option>
-                                <option value="Radiology">Radiology</option>
-                                <option value="Cardiology">Cardiology</option>
-                                <option value="Other">Other / Special</option>
+                                <option value="Investigation" selected>Investigation</option>
+                                <option value="Procedure">Procedure</option>
                             </select>
                         </div>
                         <div class="form-group" style="position:relative;">
-                            <label style="font-size:11px; font-weight:700; color:#475569;">Search & Select Test * (Type 1-2 letters to filter)</label>
+                            <label style="font-size:11px; font-weight:700; color:#475569;">Search & Select Item / Test * (Type 1-2 letters to filter)</label>
                             <select id="ntoTestSelector" onchange="onNursingTestSelectorChange()" style="padding:7px; font-size:13px; border-radius:4px; border:1px solid #cbd5e1; width:100%;">
                                 <option value="">-- Choose investigation --</option>
                             </select>
                         </div>
                         <div>
                             <button type="button" class="btn-action" id="ntoAddTestBtn" onclick="addNursingInvestigationToOrder()" style="padding:7px 14px; font-size:13px; height:36px; white-space:nowrap;">
-                                <i class="fas fa-plus"></i> Add Test
+                                <i class="fas fa-plus"></i> Add Item
                             </button>
                         </div>
                     </div>
@@ -3413,11 +3394,11 @@
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12.5px; margin-bottom:6px;">
                             <span><strong>Configured Rate:</strong> <span id="ntoPreviewPrice" style="color:#16a34a; font-weight:700; font-size:14px;">₹0.00</span> <span style="font-size:11px; color:#64748b;">(Hospital Master Tariff)</span></span>
                             <span><strong>Turnaround:</strong> <span id="ntoPreviewTAT" style="color:#0284c7; font-weight:600;">--</span></span>
-                            <span><strong>Sample Type:</strong> <span id="ntoPreviewSample" style="color:#475569;">--</span></span>
+                            <span><strong>Sample Type / Location:</strong> <span id="ntoPreviewSample" style="color:#475569;">--</span></span>
                         </div>
                         <div class="form-group" style="margin-bottom:0;">
                             <label style="font-size:11px; font-weight:600; color:#475569;">Clinical Indication / Remarks (Optional)</label>
-                            <input type="text" id="ntoTestInstruction" placeholder="e.g. Routine pre-op check, STAT, fasting specimen, monitor Hb..." style="padding:6px 10px; font-size:12px; width:100%;">
+                            <input type="text" id="ntoTestInstruction" placeholder="e.g. Routine check, STAT, monitor vitals, post-op care..." style="padding:6px 10px; font-size:12px; width:100%;">
                         </div>
                     </div>
                 </div>
@@ -3426,7 +3407,7 @@
                 <div style="margin-bottom:12px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                         <h4 style="margin:0; font-size:13px; font-weight:700; color:#1e293b; display:flex; align-items:center; gap:6px;">
-                            <i class="fas fa-clipboard-list" style="color:#0284c7;"></i> Tests in this Order (<span id="ntoSelectedCount">0</span>)
+                            <i class="fas fa-clipboard-list" style="color:#0284c7;"></i> Items in this Order (<span id="ntoSelectedCount">0</span>)
                         </h4>
                         <span style="font-size:11px; color:#64748b;">* Prices shown are set by hospital master tariff</span>
                     </div>
@@ -3436,7 +3417,7 @@
                                 <tr>
                                     <th style="width:40px; text-align:center;">#</th>
                                     <th>Code</th>
-                                    <th>Investigation Name</th>
+                                    <th>Investigation / Procedure Name</th>
                                     <th>Category</th>
                                     <th>Clinical Indication</th>
                                     <th style="text-align:right;">Charge (₹)</th>
@@ -3446,8 +3427,8 @@
                             <tbody id="ntoSelectedTestsTbody">
                                 <tr>
                                     <td colspan="7" style="text-align:center; color:#94a3b8; padding:24px;">
-                                        <i class="fas fa-microscope" style="font-size:24px; display:block; margin-bottom:6px; color:#cbd5e1;"></i>
-                                        No investigations added yet. Please select tests above and click <strong>Add Test</strong>.
+                                        <i class="fas fa-file-medical" style="font-size:24px; display:block; margin-bottom:6px; color:#cbd5e1;"></i>
+                                        No items added yet. Please select an investigation or procedure above and click <strong>Add Item</strong>.
                                     </td>
                                 </tr>
                             </tbody>
@@ -3465,7 +3446,7 @@
                 <!-- Overall Order Notes -->
                 <div class="form-group" style="margin-bottom:0;">
                     <label style="font-size:11.5px; font-weight:600; color:#475569;">Overall Order Notes / Clinical Justification</label>
-                    <input type="text" id="ntoOverallNotes" placeholder="General clinical instructions for laboratory / radiology staff..." style="padding:6px 10px; font-size:12px; width:100%;">
+                    <input type="text" id="ntoOverallNotes" placeholder="General clinical instructions for order staff..." style="padding:6px 10px; font-size:12px; width:100%;">
                 </div>
             </div>
             <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border-top:1px solid #e2e8f0; padding:10px 16px;">
@@ -3473,7 +3454,7 @@
                 <div style="display:flex; gap:8px;">
                     <button type="button" class="btn-action btn-secondary" onclick="closeModal('nursingTestOrderModal')">Cancel</button>
                     <button type="button" class="btn-action btn-success" id="ntoSubmitOrderBtn" onclick="submitNursingTestOrder()" style="font-weight:700;">
-                        <i class="fas fa-paper-plane"></i> Submit Test Order
+                        <i class="fas fa-paper-plane"></i> Submit Order
                     </button>
                 </div>
             </div>

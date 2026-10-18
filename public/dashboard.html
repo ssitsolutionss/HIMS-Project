@@ -892,18 +892,14 @@
                         isAllowed = Boolean(isAdmin && perms['Admin']);
                     } else if (mod === 'Mail & Helpdesk') {
                         const mh = user.mailHelpdesk;
-                        const hasChildAccess = mh && (mh.canMail || mh.canIt || mh.canMaintenance || mh.canSupportIt || mh.canSupportMaint || mh.isItManager || mh.isMaintManager || mh.isHelpdeskAdmin);
-                        isAllowed = Boolean(perms['Mail & Helpdesk'] && hasChildAccess);
+                        isAllowed = Boolean(perms['Mail & Helpdesk'] && mh && mh.canMail);
                     } else {
                         isAllowed = Boolean(perms[mod]);
                     }
 
                     if (!isAllowed) {
+                        link.style.display = 'none';
                         link.classList.add('permission-disabled');
-                        link.style.opacity = '0.38';
-                        link.style.cursor = 'not-allowed';
-                        link.style.pointerEvents = 'none';
-                        link.style.filter = 'grayscale(100%)';
                         link.setAttribute('tabindex', '-1');
                         link.setAttribute('aria-disabled', 'true');
                         link.setAttribute('title', `Access Denied: '${mod}' permission is set to No in Admin Management System`);
@@ -913,11 +909,8 @@
                             return false;
                         };
                     } else {
+                        link.style.display = 'flex';
                         link.classList.remove('permission-disabled');
-                        link.style.opacity = '';
-                        link.style.cursor = '';
-                        link.style.pointerEvents = '';
-                        link.style.filter = '';
                         link.removeAttribute('tabindex');
                         link.removeAttribute('aria-disabled');
                         link.removeAttribute('title');

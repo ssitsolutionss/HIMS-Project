@@ -149,10 +149,20 @@ async function resolveUserAndPermissions(database, req) {
 
     const parentHasMh = Boolean(permissions['Mail & Helpdesk']);
     const canMail = Boolean(parentHasMh && mhRow && mhRow.can_mail);
-    const canIt = Boolean(parentHasMh && mhRow && mhRow.can_it);
-    const canMaint = Boolean(parentHasMh && mhRow && mhRow.can_maintenance);
-    const canItMy = Boolean(canIt && mhRow && (mhRow.can_it_my !== undefined && mhRow.can_it_my !== null ? mhRow.can_it_my : 1));
-    const canMaintMy = Boolean(canMaint && mhRow && (mhRow.can_maint_my !== undefined && mhRow.can_maint_my !== null ? mhRow.can_maint_my : 1));
+    const canItRaw = Boolean(parentHasMh && mhRow && mhRow.can_it);
+    const canMaintRaw = Boolean(parentHasMh && mhRow && mhRow.can_maintenance);
+
+    const canItMy = Boolean(canItRaw && mhRow && (mhRow.can_it_my !== undefined && mhRow.can_it_my !== null ? mhRow.can_it_my : 1));
+    const canSupportIt = Boolean(canItRaw && mhRow && mhRow.can_support_it);
+    const isItManager = Boolean(canItRaw && mhRow && mhRow.is_it_manager);
+
+    const canMaintMy = Boolean(canMaintRaw && mhRow && (mhRow.can_maint_my !== undefined && mhRow.can_maint_my !== null ? mhRow.can_maint_my : 1));
+    const canSupportMaint = Boolean(canMaintRaw && mhRow && mhRow.can_support_maint);
+    const isMaintManager = Boolean(canMaintRaw && mhRow && mhRow.is_maint_manager);
+
+    // Rule 7 & 8: If all three ticket permissions under IT/Maintenance are NO, hide that section
+    const canIt = Boolean(canItRaw && (canItMy || canSupportIt || isItManager));
+    const canMaint = Boolean(canMaintRaw && (canMaintMy || canSupportMaint || isMaintManager));
 
     const role = userRecord.authentication || 'User';
     const normRole = role.toLowerCase();
@@ -165,10 +175,10 @@ async function resolveUserAndPermissions(database, req) {
         canItMy: canItMy,
         canMaintenance: canMaint,
         canMaintMy: canMaintMy,
-        canSupportIt: Boolean(canIt && mhRow && mhRow.can_support_it),
-        canSupportMaint: Boolean(canMaint && mhRow && mhRow.can_support_maint),
-        isItManager: Boolean(canIt && mhRow && mhRow.is_it_manager),
-        isMaintManager: Boolean(canMaint && mhRow && mhRow.is_maint_manager),
+        canSupportIt: canSupportIt,
+        canSupportMaint: canSupportMaint,
+        isItManager: isItManager,
+        isMaintManager: isMaintManager,
         isHelpdeskAdmin: Boolean(parentHasMh && ((mhRow && mhRow.is_helpdesk_admin) || isAdmin))
     };
 
@@ -359,7 +369,7 @@ function createPageGateMiddleware(getDb) {
             // Enforce Module Permission
             if (requiredModule === 'Mail & Helpdesk') {
                 const mh = user.mailHelpdesk;
-                const hasChildAccess = mh && (mh.canMail || mh.canIt || mh.canMaintenance || mh.canSupportIt || mh.canSupportMaint || mh.isItManager || mh.isMaintManager || mh.isHelpdeskAdmin);
+                const hasChildAccess = Boolean(mh && mh.canMail);
                 if (!user.permissions['Mail & Helpdesk'] || !hasChildAccess) {
                     return res.status(403).send(renderAccessDeniedHtml(user.username, 'Mail & Helpdesk'));
                 }

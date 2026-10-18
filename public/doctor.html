@@ -62,22 +62,7 @@
         .header-left {
             display: flex;
             align-items: center;
-            gap: 15px;
         }
-
-        .header-left a.back-btn {
-            color: #d1e9fa;
-            text-decoration: none;
-            font-size: 13px;
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            background: rgba(255,255,255,0.12);
-            padding: 4px 10px;
-            border-radius: 4px;
-            transition: background 0.2s;
-        }
-        .header-left a.back-btn:hover { background: rgba(255,255,255,0.25); color: white; }
 
         .header-left h1 {
             margin: 0;
@@ -772,7 +757,6 @@
     <!-- 1. HEADER -->
     <header>
         <div class="header-left">
-            <a href="dashboard.html" class="back-btn"><i class="fas fa-arrow-left"></i> Dashboard</a>
             <h1><i class="fas fa-user-md"></i> Doctor Management System</h1>
         </div>
         <div class="header-right">
@@ -786,9 +770,9 @@
     <div class="top-menu-bar">
         <button class="nav-tab-btn active" onclick="switchTab('dashboardView')"><i class="fas fa-chart-line"></i> Dashboard</button>
         <button class="nav-tab-btn" onclick="switchTab('patientSearchView')"><i class="fas fa-search"></i> Search</button>
-        <button class="nav-tab-btn" onclick="switchTab('opdQueueView')"><i class="fas fa-user-injured"></i> OPD Patient Queue</button>
-        <button class="nav-tab-btn" onclick="switchTab('admissionAdviceView')"><i class="fas fa-hospital-user"></i> Admission Advice</button>
-        <button class="nav-tab-btn" onclick="switchTab('ipdPatientsView')"><i class="fas fa-procedures"></i> IPD Inpatients & Rounds</button>
+        <button class="nav-tab-btn" onclick="switchTab('opdQueueView')"><i class="fas fa-user-injured"></i> OPD Patients</button>
+        <button class="nav-tab-btn" onclick="switchTab('ipdPatientsView')"><i class="fas fa-procedures"></i> Inpatients Round</button>
+        <button class="nav-tab-btn" onclick="switchTab('admissionAdviceView')"><i class="fas fa-hospital-user"></i> Admission Advise</button>
         <button class="nav-tab-btn" onclick="switchTab('prescriptionsView')"><i class="fas fa-prescription"></i> Prescriptions</button>
         <button class="nav-tab-btn" onclick="switchTab('nursingRequestsView')"><i class="fas fa-pills"></i> Nursing Requests Review</button>
         <button class="nav-tab-btn" onclick="switchTab('followUpsView')"><i class="fas fa-calendar-check"></i> Patient Follow-ups</button>

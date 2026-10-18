@@ -4807,19 +4807,24 @@ app.post('/api/admin/users', async (req, res) => {
 
         if (parentHasMh) {
             canMail = mh.can_mail ? 1 : 0;
-            canIt = mh.can_it ? 1 : 0;
-            canMaint = mh.can_maintenance ? 1 : 0;
+            const canItRaw = mh.can_it ? 1 : 0;
+            const canMaintRaw = mh.can_maintenance ? 1 : 0;
 
-            canItMy = canIt ? (mh.can_it_my !== undefined ? (mh.can_it_my ? 1 : 0) : 1) : 0;
-            canSupportIt = canIt ? (mh.can_support_it ? 1 : 0) : 0;
-            isItMgr = canIt ? (mh.is_it_manager ? 1 : 0) : 0;
+            canItMy = canItRaw ? (mh.can_it_my !== undefined ? (mh.can_it_my ? 1 : 0) : 1) : 0;
+            canSupportIt = canItRaw ? (mh.can_support_it ? 1 : 0) : 0;
+            isItMgr = canItRaw ? (mh.is_it_manager ? 1 : 0) : 0;
 
-            canMaintMy = canMaint ? (mh.can_maint_my !== undefined ? (mh.can_maint_my ? 1 : 0) : 1) : 0;
-            canSupportMaint = canMaint ? (mh.can_support_maint ? 1 : 0) : 0;
-            isMaintMgr = canMaint ? (mh.is_maint_manager ? 1 : 0) : 0;
+            canMaintMy = canMaintRaw ? (mh.can_maint_my !== undefined ? (mh.can_maint_my ? 1 : 0) : 1) : 0;
+            canSupportMaint = canMaintRaw ? (mh.can_support_maint ? 1 : 0) : 0;
+            isMaintMgr = canMaintRaw ? (mh.is_maint_manager ? 1 : 0) : 0;
+
+            // Rule 7 & 8: If all three ticket permissions under IT/Maintenance are NO, hide that section
+            canIt = (canItRaw && (canItMy || canSupportIt || isItMgr)) ? 1 : 0;
+            canMaint = (canMaintRaw && (canMaintMy || canSupportMaint || isMaintMgr)) ? 1 : 0;
         }
 
-        const hasEffectiveAccess = parentHasMh && (canMail || canIt || canMaint);
+        // Rule 1: If Mail Access = NO: Block direct access to mail_helpdesk.html and its internal functionality.
+        const hasEffectiveAccess = parentHasMh && canMail;
         const accessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
         const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin ? 1 : 0) : 0;
 
@@ -4854,6 +4859,9 @@ app.post('/api/admin/users', async (req, res) => {
     }
 });
 
+
+// Protect all Admin API routes with requireAdmin
+app.use('/api/admin', requireAdmin(() => db));
 
 // Admin - Get All Users
 app.get('/api/admin/users', async (req, res) => {
@@ -4962,19 +4970,24 @@ app.put('/api/admin/users/:id', async (req, res) => {
 
         if (parentHasMh) {
             canMail = mh.can_mail !== undefined ? (mh.can_mail ? 1 : 0) : 0;
-            canIt = mh.can_it !== undefined ? (mh.can_it ? 1 : 0) : 0;
-            canMaint = mh.can_maintenance !== undefined ? (mh.can_maintenance ? 1 : 0) : 0;
+            const canItRaw = mh.can_it !== undefined ? (mh.can_it ? 1 : 0) : 0;
+            const canMaintRaw = mh.can_maintenance !== undefined ? (mh.can_maintenance ? 1 : 0) : 0;
 
-            canItMy = canIt ? (mh.can_it_my !== undefined ? (mh.can_it_my ? 1 : 0) : (currentPermRow?.can_it_my ?? 1)) : 0;
-            canSupportIt = canIt ? (mh.can_support_it !== undefined ? (mh.can_support_it ? 1 : 0) : (currentPermRow?.can_support_it || 0)) : 0;
-            isItMgr = canIt ? (mh.is_it_manager !== undefined ? (mh.is_it_manager ? 1 : 0) : (currentPermRow?.is_it_manager || 0)) : 0;
+            canItMy = canItRaw ? (mh.can_it_my !== undefined ? (mh.can_it_my ? 1 : 0) : (currentPermRow?.can_it_my ?? 1)) : 0;
+            canSupportIt = canItRaw ? (mh.can_support_it !== undefined ? (mh.can_support_it ? 1 : 0) : (currentPermRow?.can_support_it || 0)) : 0;
+            isItMgr = canItRaw ? (mh.is_it_manager !== undefined ? (mh.is_it_manager ? 1 : 0) : (currentPermRow?.is_it_manager || 0)) : 0;
 
-            canMaintMy = canMaint ? (mh.can_maint_my !== undefined ? (mh.can_maint_my ? 1 : 0) : (currentPermRow?.can_maint_my ?? 1)) : 0;
-            canSupportMaint = canMaint ? (mh.can_support_maint !== undefined ? (mh.can_support_maint ? 1 : 0) : (currentPermRow?.can_support_maint || 0)) : 0;
-            isMaintMgr = canMaint ? (mh.is_maint_manager !== undefined ? (mh.is_maint_manager ? 1 : 0) : (currentPermRow?.is_maint_manager || 0)) : 0;
+            canMaintMy = canMaintRaw ? (mh.can_maint_my !== undefined ? (mh.can_maint_my ? 1 : 0) : (currentPermRow?.can_maint_my ?? 1)) : 0;
+            canSupportMaint = canMaintRaw ? (mh.can_support_maint !== undefined ? (mh.can_support_maint ? 1 : 0) : (currentPermRow?.can_support_maint || 0)) : 0;
+            isMaintMgr = canMaintRaw ? (mh.is_maint_manager !== undefined ? (mh.is_maint_manager ? 1 : 0) : (currentPermRow?.is_maint_manager || 0)) : 0;
+
+            // Rule 7 & 8: If all three ticket permissions under IT/Maintenance are NO, hide that section
+            canIt = (canItRaw && (canItMy || canSupportIt || isItMgr)) ? 1 : 0;
+            canMaint = (canMaintRaw && (canMaintMy || canSupportMaint || isMaintMgr)) ? 1 : 0;
         }
 
-        const hasEffectiveAccess = parentHasMh && (canMail || canIt || canMaint);
+        // Rule 1: If Mail Access = NO: Block direct access to mail_helpdesk.html and its internal functionality.
+        const hasEffectiveAccess = parentHasMh && canMail;
         const accessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
 
         const targetUser = await db.get('SELECT authentication FROM users WHERE id = ?', [userId]);

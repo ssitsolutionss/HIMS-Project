@@ -307,8 +307,8 @@ async function runTestSuite() {
         assert("TEST 13: nursing.html contains assessmentDatePreset", html.includes('id="assessmentDatePreset"'));
         assert("TEST 13: nursing.html contains assessmentFromDate", html.includes('id="assessmentFromDate"'));
         assert("TEST 13: nursing.html contains assessmentToDate", html.includes('id="assessmentToDate"'));
-        assert("TEST 13: nursing.html contains Assessment From: label", html.includes('Assessment From:'));
-        assert("TEST 13: nursing.html contains Assessment To: label", html.includes('Assessment To:'));
+        assert("TEST 13: nursing.html contains From: label", html.includes('From:'));
+        assert("TEST 13: nursing.html contains To: label", html.includes('To:'));
         assert("TEST 13: nursing.html contains assessmentStatusFilter", html.includes('id="assessmentStatusFilter"'));
         assert("TEST 13: nursing.html contains Apply Filters button", html.includes('onclick="loadAssessments()"'));
         assert("TEST 13: nursing.html contains Reset Filters button", html.includes('onclick="resetAssessmentFilters()"'));

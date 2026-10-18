@@ -55,34 +55,26 @@ function initMailHelpdeskRoutes(app, getDb) {
         }
 
         const canMail = Boolean(parentGranted && mhPerms.can_mail);
-        const canIt = Boolean(parentGranted && mhPerms.can_it);
-        const canMaint = Boolean(parentGranted && mhPerms.can_maintenance);
-        const canItMy = Boolean(canIt && (mhPerms.can_it_my !== undefined && mhPerms.can_it_my !== null ? mhPerms.can_it_my : 1));
-        const canMaintMy = Boolean(canMaint && (mhPerms.can_maint_my !== undefined && mhPerms.can_maint_my !== null ? mhPerms.can_maint_my : 1));
+        const canItRaw = Boolean(parentGranted && mhPerms.can_it);
+        const canMaintRaw = Boolean(parentGranted && mhPerms.can_maintenance);
 
-        // IT Manager / Support only active if canIt is true
-        const isItMgr = Boolean(canIt && (mhPerms.is_it_manager || (user.isAdmin && canIt) || (mhPerms.is_helpdesk_admin && canIt)));
-        const canSupportIt = Boolean(
-            canIt && (
-                mhPerms.can_support_it ||
-                isItMgr ||
-                (user.isSupport && canIt)
-            )
-        );
+        // Individual ticket permissions: My Tickets, Assigned Tickets, All Tickets
+        const canItMy = Boolean(canItRaw && (mhPerms.can_it_my !== undefined && mhPerms.can_it_my !== null ? mhPerms.can_it_my : 1));
+        const canSupportIt = Boolean(canItRaw && mhPerms.can_support_it);
+        const isItMgr = Boolean(canItRaw && mhPerms.is_it_manager);
 
-        // Maintenance Manager / Support only active if canMaint is true
-        const isMaintMgr = Boolean(canMaint && (mhPerms.is_maint_manager || (user.isAdmin && canMaint) || (mhPerms.is_helpdesk_admin && canMaint)));
-        const canSupportMaint = Boolean(
-            canMaint && (
-                mhPerms.can_support_maint ||
-                isMaintMgr ||
-                (user.isSupport && canMaint)
-            )
-        );
+        const canMaintMy = Boolean(canMaintRaw && (mhPerms.can_maint_my !== undefined && mhPerms.can_maint_my !== null ? mhPerms.can_maint_my : 1));
+        const canSupportMaint = Boolean(canMaintRaw && mhPerms.can_support_maint);
+        const isMaintMgr = Boolean(canMaintRaw && mhPerms.is_maint_manager);
+
+        // Rule 7 & 8: If all three ticket permissions under IT/Maintenance are NO, hide that section
+        const canIt = Boolean(canItRaw && (canItMy || canSupportIt || isItMgr));
+        const canMaint = Boolean(canMaintRaw && (canMaintMy || canSupportMaint || isMaintMgr));
 
         const isHdAdmin = Boolean(parentGranted && (mhPerms.is_helpdesk_admin || user.isAdmin));
 
-        const hasEffectiveAccess = Boolean(parentGranted && (canMail || canIt || canMaint));
+        // Rule 1: If Mail Access = NO: Block direct access to mail_helpdesk.html and its internal functionality.
+        const hasEffectiveAccess = Boolean(parentGranted && canMail);
         const effectiveAccessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
 
         user.perms = {

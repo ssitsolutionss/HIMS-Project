@@ -669,9 +669,9 @@ async function loadDashboardStats(targetDate = null) {
             renderWardChart([]);
         }
 
-        // 3. Load recent handovers into mini table
+        // 3. Load recent handovers into mini table for selected date
         try {
-            const hoRes = await fetch('/api/nursing/handovers?limit=5');
+            const hoRes = await fetch(`/api/nursing/handovers?date=${encodeURIComponent(selectedDate)}&limit=5`);
             const hoData = await hoRes.json();
             const tbody = document.querySelector('#dashboardHandoverTable tbody');
             if (tbody) {
@@ -686,7 +686,7 @@ async function loadDashboardStats(targetDate = null) {
                         </tr>
                     `).join('');
                 } else {
-                    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No handovers recorded yet</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No handovers recorded for selected date</td></tr>';
                 }
             }
         } catch (err) {
@@ -4670,54 +4670,125 @@ function printClinicalSummary() {
 // ============================================================================
 
 let nursingInvestigationCatalog = [];
+let nursingProcedureCatalog = [];
 let currentNursingSelectedTests = [];
 let currentTestOrderPatient = null;
 
 async function loadNursingInvestigationCatalog() {
+    if (nursingInvestigationCatalog.length > 0) return nursingInvestigationCatalog;
     try {
         const res = await fetch('/api/nursing/investigation-master');
         const data = await res.json();
         if (data.success && Array.isArray(data.investigations)) {
             nursingInvestigationCatalog = data.investigations;
-            if (data.categories && data.categories.length) {
-                populateNursingCategoryDropdown(data.categories);
-            }
-            populateNursingTestSelectOptions(nursingInvestigationCatalog);
+        } else {
+            nursingInvestigationCatalog = [];
         }
     } catch (e) {
         console.error("Failed to load nursing investigation catalog:", e);
+        nursingInvestigationCatalog = [];
     }
+    return nursingInvestigationCatalog;
 }
 
-function populateNursingCategoryDropdown(cats) {
+async function loadNursingProcedureCatalog() {
+    if (nursingProcedureCatalog.length > 0) return nursingProcedureCatalog;
+    try {
+        let res = await fetch('/api/nursing/procedure-master');
+        if (!res.ok) {
+            res = await fetch('/api/billing/procedure-master');
+        }
+        const data = await res.json();
+        if (data.success && Array.isArray(data.procedures)) {
+            nursingProcedureCatalog = data.procedures.map(p => ({
+                id: p.id,
+                test_code: p.test_code || p.procedure_code || '',
+                test_name: p.test_name || p.procedure_name || '',
+                standard_rate: p.standard_rate !== undefined ? p.standard_rate : (p.rate || 0),
+                category: 'Procedure',
+                turnaround_time: 'Same Day',
+                sample_type: 'Procedure Room'
+            }));
+        } else {
+            nursingProcedureCatalog = [];
+        }
+    } catch (e) {
+        console.error("Failed to load nursing procedure catalog:", e);
+        nursingProcedureCatalog = [];
+    }
+    return nursingProcedureCatalog;
+}
+
+function populateNursingCategoryDropdown() {
     const sel = document.getElementById('ntoCategoryFilter');
     if (!sel) return;
-    const currentVal = sel.value || 'All';
-    sel.innerHTML = '<option value="All">All Categories</option>' +
-        cats.map(c => `<option value="${c}">${c}</option>`).join('');
-    if (cats.includes(currentVal)) {
-        sel.value = currentVal;
-    }
+    const currentVal = sel.value || 'Investigation';
+    sel.innerHTML = `
+        <option value="Investigation">Investigation</option>
+        <option value="Procedure">Procedure</option>
+    `;
+    sel.value = currentVal === 'Procedure' ? 'Procedure' : 'Investigation';
 }
 
-function populateNursingTestSelectOptions(tests) {
+async function populateNursingTestSelectOptions(categoryFilter = 'Investigation') {
     const sel = document.getElementById('ntoTestSelector');
     if (!sel) return;
-    sel.innerHTML = `<option value="">-- Choose investigation (${tests.length} available) --</option>` +
-        tests.map(t => `<option value="${t.id}" data-code="${t.test_code || ''}" data-name="${escapeHtml(t.test_name)}" data-cat="${t.category || ''}" data-rate="${t.standard_rate || 0}" data-tat="${escapeHtml(t.tat || 'Within 2-4 hrs')}" data-sample="${escapeHtml(t.sample_type || 'Blood / Serum')}">${t.test_name} (${t.test_code || ''}) - ₹${parseFloat(t.standard_rate || 0).toFixed(2)}</option>`).join('');
+
+    if (categoryFilter === 'Procedure') {
+        if (nursingProcedureCatalog.length === 0) {
+            await loadNursingProcedureCatalog();
+        }
+        if (nursingProcedureCatalog.length === 0) {
+            sel.innerHTML = '<option value="">No procedures available</option>';
+            return;
+        }
+        let optionsHtml = `<option value="">-- Choose procedure (${nursingProcedureCatalog.length} available) --</option>`;
+        nursingProcedureCatalog.forEach(p => {
+            const safeName = escapeHtml(p.test_name || '');
+            optionsHtml += `<option value="${p.id}" data-code="${p.test_code || ''}" data-name="${safeName}" data-cat="Procedure" data-rate="${p.standard_rate || 0}" data-tat="${escapeHtml(p.turnaround_time || 'Same Day')}" data-sample="${escapeHtml(p.sample_type || 'Procedure Room')}">${p.test_code ? p.test_code + ' - ' : ''}${p.test_name} (₹${parseFloat(p.standard_rate || 0).toFixed(2)})</option>`;
+        });
+        sel.innerHTML = optionsHtml;
+        return;
+    }
+
+    // Default: Investigation
+    if (nursingInvestigationCatalog.length === 0) {
+        await loadNursingInvestigationCatalog();
+    }
+    if (nursingInvestigationCatalog.length === 0) {
+        sel.innerHTML = '<option value="">No investigations available</option>';
+        return;
+    }
+
+    let optionsHtml = `<option value="">-- Choose investigation (${nursingInvestigationCatalog.length} available) --</option>`;
+    const groups = {};
+    nursingInvestigationCatalog.forEach(t => {
+        const cat = t.category || 'Laboratory';
+        if (!groups[cat]) groups[cat] = [];
+        groups[cat].push(t);
+    });
+
+    for (const catName of Object.keys(groups)) {
+        optionsHtml += `<optgroup label="${catName}">`;
+        groups[catName].forEach(t => {
+            const safeName = escapeHtml(t.test_name || '');
+            optionsHtml += `<option value="${t.id}" data-code="${t.test_code || ''}" data-name="${safeName}" data-cat="${t.category || 'Investigation'}" data-rate="${t.standard_rate || 0}" data-tat="${escapeHtml(t.turnaround_time || t.tat || 'Within 2-4 hrs')}" data-sample="${escapeHtml(t.sample_type || 'Blood / Serum')}">${t.test_code ? t.test_code + ' - ' : ''}${t.test_name} (₹${parseFloat(t.standard_rate || 0).toFixed(2)})</option>`;
+        });
+        optionsHtml += `</optgroup>`;
+    }
+
+    sel.innerHTML = optionsHtml;
 }
 
-function onNursingTestOrderCategoryChange() {
-    const cat = document.getElementById('ntoCategoryFilter')?.value || 'All';
-    let filtered = nursingInvestigationCatalog;
-    if (cat && cat !== 'All') {
-        filtered = filtered.filter(t => t.category === cat);
-    }
-    populateNursingTestSelectOptions(filtered);
+async function onNursingTestOrderCategoryChange() {
+    const cat = document.getElementById('ntoCategoryFilter')?.value || 'Investigation';
+    await populateNursingTestSelectOptions(cat);
     
-    // Hide preview
+    // Hide preview & reset instruction
     const infoBox = document.getElementById('ntoSelectedTestInfo');
     if (infoBox) infoBox.style.display = 'none';
+    const instructionInput = document.getElementById('ntoTestInstruction');
+    if (instructionInput) instructionInput.value = '';
 }
 
 function onNursingTestSelectorChange() {
@@ -4746,31 +4817,31 @@ function onNursingTestSelectorChange() {
 function addNursingInvestigationToOrder() {
     const sel = document.getElementById('ntoTestSelector');
     if (!sel || !sel.value) {
-        showToast('Please select an investigation from the catalog.', 'warning');
+        showToast('Please select an item first.', 'warning');
         return;
     }
 
+    const opt = sel.options[sel.selectedIndex];
     const testId = parseInt(sel.value, 10);
-    const existing = currentNursingSelectedTests.find(t => t.test_id === testId);
-    if (existing) {
-        showToast('This investigation is already added to the order.', 'warning');
-        return;
-    }
+    const testCode = opt.getAttribute('data-code') || '';
+    const testName = opt.getAttribute('data-name') || opt.text;
+    const category = opt.getAttribute('data-cat') || document.getElementById('ntoCategoryFilter')?.value || 'Investigation';
+    const rate = parseFloat(opt.getAttribute('data-rate') || 0);
 
-    const testObj = nursingInvestigationCatalog.find(t => t.id === testId);
-    if (!testObj) {
-        showToast('Investigation details not found in hospital master.', 'error');
+    const existing = currentNursingSelectedTests.find(t => t.test_id === testId && t.category === category);
+    if (existing) {
+        showToast(`"${testName}" is already added to this order.`, 'warning');
         return;
     }
 
     const remarks = document.getElementById('ntoTestInstruction')?.value?.trim() || '';
 
     currentNursingSelectedTests.push({
-        test_id: testObj.id,
-        test_code: testObj.test_code || '',
-        test_name: testObj.test_name || '',
-        category: testObj.category || 'Laboratory',
-        rate: parseFloat(testObj.standard_rate || 0),
+        test_id: testId,
+        test_code: testCode,
+        test_name: testName,
+        category: category,
+        rate: rate,
         instructions: remarks
     });
 
@@ -4782,6 +4853,7 @@ function addNursingInvestigationToOrder() {
     if (infoBox) infoBox.style.display = 'none';
 
     renderNursingSelectedTestsTable();
+    showToast(`Added ${testName}`, 'success');
 }
 
 function removeNursingInvestigationFromOrder(idx) {
@@ -4813,8 +4885,8 @@ function renderNursingSelectedTestsTable() {
         tbody.innerHTML = `
             <tr>
                 <td colspan="7" style="text-align:center; color:#94a3b8; padding:24px;">
-                    <i class="fas fa-microscope" style="font-size:24px; display:block; margin-bottom:6px; color:#cbd5e1;"></i>
-                    No investigations added yet. Please select tests above and click <strong>Add Test</strong>.
+                    <i class="fas fa-file-medical" style="font-size:24px; display:block; margin-bottom:6px; color:#cbd5e1;"></i>
+                    No items added yet. Please select an investigation or procedure above and click <strong>Add Item</strong>.
                 </td>
             </tr>
         `;
@@ -4823,21 +4895,36 @@ function renderNursingSelectedTestsTable() {
 
     if (tfoot) tfoot.style.display = '';
 
-    tbody.innerHTML = currentNursingSelectedTests.map((t, idx) => `
-        <tr>
-            <td style="text-align:center;">${idx + 1}</td>
-            <td><code style="color:#0284c7; font-weight:600;">${escapeHtml(t.test_code || '--')}</code></td>
-            <td><strong>${escapeHtml(t.test_name)}</strong></td>
-            <td><span class="badge ${t.category === 'Radiology' ? 'badge-info' : (t.category === 'Cardiology' ? 'badge-warning' : 'badge-purple')}">${escapeHtml(t.category)}</span></td>
-            <td>${escapeHtml(t.instructions || '--')}</td>
-            <td style="text-align:right; font-weight:700; color:#166534;">₹${parseFloat(t.rate).toFixed(2)}</td>
-            <td style="text-align:center;">
-                <button type="button" class="btn-action btn-danger" style="padding:2px 6px; font-size:11px;" title="Remove Test" onclick="removeNursingInvestigationFromOrder(${idx})">
-                    <i class="fas fa-trash-alt"></i>
-                </button>
-            </td>
-        </tr>
-    `).join('');
+    tbody.innerHTML = currentNursingSelectedTests.map((t, idx) => {
+        let catBadge = '';
+        if (t.category === 'Procedure') {
+            catBadge = '<span class="badge" style="background:#0e7490; color:#fff; font-size:10.5px;">Procedure</span>';
+        } else if (t.category === 'Radiology') {
+            catBadge = '<span class="badge badge-info" style="font-size:10.5px;">Radiology</span>';
+        } else if (t.category === 'Cardiology') {
+            catBadge = '<span class="badge badge-warning" style="font-size:10.5px;">Cardiology</span>';
+        } else if (t.category === 'Laboratory') {
+            catBadge = '<span class="badge badge-success" style="font-size:10.5px;">Laboratory</span>';
+        } else {
+            catBadge = `<span class="badge badge-purple" style="font-size:10.5px;">${escapeHtml(t.category || 'Investigation')}</span>`;
+        }
+
+        return `
+            <tr>
+                <td style="text-align:center; color:#64748b; font-size:12px;">${idx + 1}</td>
+                <td><code style="color:#0284c7; font-weight:600; font-size:11.5px;">${escapeHtml(t.test_code || '--')}</code></td>
+                <td><strong>${escapeHtml(t.test_name)}</strong></td>
+                <td>${catBadge}</td>
+                <td style="font-size:12px; color:#475569;">${t.instructions ? escapeHtml(t.instructions) : '<span style="color:#94a3b8;">--</span>'}</td>
+                <td style="text-align:right; font-weight:700; color:#166534;">₹${parseFloat(t.rate).toFixed(2)}</td>
+                <td style="text-align:center;">
+                    <button type="button" class="btn-action btn-danger" style="padding:2px 6px; font-size:11px;" title="Remove Item" onclick="removeNursingInvestigationFromOrder(${idx})">
+                        <i class="fas fa-trash-alt"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
 }
 
 function getActiveNurseUsername() {
@@ -4921,8 +5008,9 @@ async function openNursingTestOrderModal(ipdNumber) {
     setVal('ntoHiddenDoctorName', pat.attending_doctor || pat.doctor_name);
 
     // Reset inputs
+    populateNursingCategoryDropdown();
     const catSel = document.getElementById('ntoCategoryFilter');
-    if (catSel) catSel.value = 'All';
+    if (catSel) catSel.value = 'Investigation';
     const instructionInput = document.getElementById('ntoTestInstruction');
     if (instructionInput) instructionInput.value = '';
     const notesInput = document.getElementById('ntoOverallNotes');
@@ -4930,11 +5018,9 @@ async function openNursingTestOrderModal(ipdNumber) {
     const infoBox = document.getElementById('ntoSelectedTestInfo');
     if (infoBox) infoBox.style.display = 'none';
 
-    if (nursingInvestigationCatalog.length === 0) {
-        await loadNursingInvestigationCatalog();
-    } else {
-        populateNursingTestSelectOptions(nursingInvestigationCatalog);
-    }
+    await loadNursingInvestigationCatalog();
+    await loadNursingProcedureCatalog();
+    await populateNursingTestSelectOptions('Investigation');
 
     renderNursingSelectedTestsTable();
     openModal('nursingTestOrderModal');
@@ -5010,6 +5096,7 @@ document.addEventListener('DOMContentLoaded', () => {
     loadIpdPatients();
     loadTaskTypes();
     loadNursingInvestigationCatalog();
+    loadNursingProcedureCatalog();
 
     const csInput = document.getElementById('csSearchInput');
     if (csInput) {

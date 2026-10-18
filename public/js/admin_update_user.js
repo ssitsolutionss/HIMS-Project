@@ -15,6 +15,127 @@ function formatGlobalDate(dateInput) {
     return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+}
+
+/**
+ * Reusable Professional HIMS Software Toast Notification
+ */
+function showAdminNotification({ title, message, type = 'success', duration = 3000 }) {
+    let container = document.getElementById('himsAdminToastContainer');
+    if (!container) {
+        container = document.createElement('div');
+        container.id = 'himsAdminToastContainer';
+        container.style.cssText = `
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            z-index: 999999;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+            max-width: 420px;
+            width: calc(100% - 48px);
+        `;
+        document.body.appendChild(container);
+    }
+
+    const toast = document.createElement('div');
+    toast.className = `hims-admin-toast hims-toast-${type}`;
+
+    const config = {
+        success: {
+            border: '#16a34a',
+            iconColor: '#16a34a',
+            icon: 'fa-check-circle',
+            titleColor: '#15803d'
+        },
+        error: {
+            border: '#dc2626',
+            iconColor: '#dc2626',
+            icon: 'fa-times-circle',
+            titleColor: '#b91c1c'
+        },
+        warning: {
+            border: '#d97706',
+            iconColor: '#d97706',
+            icon: 'fa-exclamation-triangle',
+            titleColor: '#b45309'
+        }
+    };
+    const c = config[type] || config.success;
+
+    toast.style.cssText = `
+        pointer-events: auto;
+        background: #ffffff;
+        border-left: 5px solid ${c.border};
+        border-top: 1px solid #e2e8f0;
+        border-right: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+        border-radius: 8px;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        padding: 14px 18px;
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        color: #1e293b;
+        transform: translateY(-20px);
+        opacity: 0;
+        transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease-out;
+    `;
+
+    toast.innerHTML = `
+        <div style="font-size: 22px; color: ${c.iconColor}; line-height: 1; flex-shrink: 0; margin-top: 1px;">
+            <i class="fas ${c.icon}"></i>
+        </div>
+        <div style="flex: 1; min-width: 0;">
+            <div style="font-weight: 700; font-size: 14px; color: ${c.titleColor}; margin-bottom: 3px; line-height: 1.3;">
+                ${escapeHtml(title || (type === 'success' ? 'Success' : 'Notification'))}
+            </div>
+            <div style="font-size: 12.5px; color: #475569; line-height: 1.45;">
+                ${escapeHtml(message || '')}
+            </div>
+        </div>
+        <button type="button" style="background: none; border: none; font-size: 18px; color: #94a3b8; cursor: pointer; padding: 0 0 0 8px; line-height: 1; transition: color 0.15s;" aria-label="Close">
+            &times;
+        </button>
+    `;
+
+    const closeBtn = toast.querySelector('button');
+    let timer = null;
+
+    const dismiss = () => {
+        if (timer) clearTimeout(timer);
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-15px)';
+        setTimeout(() => toast.remove(), 250);
+    };
+
+    if (closeBtn) {
+        closeBtn.onmouseenter = () => closeBtn.style.color = '#334155';
+        closeBtn.onmouseleave = () => closeBtn.style.color = '#94a3b8';
+        closeBtn.onclick = dismiss;
+    }
+
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => {
+        toast.style.opacity = '1';
+        toast.style.transform = 'translateY(0)';
+    });
+
+    timer = setTimeout(dismiss, duration);
+}
+
 let uuSelectedPermissions = {};
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -334,11 +455,19 @@ function loadUserDetails() {
                     document.getElementById('uu_lab_designation').value = res.laboratory.lab_designation || 'USER';
                 }
             } else {
-                alert('Error loading user details: ' + res.message);
+                showAdminNotification({
+                    type: 'error',
+                    title: 'Load Failed',
+                    message: 'Error loading user details: ' + (res.message || 'Unknown error')
+                });
             }
         }).catch(e => {
             console.error(e);
-            alert('Failed to load user details.');
+            showAdminNotification({
+                type: 'error',
+                title: 'Load Failed',
+                message: 'Failed to load user details.'
+            });
         });
 }
 
@@ -384,7 +513,14 @@ function clearUpdateUserForm() {
 
 async function updateExistingUser() {
     const userId = document.getElementById('uu_user_select').value;
-    if (!userId) return alert('Please select a user to update.');
+    if (!userId) {
+        showAdminNotification({
+            type: 'warning',
+            title: 'Validation Warning',
+            message: 'Please select a user to update.'
+        });
+        return;
+    }
 
     const type = document.getElementById('uu_type').value;
     const dept = document.getElementById('uu_dept').value;
@@ -407,16 +543,20 @@ async function updateExistingUser() {
     const uuMaintAllVal = document.querySelector('input[name="uu_maint_all"]:checked')?.value || 'NO';
 
     const canMail = hasMhParent && uuMailVal === 'YES' ? 1 : 0;
-    const canIt = hasMhParent && uuItVal === 'YES' ? 1 : 0;
-    const canMaint = hasMhParent && uuMaintVal === 'YES' ? 1 : 0;
+    const canItRaw = hasMhParent && uuItVal === 'YES' ? 1 : 0;
+    const canMaintRaw = hasMhParent && uuMaintVal === 'YES' ? 1 : 0;
 
-    const canItMy = canIt && uuItMyVal === 'YES' ? 1 : 0;
-    const canSupportIt = canIt && uuItAssignedVal === 'YES' ? 1 : 0;
-    const isItMgr = canIt && uuItAllVal === 'YES' ? 1 : 0;
+    const canItMy = canItRaw && uuItMyVal === 'YES' ? 1 : 0;
+    const canSupportIt = canItRaw && uuItAssignedVal === 'YES' ? 1 : 0;
+    const isItMgr = canItRaw && uuItAllVal === 'YES' ? 1 : 0;
 
-    const canMaintMy = canMaint && uuMaintMyVal === 'YES' ? 1 : 0;
-    const canSupportMaint = canMaint && uuMaintAssignedVal === 'YES' ? 1 : 0;
-    const isMaintMgr = canMaint && uuMaintAllVal === 'YES' ? 1 : 0;
+    const canMaintMy = canMaintRaw && uuMaintMyVal === 'YES' ? 1 : 0;
+    const canSupportMaint = canMaintRaw && uuMaintAssignedVal === 'YES' ? 1 : 0;
+    const isMaintMgr = canMaintRaw && uuMaintAllVal === 'YES' ? 1 : 0;
+
+    // Rule 7 & 8: If all three ticket permissions under IT/Maintenance are NO, hide that section
+    const canIt = canItRaw && (canItMy || canSupportIt || isItMgr) ? 1 : 0;
+    const canMaint = canMaintRaw && (canMaintMy || canSupportMaint || isMaintMgr) ? 1 : 0;
 
     const mailHelpdeskPerms = {
         can_mail: canMail,
@@ -469,13 +609,28 @@ async function updateExistingUser() {
             } catch (err) {
                 console.error("Error refreshing permissions:", err);
             }
-            alert('User details updated successfully.');
+
+            // Software Notification matching HIMS styling
+            showAdminNotification({
+                type: 'success',
+                title: 'User Updated Successfully',
+                message: 'User details and permissions have been saved successfully.',
+                duration: 3000
+            });
         } else {
-            alert('Error: ' + data.message);
+            showAdminNotification({
+                type: 'error',
+                title: 'Update Failed',
+                message: data.message || 'Error updating user.'
+            });
         }
     } catch(e) {
-        alert('Failed to update user. Check console for details.');
         console.error(e);
+        showAdminNotification({
+            type: 'error',
+            title: 'Update Failed',
+            message: 'Failed to update user. Please check your network connection and server status.'
+        });
     }
 }
 

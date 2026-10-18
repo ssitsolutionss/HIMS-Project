@@ -135,8 +135,8 @@ async function initCurrentUser() {
 
             const perms = currentUser.perms || {};
 
-            // 1. Check No Access
-            if (perms.accessLevel === 'No Access' || (!perms.canMail && !perms.canIt && !perms.canMaintenance)) {
+            // 1. Check No Access: Rule 1: If Mail Access = NO: Block direct access to mail_helpdesk.html
+            if (perms.accessLevel === 'No Access' || !perms.canMail) {
                 document.body.innerHTML = `
                     <div style="height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Segoe UI', sans-serif; text-align: center; padding: 20px;">
                         <div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; font-size: 36px; color: #ef4444;">
@@ -166,19 +166,7 @@ async function initCurrentUser() {
             // Apply Role & Permission Restrictions to Sidebar UI
             applySidebarPermissions(perms);
 
-            const hasAnyIt = Boolean(perms.canIt && (perms.canItMy || perms.canSupportIt || perms.isItManager));
-            const hasAnyMaint = Boolean(perms.canMaintenance && (perms.canMaintMy || perms.canSupportMaint || perms.isMaintManager));
-
-            // Determine initial view based on available permissions
-            if (perms.canMail) {
-                switchView('dashboard');
-            } else if (hasAnyIt) {
-                currentTicketDomain = 'IT';
-                openComplaintSection('IT');
-            } else if (hasAnyMaint) {
-                currentTicketDomain = 'Maintenance';
-                openComplaintSection('Maintenance');
-            }
+            switchView('dashboard');
         }
     } catch (e) {
         console.error("Failed to initialize user session:", e);
@@ -191,9 +179,10 @@ function applySidebarPermissions(perms) {
     const canMaint = Boolean(perms && perms.canMaintenance);
     const isAdmin = Boolean(currentUser?.isAdmin || (perms && perms.isHelpdeskAdmin));
 
-    // 1. Mail Controls
+    // 1. Mail Controls - Always active if user entered Mail module, but enforce strictly
     const mailElements = [
         document.getElementById('sidebarComposeWrap'),
+        document.getElementById('sectionMailTitle'),
         document.getElementById('navMailInbox'),
         document.getElementById('navMailSent'),
         document.getElementById('navMailDrafts'),
@@ -203,78 +192,38 @@ function applySidebarPermissions(perms) {
     ];
     mailElements.forEach(el => {
         if (!el) return;
-        if (!canMail) {
-            el.classList.add('disabled');
-            el.setAttribute('title', 'Mail Access Disabled');
-            el.style.pointerEvents = 'none';
-            el.style.opacity = '0.4';
-            el.style.cursor = 'not-allowed';
-            el.classList.remove('active');
-        } else {
-            el.classList.remove('disabled');
-            el.removeAttribute('title');
-            el.style.pointerEvents = 'auto';
-            el.style.opacity = '';
-            el.style.cursor = '';
-        }
+        el.style.display = canMail ? '' : 'none';
     });
 
-    const hasAnyIt = canIt && Boolean(perms.canItMy || perms.canSupportIt || perms.isItManager);
-    const hasAnyMaint = canMaint && Boolean(perms.canMaintMy || perms.canSupportMaint || perms.isMaintManager);
-
-    // 2. IT Option
+    // 2. IT Option: Rule 2: If Mail Access = YES but IT Complaints = NO: Hide IT Complaints navigation item.
+    // Rule 7: If all three permissions under IT Complaints are NO, hide the entire IT Complaints section.
     const navIt = document.getElementById('navComplaintsIT');
     if (navIt) {
-        if (!hasAnyIt) {
-            navIt.classList.add('disabled');
-            navIt.setAttribute('title', 'IT Complaints Access Disabled');
-            navIt.style.pointerEvents = 'none';
-            navIt.style.opacity = '0.4';
-            navIt.style.cursor = 'not-allowed';
-            navIt.classList.remove('active');
+        navIt.style.display = canIt ? 'flex' : 'none';
+        if (!canIt) {
             const badge = document.getElementById('badgeItTickets');
             if (badge) badge.innerText = '0';
-        } else {
-            navIt.classList.remove('disabled');
-            navIt.removeAttribute('title');
-            navIt.style.pointerEvents = 'auto';
-            navIt.style.opacity = '';
-            navIt.style.cursor = '';
         }
     }
 
-    // 3. Maintenance Option
+    // 3. Maintenance Option: Rule 3: If Mail Access = YES but Maintenance = NO: Hide Maintenance navigation item.
+    // Rule 8: If all three permissions under Maintenance are NO, hide the entire Maintenance section.
     const navMaint = document.getElementById('navComplaintsMaint');
     if (navMaint) {
-        if (!hasAnyMaint) {
-            navMaint.classList.add('disabled');
-            navMaint.setAttribute('title', 'Maintenance Access Disabled');
-            navMaint.style.pointerEvents = 'none';
-            navMaint.style.opacity = '0.4';
-            navMaint.style.cursor = 'not-allowed';
-            navMaint.classList.remove('active');
+        navMaint.style.display = canMaint ? 'flex' : 'none';
+        if (!canMaint) {
             const badge = document.getElementById('badgeMaintTickets');
             if (badge) badge.innerText = '0';
-        } else {
-            navMaint.classList.remove('disabled');
-            navMaint.removeAttribute('title');
-            navMaint.style.pointerEvents = 'auto';
-            navMaint.style.opacity = '';
-            navMaint.style.cursor = '';
         }
     }
 
-    // Section title
+    // 4. Rule 9: If both IT Complaints and Maintenance are unavailable, hide their corresponding navigation entries and sections completely.
     const complaintsTitle = document.getElementById('sectionComplaintsTitle');
     if (complaintsTitle) {
-        if (!hasAnyIt && !hasAnyMaint) {
-            complaintsTitle.style.opacity = '0.4';
-        } else {
-            complaintsTitle.style.opacity = '';
-        }
+        complaintsTitle.style.display = (canIt || canMaint) ? 'block' : 'none';
     }
 
-    // 4. Admin Settings Group
+    // 5. Admin Settings Group
     const adminGrp = document.getElementById('navAdminSettingsGroup');
     if (adminGrp) {
         adminGrp.style.display = isAdmin ? 'block' : 'none';

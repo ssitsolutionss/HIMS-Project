@@ -242,9 +242,6 @@ function initNursingRoutes(app, getDb) {
                 ? req.query.date
                 : getHospitalLocalDate(new Date());
 
-            const todayDateStr = getHospitalLocalDate(new Date());
-            const isToday = (targetDateStr === todayDateStr);
-
             // Inclusive start-of-day and exclusive start-of-next-day
             const startOfToday = `${targetDateStr} 00:00:00`;
             const nextDayObj = new Date(`${targetDateStr}T12:00:00`);
@@ -253,137 +250,166 @@ function initNursingRoutes(app, getDb) {
             const startOfNextDay = `${nextDayStr} 00:00:00`;
 
             // 1. Total Admitted Patients
-            // Today: Show current admitted patient count
-            // Historical: Show patients admitted before end of target date who were not yet discharged
-            let totalAdmitted = 0;
-            if (isToday) {
-                const admRes = await d.get(`SELECT COUNT(*) as c FROM ipd_admissions WHERE status = 'Admitted'`);
-                totalAdmitted = admRes ? admRes.c : 0;
-            } else {
-                const admRes = await d.get(`
-                    SELECT COUNT(*) as c 
-                    FROM ipd_admissions 
-                    WHERE admission_date < ? 
-                      AND (discharge_date IS NULL OR discharge_date >= ? OR status = 'Admitted')
-                `, [startOfNextDay, startOfNextDay]);
-                totalAdmitted = admRes ? admRes.c : 0;
-            }
+            // Currently admitted IPD patients with active bed allocations (exclude discharged and inactive admissions)
+            // Follows actual current admission status and does not reset to 0 simply because there was no activity on selected date.
+            const admRes = await d.get(`
+                SELECT COUNT(*) as c 
+                FROM ipd_admissions 
+                WHERE status = 'Admitted'
+                  AND (discharge_date IS NULL OR discharge_date = '')
+                  AND bed_number IS NOT NULL AND TRIM(bed_number) != '' AND TRIM(bed_number) != '--'
+            `);
+            const totalAdmitted = admRes ? admRes.c : 0;
 
-            // 2. My Assigned Patients (Active assignments for admitted patients)
-            let myAssigned = 0;
-            if (isToday) {
-                const assignRes = await d.get(`
-                    SELECT COUNT(DISTINCT npa.ipd_number) as c 
-                    FROM nursing_patient_assignments npa
-                    JOIN ipd_admissions a ON npa.ipd_number = a.ipd_number
-                    WHERE npa.status = 'Active' 
-                      AND a.status = 'Admitted'
-                      AND (npa.nurse_name = ? OR npa.nurse_name LIKE ?)
-                `, [nurseName, `%${nurseName}%`]);
-                myAssigned = assignRes && assignRes.c > 0 ? assignRes.c : (totalAdmitted > 0 ? Math.min(totalAdmitted, 8) : 0);
-            } else {
-                const assignRes = await d.get(`
-                    SELECT COUNT(DISTINCT npa.ipd_number) as c 
-                    FROM nursing_patient_assignments npa
-                    JOIN ipd_admissions a ON npa.ipd_number = a.ipd_number
-                    WHERE npa.status = 'Active' 
-                      AND a.admission_date < ?
-                      AND (a.discharge_date IS NULL OR a.discharge_date >= ? OR a.status = 'Admitted')
-                      AND (npa.nurse_name = ? OR npa.nurse_name LIKE ?)
-                `, [startOfNextDay, startOfNextDay, nurseName, `%${nurseName}%`]);
-                myAssigned = assignRes && assignRes.c > 0 ? assignRes.c : (totalAdmitted > 0 ? Math.min(totalAdmitted, 8) : 0);
-            }
+            // 2. My Assigned Patients (Active assignments for currently admitted IPD patients with active bed allocations)
+            const assignRes = await d.get(`
+                SELECT COUNT(DISTINCT npa.ipd_number) as c 
+                FROM nursing_patient_assignments npa
+                JOIN ipd_admissions a ON npa.ipd_number = a.ipd_number
+                WHERE npa.status = 'Active' 
+                  AND a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND (npa.nurse_name = ? OR npa.nurse_name LIKE ?)
+            `, [nurseName, `%${nurseName}%`]);
+            const myAssigned = assignRes && assignRes.c > 0 ? assignRes.c : (totalAdmitted > 0 ? Math.min(totalAdmitted, 8) : 0);
 
-            // 3. Ward breakdown
-            let wardBreakdown = [];
-            if (isToday) {
-                wardBreakdown = await d.all(`
-                    SELECT TRIM(COALESCE(ward, 'General Ward')) as ward, COUNT(*) as count 
-                    FROM ipd_admissions 
-                    WHERE status = 'Admitted' AND ward IS NOT NULL AND TRIM(ward) != ''
-                    GROUP BY TRIM(COALESCE(ward, 'General Ward')) 
-                    ORDER BY count DESC LIMIT 6
-                `);
-            } else {
-                wardBreakdown = await d.all(`
-                    SELECT TRIM(COALESCE(ward, 'General Ward')) as ward, COUNT(*) as count 
-                    FROM ipd_admissions 
-                    WHERE admission_date < ?
-                      AND (discharge_date IS NULL OR discharge_date >= ? OR status = 'Admitted')
-                      AND ward IS NOT NULL AND TRIM(ward) != ''
-                    GROUP BY TRIM(COALESCE(ward, 'General Ward')) 
-                    ORDER BY count DESC LIMIT 6
-                `, [startOfNextDay, startOfNextDay]);
-            }
+            // 3. Ward breakdown (Currently admitted IPD patients with active bed allocations)
+            const wardBreakdown = await d.all(`
+                SELECT TRIM(COALESCE(ward, 'General Ward')) as ward, COUNT(*) as count 
+                FROM ipd_admissions 
+                WHERE status = 'Admitted'
+                  AND (discharge_date IS NULL OR discharge_date = '')
+                  AND bed_number IS NOT NULL AND TRIM(bed_number) != '' AND TRIM(bed_number) != '--'
+                  AND ward IS NOT NULL AND TRIM(ward) != ''
+                GROUP BY TRIM(COALESCE(ward, 'General Ward')) 
+                ORDER BY count DESC LIMIT 6
+            `);
 
-            // 4. Pending & Today's Assessments (Assessments recorded today)
+            // 4. Assessments & Pending Assessments
+            // Assessments: activity recorded for the selected date for eligible currently admitted patients
             const todayAsmRes = await d.get(`
-                SELECT COUNT(*) as c FROM nursing_assessments 
-                WHERE (
-                    assessment_date = ? 
-                    OR (created_at >= ? AND created_at < ?)
-                )
+                SELECT COUNT(*) as c 
+                FROM nursing_assessments asm
+                JOIN ipd_admissions a ON asm.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND (
+                      asm.assessment_date = ? 
+                      OR (asm.created_at >= ? AND asm.created_at < ?)
+                  )
             `, [targetDateStr, startOfToday, startOfNextDay]);
             const todayAssessments = todayAsmRes ? todayAsmRes.c : 0;
-            const pendingAssessments = Math.max(0, totalAdmitted - todayAssessments);
+
+            // Pending Assessments: eligible currently admitted patients with no assessment on selected date
+            const pendingAsmRes = await d.get(`
+                SELECT COUNT(*) as c 
+                FROM ipd_admissions a
+                WHERE a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND a.ipd_number NOT IN (
+                      SELECT asm.ipd_number 
+                      FROM nursing_assessments asm
+                      WHERE asm.assessment_date = ? 
+                         OR (asm.created_at >= ? AND asm.created_at < ?)
+                  )
+            `, [targetDateStr, startOfToday, startOfNextDay]);
+            const pendingAssessments = pendingAsmRes ? pendingAsmRes.c : Math.max(0, totalAdmitted - todayAssessments);
 
             // 5. Tasks Stats
-            // Pending Nursing Tasks: outstanding tasks for currently admitted patients (retains outstanding tasks)
+            // Pending Nursing Tasks: eligible pending tasks for the selected date
             const pendingTasksRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_tasks t
                 JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
                 WHERE a.status = 'Admitted' 
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
                   AND t.status IN ('Pending', 'In Progress')
-            `);
+                  AND (
+                      t.due_date = ? 
+                      OR (t.due_date IS NULL AND t.created_at >= ? AND t.created_at < ?)
+                  )
+            `, [targetDateStr, startOfToday, startOfNextDay]);
             const pendingTasks = pendingTasksRes ? pendingTasksRes.c : 0;
 
-            // Completed Tasks: completed on current date
+            // Completed Tasks: completed on selected date only for eligible currently admitted patients
             const completedTasksRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_tasks t
                 JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
                 WHERE a.status = 'Admitted' 
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
                   AND t.status = 'Completed' 
                   AND (
-                      (t.completed_at IS NOT NULL AND t.completed_at >= ? AND t.completed_at < ?)
+                      (t.completed_at IS NOT NULL AND (DATE(t.completed_at) = ? OR (t.completed_at >= ? AND t.completed_at < ?)))
                       OR (t.completed_at IS NULL AND t.due_date = ?)
                   )
-            `, [startOfToday, startOfNextDay, targetDateStr]);
+            `, [targetDateStr, startOfToday, startOfNextDay, targetDateStr]);
             const completedTasks = completedTasksRes ? completedTasksRes.c : 0;
 
-            // 6. Pending Medicine Requests: genuinely outstanding requests (retains backlog)
+            // 6. Pending Medicine Requests: for selected date and eligible currently admitted patients only
             const medReqRes = await d.get(`
                 SELECT COUNT(*) as c 
-                FROM nursing_medicine_requests 
-                WHERE status = 'Submitted'
-            `);
+                FROM nursing_medicine_requests r
+                JOIN ipd_admissions a ON r.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND r.status = 'Submitted'
+                  AND (
+                      r.request_date = ?
+                      OR (r.created_at >= ? AND r.created_at < ?)
+                  )
+            `, [targetDateStr, startOfToday, startOfNextDay]);
             const pendingMedRequests = medReqRes ? medReqRes.c : 0;
 
-            // 7. Pending Doctor Reviews: genuinely outstanding requests (retains backlog)
+            // 7. Pending Doctor Reviews: for selected date and eligible currently admitted patients only
             const docRevRes = await d.get(`
                 SELECT COUNT(*) as c 
-                FROM nursing_doctor_review_requests 
-                WHERE status = 'Pending'
-            `);
+                FROM nursing_doctor_review_requests dr
+                JOIN ipd_admissions a ON dr.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND dr.status = 'Pending'
+                  AND (
+                      DATE(dr.requested_at) = ?
+                      OR (dr.requested_at >= ? AND dr.requested_at < ?)
+                  )
+            `, [targetDateStr, startOfToday, startOfNextDay]);
             const pendingDoctorReviews = docRevRes ? docRevRes.c : 0;
 
-            // 8. Recent Observations: Vital signs observations recorded on current date only
+            // 8. Recent Observations: Vital signs observations recorded on selected date for eligible currently admitted patients only
             const todayVitals = await d.all(`
                 SELECT v.*, p.patient_name, a.ward, a.bed_number
                 FROM nursing_vital_signs v
                 JOIN patients p ON v.uhid = p.uhid
-                LEFT JOIN ipd_admissions a ON v.ipd_number = a.ipd_number
-                WHERE v.reading_date = ? 
-                   OR (v.created_at >= ? AND v.created_at < ?)
+                JOIN ipd_admissions a ON v.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND (
+                      v.reading_date = ? 
+                      OR (v.created_at >= ? AND v.created_at < ?)
+                  )
                 ORDER BY v.id DESC LIMIT 10
             `, [targetDateStr, startOfToday, startOfNextDay]);
 
             const todayVitalsCountRes = await d.get(`
                 SELECT COUNT(*) as c
-                FROM nursing_vital_signs
-                WHERE reading_date = ? 
-                   OR (created_at >= ? AND created_at < ?)
+                FROM nursing_vital_signs v
+                JOIN ipd_admissions a ON v.ipd_number = a.ipd_number
+                WHERE a.status = 'Admitted'
+                  AND (a.discharge_date IS NULL OR a.discharge_date = '')
+                  AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
+                  AND (
+                      v.reading_date = ? 
+                      OR (v.created_at >= ? AND v.created_at < ?)
+                  )
             `, [targetDateStr, startOfToday, startOfNextDay]);
             const recentObservationsCount = todayVitalsCountRes ? todayVitalsCountRes.c : 0;
 
@@ -421,42 +447,27 @@ function initNursingRoutes(app, getDb) {
                 ? req.query.date
                 : getHospitalLocalDate(new Date());
 
-            const todayDateStr = getHospitalLocalDate(new Date());
-            const isToday = (targetDateStr === todayDateStr);
-
+            const startOfToday = `${targetDateStr} 00:00:00`;
             const nextDayObj = new Date(`${targetDateStr}T12:00:00`);
             nextDayObj.setDate(nextDayObj.getDate() + 1);
             const nextDayStr = getHospitalLocalDate(nextDayObj);
             const startOfNextDay = `${nextDayStr} 00:00:00`;
 
-            // 1. Ward-wise Admitted Patients (Deduplicated, trimmed, non-empty ward names)
-            let wardRows = [];
-            if (isToday) {
-                wardRows = await d.all(`
-                    SELECT TRIM(COALESCE(ward, 'General Ward')) as ward,
-                           TRIM(COALESCE(ward, 'General Ward')) as label,
-                           COUNT(*) as patient_count,
-                           COUNT(*) as count 
-                    FROM ipd_admissions 
-                    WHERE status = 'Admitted'
-                    GROUP BY TRIM(COALESCE(ward, 'General Ward'))
-                    HAVING TRIM(COALESCE(ward, 'General Ward')) != ''
-                    ORDER BY count DESC LIMIT 8
-                `);
-            } else {
-                wardRows = await d.all(`
-                    SELECT TRIM(COALESCE(ward, 'General Ward')) as ward,
-                           TRIM(COALESCE(ward, 'General Ward')) as label,
-                           COUNT(*) as patient_count,
-                           COUNT(*) as count 
-                    FROM ipd_admissions 
-                    WHERE admission_date < ?
-                      AND (discharge_date IS NULL OR discharge_date >= ? OR status = 'Admitted')
-                    GROUP BY TRIM(COALESCE(ward, 'General Ward'))
-                    HAVING TRIM(COALESCE(ward, 'General Ward')) != ''
-                    ORDER BY count DESC LIMIT 8
-                `, [startOfNextDay, startOfNextDay]);
-            }
+            // 1. Ward-wise Admitted Patients (Display only currently admitted IPD patients with active bed allocations)
+            const wardRows = await d.all(`
+                SELECT TRIM(COALESCE(ward, 'General Ward')) as ward,
+                       TRIM(COALESCE(ward, 'General Ward')) as label,
+                       COUNT(*) as patient_count,
+                       COUNT(*) as count 
+                FROM ipd_admissions 
+                WHERE status = 'Admitted'
+                  AND (discharge_date IS NULL OR discharge_date = '')
+                  AND bed_number IS NOT NULL AND TRIM(bed_number) != '' AND TRIM(bed_number) != '--'
+                  AND ward IS NOT NULL AND TRIM(ward) != ''
+                GROUP BY TRIM(COALESCE(ward, 'General Ward'))
+                HAVING TRIM(COALESCE(ward, 'General Ward')) != ''
+                ORDER BY count DESC LIMIT 8
+            `);
 
             // 2. Task Status Distribution
             const taskRows = await d.all(`
@@ -2262,7 +2273,7 @@ function initNursingRoutes(app, getDb) {
             const { category, search } = req.query;
             let query = `SELECT * FROM investigation_master WHERE status = 'Active'`;
             const params = [];
-            if (category && category !== 'All' && category !== '') {
+            if (category && category !== 'All' && category !== '' && category !== 'Investigation') {
                 query += ` AND category = ?`;
                 params.push(category);
             }
@@ -2272,10 +2283,30 @@ function initNursingRoutes(app, getDb) {
             }
             query += ` ORDER BY category ASC, test_name ASC`;
             const items = await d.all(query, params);
-            const categories = ['Laboratory', 'Radiology', 'Cardiology', 'Other'];
+            const categories = ['Investigation', 'Procedure'];
             res.json({ success: true, investigations: items, categories });
         } catch (e) {
             console.error("Fetch Nursing Investigation Master Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET /api/nursing/procedure-master - Catalog of available hospital procedures
+    router.get('/procedure-master', async (req, res) => {
+        try {
+            const d = db();
+            const { search } = req.query;
+            let query = `SELECT id, procedure_code as test_code, procedure_name as test_name, rate as standard_rate, 'Procedure' as category FROM billing_procedure_master WHERE status = 'Active'`;
+            const params = [];
+            if (search) {
+                query += ` AND (procedure_name LIKE ? OR procedure_code LIKE ?)`;
+                params.push(`%${search}%`, `%${search}%`);
+            }
+            query += ` ORDER BY procedure_name ASC`;
+            const items = await d.all(query, params);
+            res.json({ success: true, procedures: items });
+        } catch (e) {
+            console.error("Fetch Nursing Procedure Master Error:", e);
             res.status(500).json({ success: false, message: e.message });
         }
     });
