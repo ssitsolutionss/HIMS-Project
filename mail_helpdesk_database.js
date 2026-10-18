@@ -179,7 +179,9 @@ async function initMailHelpdeskDB(db) {
             access_level TEXT DEFAULT 'No Access', -- 'No Access', 'Mail Only', 'IT', 'Maintenance', 'IT + Maintenance', 'Full Access'
             can_mail BOOLEAN DEFAULT 0,
             can_it BOOLEAN DEFAULT 0,
+            can_it_my BOOLEAN DEFAULT 1,
             can_maintenance BOOLEAN DEFAULT 0,
+            can_maint_my BOOLEAN DEFAULT 1,
             can_support_it BOOLEAN DEFAULT 0,
             can_support_maint BOOLEAN DEFAULT 0,
             is_it_manager BOOLEAN DEFAULT 0,
@@ -218,6 +220,12 @@ async function initMailHelpdeskDB(db) {
     } catch (e) {}
     try {
         await db.exec("ALTER TABLE user_mail_helpdesk_permissions ADD COLUMN can_support_maint BOOLEAN DEFAULT 0;");
+    } catch (e) {}
+    try {
+        await db.exec("ALTER TABLE user_mail_helpdesk_permissions ADD COLUMN can_it_my BOOLEAN DEFAULT 1;");
+    } catch (e) {}
+    try {
+        await db.exec("ALTER TABLE user_mail_helpdesk_permissions ADD COLUMN can_maint_my BOOLEAN DEFAULT 1;");
     } catch (e) {}
 
     // Ensure legacy categories have domain='IT'

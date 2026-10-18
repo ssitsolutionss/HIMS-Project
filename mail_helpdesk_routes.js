@@ -57,6 +57,8 @@ function initMailHelpdeskRoutes(app, getDb) {
         const canMail = Boolean(parentGranted && mhPerms.can_mail);
         const canIt = Boolean(parentGranted && mhPerms.can_it);
         const canMaint = Boolean(parentGranted && mhPerms.can_maintenance);
+        const canItMy = Boolean(canIt && (mhPerms.can_it_my !== undefined && mhPerms.can_it_my !== null ? mhPerms.can_it_my : 1));
+        const canMaintMy = Boolean(canMaint && (mhPerms.can_maint_my !== undefined && mhPerms.can_maint_my !== null ? mhPerms.can_maint_my : 1));
 
         // IT Manager / Support only active if canIt is true
         const isItMgr = Boolean(canIt && (mhPerms.is_it_manager || (user.isAdmin && canIt) || (mhPerms.is_helpdesk_admin && canIt)));
@@ -87,7 +89,9 @@ function initMailHelpdeskRoutes(app, getDb) {
             accessLevel: effectiveAccessLevel,
             canMail: canMail,
             canIt: canIt,
+            canItMy: canItMy,
             canMaintenance: canMaint,
+            canMaintMy: canMaintMy,
             canSupportIt: canSupportIt,
             canSupportMaint: canSupportMaint,
             isItManager: isItMgr,
@@ -457,9 +461,9 @@ function initMailHelpdeskRoutes(app, getDb) {
             const assignedTickets = itAssignedCnt + maintAssignedCnt;
             const allOpenTickets = itAllOpenCnt + maintAllOpenCnt;
 
-            // Domain badge numbers: Managers see team-wide open count; Requesters see their own open count
-            const itBadge = canIt ? (user.perms.isItManager ? itAllOpenCnt : itMyOpenCnt) : 0;
-            const maintBadge = canMaint ? (user.perms.isMaintManager ? maintAllOpenCnt : maintMyOpenCnt) : 0;
+            // Domain badge numbers: Managers see team-wide open count; My Tickets see own open count; Support sees assigned count
+            const itBadge = canIt ? (user.perms.isItManager ? itAllOpenCnt : (user.perms.canItMy ? itMyOpenCnt : (user.perms.canSupportIt ? itAssignedCnt : 0))) : 0;
+            const maintBadge = canMaint ? (user.perms.isMaintManager ? maintAllOpenCnt : (user.perms.canMaintMy ? maintMyOpenCnt : (user.perms.canSupportMaint ? maintAssignedCnt : 0))) : 0;
 
             res.json({
                 success: true,
@@ -1400,11 +1404,11 @@ function initMailHelpdeskRoutes(app, getDb) {
             if (!catName) catName = tDomain === 'Maintenance' ? 'Other Maintenance Request' : 'Other IT Request';
 
             // Strict Role-Based Ticket Creation Permission Check
-            if (tDomain === 'IT' && !requester.perms.canIt) {
-                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            if (tDomain === 'IT' && (!requester.perms.canIt || !requester.perms.canItMy)) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access or My Tickets permission is disabled for your account." });
             }
-            if (tDomain === 'Maintenance' && !requester.perms.canMaintenance) {
-                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            if (tDomain === 'Maintenance' && (!requester.perms.canMaintenance || !requester.perms.canMaintMy)) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access or My Tickets permission is disabled for your account." });
             }
 
             const deptId = departmentId || requester.departmentId || null;
@@ -1504,11 +1508,11 @@ function initMailHelpdeskRoutes(app, getDb) {
             const offset = (p - 1) * l;
 
             // Authorization
-            if (domain === 'IT' && !user.perms.canIt) {
-                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access is disabled for your account." });
+            if (domain === 'IT' && (!user.perms.canIt || !user.perms.canItMy)) {
+                return res.status(403).json({ success: false, message: "Forbidden: IT complaint access or My Tickets permission is disabled for your account." });
             }
-            if (domain === 'Maintenance' && !user.perms.canMaintenance) {
-                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
+            if (domain === 'Maintenance' && (!user.perms.canMaintenance || !user.perms.canMaintMy)) {
+                return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access or My Tickets permission is disabled for your account." });
             }
 
             // Normal user sees ONLY their own tickets
@@ -1821,15 +1825,16 @@ function initMailHelpdeskRoutes(app, getDb) {
                 return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
             }
 
-            const isRequester = ticket.requested_by === user.id;
-            const isAssignee = ticket.assigned_to === user.id;
-            const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
-                                    (tDomain === 'Maintenance' && user.perms.isMaintManager);
-            const isDomainSupport = (tDomain === 'IT' && user.perms.canSupportIt) ||
-                                    (tDomain === 'Maintenance' && user.perms.canSupportMaint);
+            const hasMy = Boolean(tDomain === 'IT' ? user.perms.canItMy : user.perms.canMaintMy);
+            const hasAssigned = Boolean(tDomain === 'IT' ? user.perms.canSupportIt : user.perms.canSupportMaint);
+            const isDomainManager = Boolean((tDomain === 'IT' && user.perms.isItManager) ||
+                                            (tDomain === 'Maintenance' && user.perms.isMaintManager));
 
-            // Authorization: Requester, Assignee, Domain Manager, or Domain Support
-            if (!isRequester && !isAssignee && !isDomainManager && !isDomainSupport) {
+            const isRequester = ticket.requested_by === user.id && hasMy;
+            const isAssignee = ticket.assigned_to === user.id && hasAssigned;
+
+            // Authorization: Requester with My Tickets, Assignee with Assigned Tickets, or Domain Manager with All Tickets
+            if (!isRequester && !isAssignee && !isDomainManager) {
                 return res.status(403).json({ success: false, message: `Forbidden: You are not authorized to view this ${tDomain} ticket.` });
             }
 
@@ -1976,10 +1981,13 @@ function initMailHelpdeskRoutes(app, getDb) {
             }
 
             const oldStatus = ticket.status;
-            const isRequester = ticket.requested_by === user.id;
-            const isAssignee = ticket.assigned_to === user.id;
-            const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
-                                    (tDomain === 'Maintenance' && user.perms.isMaintManager);
+            const hasMy = Boolean(tDomain === 'IT' ? user.perms.canItMy : user.perms.canMaintMy);
+            const hasAssigned = Boolean(tDomain === 'IT' ? user.perms.canSupportIt : user.perms.canSupportMaint);
+            const isDomainManager = Boolean((tDomain === 'IT' && user.perms.isItManager) ||
+                                            (tDomain === 'Maintenance' && user.perms.isMaintManager));
+
+            const isRequester = ticket.requested_by === user.id && hasMy;
+            const isAssignee = ticket.assigned_to === user.id && hasAssigned;
 
             // Permission checks
             if (newStatus === 'Closed' && !isDomainManager && !isRequester) {
@@ -2065,14 +2073,15 @@ function initMailHelpdeskRoutes(app, getDb) {
                 return res.status(403).json({ success: false, message: "Forbidden: Maintenance complaint access is disabled for your account." });
             }
 
-            const isRequester = ticket.requested_by === user.id;
-            const isAssignee = ticket.assigned_to === user.id;
-            const isDomainManager = (tDomain === 'IT' && user.perms.isItManager) ||
-                                    (tDomain === 'Maintenance' && user.perms.isMaintManager);
-            const isDomainSupport = (tDomain === 'IT' && user.perms.canSupportIt) ||
-                                    (tDomain === 'Maintenance' && user.perms.canSupportMaint);
+            const hasMy = Boolean(tDomain === 'IT' ? user.perms.canItMy : user.perms.canMaintMy);
+            const hasAssigned = Boolean(tDomain === 'IT' ? user.perms.canSupportIt : user.perms.canSupportMaint);
+            const isDomainManager = Boolean((tDomain === 'IT' && user.perms.isItManager) ||
+                                            (tDomain === 'Maintenance' && user.perms.isMaintManager));
 
-            if (!isRequester && !isAssignee && !isDomainManager && !isDomainSupport) {
+            const isRequester = ticket.requested_by === user.id && hasMy;
+            const isAssignee = ticket.assigned_to === user.id && hasAssigned;
+
+            if (!isRequester && !isAssignee && !isDomainManager) {
                 return res.status(403).json({ success: false, message: "Forbidden: You cannot comment on this ticket." });
             }
 
@@ -2186,6 +2195,11 @@ function initMailHelpdeskRoutes(app, getDb) {
             const canIt = Boolean(user.perms && user.perms.canIt);
             const canMaint = Boolean(user.perms && user.perms.canMaintenance);
 
+            const canItMy = Boolean(canIt && user.perms.canItMy);
+            const canMaintMy = Boolean(canMaint && user.perms.canMaintMy);
+            const canSupportIt = Boolean(canIt && user.perms.canSupportIt);
+            const canSupportMaint = Boolean(canMaint && user.perms.canSupportMaint);
+
             if (canIt || canMaint) {
                 let domainCondition = '';
                 const domainParams = [];
@@ -2195,19 +2209,37 @@ function initMailHelpdeskRoutes(app, getDb) {
                     domainCondition = ` AND t.domain = 'Maintenance'`;
                 }
 
-                // 4. My Open Tickets
-                const myOpen = await database.get(`
-                    SELECT COUNT(*) as cnt FROM helpdesk_tickets t
-                    WHERE t.requested_by = ? AND t.status NOT IN ('Resolved', 'Closed') ${domainCondition}
-                `, [userId, ...domainParams]);
-                myOpenTicketsCnt = myOpen ? myOpen.cnt : 0;
+                // 4. My Open Tickets (strictly if My Tickets permitted)
+                if (canItMy || canMaintMy) {
+                    let myDomainCond = '';
+                    const myDomainParams = [];
+                    if (canItMy && !canMaintMy) {
+                        myDomainCond = ` AND (t.domain = 'IT' OR t.domain IS NULL)`;
+                    } else if (!canItMy && canMaintMy) {
+                        myDomainCond = ` AND t.domain = 'Maintenance'`;
+                    }
+                    const myOpen = await database.get(`
+                        SELECT COUNT(*) as cnt FROM helpdesk_tickets t
+                        WHERE t.requested_by = ? AND t.status NOT IN ('Resolved', 'Closed') ${myDomainCond}
+                    `, [userId, ...myDomainParams]);
+                    myOpenTicketsCnt = myOpen ? myOpen.cnt : 0;
+                }
 
-                // 5. Tickets Assigned to Me
-                const assigned = await database.get(`
-                    SELECT COUNT(*) as cnt FROM helpdesk_tickets t
-                    WHERE t.assigned_to = ? AND t.status NOT IN ('Closed') ${domainCondition}
-                `, [userId, ...domainParams]);
-                ticketsAssignedToMeCnt = assigned ? assigned.cnt : 0;
+                // 5. Tickets Assigned to Me (strictly if Assigned Tickets permitted)
+                if (canSupportIt || canSupportMaint) {
+                    let asgnDomainCond = '';
+                    const asgnDomainParams = [];
+                    if (canSupportIt && !canSupportMaint) {
+                        asgnDomainCond = ` AND (t.domain = 'IT' OR t.domain IS NULL)`;
+                    } else if (!canSupportIt && canSupportMaint) {
+                        asgnDomainCond = ` AND t.domain = 'Maintenance'`;
+                    }
+                    const assigned = await database.get(`
+                        SELECT COUNT(*) as cnt FROM helpdesk_tickets t
+                        WHERE t.assigned_to = ? AND t.status NOT IN ('Closed') ${asgnDomainCond}
+                    `, [userId, ...asgnDomainParams]);
+                    ticketsAssignedToMeCnt = assigned ? assigned.cnt : 0;
+                }
 
                 // 6. Tickets In Progress
                 let inProgSql = `SELECT COUNT(*) as cnt FROM helpdesk_tickets t WHERE t.status = 'In Progress' ${domainCondition}`;

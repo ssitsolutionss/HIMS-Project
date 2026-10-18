@@ -265,7 +265,8 @@
         .user-info-text strong { display: block; font-size: 12px; }
         .user-info-text span { font-size: 10px; opacity: 0.85; }
 
-        .logout-btn {
+        .logout-btn,
+        .close-btn {
             background-color: #dc2626;
             color: white;
             border: 1px solid #b91c1c;
@@ -279,7 +280,8 @@
             gap: 5px;
             transition: background 0.2s;
         }
-        .logout-btn:hover { background-color: #b91c1c; }
+        .logout-btn:hover,
+        .close-btn:hover { background-color: #b91c1c; }
 
         /* 2. Main App Container */
         .app-body {
@@ -1555,7 +1557,7 @@
                 </div>
             </div>
 
-            <button class="logout-btn" onclick="logoutHIMS()"><i class="fas fa-sign-out-alt"></i> Exit</button>
+            <button class="close-btn" onclick="window.location.href='dashboard.html'" title="Close Module"><i class="fas fa-times"></i> Close</button>
         </div>
     </header>
 

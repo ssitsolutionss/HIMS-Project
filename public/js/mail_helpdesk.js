@@ -166,13 +166,16 @@ async function initCurrentUser() {
             // Apply Role & Permission Restrictions to Sidebar UI
             applySidebarPermissions(perms);
 
+            const hasAnyIt = Boolean(perms.canIt && (perms.canItMy || perms.canSupportIt || perms.isItManager));
+            const hasAnyMaint = Boolean(perms.canMaintenance && (perms.canMaintMy || perms.canSupportMaint || perms.isMaintManager));
+
             // Determine initial view based on available permissions
             if (perms.canMail) {
                 switchView('dashboard');
-            } else if (perms.canIt) {
+            } else if (hasAnyIt) {
                 currentTicketDomain = 'IT';
                 openComplaintSection('IT');
-            } else if (perms.canMaintenance) {
+            } else if (hasAnyMaint) {
                 currentTicketDomain = 'Maintenance';
                 openComplaintSection('Maintenance');
             }
@@ -216,10 +219,13 @@ function applySidebarPermissions(perms) {
         }
     });
 
+    const hasAnyIt = canIt && Boolean(perms.canItMy || perms.canSupportIt || perms.isItManager);
+    const hasAnyMaint = canMaint && Boolean(perms.canMaintMy || perms.canSupportMaint || perms.isMaintManager);
+
     // 2. IT Option
     const navIt = document.getElementById('navComplaintsIT');
     if (navIt) {
-        if (!canIt) {
+        if (!hasAnyIt) {
             navIt.classList.add('disabled');
             navIt.setAttribute('title', 'IT Complaints Access Disabled');
             navIt.style.pointerEvents = 'none';
@@ -240,7 +246,7 @@ function applySidebarPermissions(perms) {
     // 3. Maintenance Option
     const navMaint = document.getElementById('navComplaintsMaint');
     if (navMaint) {
-        if (!canMaint) {
+        if (!hasAnyMaint) {
             navMaint.classList.add('disabled');
             navMaint.setAttribute('title', 'Maintenance Access Disabled');
             navMaint.style.pointerEvents = 'none';
@@ -261,7 +267,7 @@ function applySidebarPermissions(perms) {
     // Section title
     const complaintsTitle = document.getElementById('sectionComplaintsTitle');
     if (complaintsTitle) {
-        if (!canIt && !canMaint) {
+        if (!hasAnyIt && !hasAnyMaint) {
             complaintsTitle.style.opacity = '0.4';
         } else {
             complaintsTitle.style.opacity = '';
@@ -286,12 +292,7 @@ async function loadInitialData() {
 }
 
 function logoutHIMS() {
-    if (confirm("Are you sure you want to log out of Mail & Helpdesk?")) {
-        fetch('/api/logout', { method: 'POST' }).finally(() => {
-            localStorage.removeItem('himsUser');
-            window.location.href = 'login.html';
-        });
-    }
+    window.location.href = 'dashboard.html';
 }
 
 // =========================================================================
@@ -360,11 +361,16 @@ function switchView(viewName) {
             currentTicketDomain = 'IT';
         }
 
+        const hasMy = Boolean(currentTicketDomain === 'IT' ? perms.canItMy : perms.canMaintMy);
         const isDomainSupport = (currentTicketDomain === 'IT' && perms.canSupportIt) ||
                                 (currentTicketDomain === 'Maintenance' && perms.canSupportMaint);
         const isDomainManager = (currentTicketDomain === 'IT' && perms.isItManager) ||
                                 (currentTicketDomain === 'Maintenance' && perms.isMaintManager);
 
+        if (viewName === 'my-tickets' && !hasMy) {
+            alert(`Access Denied: You do not have permission to view My Tickets in ${currentTicketDomain}.`);
+            return;
+        }
         if (viewName === 'assigned-tickets' && !isDomainSupport) {
             alert(`Access Denied: You do not have permission to view assigned ${currentTicketDomain} tickets.`);
             return;
@@ -420,7 +426,20 @@ function openComplaintSection(domain) {
     }
 
     currentTicketDomain = domain || 'IT';
-    currentTicketMode = 'my-tickets'; // Normal staff see their own tickets
+    const hasMy = Boolean(currentTicketDomain === 'IT' ? perms.canItMy : perms.canMaintMy);
+    const isDomainSupport = Boolean((currentTicketDomain === 'IT' && perms.canSupportIt) || (currentTicketDomain === 'Maintenance' && perms.canSupportMaint));
+    const isDomainManager = Boolean((currentTicketDomain === 'IT' && perms.isItManager) || (currentTicketDomain === 'Maintenance' && perms.isMaintManager));
+
+    if (hasMy) {
+        currentTicketMode = 'my-tickets';
+    } else if (isDomainSupport) {
+        currentTicketMode = 'assigned-tickets';
+    } else if (isDomainManager) {
+        currentTicketMode = 'all-tickets';
+    } else {
+        alert(`Access Denied: You do not have permission to view tickets in ${domain}.`);
+        return;
+    }
 
     // Update active state in sidebar
     document.querySelectorAll('aside.sidebar .nav-item').forEach(el => el.classList.remove('active'));
@@ -459,6 +478,7 @@ function configureTicketSubtabs(domain) {
     const canIt = Boolean(perms.canIt);
     const canMaint = Boolean(perms.canMaintenance);
     const hasDomain = domain === 'IT' ? canIt : canMaint;
+    const hasMy = hasDomain && Boolean(domain === 'IT' ? perms.canItMy : perms.canMaintMy);
     const isDomainManager = hasDomain && Boolean((domain === 'IT' && perms.isItManager) || (domain === 'Maintenance' && perms.isMaintManager));
     const isDomainSupport = hasDomain && Boolean((domain === 'IT' && perms.canSupportIt) || (domain === 'Maintenance' && perms.canSupportMaint));
 
@@ -468,27 +488,27 @@ function configureTicketSubtabs(domain) {
     const tabAll = document.getElementById('tabAllTickets');
 
     if (tabMy) {
-        tabMy.className = 'btn-tab active';
-        tabMy.style.display = 'inline-flex';
+        tabMy.className = `btn-tab ${currentTicketMode === 'my-tickets' ? 'active' : ''}`;
+        tabMy.style.display = hasMy ? 'inline-flex' : 'none';
     }
     if (tabAssigned) {
-        tabAssigned.className = 'btn-tab';
+        tabAssigned.className = `btn-tab ${currentTicketMode === 'assigned-tickets' ? 'active' : ''}`;
         tabAssigned.style.display = isDomainSupport ? 'inline-flex' : 'none';
     }
     if (tabAll) {
-        tabAll.className = 'btn-tab';
+        tabAll.className = `btn-tab ${currentTicketMode === 'all-tickets' ? 'active' : ''}`;
         tabAll.style.display = isDomainManager ? 'inline-flex' : 'none';
     }
 
     const btnCreate = document.getElementById('btnCreateComplaint');
     if (btnCreate) {
-        btnCreate.style.display = hasDomain ? 'inline-flex' : 'none';
+        btnCreate.style.display = hasMy ? 'inline-flex' : 'none';
     }
 
     const advFilters = document.getElementById('allTicketsAdvancedFilters');
-    if (advFilters) advFilters.style.display = 'none';
+    if (advFilters) advFilters.style.display = currentTicketMode === 'all-tickets' ? 'flex' : 'none';
 
-    if (subtabsBar) subtabsBar.style.display = 'flex';
+    if (subtabsBar) subtabsBar.style.display = (hasMy || isDomainSupport || isDomainManager) ? 'flex' : 'none';
 }
 
 function switchTicketSubTab(mode) {
@@ -500,10 +520,16 @@ function switchTicketSubTab(mode) {
         alert(`Access Denied: Access to ${currentTicketDomain} complaints is disabled for your account.`);
         return;
     }
+    const hasMy = Boolean(currentTicketDomain === 'IT' ? perms.canItMy : perms.canMaintMy);
     const isDomainManager = (currentTicketDomain === 'IT' && perms.isItManager) ||
                             (currentTicketDomain === 'Maintenance' && perms.isMaintManager);
     const isDomainSupport = (currentTicketDomain === 'IT' && perms.canSupportIt) ||
                             (currentTicketDomain === 'Maintenance' && perms.canSupportMaint);
+
+    if (mode === 'my-tickets' && !hasMy) {
+        alert(`Access Denied: You do not have permission to view My Tickets in ${currentTicketDomain}.`);
+        return;
+    }
 
     if (mode === 'assigned-tickets' && !isDomainSupport) {
         alert(`Access Denied: You do not have permission to view assigned ${currentTicketDomain} tickets.`);
@@ -1566,11 +1592,9 @@ function openTicketModal(domain) {
         else activeDomain = 'IT';
     }
 
-    if (activeDomain === 'IT' && !canIt) {
-        return alert("Access Denied: You do not have permission to create IT complaints.");
-    }
-    if (activeDomain === 'Maintenance' && !canMaint) {
-        return alert("Access Denied: You do not have permission to create Maintenance complaints.");
+    const hasMy = Boolean(activeDomain === 'IT' ? (canIt && perms.canItMy) : (canMaint && perms.canMaintMy));
+    if (!hasMy) {
+        return alert(`Access Denied: You do not have permission to create ${activeDomain} complaints.`);
     }
 
     stagedTicketAttachments = [];
@@ -1679,6 +1703,35 @@ async function loadTicketsList(page = 1) {
     if (domain === 'Maintenance' && !canMaint) {
         if (tbody) {
             tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#dc2626; font-weight: 600;"><i class="fas fa-ban" style="margin-right: 8px;"></i>Access Denied: You do not have permission to view Maintenance complaints.</td></tr>';
+        }
+        const countEl = document.getElementById('ticketsCount');
+        if (countEl) countEl.innerText = '0 tickets';
+        return;
+    }
+
+    const hasMy = Boolean(domain === 'IT' ? perms.canItMy : perms.canMaintMy);
+    const isDomainSupport = Boolean(domain === 'IT' ? perms.canSupportIt : perms.canSupportMaint);
+    const isDomainManager = Boolean(domain === 'IT' ? perms.isItManager : perms.isMaintManager);
+
+    if (currentTicketMode === 'my-tickets' && !hasMy) {
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#dc2626; font-weight: 600;"><i class="fas fa-ban" style="margin-right: 8px;"></i>Access Denied: You do not have permission to view My Tickets.</td></tr>';
+        }
+        const countEl = document.getElementById('ticketsCount');
+        if (countEl) countEl.innerText = '0 tickets';
+        return;
+    }
+    if (currentTicketMode === 'assigned-tickets' && !isDomainSupport) {
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#dc2626; font-weight: 600;"><i class="fas fa-ban" style="margin-right: 8px;"></i>Access Denied: You do not have permission to view Assigned Tickets.</td></tr>';
+        }
+        const countEl = document.getElementById('ticketsCount');
+        if (countEl) countEl.innerText = '0 tickets';
+        return;
+    }
+    if (currentTicketMode === 'all-tickets' && !isDomainManager) {
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 40px; color:#dc2626; font-weight: 600;"><i class="fas fa-ban" style="margin-right: 8px;"></i>Access Denied: Only authorized managers can view All Tickets.</td></tr>';
         }
         const countEl = document.getElementById('ticketsCount');
         if (countEl) countEl.innerText = '0 tickets';

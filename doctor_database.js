@@ -232,9 +232,7 @@ async function initDoctorDB(db) {
             bill_id INTEGER,
             bill_number TEXT,
             billed_at DATETIME,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (order_id) REFERENCES doctor_test_orders(id) ON DELETE CASCADE,
-            FOREIGN KEY (test_id) REFERENCES investigation_master(id)
+            FOREIGN KEY (order_id) REFERENCES doctor_test_orders(id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_doc_order_items_oid ON doctor_test_order_items(order_id);
         CREATE INDEX IF NOT EXISTS idx_doc_order_items_ordno ON doctor_test_order_items(order_number);

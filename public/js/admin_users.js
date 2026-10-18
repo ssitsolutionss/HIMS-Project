@@ -59,19 +59,67 @@ document.addEventListener('DOMContentLoaded', () => {
                                 </div>
                             </div>
                             <!-- 2. IT Complaints -->
-                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #cbd5e1; padding-bottom: 2px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 2px;">
                                 <span style="font-size: 11px; font-weight: bold; color: #1e293b;">IT Complaints</span>
                                 <div style="display: flex; gap: 10px;">
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_it" value="YES"> Yes</label>
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_it" value="NO" checked> No</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_it" value="YES" onchange="onItParentChangeCU(true)"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_it" value="NO" checked onchange="onItParentChangeCU(false)"> No</label>
+                                </div>
+                            </div>
+                            <!-- IT Sub-Permissions -->
+                            <div id="cu_it_subperms" style="display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding: 2px 0 3px 6px; border-left: 2px solid #cbd5e1; border-bottom: 1px dotted #cbd5e1; opacity: 0.5;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">My Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_it_my" value="YES" checked disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_it_my" value="NO" disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">Assigned Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_it_assigned" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_it_assigned" value="NO" checked disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">All Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_it_all" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_it_all" value="NO" checked disabled> No</label>
+                                    </div>
                                 </div>
                             </div>
                             <!-- 3. Maintenance -->
-                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 2px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 2px; padding-bottom: 2px;">
                                 <span style="font-size: 11px; font-weight: bold; color: #1e293b;">Maintenance</span>
                                 <div style="display: flex; gap: 10px;">
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_maint" value="YES"> Yes</label>
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_maint" value="NO" checked> No</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_maint" value="YES" onchange="onMaintParentChangeCU(true)"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="cu_can_maint" value="NO" checked onchange="onMaintParentChangeCU(false)"> No</label>
+                                </div>
+                            </div>
+                            <!-- Maintenance Sub-Permissions -->
+                            <div id="cu_maint_subperms" style="display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding: 2px 0 3px 6px; border-left: 2px solid #cbd5e1; opacity: 0.5;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">My Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_maint_my" value="YES" checked disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_maint_my" value="NO" disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">Assigned Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_maint_assigned" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_maint_assigned" value="NO" checked disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">All Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_maint_all" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="cu_maint_all" value="NO" checked disabled> No</label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -124,8 +172,26 @@ function onMailHelpdeskParentChange(isYes) {
         wrap.querySelectorAll('input').forEach(inp => inp.disabled = true);
     } else {
         wrap.style.display = 'flex';
-        wrap.querySelectorAll('input').forEach(inp => inp.disabled = false);
+        wrap.querySelectorAll('input[name="cu_can_mail"], input[name="cu_can_it"], input[name="cu_can_maint"]').forEach(inp => inp.disabled = false);
+        const itYes = document.querySelector('input[name="cu_can_it"]:checked')?.value === 'YES';
+        onItParentChangeCU(itYes);
+        const maintYes = document.querySelector('input[name="cu_can_maint"]:checked')?.value === 'YES';
+        onMaintParentChangeCU(maintYes);
     }
+}
+
+function onItParentChangeCU(isYes) {
+    const sub = document.getElementById('cu_it_subperms');
+    if (!sub) return;
+    sub.style.opacity = isYes ? '1' : '0.5';
+    sub.querySelectorAll('input').forEach(inp => inp.disabled = !isYes);
+}
+
+function onMaintParentChangeCU(isYes) {
+    const sub = document.getElementById('cu_maint_subperms');
+    if (!sub) return;
+    sub.style.opacity = isYes ? '1' : '0.5';
+    sub.querySelectorAll('input').forEach(inp => inp.disabled = !isYes);
 }
 
 function updatePerm(mod, val) {
@@ -174,6 +240,23 @@ function clearUserForm() {
     if (cuItNo) cuItNo.checked = true;
     const cuMaintNo = document.querySelector('input[name="cu_can_maint"][value="NO"]');
     if (cuMaintNo) cuMaintNo.checked = true;
+
+    const cuItMyYes = document.querySelector('input[name="cu_it_my"][value="YES"]');
+    if (cuItMyYes) cuItMyYes.checked = true;
+    const cuItAssignedNo = document.querySelector('input[name="cu_it_assigned"][value="NO"]');
+    if (cuItAssignedNo) cuItAssignedNo.checked = true;
+    const cuItAllNo = document.querySelector('input[name="cu_it_all"][value="NO"]');
+    if (cuItAllNo) cuItAllNo.checked = true;
+
+    const cuMaintMyYes = document.querySelector('input[name="cu_maint_my"][value="YES"]');
+    if (cuMaintMyYes) cuMaintMyYes.checked = true;
+    const cuMaintAssignedNo = document.querySelector('input[name="cu_maint_assigned"][value="NO"]');
+    if (cuMaintAssignedNo) cuMaintAssignedNo.checked = true;
+    const cuMaintAllNo = document.querySelector('input[name="cu_maint_all"][value="NO"]');
+    if (cuMaintAllNo) cuMaintAllNo.checked = true;
+
+    onItParentChangeCU(false);
+    onMaintParentChangeCU(false);
 }
 
 async function saveUser() {
@@ -197,14 +280,36 @@ async function saveUser() {
     const cuItVal = document.querySelector('input[name="cu_can_it"]:checked')?.value || 'NO';
     const cuMaintVal = document.querySelector('input[name="cu_can_maint"]:checked')?.value || 'NO';
 
+    const cuItMyVal = document.querySelector('input[name="cu_it_my"]:checked')?.value || 'YES';
+    const cuItAssignedVal = document.querySelector('input[name="cu_it_assigned"]:checked')?.value || 'NO';
+    const cuItAllVal = document.querySelector('input[name="cu_it_all"]:checked')?.value || 'NO';
+
+    const cuMaintMyVal = document.querySelector('input[name="cu_maint_my"]:checked')?.value || 'YES';
+    const cuMaintAssignedVal = document.querySelector('input[name="cu_maint_assigned"]:checked')?.value || 'NO';
+    const cuMaintAllVal = document.querySelector('input[name="cu_maint_all"]:checked')?.value || 'NO';
+
     const canMail = hasMhParent && cuMailVal === 'YES' ? 1 : 0;
     const canIt = hasMhParent && cuItVal === 'YES' ? 1 : 0;
     const canMaint = hasMhParent && cuMaintVal === 'YES' ? 1 : 0;
 
+    const canItMy = canIt && cuItMyVal === 'YES' ? 1 : 0;
+    const canSupportIt = canIt && cuItAssignedVal === 'YES' ? 1 : 0;
+    const isItMgr = canIt && cuItAllVal === 'YES' ? 1 : 0;
+
+    const canMaintMy = canMaint && cuMaintMyVal === 'YES' ? 1 : 0;
+    const canSupportMaint = canMaint && cuMaintAssignedVal === 'YES' ? 1 : 0;
+    const isMaintMgr = canMaint && cuMaintAllVal === 'YES' ? 1 : 0;
+
     const mailHelpdeskPerms = {
         can_mail: canMail,
         can_it: canIt,
-        can_maintenance: canMaint
+        can_it_my: canItMy,
+        can_support_it: canSupportIt,
+        is_it_manager: isItMgr,
+        can_maintenance: canMaint,
+        can_maint_my: canMaintMy,
+        can_support_maint: canSupportMaint,
+        is_maint_manager: isMaintMgr
     };
 
     const payload = {

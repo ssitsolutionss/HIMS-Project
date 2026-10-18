@@ -1098,23 +1098,33 @@ function renderEMRCarePlansTab(carePlans, tasks) {
     const cpBody = document.getElementById('emrCsCarePlansTableBody');
     if (cpBody) {
         if (carePlans && carePlans.length > 0) {
-            cpBody.innerHTML = carePlans.map(cp => `
+            cpBody.innerHTML = carePlans.map(cp => {
+                const planNo = cp.care_plan_no || cp.plan_no || '--';
+                const need = cp.identified_need || cp.nursing_need || '--';
+                const goal = cp.goal || cp.care_goal || '--';
+                const interventions = cp.planned_intervention || cp.planned_interventions || '--';
+                const staff = cp.created_by || cp.responsible_staff || 'Staff Nurse';
+                const startDate = cp.start_date ? (typeof formatDisplayDate === 'function' ? formatDisplayDate(cp.start_date) : cp.start_date) : '--';
+                const reviewDate = cp.review_date ? (typeof formatDisplayDate === 'function' ? formatDisplayDate(cp.review_date) : cp.review_date) : '--';
+
+                return `
                 <tr>
-                    <td><strong>${cp.plan_no || '--'}</strong></td>
-                    <td>${cp.identified_need || cp.nursing_need || '--'}</td>
-                    <td>${cp.care_goal || '--'}</td>
-                    <td>${cp.planned_interventions || '--'}</td>
-                    <td>${cp.start_date || '--'}</td>
-                    <td>${cp.review_date || '--'}</td>
+                    <td><strong>${planNo}</strong></td>
+                    <td>${escapeHtml(need)}</td>
+                    <td>${escapeHtml(goal)}</td>
+                    <td>${escapeHtml(interventions)}</td>
+                    <td>${startDate}</td>
+                    <td>${reviewDate}</td>
                     <td><span class="badge ${cp.status === 'Active' ? 'badge-success' : 'badge-secondary'}">${cp.status || 'Active'}</span></td>
-                    <td>${cp.created_by || 'Staff Nurse'}</td>
+                    <td>${escapeHtml(staff)}</td>
                     <td>
                         <button type="button" class="emr-btn" style="padding:3px 8px; font-size:11px;" onclick="showEMRGenericRecordModal('Care Plan', ${JSON.stringify(cp).replace(/"/g, '&quot;')})">
                             <i class="fa-solid fa-eye"></i> Details
                         </button>
                     </td>
                 </tr>
-            `).join('');
+                `;
+            }).join('');
         } else {
             cpBody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#64748b;">No care plans created.</td></tr>';
         }

@@ -632,6 +632,7 @@ async function loadOpdPatients(isManualRefresh = false) {
         const data = await res.json();
 
         if (data.success && data.patients && data.patients.length > 0) {
+            window.currentOpdPatients = data.patients || [];
             if (countBadge) {
                 const count = data.patients.length;
                 countBadge.innerText = `Showing ${count} patient${count === 1 ? '' : 's'}`;
@@ -658,7 +659,7 @@ async function loadOpdPatients(isManualRefresh = false) {
                             <button class="btn-action btn-blue" style="padding:3px 7px; font-size:11px;" title="Prescribe" onclick="selectOpdForPrescription('${p.opd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}')">
                                 <i class="fas fa-prescription"></i> Rx
                             </button>
-                            <button class="btn-action btn-purple" style="padding:3px 7px; font-size:11px;" title="Order Investigations" onclick="openTestOrderModal('${p.opd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}', '${p.age || ''}', '${p.gender || ''}', '${p.department_name || ''}', '${p.visit_date || ''}', '${p.doctor_id || ''}', '${escapeHtml(p.doctor_name || '')}')">
+                            <button class="btn-action btn-purple" style="padding:3px 7px; font-size:11px;" title="Order Investigations & Procedures" onclick="openTestOrderForOpd('${p.opd_number}')">
                                 <i class="fas fa-vial"></i> Test Order
                             </button>
                             <button class="btn-action btn-danger" style="padding:3px 7px; font-size:11px;" title="Admission Advice" onclick="openAdmissionAdviceForOpd('${p.opd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}', '${p.age || ''}', '${p.gender || ''}', '${p.department_name || ''}', '${p.doctor_id || ''}', '${escapeHtml(p.doctor_name || '')}')">
@@ -1067,8 +1068,8 @@ async function loadDoctorDischargedPatients() {
 
     const fromDate = document.getElementById('dpFromDate')?.value || '';
     const toDate = document.getElementById('dpToDate')?.value || '';
-    const department = document.getElementById('dpDeptFilter')?.value || 'All Departments';
-    const ward = document.getElementById('dpWardFilter')?.value || 'All Wards';
+    const department = (document.getElementById('dpDeptFilter')?.value || 'All Departments').trim();
+    const ward = (document.getElementById('dpWardFilter')?.value || 'All Wards').trim();
 
     if (fromDate && toDate && fromDate > toDate) {
         tbody.innerHTML = '<tr><td colspan="18" style="text-align:center; color:#dc2626; padding:20px;"><i class="fas fa-exclamation-triangle" style="margin-right:6px;"></i> Invalid Date Range: From Date cannot be later than To Date</td></tr>';
@@ -1081,8 +1082,8 @@ async function loadDoctorDischargedPatients() {
         const params = new URLSearchParams();
         if (fromDate) params.append('from_date', fromDate);
         if (toDate) params.append('to_date', toDate);
-        if (department && department !== 'All Departments') params.append('department', department);
-        if (ward && ward !== 'All Wards') params.append('ward', ward);
+        if (department && department !== 'All Departments' && department !== 'ALL') params.append('department', department);
+        if (ward && ward !== 'All Wards' && ward !== 'ALL') params.append('ward', ward);
         url += params.toString();
 
         const res = await fetch(url, { signal: dpAbortController.signal });
@@ -1165,7 +1166,7 @@ function renderDoctorDischargedPatients(data) {
     });
 }
 
-function resetDoctorDischargedFilters() {
+async function resetDoctorDischargedFilters() {
     const fromEl = document.getElementById('dpFromDate');
     const toEl = document.getElementById('dpToDate');
     const deptSelect = document.getElementById('dpDeptFilter');
@@ -1179,12 +1180,10 @@ function resetDoctorDischargedFilters() {
     if (fromEl) fromEl.value = getHospitalLocalDate(d);
     if (toEl) toEl.value = today;
     if (deptSelect) deptSelect.value = 'All Departments';
-    if (wardSelect) {
-        wardSelect.innerHTML = '<option value="All Wards">All Wards</option>';
-        wardSelect.value = 'All Wards';
-    }
+    await loadDpWardsForDept('All Departments');
+    if (wardSelect) wardSelect.value = 'All Wards';
 
-    loadDoctorDischargedPatients();
+    await loadDoctorDischargedPatients();
 }
 
 function closeDischargedPatientsReport() {
@@ -4348,6 +4347,7 @@ window.addEventListener('message', (event) => {
 // 11. DOCTOR TEST ORDERS & INVESTIGATIONS WORKFLOW
 // ============================================================================
 let allInvestigationMasterList = [];
+let allProcedureMasterList = [];
 let currentOrderSelectedTests = [];
 let isSubmittingTestOrder = false;
 
@@ -4368,7 +4368,45 @@ async function loadInvestigationMasterCatalog() {
     return allInvestigationMasterList;
 }
 
-async function openTestOrderModal(opdNo, uhid, patientName, age, gender, deptName, visitDate, doctorId, doctorName) {
+async function loadProcedureMasterCatalog() {
+    if (allProcedureMasterList.length > 0) return allProcedureMasterList;
+    try {
+        const res = await fetch('/api/doctor/procedure-master');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.procedures)) {
+            allProcedureMasterList = data.procedures;
+        } else {
+            allProcedureMasterList = [];
+        }
+    } catch (e) {
+        console.error("Error loading procedure master:", e);
+        allProcedureMasterList = [];
+    }
+    return allProcedureMasterList;
+}
+
+function openTestOrderForOpd(opdNo) {
+    const list = window.currentOpdPatients || [];
+    const p = list.find(x => String(x.opd_number) === String(opdNo));
+    if (p) {
+        openTestOrderModal(
+            p.opd_number,
+            p.uhid,
+            p.patient_name,
+            p.age,
+            p.gender,
+            p.department_name,
+            p.visit_date,
+            p.doctor_id,
+            p.doctor_name,
+            p.department_id
+        );
+    } else {
+        openTestOrderModal(opdNo);
+    }
+}
+
+async function openTestOrderModal(opdNo, uhid, patientName, age, gender, deptName, visitDate, doctorId, doctorName, deptId) {
     // Populate patient banner
     const elName = document.getElementById('toPatName');
     const elUhid = document.getElementById('toPatUHID');
@@ -4387,10 +4425,16 @@ async function openTestOrderModal(opdNo, uhid, patientName, age, gender, deptNam
     // Store in hidden fields
     document.getElementById('toHiddenUHID').value = uhid || '';
     document.getElementById('toHiddenOPD').value = opdNo || '';
+    const elIpd = document.getElementById('toHiddenIPD');
+    if (elIpd) elIpd.value = '';
+    const elEnc = document.getElementById('toHiddenEncounterType');
+    if (elEnc) elEnc.value = 'OPD';
     document.getElementById('toHiddenName').value = patientName || '';
     document.getElementById('toHiddenAge').value = age || '';
     document.getElementById('toHiddenGender').value = gender || '';
     document.getElementById('toHiddenDept').value = deptName || 'General Medicine';
+    const elDeptId = document.getElementById('toHiddenDeptId');
+    if (elDeptId) elDeptId.value = deptId || '';
     document.getElementById('toHiddenDoctorId').value = doctorId || '';
     document.getElementById('toHiddenDoctorName').value = doctorName || '';
 
@@ -4398,7 +4442,8 @@ async function openTestOrderModal(opdNo, uhid, patientName, age, gender, deptNam
     currentOrderSelectedTests = [];
     renderSelectedTestsTable();
     document.getElementById('toOverallNotes').value = '';
-    document.getElementById('toCategoryFilter').value = 'All';
+    const catSelect = document.getElementById('toCategoryFilter');
+    if (catSelect) catSelect.value = 'Investigation';
     document.getElementById('toSelectedTestInfo').style.display = 'none';
     document.getElementById('toTestInstruction').value = '';
 
@@ -4410,60 +4455,69 @@ async function openTestOrderModal(opdNo, uhid, patientName, age, gender, deptNam
     const footerStatus = document.getElementById('toOrderFooterStatus');
     if (footerStatus) footerStatus.innerText = 'Ready to order';
 
-    // Load test master list and populate selector
+    // Load master lists and populate selector
     await loadInvestigationMasterCatalog();
-    populateTestSelectorOptions('All');
+    await loadProcedureMasterCatalog();
+    await populateTestSelectorOptions('Investigation');
 
     openModal('testOrderModal');
 }
 
-function populateTestSelectorOptions(categoryFilter = 'All') {
+async function populateTestSelectorOptions(categoryFilter = 'Investigation') {
     const selector = document.getElementById('toTestSelector');
     if (!selector) return;
 
-    let filtered = allInvestigationMasterList;
-    if (categoryFilter && categoryFilter !== 'All') {
-        filtered = filtered.filter(t => t.category === categoryFilter);
-    }
-
-    if (filtered.length === 0) {
-        selector.innerHTML = '<option value="">No investigations available in this category</option>';
+    if (categoryFilter === 'Procedure') {
+        if (allProcedureMasterList.length === 0) {
+            await loadProcedureMasterCatalog();
+        }
+        if (allProcedureMasterList.length === 0) {
+            selector.innerHTML = '<option value="">No procedures available</option>';
+            return;
+        }
+        let optionsHtml = '<option value="">-- Choose procedure (' + allProcedureMasterList.length + ' available) --</option>';
+        allProcedureMasterList.forEach(p => {
+            const safeName = (p.test_name || '').replace(/"/g, '&quot;');
+            optionsHtml += `<option value="${p.id}" data-code="${p.test_code}" data-name="${safeName}" data-cat="Procedure" data-rate="${p.standard_rate}" data-tat="Same Day" data-sample="Procedure Room">${p.test_code} - ${p.test_name} (₹${parseFloat(p.standard_rate).toFixed(2)})</option>`;
+        });
+        selector.innerHTML = optionsHtml;
         return;
     }
 
-    let optionsHtml = '<option value="">-- Choose investigation (' + filtered.length + ' available) --</option>';
-    
-    // Group by category if All is selected
-    if (categoryFilter === 'All') {
-        const groups = {};
-        filtered.forEach(t => {
-            const cat = t.category || 'Other';
-            if (!groups[cat]) groups[cat] = [];
-            groups[cat].push(t);
-        });
+    // Default: Investigation (All Laboratory, Radiology, Cardiology, Other)
+    if (allInvestigationMasterList.length === 0) {
+        await loadInvestigationMasterCatalog();
+    }
+    if (allInvestigationMasterList.length === 0) {
+        selector.innerHTML = '<option value="">No investigations available</option>';
+        return;
+    }
 
-        for (const catName of Object.keys(groups)) {
-            optionsHtml += `<optgroup label="${catName}">`;
-            groups[catName].forEach(t => {
-                const safeName = (t.test_name || '').replace(/"/g, '&quot;');
-                optionsHtml += `<option value="${t.id}" data-code="${t.test_code}" data-name="${safeName}" data-cat="${t.category}" data-rate="${t.standard_rate}" data-tat="${t.turnaround_time || '--'}" data-sample="${t.sample_type || 'N/A'}">${t.test_code} - ${t.test_name} (₹${parseFloat(t.standard_rate).toFixed(2)})</option>`;
-            });
-            optionsHtml += `</optgroup>`;
-        }
-    } else {
-        filtered.forEach(t => {
+    let optionsHtml = '<option value="">-- Choose investigation (' + allInvestigationMasterList.length + ' available) --</option>';
+    const groups = {};
+    allInvestigationMasterList.forEach(t => {
+        const cat = t.category || 'Laboratory';
+        if (!groups[cat]) groups[cat] = [];
+        groups[cat].push(t);
+    });
+
+    for (const catName of Object.keys(groups)) {
+        optionsHtml += `<optgroup label="${catName}">`;
+        groups[catName].forEach(t => {
             const safeName = (t.test_name || '').replace(/"/g, '&quot;');
             optionsHtml += `<option value="${t.id}" data-code="${t.test_code}" data-name="${safeName}" data-cat="${t.category}" data-rate="${t.standard_rate}" data-tat="${t.turnaround_time || '--'}" data-sample="${t.sample_type || 'N/A'}">${t.test_code} - ${t.test_name} (₹${parseFloat(t.standard_rate).toFixed(2)})</option>`;
         });
+        optionsHtml += `</optgroup>`;
     }
 
     selector.innerHTML = optionsHtml;
 }
 
-function onTestOrderCategoryChange() {
-    const cat = document.getElementById('toCategoryFilter').value;
-    populateTestSelectorOptions(cat);
+async function onTestOrderCategoryChange() {
+    const cat = document.getElementById('toCategoryFilter')?.value || 'Investigation';
+    await populateTestSelectorOptions(cat);
     document.getElementById('toSelectedTestInfo').style.display = 'none';
+    document.getElementById('toTestInstruction').value = '';
 }
 
 function onTestSelectorChange() {
@@ -4491,7 +4545,7 @@ function addInvestigationToOrder() {
     const selectedOption = selector.options[selector.selectedIndex];
 
     if (!selectedOption || !selectedOption.value) {
-        showToast('Please select an investigation first', 'error');
+        showToast('Please select an item first', 'error');
         selector.focus();
         return;
     }
@@ -4499,12 +4553,12 @@ function addInvestigationToOrder() {
     const testId = parseInt(selectedOption.value, 10);
     const testCode = selectedOption.getAttribute('data-code');
     const testName = selectedOption.getAttribute('data-name');
-    const category = selectedOption.getAttribute('data-cat') || 'Laboratory';
+    const category = selectedOption.getAttribute('data-cat') || 'Investigation';
     const rate = parseFloat(selectedOption.getAttribute('data-rate') || 0);
     const instructions = (document.getElementById('toTestInstruction').value || '').trim();
 
-    // Prevent duplicate in same order
-    const exists = currentOrderSelectedTests.some(t => t.test_id === testId);
+    // Prevent duplicate in same order by checking code & category
+    const exists = currentOrderSelectedTests.some(t => t.test_code === testCode && t.category === category);
     if (exists) {
         showToast(`"${testName}" is already added to this order.`, 'error');
         return;
@@ -4549,7 +4603,7 @@ function renderSelectedTestsTable() {
             <tr>
                 <td colspan="7" style="text-align:center; color:#94a3b8; padding:24px;">
                     <i class="fas fa-microscope" style="font-size:24px; display:block; margin-bottom:6px; color:#cbd5e1;"></i>
-                    No investigations added yet. Please select tests above and click <strong>Add Test</strong>.
+                    No items added yet. Please select an investigation or procedure above and click <strong>Add Test</strong>.
                 </td>
             </tr>
         `;
@@ -4560,9 +4614,18 @@ function renderSelectedTestsTable() {
     let totalAmount = 0;
     tbody.innerHTML = currentOrderSelectedTests.map((t, idx) => {
         totalAmount += t.rate;
-        const catBadge = t.category === 'Radiology' 
-            ? '<span class="badge badge-info" style="font-size:10.5px;">Radiology</span>'
-            : (t.category === 'Cardiology' ? '<span class="badge badge-warning" style="font-size:10.5px;">Cardiology</span>' : '<span class="badge badge-success" style="font-size:10.5px;">Laboratory</span>');
+        let catBadge = '';
+        if (t.category === 'Procedure') {
+            catBadge = '<span class="badge" style="background:#0e7490; color:#fff; font-size:10.5px;">Procedure</span>';
+        } else if (t.category === 'Radiology') {
+            catBadge = '<span class="badge badge-info" style="font-size:10.5px;">Radiology</span>';
+        } else if (t.category === 'Cardiology') {
+            catBadge = '<span class="badge badge-warning" style="font-size:10.5px;">Cardiology</span>';
+        } else if (t.category === 'Laboratory') {
+            catBadge = '<span class="badge badge-success" style="font-size:10.5px;">Laboratory</span>';
+        } else {
+            catBadge = `<span class="badge badge-secondary" style="font-size:10.5px;">${sanitizeHtml(t.category)}</span>`;
+        }
 
         return `
             <tr>
@@ -4573,7 +4636,7 @@ function renderSelectedTestsTable() {
                 <td style="font-size:12px; color:#475569;">${t.instructions ? sanitizeHtml(t.instructions) : '<span style="color:#94a3b8;">--</span>'}</td>
                 <td style="text-align:right; font-weight:700; color:#166534;">₹${t.rate.toFixed(2)}</td>
                 <td style="text-align:center;">
-                    <button type="button" class="btn-action btn-danger" style="padding:2px 6px; font-size:11px;" title="Remove Test" onclick="removeInvestigationFromOrder(${idx})">
+                    <button type="button" class="btn-action btn-danger" style="padding:2px 6px; font-size:11px;" title="Remove Item" onclick="removeInvestigationFromOrder(${idx})">
                         <i class="fas fa-times"></i>
                     </button>
                 </td>
@@ -4591,19 +4654,22 @@ async function submitTestOrder() {
     if (isSubmittingTestOrder) return;
 
     if (currentOrderSelectedTests.length === 0) {
-        showToast('Please select at least one investigation before submitting.', 'error');
+        showToast('Please select at least one investigation or procedure before submitting.', 'error');
         return;
     }
 
-    const uhid = document.getElementById('toHiddenUHID').value;
-    const opdNo = document.getElementById('toHiddenOPD').value;
-    const patientName = document.getElementById('toHiddenName').value;
-    const age = document.getElementById('toHiddenAge').value;
-    const gender = document.getElementById('toHiddenGender').value;
-    const dept = document.getElementById('toHiddenDept').value;
-    const doctorId = document.getElementById('toHiddenDoctorId').value;
-    const doctorName = document.getElementById('toHiddenDoctorName').value;
-    const overallNotes = (document.getElementById('toOverallNotes').value || '').trim();
+    const uhid = document.getElementById('toHiddenUHID')?.value;
+    const opdNo = document.getElementById('toHiddenOPD')?.value;
+    const ipdNo = document.getElementById('toHiddenIPD')?.value;
+    const encType = document.getElementById('toHiddenEncounterType')?.value || 'OPD';
+    const patientName = document.getElementById('toHiddenName')?.value;
+    const age = document.getElementById('toHiddenAge')?.value;
+    const gender = document.getElementById('toHiddenGender')?.value;
+    const dept = document.getElementById('toHiddenDept')?.value;
+    const deptId = document.getElementById('toHiddenDeptId')?.value;
+    const doctorId = document.getElementById('toHiddenDoctorId')?.value;
+    const doctorName = document.getElementById('toHiddenDoctorName')?.value;
+    const overallNotes = (document.getElementById('toOverallNotes')?.value || '').trim();
 
     if (!uhid) {
         showToast('Missing patient UHID. Please reopen the order.', 'error');
@@ -4622,15 +4688,17 @@ async function submitTestOrder() {
         if (footerStatus) footerStatus.innerText = 'Transmitting order to hospital system...';
 
         const payload = {
-            encounter_type: 'OPD',
-            opd_number: opdNo,
+            encounter_type: encType,
+            opd_number: opdNo || null,
+            ipd_number: ipdNo || null,
             uhid: uhid,
-            patient_name: patientName,
-            age: age,
-            gender: gender,
-            department_name: dept,
-            doctor_id: doctorId || 1,
-            doctor_name: doctorName || 'Dr. Attending',
+            patient_name: patientName || '',
+            age: age || '',
+            gender: gender || '',
+            department_name: dept || '',
+            department_id: deptId ? parseInt(deptId, 10) : null,
+            doctor_id: doctorId ? parseInt(doctorId, 10) : null,
+            doctor_name: doctorName || '',
             clinical_notes: overallNotes,
             items: currentOrderSelectedTests
         };
@@ -4647,9 +4715,11 @@ async function submitTestOrder() {
             showToast(`Test Order ${data.order_number} submitted successfully! Available at billing counter.`, 'success');
             closeModal('testOrderModal');
             currentOrderSelectedTests = [];
-            loadOpdPatients();
+            if (typeof loadOpdPatients === 'function') {
+                loadOpdPatients();
+            }
         } else {
-            showToast(`Failed to place test order: ${data.message}`, 'error');
+            showToast(`Failed to place test order: ${data.message || 'Unknown error'}`, 'error');
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Test Order';

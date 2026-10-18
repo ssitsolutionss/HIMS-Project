@@ -415,7 +415,7 @@ function initDoctorRoutes(app, getDb) {
             const { search, department_id, department, unit, doctor_id, visit_date, consultation_status, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 50 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
 
-            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
+            const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate, { allowAllDates: true });
             if (dateRange.isInverted) {
                 return res.json({
                     success: true,
@@ -2816,7 +2816,7 @@ function initDoctorRoutes(app, getDb) {
             const { category, search } = req.query;
             let query = `SELECT * FROM investigation_master WHERE status = 'Active'`;
             const params = [];
-            if (category && category !== 'All') {
+            if (category && category !== 'All' && category !== 'Investigation') {
                 query += ` AND category = ?`;
                 params.push(category);
             }
@@ -2827,10 +2827,30 @@ function initDoctorRoutes(app, getDb) {
             query += ` ORDER BY category ASC, test_name ASC`;
             const items = await d.all(query, params);
             
-            const categories = ['Laboratory', 'Radiology', 'Cardiology', 'Other'];
+            const categories = ['Investigation', 'Procedure'];
             res.json({ success: true, investigations: items, categories });
         } catch (e) {
             console.error("Fetch Investigation Master Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET /api/doctor/procedure-master - Catalog of available procedures
+    router.get('/procedure-master', auth, staffOrDoctor, async (req, res) => {
+        try {
+            const d = db();
+            const { search } = req.query;
+            let query = `SELECT id, procedure_code as test_code, procedure_name as test_name, rate as standard_rate, 'Procedure' as category FROM billing_procedure_master WHERE status = 'Active'`;
+            const params = [];
+            if (search) {
+                query += ` AND (procedure_name LIKE ? OR procedure_code LIKE ?)`;
+                params.push(`%${search}%`, `%${search}%`);
+            }
+            query += ` ORDER BY procedure_name ASC`;
+            const items = await d.all(query, params);
+            res.json({ success: true, procedures: items });
+        } catch (e) {
+            console.error("Fetch Procedure Master Error:", e);
             res.status(500).json({ success: false, message: e.message });
         }
     });
@@ -2852,8 +2872,22 @@ function initDoctorRoutes(app, getDb) {
             const todayStr = getHospitalLocalDate(now);
             const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
-            const doctorId = req.user?.doctor_id || parseInt(body.doctor_id, 10) || 1;
-            const doctorName = req.user?.doctor_name || body.doctor_name || (req.user?.username ? 'Dr. ' + req.user.username : 'Dr. Attending');
+            // Resolve a valid doctor ID to ensure FOREIGN KEY (doctor_id) REFERENCES doctors(id) is satisfied
+            let docRecord = null;
+            if (req.user?.doctor_id) {
+                docRecord = await d.get(`SELECT id, name FROM doctors WHERE id = ?`, [req.user.doctor_id]);
+            }
+            if (!docRecord && body.doctor_id) {
+                docRecord = await d.get(`SELECT id, name FROM doctors WHERE id = ?`, [body.doctor_id]);
+            }
+            if (!docRecord && req.user?.username) {
+                docRecord = await d.get(`SELECT id, name FROM doctors WHERE name LIKE ?`, [`%${req.user.username}%`]);
+            }
+            if (!docRecord) {
+                docRecord = await d.get(`SELECT id, name FROM doctors ORDER BY id ASC LIMIT 1`);
+            }
+            const doctorId = docRecord ? docRecord.id : (parseInt(body.doctor_id, 10) || 1);
+            const doctorName = body.doctor_name || docRecord?.name || req.user?.doctor_name || (req.user?.username ? 'Dr. ' + req.user.username : 'Dr. Attending');
             
             let totalAmount = 0;
             for (const item of body.items) {

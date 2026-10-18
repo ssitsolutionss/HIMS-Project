@@ -69,8 +69,7 @@ function checkUserAuth() {
 }
 
 function logout() {
-    localStorage.removeItem('himsUser');
-    window.location.href = 'login.html';
+    window.location.href = 'dashboard.html';
 }
 
 function setupFlatpickr() {

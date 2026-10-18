@@ -52,19 +52,67 @@ document.addEventListener('DOMContentLoaded', () => {
                                 </div>
                             </div>
                             <!-- 2. IT Complaints -->
-                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #cbd5e1; padding-bottom: 2px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 2px;">
                                 <span style="font-size: 11px; font-weight: bold; color: #1e293b;">IT Complaints</span>
                                 <div style="display: flex; gap: 10px;">
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_it" value="YES"> Yes</label>
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_it" value="NO" checked> No</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_it" value="YES" onchange="onItParentChangeUU(true)"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_it" value="NO" checked onchange="onItParentChangeUU(false)"> No</label>
+                                </div>
+                            </div>
+                            <!-- IT Sub-Permissions -->
+                            <div id="uu_it_subperms" style="display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding: 2px 0 3px 6px; border-left: 2px solid #cbd5e1; border-bottom: 1px dotted #cbd5e1; opacity: 0.5;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">My Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_it_my" value="YES" checked disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_it_my" value="NO" disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">Assigned Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_it_assigned" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_it_assigned" value="NO" checked disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">All Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_it_all" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_it_all" value="NO" checked disabled> No</label>
+                                    </div>
                                 </div>
                             </div>
                             <!-- 3. Maintenance -->
-                            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 2px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 2px; padding-bottom: 2px;">
                                 <span style="font-size: 11px; font-weight: bold; color: #1e293b;">Maintenance</span>
                                 <div style="display: flex; gap: 10px;">
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_maint" value="YES"> Yes</label>
-                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_maint" value="NO" checked> No</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_maint" value="YES" onchange="onMaintParentChangeUU(true)"> Yes</label>
+                                    <label style="cursor:pointer; font-size: 11px;"><input type="radio" name="uu_can_maint" value="NO" checked onchange="onMaintParentChangeUU(false)"> No</label>
+                                </div>
+                            </div>
+                            <!-- Maintenance Sub-Permissions -->
+                            <div id="uu_maint_subperms" style="display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding: 2px 0 3px 6px; border-left: 2px solid #cbd5e1; opacity: 0.5;">
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">My Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_maint_my" value="YES" checked disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_maint_my" value="NO" disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">Assigned Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_maint_assigned" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_maint_assigned" value="NO" checked disabled> No</label>
+                                    </div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="font-size: 10.5px; color: #475569;">All Tickets</span>
+                                    <div style="display: flex; gap: 10px;">
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_maint_all" value="YES" disabled> Yes</label>
+                                        <label style="cursor:pointer; font-size: 10.5px;"><input type="radio" name="uu_maint_all" value="NO" checked disabled> No</label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -115,8 +163,26 @@ function onMailHelpdeskParentChangeUU(isYes) {
         wrap.querySelectorAll('input').forEach(inp => inp.disabled = true);
     } else {
         wrap.style.display = 'flex';
-        wrap.querySelectorAll('input').forEach(inp => inp.disabled = false);
+        wrap.querySelectorAll('input[name="uu_can_mail"], input[name="uu_can_it"], input[name="uu_can_maint"]').forEach(inp => inp.disabled = false);
+        const itYes = document.querySelector('input[name="uu_can_it"]:checked')?.value === 'YES';
+        onItParentChangeUU(itYes);
+        const maintYes = document.querySelector('input[name="uu_can_maint"]:checked')?.value === 'YES';
+        onMaintParentChangeUU(maintYes);
     }
+}
+
+function onItParentChangeUU(isYes) {
+    const sub = document.getElementById('uu_it_subperms');
+    if (!sub) return;
+    sub.style.opacity = isYes ? '1' : '0.5';
+    sub.querySelectorAll('input').forEach(inp => inp.disabled = !isYes);
+}
+
+function onMaintParentChangeUU(isYes) {
+    const sub = document.getElementById('uu_maint_subperms');
+    if (!sub) return;
+    sub.style.opacity = isYes ? '1' : '0.5';
+    sub.querySelectorAll('input').forEach(inp => inp.disabled = !isYes);
 }
 
 function loadAllUsersForUpdate() {
@@ -221,40 +287,42 @@ function loadUserDetails() {
                 const parentHasMh = uuSelectedPermissions['Mail & Helpdesk'] === true;
                 onMailHelpdeskParentChangeUU(parentHasMh);
 
+                const setRadioUU = (name, val) => {
+                    const r = document.querySelector(`input[name="${name}"][value="${val}"]`);
+                    if (r) r.checked = true;
+                };
+
                 if (res.mail_helpdesk_permissions) {
                     const mhp = res.mail_helpdesk_permissions;
 
-                    // Set child radio buttons independently from database
-                    const rMailYes = document.querySelector('input[name="uu_can_mail"][value="YES"]');
-                    const rMailNo = document.querySelector('input[name="uu_can_mail"][value="NO"]');
-                    if (mhp.can_mail) {
-                        if (rMailYes) rMailYes.checked = true;
-                    } else {
-                        if (rMailNo) rMailNo.checked = true;
-                    }
+                    setRadioUU('uu_can_mail', mhp.can_mail ? 'YES' : 'NO');
 
-                    const rItYes = document.querySelector('input[name="uu_can_it"][value="YES"]');
-                    const rItNo = document.querySelector('input[name="uu_can_it"][value="NO"]');
-                    if (mhp.can_it) {
-                        if (rItYes) rItYes.checked = true;
-                    } else {
-                        if (rItNo) rItNo.checked = true;
-                    }
+                    setRadioUU('uu_can_it', mhp.can_it ? 'YES' : 'NO');
+                    const itMyVal = (mhp.can_it_my !== undefined && mhp.can_it_my !== null) ? (mhp.can_it_my ? 'YES' : 'NO') : (mhp.can_it ? 'YES' : 'NO');
+                    setRadioUU('uu_it_my', itMyVal);
+                    setRadioUU('uu_it_assigned', mhp.can_support_it ? 'YES' : 'NO');
+                    setRadioUU('uu_it_all', mhp.is_it_manager ? 'YES' : 'NO');
+                    onItParentChangeUU(Boolean(mhp.can_it && parentHasMh));
 
-                    const rMaintYes = document.querySelector('input[name="uu_can_maint"][value="YES"]');
-                    const rMaintNo = document.querySelector('input[name="uu_can_maint"][value="NO"]');
-                    if (mhp.can_maintenance) {
-                        if (rMaintYes) rMaintYes.checked = true;
-                    } else {
-                        if (rMaintNo) rMaintNo.checked = true;
-                    }
+                    setRadioUU('uu_can_maint', mhp.can_maintenance ? 'YES' : 'NO');
+                    const maintMyVal = (mhp.can_maint_my !== undefined && mhp.can_maint_my !== null) ? (mhp.can_maint_my ? 'YES' : 'NO') : (mhp.can_maintenance ? 'YES' : 'NO');
+                    setRadioUU('uu_maint_my', maintMyVal);
+                    setRadioUU('uu_maint_assigned', mhp.can_support_maint ? 'YES' : 'NO');
+                    setRadioUU('uu_maint_all', mhp.is_maint_manager ? 'YES' : 'NO');
+                    onMaintParentChangeUU(Boolean(mhp.can_maintenance && parentHasMh));
                 } else {
-                    const rMailYes = document.querySelector('input[name="uu_can_mail"][value="YES"]');
-                    if (rMailYes) rMailYes.checked = true;
-                    const rItNo = document.querySelector('input[name="uu_can_it"][value="NO"]');
-                    if (rItNo) rItNo.checked = true;
-                    const rMaintNo = document.querySelector('input[name="uu_can_maint"][value="NO"]');
-                    if (rMaintNo) rMaintNo.checked = true;
+                    setRadioUU('uu_can_mail', 'YES');
+                    setRadioUU('uu_can_it', 'NO');
+                    setRadioUU('uu_it_my', 'YES');
+                    setRadioUU('uu_it_assigned', 'NO');
+                    setRadioUU('uu_it_all', 'NO');
+                    onItParentChangeUU(false);
+
+                    setRadioUU('uu_can_maint', 'NO');
+                    setRadioUU('uu_maint_my', 'YES');
+                    setRadioUU('uu_maint_assigned', 'NO');
+                    setRadioUU('uu_maint_all', 'NO');
+                    onMaintParentChangeUU(false);
                 }
 
                 if (res.laboratory) {
@@ -295,12 +363,23 @@ function clearUpdateUserForm() {
     
     selectAllModulesUU(false);
     onMailHelpdeskParentChangeUU(false);
-    const uuMailYes = document.querySelector('input[name="uu_can_mail"][value="YES"]');
-    if (uuMailYes) uuMailYes.checked = true;
-    const uuItNo = document.querySelector('input[name="uu_can_it"][value="NO"]');
-    if (uuItNo) uuItNo.checked = true;
-    const uuMaintNo = document.querySelector('input[name="uu_can_maint"][value="NO"]');
-    if (uuMaintNo) uuMaintNo.checked = true;
+
+    const setRadioUU = (name, val) => {
+        const r = document.querySelector(`input[name="${name}"][value="${val}"]`);
+        if (r) r.checked = true;
+    };
+    setRadioUU('uu_can_mail', 'YES');
+    setRadioUU('uu_can_it', 'NO');
+    setRadioUU('uu_it_my', 'YES');
+    setRadioUU('uu_it_assigned', 'NO');
+    setRadioUU('uu_it_all', 'NO');
+    onItParentChangeUU(false);
+
+    setRadioUU('uu_can_maint', 'NO');
+    setRadioUU('uu_maint_my', 'YES');
+    setRadioUU('uu_maint_assigned', 'NO');
+    setRadioUU('uu_maint_all', 'NO');
+    onMaintParentChangeUU(false);
 }
 
 async function updateExistingUser() {
@@ -319,14 +398,36 @@ async function updateExistingUser() {
     const uuItVal = document.querySelector('input[name="uu_can_it"]:checked')?.value || 'NO';
     const uuMaintVal = document.querySelector('input[name="uu_can_maint"]:checked')?.value || 'NO';
 
+    const uuItMyVal = document.querySelector('input[name="uu_it_my"]:checked')?.value || 'YES';
+    const uuItAssignedVal = document.querySelector('input[name="uu_it_assigned"]:checked')?.value || 'NO';
+    const uuItAllVal = document.querySelector('input[name="uu_it_all"]:checked')?.value || 'NO';
+
+    const uuMaintMyVal = document.querySelector('input[name="uu_maint_my"]:checked')?.value || 'YES';
+    const uuMaintAssignedVal = document.querySelector('input[name="uu_maint_assigned"]:checked')?.value || 'NO';
+    const uuMaintAllVal = document.querySelector('input[name="uu_maint_all"]:checked')?.value || 'NO';
+
     const canMail = hasMhParent && uuMailVal === 'YES' ? 1 : 0;
     const canIt = hasMhParent && uuItVal === 'YES' ? 1 : 0;
     const canMaint = hasMhParent && uuMaintVal === 'YES' ? 1 : 0;
 
+    const canItMy = canIt && uuItMyVal === 'YES' ? 1 : 0;
+    const canSupportIt = canIt && uuItAssignedVal === 'YES' ? 1 : 0;
+    const isItMgr = canIt && uuItAllVal === 'YES' ? 1 : 0;
+
+    const canMaintMy = canMaint && uuMaintMyVal === 'YES' ? 1 : 0;
+    const canSupportMaint = canMaint && uuMaintAssignedVal === 'YES' ? 1 : 0;
+    const isMaintMgr = canMaint && uuMaintAllVal === 'YES' ? 1 : 0;
+
     const mailHelpdeskPerms = {
         can_mail: canMail,
         can_it: canIt,
-        can_maintenance: canMaint
+        can_it_my: canItMy,
+        can_support_it: canSupportIt,
+        is_it_manager: isItMgr,
+        can_maintenance: canMaint,
+        can_maint_my: canMaintMy,
+        can_support_maint: canSupportMaint,
+        is_maint_manager: isMaintMgr
     };
 
     const payload = {

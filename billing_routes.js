@@ -580,6 +580,674 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // ========================================================================
+    // PROCEDURE BILLING ENDPOINTS (Outdoor/Indoor Procedure Patient Billing)
+    // ========================================================================
+
+    // 1. GET /api/billing/procedure-master - Get all active procedures
+    router.get('/procedure-master', async (req, res) => {
+        try {
+            const d = db();
+            const procedures = await d.all(`
+                SELECT id, procedure_code, procedure_name, department_id, rate, tax_rate, status
+                FROM billing_procedure_master
+                WHERE status = 'Active'
+                ORDER BY procedure_name ASC
+            `);
+            res.json({ success: true, procedures });
+        } catch (e) {
+            console.error("Fetch Procedure Master Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 2. GET /api/billing/departments
+    router.get('/departments', async (req, res) => {
+        try {
+            const d = db();
+            const departments = await d.all(`SELECT id, name FROM departments ORDER BY name ASC`);
+            res.json({ success: true, departments });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 3. GET /api/billing/doctors
+    router.get('/doctors', async (req, res) => {
+        try {
+            const d = db();
+            const doctors = await d.all(`SELECT id, name, department_id FROM doctors ORDER BY name ASC`);
+            res.json({ success: true, doctors });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 4. GET /api/billing/procedure-patient-profile
+    router.get('/procedure-patient-profile', async (req, res) => {
+        try {
+            const d = db();
+            const { query, patient_from } = req.query;
+            if (!query) {
+                return res.status(400).json({ success: false, message: 'Search query is required' });
+            }
+
+            const cleanQ = query.trim();
+            const term = `%${cleanQ}%`;
+
+            // Search patient in patients table
+            let pRow = await d.get(`
+                SELECT * FROM patients
+                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
+                ORDER BY created_at DESC LIMIT 1
+            `, [cleanQ, cleanQ, term]);
+
+            // If not found in patients, search doctor_test_orders or ipd_admissions
+            if (!pRow) {
+                const dto = await d.get(`
+                    SELECT * FROM doctor_test_orders
+                    WHERE uhid = ? OR patient_name LIKE ? OR opd_number = ? OR ipd_number = ?
+                    ORDER BY id DESC LIMIT 1
+                `, [cleanQ, term, cleanQ, cleanQ]);
+
+                if (dto) {
+                    pRow = {
+                        uhid: dto.uhid,
+                        patient_name: dto.patient_name,
+                        age: dto.age,
+                        gender: dto.gender,
+                        source: dto.encounter_type || 'OPD',
+                        department_name: dto.department_name,
+                        department_id: dto.department_id,
+                        doctor_name: dto.doctor_name,
+                        doctor_id: dto.doctor_id,
+                        opd_number: dto.opd_number,
+                        ipd_number: dto.ipd_number,
+                        created_at: dto.order_date
+                    };
+                }
+            }
+
+            if (!pRow) {
+                return res.json({ success: false, message: 'Patient not found' });
+            }
+
+            const resolvedUhid = pRow.uhid;
+
+            // Fetch previous procedure receipts for this patient
+            const prevReceipts = await d.all(`
+                SELECT pr.*, 
+                    (SELECT GROUP_CONCAT(procedure_name, ', ') FROM billing_procedure_receipt_details WHERE receipt_id = pr.id) as procedure_names
+                FROM billing_procedure_receipts pr
+                WHERE pr.uhid = ?
+                ORDER BY pr.id DESC LIMIT 10
+            `, [resolvedUhid]);
+
+            // Fetch OPD test orders (desk indents)
+            const opdIndents = await d.all(`
+                SELECT dto.id, dto.order_number, dto.order_date, dto.order_time,
+                    (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
+                FROM doctor_test_orders dto
+                WHERE dto.uhid = ? AND (dto.encounter_type = 'OPD' OR dto.encounter_type IS NULL)
+                ORDER BY dto.id DESC LIMIT 5
+            `, [resolvedUhid]);
+
+            // Fetch IPD indents
+            const ipdIndents = await d.all(`
+                SELECT dto.id, dto.order_number, dto.order_date, dto.order_time, dto.ipd_number,
+                    (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
+                FROM doctor_test_orders dto
+                WHERE dto.uhid = ? AND dto.encounter_type = 'IPD'
+                ORDER BY dto.id DESC LIMIT 5
+            `, [resolvedUhid]);
+
+            res.json({
+                success: true,
+                patient: pRow,
+                previous_receipts: prevReceipts,
+                opd_indents: opdIndents,
+                ipd_indents: ipdIndents
+            });
+        } catch (e) {
+            console.error("Procedure Patient Profile Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 5. POST /api/billing/procedure-receipts - Save new receipt
+    router.post('/procedure-receipts', async (req, res) => {
+        const d = db();
+        let inTx = false;
+        await billingMutex.acquire();
+
+        try {
+            const {
+                patient_from,
+                uhid,
+                registration_no,
+                patient_name,
+                gender,
+                age,
+                guardian_name,
+                address,
+                patient_type,
+                mobile_no,
+                doctor_id,
+                doctor_name,
+                department_id,
+                department_name,
+                unit_name,
+                billing_category,
+                panel_name,
+                mlc,
+                discount_by,
+                subtotal_amount,
+                discount_percent,
+                discount_amount,
+                net_amount,
+                paid_amount,
+                payment_mode,
+                transaction_ref_no,
+                items
+            } = req.body;
+
+            if (!patient_name) {
+                billingMutex.release();
+                return res.status(400).json({ success: false, message: 'Patient name is required.' });
+            }
+            if (!Array.isArray(items) || items.length === 0) {
+                billingMutex.release();
+                return res.status(400).json({ success: false, message: 'At least one procedure item is required.' });
+            }
+
+            const now = new Date();
+            const dateStr = getHospitalLocalDate(now);
+            const timeStr = now.toLocaleTimeString('en-IN', { hour12: true });
+
+            // Generate receipt sequence MGU-PROC-YYYYMMDD-XXXXX
+            const receiptNo = await getNextBillNumber('MGU-PROC-', 'PROC_RCPT');
+
+            const parsedGross = parseFloat(subtotal_amount || 0);
+            const parsedDiscRs = parseFloat(discount_amount || 0);
+            const parsedNet = Math.max(0, parseFloat(net_amount || (parsedGross - parsedDiscRs)));
+            const parsedPaid = parseFloat(paid_amount || 0);
+            const parsedBalance = Math.max(0, parsedNet - parsedPaid);
+
+            let status = 'Due';
+            if (parsedNet === 0 || parsedPaid >= parsedNet) {
+                status = 'Paid';
+            } else if (parsedPaid > 0) {
+                status = 'Partial';
+            }
+
+            await d.run('BEGIN TRANSACTION');
+            inTx = true;
+
+            const rcpInsert = await d.run(`
+                INSERT INTO billing_procedure_receipts (
+                    receipt_no, receipt_date, receipt_time, uhid, registration_no,
+                    patient_name, gender, age, guardian_name, address, patient_type,
+                    mobile_no, doctor_id, doctor_name, department_id, department_name,
+                    unit_name, billing_category, panel_name, mlc, patient_from,
+                    discount_by, subtotal_amount, discount_percent, discount_amount,
+                    net_amount, paid_amount, balance_amount, payment_mode,
+                    transaction_ref_no, status, created_by, created_at, updated_at
+                ) VALUES (
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, ?,
+                    ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                )
+            `, [
+                receiptNo, dateStr, timeStr, uhid || null, registration_no || null,
+                patient_name, gender || 'Male', age || null, guardian_name || null, address || null, patient_type || 'General',
+                mobile_no || null, doctor_id || null, doctor_name || null, department_id || null, department_name || null,
+                unit_name || 'Unit-1', billing_category || 'Normal', panel_name || 'MGU Hospital', mlc ? 1 : 0, patient_from || 'OPD',
+                discount_by || null, parsedGross, parseFloat(discount_percent || 0), parsedDiscRs,
+                parsedNet, parsedPaid, parsedBalance, payment_mode || 'Cash',
+                transaction_ref_no || null, status, 'ADMIN'
+            ]);
+
+            const receiptId = rcpInsert.lastID;
+
+            // Insert line items
+            for (const it of items) {
+                const itemRate = parseFloat(it.rate || 0);
+                const itemQty = parseInt(it.quantity || 1, 10);
+                const itemGross = parseFloat(it.amount || (itemRate * itemQty));
+                const itemDiscPct = parseFloat(it.discount_percent || 0);
+                const itemDiscRs = parseFloat(it.discount_amount || (itemGross * (itemDiscPct / 100)));
+                const itemNet = parseFloat(it.net_amount || (itemGross - itemDiscRs));
+
+                await d.run(`
+                    INSERT INTO billing_procedure_receipt_details (
+                        receipt_id, procedure_id, procedure_code, procedure_name,
+                        rate, quantity, amount, discount_percent, discount_amount,
+                        tax_rate, tax_amount, net_amount
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                `, [
+                    receiptId,
+                    it.procedure_id || null,
+                    it.procedure_code || '',
+                    it.procedure_name || 'Hospital Procedure',
+                    itemRate,
+                    itemQty,
+                    itemGross,
+                    itemDiscPct,
+                    itemDiscRs,
+                    itemNet
+                ]);
+            }
+
+            await d.run('COMMIT');
+            inTx = false;
+            billingMutex.release();
+
+            res.json({
+                success: true,
+                receipt_id: receiptId,
+                receipt_no: receiptNo,
+                message: `Receipt ${receiptNo} created successfully.`
+            });
+        } catch (e) {
+            if (inTx) {
+                try { await d.run('ROLLBACK'); } catch(rbErr) {}
+            }
+            billingMutex.release();
+            console.error("Save Procedure Receipt Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 6. GET /api/billing/procedure-receipts/:id
+    router.get('/procedure-receipts/:id', async (req, res) => {
+        try {
+            const d = db();
+            const receipt = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
+            if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
+            const items = await d.all(`SELECT * FROM billing_procedure_receipt_details WHERE receipt_id = ?`, [receipt.id]);
+            res.json({ success: true, receipt, items });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 7. GET /api/billing/procedure-receipts - List/Search procedure receipts
+    router.get('/procedure-receipts', async (req, res) => {
+        try {
+            const d = db();
+            const { receipt_no, uhid, query, patient_from, limit } = req.query;
+            let sql = `
+                SELECT pr.*,
+                    (SELECT GROUP_CONCAT(procedure_name, ', ') FROM billing_procedure_receipt_details WHERE receipt_id = pr.id) as procedure_names
+                FROM billing_procedure_receipts pr
+                WHERE 1=1
+            `;
+            const params = [];
+
+            if (receipt_no && receipt_no.trim()) {
+                sql += ` AND pr.receipt_no LIKE ?`;
+                params.push(`%${receipt_no.trim()}%`);
+            }
+            if (uhid && uhid.trim()) {
+                sql += ` AND (pr.uhid LIKE ? OR pr.registration_no LIKE ?)`;
+                params.push(`%${uhid.trim()}%`, `%${uhid.trim()}%`);
+            }
+            if (query && query.trim()) {
+                const q = `%${query.trim()}%`;
+                sql += ` AND (pr.receipt_no LIKE ? OR pr.uhid LIKE ? OR pr.registration_no LIKE ? OR pr.patient_name LIKE ? OR pr.mobile_no LIKE ?)`;
+                params.push(q, q, q, q, q);
+            }
+            if (patient_from && patient_from !== 'Select' && patient_from !== 'All') {
+                sql += ` AND pr.patient_from = ?`;
+                params.push(patient_from);
+            }
+
+            sql += ` ORDER BY pr.id DESC LIMIT ?`;
+            params.push(parseInt(limit, 10) || 50);
+
+            const receipts = await d.all(sql, params);
+            res.json({ success: true, receipts });
+        } catch (e) {
+            console.error("Search Procedure Receipts Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 8. PUT /api/billing/procedure-receipts/:id - Update existing procedure receipt
+    router.put('/procedure-receipts/:id', async (req, res) => {
+        const d = db();
+        let inTx = false;
+        await billingMutex.acquire();
+
+        try {
+            const receiptId = req.params.id;
+            const existing = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [receiptId, receiptId]);
+            if (!existing) {
+                billingMutex.release();
+                return res.status(404).json({ success: false, message: 'Receipt not found.' });
+            }
+
+            const {
+                patient_name,
+                gender,
+                age,
+                guardian_name,
+                address,
+                mobile_no,
+                patient_type,
+                doctor_id,
+                doctor_name,
+                department_id,
+                department_name,
+                unit_name,
+                billing_category,
+                panel_name,
+                mlc,
+                patient_from,
+                discount_by,
+                subtotal_amount,
+                discount_percent,
+                discount_amount,
+                net_amount,
+                paid_amount,
+                payment_mode,
+                transaction_ref_no,
+                items
+            } = req.body;
+
+            const parsedGross = parseFloat(subtotal_amount || 0);
+            const parsedDiscRs = parseFloat(discount_amount || 0);
+            const parsedNet = Math.max(0, parseFloat(net_amount || (parsedGross - parsedDiscRs)));
+            const parsedPaid = parseFloat(paid_amount || 0);
+            const parsedBalance = Math.max(0, parsedNet - parsedPaid);
+
+            let status = 'Due';
+            if (parsedNet === 0 || parsedPaid >= parsedNet) {
+                status = 'Paid';
+            } else if (parsedPaid > 0) {
+                status = 'Partial';
+            }
+
+            await d.run('BEGIN TRANSACTION');
+            inTx = true;
+
+            // Update main receipt record
+            await d.run(`
+                UPDATE billing_procedure_receipts SET
+                    patient_name = COALESCE(?, patient_name),
+                    gender = COALESCE(?, gender),
+                    age = COALESCE(?, age),
+                    guardian_name = COALESCE(?, guardian_name),
+                    address = COALESCE(?, address),
+                    mobile_no = COALESCE(?, mobile_no),
+                    patient_type = COALESCE(?, patient_type),
+                    doctor_id = COALESCE(?, doctor_id),
+                    doctor_name = COALESCE(?, doctor_name),
+                    department_id = COALESCE(?, department_id),
+                    department_name = COALESCE(?, department_name),
+                    unit_name = COALESCE(?, unit_name),
+                    billing_category = COALESCE(?, billing_category),
+                    panel_name = COALESCE(?, panel_name),
+                    mlc = ?,
+                    patient_from = COALESCE(?, patient_from),
+                    discount_by = ?,
+                    subtotal_amount = ?,
+                    discount_percent = ?,
+                    discount_amount = ?,
+                    net_amount = ?,
+                    paid_amount = ?,
+                    balance_amount = ?,
+                    payment_mode = COALESCE(?, payment_mode),
+                    transaction_ref_no = ?,
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            `, [
+                patient_name,
+                gender,
+                age,
+                guardian_name,
+                address,
+                mobile_no,
+                patient_type,
+                doctor_id,
+                doctor_name,
+                department_id,
+                department_name,
+                unit_name,
+                billing_category,
+                panel_name,
+                mlc ? 1 : 0,
+                patient_from,
+                discount_by || null,
+                parsedGross,
+                parseFloat(discount_percent || 0),
+                parsedDiscRs,
+                parsedNet,
+                parsedPaid,
+                parsedBalance,
+                payment_mode,
+                transaction_ref_no || null,
+                status,
+                existing.id
+            ]);
+
+            // If items array is provided, replace details
+            if (Array.isArray(items) && items.length > 0) {
+                await d.run(`DELETE FROM billing_procedure_receipt_details WHERE receipt_id = ?`, [existing.id]);
+
+                for (const it of items) {
+                    const itemRate = parseFloat(it.rate || 0);
+                    const itemQty = parseInt(it.quantity || 1, 10);
+                    const itemGross = parseFloat(it.amount || (itemRate * itemQty));
+                    const itemDiscPct = parseFloat(it.discount_percent || 0);
+                    const itemDiscRs = parseFloat(it.discount_amount || (itemGross * (itemDiscPct / 100)));
+                    const itemNet = parseFloat(it.net_amount || (itemGross - itemDiscRs));
+
+                    await d.run(`
+                        INSERT INTO billing_procedure_receipt_details (
+                            receipt_id, procedure_id, procedure_code, procedure_name,
+                            rate, quantity, amount, discount_percent, discount_amount,
+                            tax_rate, tax_amount, net_amount
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                    `, [
+                        existing.id,
+                        it.procedure_id || null,
+                        it.procedure_code || '',
+                        it.procedure_name || 'Hospital Procedure',
+                        itemRate,
+                        itemQty,
+                        itemGross,
+                        itemDiscPct,
+                        itemDiscRs,
+                        itemNet
+                    ]);
+                }
+            }
+
+            await d.run('COMMIT');
+            inTx = false;
+            billingMutex.release();
+
+            res.json({
+                success: true,
+                message: `Receipt ${existing.receipt_no} updated successfully.`,
+                receipt_no: existing.receipt_no,
+                receipt_id: existing.id
+            });
+        } catch (e) {
+            if (inTx) {
+                try { await d.run('ROLLBACK'); } catch(rbErr) {}
+            }
+            billingMutex.release();
+            console.error("Update Procedure Receipt Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 9. POST /api/billing/procedure-receipts/:id/refund - Process Refund
+    router.post('/procedure-receipts/:id/refund', async (req, res) => {
+        const d = db();
+        let inTx = false;
+        await billingMutex.acquire();
+
+        try {
+            const receiptIdentifier = req.params.id;
+            const receipt = await d.get(
+                `SELECT * FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`,
+                [receiptIdentifier, receiptIdentifier]
+            );
+
+            if (!receipt) {
+                billingMutex.release();
+                return res.status(404).json({ success: false, message: 'Receipt not found.' });
+            }
+
+            const paidAmount = parseFloat(receipt.paid_amount || 0);
+            const currentRefunded = parseFloat(receipt.refund_amount || 0);
+            const maxRefundable = Math.max(0, paidAmount - currentRefunded);
+
+            if (maxRefundable <= 0) {
+                billingMutex.release();
+                return res.status(400).json({
+                    success: false,
+                    message: 'This receipt cannot be refunded. Already fully refunded or paid amount is zero.'
+                });
+            }
+
+            const { refund_amount, refund_mode, refund_reason, created_by } = req.body;
+            const amountToRefund = parseFloat(refund_amount || 0);
+
+            if (isNaN(amountToRefund) || amountToRefund <= 0) {
+                billingMutex.release();
+                return res.status(400).json({ success: false, message: 'Please enter a valid refund amount greater than 0.' });
+            }
+
+            if (amountToRefund > maxRefundable + 0.001) {
+                billingMutex.release();
+                return res.status(400).json({
+                    success: false,
+                    message: `Refund amount (₹${amountToRefund.toFixed(2)}) cannot exceed maximum refundable amount (₹${maxRefundable.toFixed(2)}).`
+                });
+            }
+
+            await d.run('BEGIN TRANSACTION');
+            inTx = true;
+
+            // Ensure billing_procedure_refunds table exists
+            await d.run(`
+                CREATE TABLE IF NOT EXISTS billing_procedure_refunds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    receipt_id INTEGER NOT NULL,
+                    receipt_no TEXT NOT NULL,
+                    refund_no TEXT NOT NULL UNIQUE,
+                    refund_amount REAL NOT NULL,
+                    refund_mode TEXT DEFAULT 'Cash',
+                    refund_reason TEXT,
+                    refund_date TEXT,
+                    created_by TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+
+            // Generate unique Refund Voucher Number
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const datePrefix = `${year}${month}${day}`;
+
+            const countRow = await d.get(
+                `SELECT COUNT(*) as c FROM billing_procedure_refunds WHERE refund_no LIKE ?`,
+                [`REF-${datePrefix}-%`]
+            );
+            const seq = (countRow?.c || 0) + 1;
+            const refundNo = `REF-${datePrefix}-${String(seq).padStart(4, '0')}`;
+
+            const newTotalRefunded = currentRefunded + amountToRefund;
+            const newStatus = (newTotalRefunded >= (paidAmount - 0.01)) ? 'Refunded' : 'Partial Refund';
+
+            // Update main receipt record
+            await d.run(`
+                UPDATE billing_procedure_receipts SET
+                    refund_amount = ?,
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            `, [newTotalRefunded, newStatus, receipt.id]);
+
+            // Insert refund audit record
+            await d.run(`
+                INSERT INTO billing_procedure_refunds (
+                    receipt_id, receipt_no, refund_no, refund_amount, refund_mode, refund_reason, refund_date, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+            `, [
+                receipt.id,
+                receipt.receipt_no,
+                refundNo,
+                amountToRefund,
+                refund_mode || 'Cash',
+                refund_reason || 'Patient Refund',
+                created_by || 'ADMIN'
+            ]);
+
+            await d.run('COMMIT');
+            inTx = false;
+            billingMutex.release();
+
+            const updatedReceipt = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ?`, [receipt.id]);
+
+            res.json({
+                success: true,
+                message: `Refund of ₹${amountToRefund.toFixed(2)} processed successfully.`,
+                refund_no: refundNo,
+                refund_amount: amountToRefund,
+                refund_date: new Date().toISOString(),
+                receipt: updatedReceipt
+            });
+        } catch (e) {
+            if (inTx) {
+                try { await d.run('ROLLBACK'); } catch(rbErr) {}
+            }
+            billingMutex.release();
+            console.error("Procedure Refund Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 10. GET /api/billing/procedure-receipts/:id/refunds - History of refunds
+    router.get('/procedure-receipts/:id/refunds', async (req, res) => {
+        try {
+            const d = db();
+            const receipt = await d.get(`SELECT id, receipt_no FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
+            if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
+
+            await d.run(`
+                CREATE TABLE IF NOT EXISTS billing_procedure_refunds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    receipt_id INTEGER NOT NULL,
+                    receipt_no TEXT NOT NULL,
+                    refund_no TEXT NOT NULL UNIQUE,
+                    refund_amount REAL NOT NULL,
+                    refund_mode TEXT DEFAULT 'Cash',
+                    refund_reason TEXT,
+                    refund_date TEXT,
+                    created_by TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+
+            const refunds = await d.all(`SELECT * FROM billing_procedure_refunds WHERE receipt_id = ? ORDER BY id DESC`, [receipt.id]);
+            res.json({ success: true, refunds });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     // Mount Router
     app.use('/api/billing', router);
     console.log("✅ Billing API routes mounted on /api/billing");

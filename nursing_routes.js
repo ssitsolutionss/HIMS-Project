@@ -2251,6 +2251,152 @@ function initNursingRoutes(app, getDb) {
         }
     });
 
+    // =========================================================================
+    // 9. NURSING TEST ORDERS & INVESTIGATION MASTER INTEGRATION
+    // =========================================================================
+
+    // GET /api/nursing/investigation-master - Catalog of available hospital tests
+    router.get('/investigation-master', async (req, res) => {
+        try {
+            const d = db();
+            const { category, search } = req.query;
+            let query = `SELECT * FROM investigation_master WHERE status = 'Active'`;
+            const params = [];
+            if (category && category !== 'All' && category !== '') {
+                query += ` AND category = ?`;
+                params.push(category);
+            }
+            if (search) {
+                query += ` AND (test_name LIKE ? OR test_code LIKE ? OR sub_category LIKE ?)`;
+                params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+            }
+            query += ` ORDER BY category ASC, test_name ASC`;
+            const items = await d.all(query, params);
+            const categories = ['Laboratory', 'Radiology', 'Cardiology', 'Other'];
+            res.json({ success: true, investigations: items, categories });
+        } catch (e) {
+            console.error("Fetch Nursing Investigation Master Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // POST /api/nursing/test-orders - Submit nursing-originated investigation order for admitted inpatient
+    router.post('/test-orders', async (req, res) => {
+        try {
+            const d = db();
+            const body = req.body;
+
+            if (!body.uhid || !body.ipd_number) {
+                return res.status(400).json({ success: false, message: 'Patient UHID and IPD Admission Number are required.' });
+            }
+            if (!Array.isArray(body.items) || body.items.length === 0) {
+                return res.status(400).json({ success: false, message: 'At least one investigation must be selected.' });
+            }
+
+            // Validate that the patient has an active inpatient admission
+            const validation = await validateAdmittedPatient(d, body.ipd_number, body.uhid);
+            if (!validation.valid) {
+                return res.status(validation.status).json({ success: false, message: validation.message });
+            }
+            const admission = validation.admission;
+
+            // Generate unique test order number using hospital sequence standard
+            const orderNo = await getNextNursingNumber('MGU-ORD-', 'test_order');
+            const now = new Date();
+            const todayStr = getHospitalLocalDate(now);
+            const timeStr = getHospitalLocalTime(now);
+
+            // Ordering Nurse details
+            const nurseUsername = req.user?.username || body.ordering_nurse || 'Staff Nurse';
+            
+            // Resolve a valid doctor ID to ensure FOREIGN KEY (doctor_id) REFERENCES doctors(id) is satisfied
+            let docRecord = null;
+            if (admission.doctor_id) {
+                docRecord = await d.get(`SELECT id, name FROM doctors WHERE id = ?`, [admission.doctor_id]);
+            }
+            if (!docRecord && body.doctor_id) {
+                docRecord = await d.get(`SELECT id, name FROM doctors WHERE id = ?`, [body.doctor_id]);
+            }
+            if (!docRecord && (admission.doctor_name || body.doctor_name)) {
+                const docName = admission.doctor_name || body.doctor_name;
+                docRecord = await d.get(`SELECT id, name FROM doctors WHERE name LIKE ?`, [`%${docName}%`]);
+            }
+            if (!docRecord) {
+                docRecord = await d.get(`SELECT id, name FROM doctors ORDER BY id ASC LIMIT 1`);
+            }
+            const doctorId = docRecord ? docRecord.id : (parseInt(admission.doctor_id, 10) || 1);
+            const doctorName = admission.doctor_name || body.doctor_name || docRecord?.name || 'Dr. Attending';
+
+            let totalAmount = 0;
+            for (const item of body.items) {
+                totalAmount += parseFloat(item.rate || 0);
+            }
+
+            const resOrder = await d.run(`
+                INSERT INTO doctor_test_orders (
+                    order_number, encounter_type, opd_number, ipd_number, uhid, patient_name,
+                    age, gender, department_id, department_name, doctor_id, doctor_name,
+                    order_date, order_time, clinical_notes, status, total_amount, created_by
+                ) VALUES (?, 'IPD', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?, ?)
+            `, [
+                orderNo,
+                body.ipd_number,
+                body.uhid,
+                admission.patient_name || body.patient_name || '',
+                admission.age || body.age || '',
+                admission.gender || admission.sex || body.gender || '',
+                admission.department_id || null,
+                admission.department_name || body.department_name || '',
+                doctorId,
+                doctorName,
+                todayStr,
+                timeStr,
+                body.clinical_notes || '',
+                totalAmount,
+                nurseUsername
+            ]);
+
+            const orderId = resOrder.lastID;
+
+            for (const item of body.items) {
+                await d.run(`
+                    INSERT INTO doctor_test_order_items (
+                        order_id, order_number, test_id, test_code, test_name,
+                        category, rate, instructions, billing_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing')
+                `, [
+                    orderId,
+                    orderNo,
+                    parseInt(item.test_id, 10) || 0,
+                    item.test_code || '',
+                    item.test_name || '',
+                    item.category || 'Laboratory',
+                    parseFloat(item.rate || 0),
+                    item.instructions || body.clinical_notes || ''
+                ]);
+            }
+
+            await logAudit(
+                nurseUsername,
+                'CREATE_NURSING_TEST_ORDER',
+                'TEST_ORDER',
+                orderId,
+                orderNo,
+                `Nurse ${nurseUsername} ordered ${body.items.length} investigation(s) for inpatient ${admission.patient_name} (${body.uhid}, IPD: ${body.ipd_number})`
+            );
+
+            res.json({
+                success: true,
+                order_id: orderId,
+                order_number: orderNo,
+                message: `Nursing Investigation Order ${orderNo} created successfully with ${body.items.length} investigation(s).`
+            });
+        } catch (e) {
+            console.error("Submit Nursing Test Order Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     // Mount Router
     app.use('/api/nursing', router);
     console.log("✅ Nursing API routes mounted on /api/nursing");

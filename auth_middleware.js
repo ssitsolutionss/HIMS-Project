@@ -151,6 +151,8 @@ async function resolveUserAndPermissions(database, req) {
     const canMail = Boolean(parentHasMh && mhRow && mhRow.can_mail);
     const canIt = Boolean(parentHasMh && mhRow && mhRow.can_it);
     const canMaint = Boolean(parentHasMh && mhRow && mhRow.can_maintenance);
+    const canItMy = Boolean(canIt && mhRow && (mhRow.can_it_my !== undefined && mhRow.can_it_my !== null ? mhRow.can_it_my : 1));
+    const canMaintMy = Boolean(canMaint && mhRow && (mhRow.can_maint_my !== undefined && mhRow.can_maint_my !== null ? mhRow.can_maint_my : 1));
 
     const role = userRecord.authentication || 'User';
     const normRole = role.toLowerCase();
@@ -160,7 +162,9 @@ async function resolveUserAndPermissions(database, req) {
         parentGranted: parentHasMh,
         canMail: canMail,
         canIt: canIt,
+        canItMy: canItMy,
         canMaintenance: canMaint,
+        canMaintMy: canMaintMy,
         canSupportIt: Boolean(canIt && mhRow && mhRow.can_support_it),
         canSupportMaint: Boolean(canMaint && mhRow && mhRow.can_support_maint),
         isItManager: Boolean(canIt && mhRow && mhRow.is_it_manager),

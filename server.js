@@ -399,6 +399,8 @@ app.post('/api/login', async (req, res) => {
         const canMail = Boolean(parentHasMh && mhRow && mhRow.can_mail);
         const canIt = Boolean(parentHasMh && mhRow && mhRow.can_it);
         const canMaint = Boolean(parentHasMh && mhRow && mhRow.can_maintenance);
+        const canItMy = Boolean(canIt && mhRow && (mhRow.can_it_my !== undefined && mhRow.can_it_my !== null ? mhRow.can_it_my : 1));
+        const canMaintMy = Boolean(canMaint && mhRow && (mhRow.can_maint_my !== undefined && mhRow.can_maint_my !== null ? mhRow.can_maint_my : 1));
 
         const role = dbUser.authentication || 'User';
         const normRole = role.toLowerCase();
@@ -408,7 +410,9 @@ app.post('/api/login', async (req, res) => {
             parentGranted: parentHasMh,
             canMail: canMail,
             canIt: canIt,
+            canItMy: canItMy,
             canMaintenance: canMaint,
+            canMaintMy: canMaintMy,
             canSupportIt: Boolean(canIt && mhRow && mhRow.can_support_it),
             canSupportMaint: Boolean(canMaint && mhRow && mhRow.can_support_maint),
             isItManager: Boolean(canIt && mhRow && mhRow.is_it_manager),
@@ -4797,39 +4801,48 @@ app.post('/api/admin/users', async (req, res) => {
         const parentHasMh = (p.permissions || []).some(perm => perm.module_name === 'Mail & Helpdesk' && perm.has_permission);
 
         let canMail = 0, canIt = 0, canMaint = 0;
+        let canItMy = 0, canMaintMy = 0;
+        let canSupportIt = 0, canSupportMaint = 0;
+        let isItMgr = 0, isMaintMgr = 0;
+
         if (parentHasMh) {
             canMail = mh.can_mail ? 1 : 0;
             canIt = mh.can_it ? 1 : 0;
             canMaint = mh.can_maintenance ? 1 : 0;
+
+            canItMy = canIt ? (mh.can_it_my !== undefined ? (mh.can_it_my ? 1 : 0) : 1) : 0;
+            canSupportIt = canIt ? (mh.can_support_it ? 1 : 0) : 0;
+            isItMgr = canIt ? (mh.is_it_manager ? 1 : 0) : 0;
+
+            canMaintMy = canMaint ? (mh.can_maint_my !== undefined ? (mh.can_maint_my ? 1 : 0) : 1) : 0;
+            canSupportMaint = canMaint ? (mh.can_support_maint ? 1 : 0) : 0;
+            isMaintMgr = canMaint ? (mh.is_maint_manager ? 1 : 0) : 0;
         }
 
         const hasEffectiveAccess = parentHasMh && (canMail || canIt || canMaint);
         const accessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
-
-        const canSupportIt = (parentHasMh && canIt) ? (mh.can_support_it ? 1 : 0) : 0;
-        const canSupportMaint = (parentHasMh && canMaint) ? (mh.can_support_maint ? 1 : 0) : 0;
-        const isItMgr = (parentHasMh && canIt) ? (mh.is_it_manager ? 1 : 0) : 0;
-        const isMaintMgr = (parentHasMh && canMaint) ? (mh.is_maint_manager ? 1 : 0) : 0;
         const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin ? 1 : 0) : 0;
 
         await db.run(`
             INSERT INTO user_mail_helpdesk_permissions (
-                user_id, access_level, can_mail, can_it, can_maintenance,
+                user_id, access_level, can_mail, can_it, can_it_my, can_maintenance, can_maint_my,
                 can_support_it, can_support_maint,
                 is_it_manager, is_maint_manager, is_helpdesk_admin, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(user_id) DO UPDATE SET
                 access_level = excluded.access_level,
                 can_mail = excluded.can_mail,
                 can_it = excluded.can_it,
+                can_it_my = excluded.can_it_my,
                 can_maintenance = excluded.can_maintenance,
+                can_maint_my = excluded.can_maint_my,
                 can_support_it = excluded.can_support_it,
                 can_support_maint = excluded.can_support_maint,
                 is_it_manager = excluded.is_it_manager,
                 is_maint_manager = excluded.is_maint_manager,
                 is_helpdesk_admin = excluded.is_helpdesk_admin,
                 updated_at = CURRENT_TIMESTAMP
-        `, [userId, accessLevel, canMail, canIt, canMaint, canSupportIt, canSupportMaint, isItMgr, isMaintMgr, isHdAdmin]);
+        `, [userId, accessLevel, canMail, canIt, canItMy, canMaint, canMaintMy, canSupportIt, canSupportMaint, isItMgr, isMaintMgr, isHdAdmin]);
 
         await commitTx();
         res.json({ success: true, message: 'User created successfully', user_id: userId });
@@ -4871,13 +4884,22 @@ app.get('/api/admin/users/:id', async (req, res) => {
                 access_level: hasParent ? 'Granted' : 'No Access',
                 can_mail: hasParent ? 1 : 0,
                 can_it: 0,
+                can_it_my: 0,
                 can_maintenance: 0,
+                can_maint_my: 0,
                 can_support_it: 0,
                 can_support_maint: 0,
                 is_it_manager: 0,
                 is_maint_manager: 0,
                 is_helpdesk_admin: 0
             };
+        } else {
+            if (mailHelpdeskPerms.can_it_my === undefined || mailHelpdeskPerms.can_it_my === null) {
+                mailHelpdeskPerms.can_it_my = mailHelpdeskPerms.can_it ? 1 : 0;
+            }
+            if (mailHelpdeskPerms.can_maint_my === undefined || mailHelpdeskPerms.can_maint_my === null) {
+                mailHelpdeskPerms.can_maint_my = mailHelpdeskPerms.can_maintenance ? 1 : 0;
+            }
         }
 
         res.json({ success: true, user, permissions: perms, laboratory: lab, mail_helpdesk_permissions: mailHelpdeskPerms });
@@ -4932,42 +4954,53 @@ app.put('/api/admin/users/:id', async (req, res) => {
         const parentHasMh = (p.permissions || []).some(perm => perm.module_name === 'Mail & Helpdesk' && perm.has_permission);
 
         let canMail = 0, canIt = 0, canMaint = 0;
+        let canItMy = 0, canMaintMy = 0;
+        let canSupportIt = 0, canSupportMaint = 0;
+        let isItMgr = 0, isMaintMgr = 0;
+
+        const currentPermRow = await db.get('SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?', [userId]);
+
         if (parentHasMh) {
             canMail = mh.can_mail !== undefined ? (mh.can_mail ? 1 : 0) : 0;
             canIt = mh.can_it !== undefined ? (mh.can_it ? 1 : 0) : 0;
             canMaint = mh.can_maintenance !== undefined ? (mh.can_maintenance ? 1 : 0) : 0;
+
+            canItMy = canIt ? (mh.can_it_my !== undefined ? (mh.can_it_my ? 1 : 0) : (currentPermRow?.can_it_my ?? 1)) : 0;
+            canSupportIt = canIt ? (mh.can_support_it !== undefined ? (mh.can_support_it ? 1 : 0) : (currentPermRow?.can_support_it || 0)) : 0;
+            isItMgr = canIt ? (mh.is_it_manager !== undefined ? (mh.is_it_manager ? 1 : 0) : (currentPermRow?.is_it_manager || 0)) : 0;
+
+            canMaintMy = canMaint ? (mh.can_maint_my !== undefined ? (mh.can_maint_my ? 1 : 0) : (currentPermRow?.can_maint_my ?? 1)) : 0;
+            canSupportMaint = canMaint ? (mh.can_support_maint !== undefined ? (mh.can_support_maint ? 1 : 0) : (currentPermRow?.can_support_maint || 0)) : 0;
+            isMaintMgr = canMaint ? (mh.is_maint_manager !== undefined ? (mh.is_maint_manager ? 1 : 0) : (currentPermRow?.is_maint_manager || 0)) : 0;
         }
 
         const hasEffectiveAccess = parentHasMh && (canMail || canIt || canMaint);
         const accessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
 
-        const currentPermRow = await db.get('SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?', [userId]);
-        const canSupportIt = (parentHasMh && canIt) ? (mh.can_support_it !== undefined ? (mh.can_support_it ? 1 : 0) : (currentPermRow?.can_support_it || 0)) : 0;
-        const canSupportMaint = (parentHasMh && canMaint) ? (mh.can_support_maint !== undefined ? (mh.can_support_maint ? 1 : 0) : (currentPermRow?.can_support_maint || 0)) : 0;
-        const isItMgr = (parentHasMh && canIt) ? (mh.is_it_manager !== undefined ? (mh.is_it_manager ? 1 : 0) : (currentPermRow?.is_it_manager || 0)) : 0;
-        const isMaintMgr = (parentHasMh && canMaint) ? (mh.is_maint_manager !== undefined ? (mh.is_maint_manager ? 1 : 0) : (currentPermRow?.is_maint_manager || 0)) : 0;
         const targetUser = await db.get('SELECT authentication FROM users WHERE id = ?', [userId]);
         const targetIsAdmin = targetUser && (targetUser.authentication || '').toLowerCase().includes('admin');
         const isHdAdmin = (parentHasMh && hasEffectiveAccess) ? (mh.is_helpdesk_admin !== undefined ? (mh.is_helpdesk_admin ? 1 : 0) : (targetIsAdmin ? 1 : (currentPermRow?.is_helpdesk_admin || 0))) : 0;
 
         await db.run(`
             INSERT INTO user_mail_helpdesk_permissions (
-                user_id, access_level, can_mail, can_it, can_maintenance,
+                user_id, access_level, can_mail, can_it, can_it_my, can_maintenance, can_maint_my,
                 can_support_it, can_support_maint,
                 is_it_manager, is_maint_manager, is_helpdesk_admin, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(user_id) DO UPDATE SET
                 access_level = excluded.access_level,
                 can_mail = excluded.can_mail,
                 can_it = excluded.can_it,
+                can_it_my = excluded.can_it_my,
                 can_maintenance = excluded.can_maintenance,
+                can_maint_my = excluded.can_maint_my,
                 can_support_it = excluded.can_support_it,
                 can_support_maint = excluded.can_support_maint,
                 is_it_manager = excluded.is_it_manager,
                 is_maint_manager = excluded.is_maint_manager,
                 is_helpdesk_admin = excluded.is_helpdesk_admin,
                 updated_at = CURRENT_TIMESTAMP
-        `, [userId, accessLevel, canMail, canIt, canMaint, canSupportIt, canSupportMaint, isItMgr, isMaintMgr, isHdAdmin]);
+        `, [userId, accessLevel, canMail, canIt, canItMy, canMaint, canMaintMy, canSupportIt, canSupportMaint, isItMgr, isMaintMgr, isHdAdmin]);
 
         await commitTx();
         res.json({ success: true, message: 'User details updated successfully.' });

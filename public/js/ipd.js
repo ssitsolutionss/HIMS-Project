@@ -806,10 +806,31 @@ async function loadDepartments() {
             if (tDeptList) {
                 tDeptList.innerHTML = data.data.map(d => `<div class="dept-item" id="t_dept_item_${d.id}">${d.name}</div>`).join('');
             }
+            const newRegDeptList = document.getElementById('new_reg_dept_list');
+            if (newRegDeptList) {
+                newRegDeptList.innerHTML = `<h4>Department</h4>` + data.data.map(d => `<div class="dept-item" id="reg_dept_item_${d.id}" data-dept-id="${d.id}" onclick="selectRegistrationDept(${d.id})">${d.name}</div>`).join('');
+            }
         }
     } catch (e) {
         console.error("Failed to load departments", e);
     }
+}
+
+function selectRegistrationDept(deptId) {
+    const deptInput = document.getElementById('department_id');
+    if (deptInput) deptInput.value = deptId || '';
+    const items = document.querySelectorAll('#new_reg_dept_list .dept-item');
+    items.forEach(it => {
+        if (it.getAttribute('data-dept-id') == String(deptId)) {
+            it.classList.add('selected');
+            it.style.background = '#004080';
+            it.style.color = '#fff';
+        } else {
+            it.classList.remove('selected');
+            it.style.background = '';
+            it.style.color = '';
+        }
+    });
 }
 
 async function loadDoctors() {
@@ -866,10 +887,19 @@ document.getElementById('ipdAdmissionForm').addEventListener('submit', async (e)
     const formData = new FormData(e.target);
     const payload = Object.fromEntries(formData.entries());
 
+    // Synchronize ward and bed if user filled the visual inputs
+    const uiWard = document.getElementById('ui_ward_input');
+    const uiBed = document.getElementById('ui_bed_input');
+    if (uiWard && uiWard.value && !payload.ward) payload.ward = uiWard.value.trim();
+    if (uiBed && uiBed.value && !payload.bed_number) payload.bed_number = uiBed.value.trim();
+
     try {
         const res = await fetch('/api/ipd/admit', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 
+                'Content-Type': 'application/json',
+                ...getDischargeAuthHeaders()
+            },
             body: JSON.stringify(payload)
         });
         const data = await res.json();
@@ -881,8 +911,24 @@ document.getElementById('ipdAdmissionForm').addEventListener('submit', async (e)
             document.getElementById('patientName').value = '';
             document.getElementById('gender').value = '';
             document.getElementById('age').value = '';
+            document.getElementById('guardianName').value = '';
+            document.getElementById('address').value = '';
+            document.getElementById('state').value = '';
+            document.getElementById('phone').value = '';
+            if (document.getElementById('admission_advice_number')) {
+                document.getElementById('admission_advice_number').value = '';
+            }
+            if (document.getElementById('department_id')) {
+                document.getElementById('department_id').value = '';
+            }
+            selectRegistrationDept(null);
+            if (uiWard) uiWard.value = '';
+            if (uiBed) uiBed.value = '';
             closeWindow('admissionWindow');
             loadIPDPatients();
+            if (typeof loadAdmissionAdviceList === 'function') {
+                loadAdmissionAdviceList();
+            }
         } else {
             alert("Error admitting patient: " + data.error);
         }
@@ -4384,4 +4430,375 @@ function proceedToDischargeFromAdvice(ipdNo) {
         }
     }
 }
+
+// ========================================================
+// IPD ADMISSION ADVICE INTEGRATION (DOCTOR -> RECEPTION)
+// ========================================================
+let aaDepartmentsLoaded = false;
+let currentAdmissionAdvices = [];
+
+async function loadAdmissionAdviceList() {
+    const tbody = document.getElementById('admissionAdviceTableBody');
+    const emptyState = document.getElementById('aaEmptyState');
+    if (!tbody) return;
+
+    tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding:18px; color:#475569;">Loading doctor admission advice records...</td></tr>';
+    if (emptyState) emptyState.style.display = 'none';
+
+    // Populate department filter once
+    if (!aaDepartmentsLoaded) {
+        try {
+            const deptRes = await fetch('/api/departments');
+            const deptData = await deptRes.json();
+            const deptSelect = document.getElementById('aaDeptFilter');
+            const list = (deptData && (deptData.data || deptData.departments)) || [];
+            if (Array.isArray(list) && list.length > 0 && deptSelect) {
+                list.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d.id;
+                    opt.textContent = d.name;
+                    deptSelect.appendChild(opt);
+                });
+                aaDepartmentsLoaded = true;
+            }
+        } catch(e) {
+            console.error("Admission Advice dept load error:", e);
+        }
+    }
+
+    const search = document.getElementById('aaSearchInput')?.value.trim() || '';
+    const deptId = document.getElementById('aaDeptFilter')?.value || '';
+    const status = document.getElementById('aaStatusFilter')?.value || 'Pending Reception';
+    const fromDate = document.getElementById('aaFromDate')?.value || '';
+    const toDate = document.getElementById('aaToDate')?.value || '';
+
+    try {
+        const queryParams = new URLSearchParams({
+            search,
+            department_id: deptId,
+            status,
+            from_date: fromDate,
+            to_date: toDate
+        });
+
+        const res = await fetch(`/api/ipd/admission-advices?${queryParams.toString()}`, {
+            headers: getDischargeAuthHeaders()
+        });
+
+        if (res.status === 401) {
+            tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding:18px; color:#dc2626; font-weight:bold;">Session expired or login required. Please <a href="/login.html" style="color:#2563eb; text-decoration:underline;">log in</a> to view admission advice records.</td></tr>';
+            return;
+        }
+
+        const data = await res.json();
+        if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+            currentAdmissionAdvices = data.data;
+            document.getElementById('aaTotalCount').innerText = data.data.length;
+
+            tbody.innerHTML = data.data.map((a, idx) => {
+                const isPending = (a.status === 'Pending Reception' || a.status === 'Pending' || a.status === 'PENDING');
+                const isAdmitted = (a.status === 'Admitted');
+                const isCancelled = (a.status === 'Cancelled');
+
+                const priorityBadge = (p) => {
+                    const pr = (p || 'Routine').toLowerCase();
+                    if (pr === 'emergency' || pr === 'urgent' || pr === 'stat') {
+                        return `<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:2px 6px; border-radius:4px; font-weight:bold; font-size:11px;"><i class="fa-solid fa-triangle-exclamation"></i> ${p || 'Emergency'}</span>`;
+                    }
+                    return `<span style="background:#f1f5f9; color:#475569; padding:2px 6px; border-radius:4px; font-size:11px;">${p || 'Routine'}</span>`;
+                };
+
+                const statusBadge = (st) => {
+                    if (st === 'Admitted') {
+                        return `<span style="background:#dcfce7; color:#15803d; border:1px solid #bbf7d0; padding:2px 6px; border-radius:4px; font-weight:bold; font-size:11px;"><i class="fa-solid fa-circle-check"></i> Admitted</span>`;
+                    }
+                    if (st === 'Cancelled') {
+                        return `<span style="background:#f1f5f9; color:#64748b; padding:2px 6px; border-radius:4px; font-size:11px;">Cancelled</span>`;
+                    }
+                    return `<span style="background:#fef3c7; color:#92400e; border:1px solid #fde68a; padding:2px 6px; border-radius:4px; font-weight:bold; font-size:11px;"><i class="fa-solid fa-clock"></i> Pending</span>`;
+                };
+
+                // Advice Date / Time format
+                let adviceDate = a.advice_date || '';
+                let adviceTime = a.advice_time || '';
+                if (!adviceDate && a.created_at) {
+                    const parts = a.created_at.split(' ');
+                    adviceDate = parts[0] || '';
+                    adviceTime = parts[1] || '';
+                }
+
+                return `
+                    <tr style="border-bottom:1px solid #e2e8f0; ${idx % 2 === 1 ? 'background:#f8fafc;' : ''}">
+                        <td style="padding:6px 4px; text-align:center; font-weight:bold; color:#64748b;">${idx + 1}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#004080;">${escapeHtml(a.advice_number || '--')}</td>
+                        <td style="padding:6px 4px; font-size:11.5px;">${formatGlobalDate(adviceDate)}</td>
+                        <td style="padding:6px 4px; font-size:11.5px; color:#475569;">${escapeHtml(adviceTime || '--')}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#0f172a;">${escapeHtml(a.uhid || '--')}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#1e293b;">${escapeHtml(a.master_patient_name || a.patient_name || '--')}</td>
+                        <td style="padding:6px 4px;">${escapeHtml(a.age || '--')} / ${escapeHtml(a.gender || '--')}</td>
+                        <td style="padding:6px 4px;">${escapeHtml(a.department_name || '--')}</td>
+                        <td style="padding:6px 4px; font-weight:bold; color:#1e293b;">${escapeHtml(a.doctor_name || '--')}</td>
+                        <td style="padding:6px 4px; max-width:140px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(a.provisional_diagnosis || '')}">${escapeHtml(a.provisional_diagnosis || '--')}</td>
+                        <td style="padding:6px 4px; text-align:center;">${priorityBadge(a.priority)}</td>
+                        <td style="padding:6px 4px; max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(a.admission_reason || '')}">${escapeHtml(a.admission_reason || '--')}</td>
+                        <td style="padding:6px 4px; text-align:center;">${statusBadge(a.status)}</td>
+                        <td style="padding:6px 4px; text-align:center;">
+                            <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center;">
+                                <button type="button" class="f-btn" style="padding:2px 6px; font-size:11px;" title="View Doctor Admission Advice" onclick="viewAdmissionAdvice('${escapeHtml(a.advice_number)}')">
+                                    <i class="fa-solid fa-eye"></i> View
+                                </button>
+                                ${isPending ? `
+                                    <button type="button" class="f-btn" style="padding:2px 7px; font-size:11px; background:#16a34a; font-weight:bold; color:#fff;" title="Admit Patient into IPD using this Advice" onclick="admitPatientFromAdvice('${escapeHtml(a.advice_number)}')">
+                                        <i class="fa-solid fa-user-check"></i> Admit Patient
+                                    </button>
+                                ` : (isAdmitted ? `<span style="font-size:10.5px; color:#166534; font-weight:bold; padding:2px 4px;" title="Admitted under IPD No: ${escapeHtml(a.admitted_ipd_number || '')}"><i class="fa-solid fa-bed"></i> ${escapeHtml(a.admitted_ipd_number || 'Admitted')}</span>` : '')}
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        } else {
+            currentAdmissionAdvices = [];
+            document.getElementById('aaTotalCount').innerText = '0';
+            tbody.innerHTML = '';
+            if (emptyState) emptyState.style.display = 'block';
+        }
+    } catch (e) {
+        console.error("Load Admission Advices Error:", e);
+        tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:18px; color:red;">Failed to load admission advice records: ${e.message}</td></tr>`;
+    }
+}
+
+function resetAdmissionAdviceFilters() {
+    const sInput = document.getElementById('aaSearchInput');
+    const dFilter = document.getElementById('aaDeptFilter');
+    const stFilter = document.getElementById('aaStatusFilter');
+    const fDate = document.getElementById('aaFromDate');
+    const tDate = document.getElementById('aaToDate');
+
+    if (sInput) sInput.value = '';
+    if (dFilter) dFilter.value = '';
+    if (stFilter) stFilter.value = 'Pending Reception';
+    if (fDate) fDate.value = '';
+    if (tDate) tDate.value = '';
+
+    loadAdmissionAdviceList();
+}
+
+async function viewAdmissionAdvice(adviceNumber) {
+    let advice = currentAdmissionAdvices.find(a => a.advice_number === adviceNumber);
+    if (!advice) {
+        try {
+            const res = await fetch(`/api/ipd/admission-advices?search=${encodeURIComponent(adviceNumber)}&status=all`, {
+                headers: getDischargeAuthHeaders()
+            });
+            const data = await res.json();
+            if (data.success && data.data && data.data.length > 0) {
+                advice = data.data.find(a => a.advice_number === adviceNumber) || data.data[0];
+            }
+        } catch(e) {
+            console.error("Failed to fetch advice details", e);
+        }
+    }
+
+    if (!advice) {
+        alert("Admission advice details not found.");
+        return;
+    }
+
+    document.getElementById('viewAdviceNo').innerText = advice.advice_number || '--';
+    let dt = advice.advice_date ? `${formatGlobalDate(advice.advice_date)} ${advice.advice_time || ''}`.trim() : (advice.created_at || '--');
+    document.getElementById('viewAdviceDateTime').innerText = dt;
+    document.getElementById('viewAdviceUhid').innerText = advice.uhid || '--';
+    document.getElementById('viewAdviceOpdNo').innerText = advice.opd_number || '--';
+    document.getElementById('viewAdvicePatientName').innerText = advice.master_patient_name || advice.patient_name || '--';
+    document.getElementById('viewAdviceAgeSex').innerText = `${advice.age || '--'} / ${advice.gender || '--'}`;
+    document.getElementById('viewAdviceGuardian').innerText = advice.guardian_name || '--';
+    document.getElementById('viewAdvicePhone').innerText = advice.master_phone || advice.phone || '--';
+    document.getElementById('viewAdviceDept').innerText = advice.department_name || '--';
+    document.getElementById('viewAdviceDoctor').innerText = advice.doctor_name || '--';
+    document.getElementById('viewAdviceDoctorSig').innerText = advice.doctor_name || 'Attending Doctor';
+    document.getElementById('viewAdvicePriority').innerText = advice.priority || 'Routine';
+    document.getElementById('viewAdviceStatus').innerText = advice.status || 'Pending Reception';
+
+    const admRow = document.getElementById('viewAdviceAdmittedRow');
+    if (advice.status === 'Admitted' && advice.admitted_ipd_number) {
+        if (admRow) admRow.style.display = 'table-row';
+        document.getElementById('viewAdviceIpdNo').innerText = advice.admitted_ipd_number || '--';
+        document.getElementById('viewAdviceAdmittedAt').innerText = advice.admitted_at || '--';
+    } else {
+        if (admRow) admRow.style.display = 'none';
+    }
+
+    document.getElementById('viewAdviceProvisionalDiagnosis').innerText = advice.provisional_diagnosis || 'None specified.';
+    document.getElementById('viewAdviceClinicalReason').innerText = advice.admission_reason || 'None specified.';
+    document.getElementById('viewAdviceClinicalNotes').innerText = advice.clinical_notes || 'None specified.';
+
+    const slot = document.getElementById('viewAdviceActionSlot');
+    if (slot) {
+        if (advice.status === 'Pending Reception' || advice.status === 'Pending' || advice.status === 'PENDING') {
+            slot.innerHTML = `
+                <button type="button" class="f-btn" style="background:#16a34a; font-weight:bold; color:#fff;" onclick="closeWindow('viewAdmissionAdviceModal'); admitPatientFromAdvice('${escapeHtml(advice.advice_number)}')">
+                    <i class="fa-solid fa-user-check"></i> Admit Patient
+                </button>
+            `;
+        } else {
+            slot.innerHTML = '';
+        }
+    }
+
+    openWindow('viewAdmissionAdviceModal');
+}
+
+function printAdmissionAdviceOrderSlip() {
+    const slipArea = document.getElementById('printAdmissionAdviceSlipArea');
+    if (!slipArea) return;
+
+    const printWin = window.open('', '_blank', 'width=900,height=950');
+    if (!printWin) {
+        alert('Please allow popups to print the admission advice slip.');
+        return;
+    }
+
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Doctor Admission Advice Order - MGU Hospital</title>
+            <style>
+                * { box-sizing: border-box; }
+                body { font-family: Cambria, Georgia, serif; padding: 25px; color: #000; line-height: 1.35; margin: 0; }
+                table { border-collapse: collapse; width: 100%; margin-bottom: 14px; table-layout: fixed; }
+                td, th { padding: 6px 10px; font-size: 13px; border: 1px solid #333; word-break: break-word; }
+                .advice-label { font-weight: bold; background-color: #f1f5f9; }
+                .clinical-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+                .clinical-box { border: 1px solid #333; border-radius: 4px; overflow: hidden; margin-bottom: 12px; }
+                .clinical-box-header { background: #eee; padding: 6px 10px; font-weight: bold; font-size: 12.5px; border-bottom: 1px solid #333; }
+                .clinical-box-content { padding: 8px 10px; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+                @media print {
+                    @page { size: A4 portrait; margin: 0.4in; }
+                    body { padding: 0; }
+                }
+            </style>
+        </head>
+        <body>
+            ${slipArea.innerHTML}
+            <script>
+                window.onload = function() { window.print(); window.close(); };
+            <\/script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
+async function admitPatientFromAdvice(adviceNumber) {
+    let advice = currentAdmissionAdvices.find(a => a.advice_number === adviceNumber);
+    if (!advice) {
+        try {
+            const res = await fetch(`/api/ipd/admission-advices?search=${encodeURIComponent(adviceNumber)}&status=all`, {
+                headers: getDischargeAuthHeaders()
+            });
+            const data = await res.json();
+            if (data.success && data.data && data.data.length > 0) {
+                advice = data.data.find(a => a.advice_number === adviceNumber) || data.data[0];
+            }
+        } catch(e) {
+            console.error("Failed to load advice", e);
+        }
+    }
+
+    if (!advice) {
+        alert("Unable to locate Admission Advice: " + adviceNumber);
+        return;
+    }
+
+    if (advice.status === 'Admitted') {
+        alert(`This admission advice (${adviceNumber}) has already been admitted under IPD No: ${advice.admitted_ipd_number || '--'}.`);
+        return;
+    }
+
+    if (advice.status === 'Cancelled') {
+        alert(`This admission advice (${adviceNumber}) was cancelled by the doctor and cannot be admitted.`);
+        return;
+    }
+
+    // Check whether the patient is already actively admitted in IPD
+    try {
+        const checkRes = await fetch(`/api/ipd/patient/search?uhid=${encodeURIComponent(advice.uhid)}`);
+        const checkData = await checkRes.json();
+        if (checkData.success && checkData.data) {
+            const active = checkData.data.find(p => p.status === 'Admitted');
+            if (active) {
+                alert(`Warning: Patient ${active.patient_name} (UHID: ${active.uhid}) is already actively admitted in IPD under IPD No: ${active.ipd_number} (${active.ward || 'General'} / Bed ${active.bed_number || '--'}). Duplicate active IPD admission is prevented.`);
+                return;
+            }
+        }
+    } catch(err) {
+        console.warn("Pre-check active admission error (proceeding to form):", err);
+    }
+
+    // 1. Close advice windows
+    closeWindow('admissionAdviceWindow');
+    closeWindow('viewAdmissionAdviceModal');
+
+    // 2. Open admission registration form
+    openWindow('admissionWindow');
+    if (typeof loadNextIPDNumber === 'function') {
+        loadNextIPDNumber();
+    }
+
+    // 3. Pre-fill UHID and fetch patient details
+    const uhidInput = document.getElementById('uhid');
+    if (uhidInput) {
+        uhidInput.value = advice.uhid || '';
+        if (typeof fetchPatientDetails === 'function') {
+            await fetchPatientDetails();
+        }
+    }
+
+    // 4. Fallback fill if fetchPatientDetails didn't populate completely
+    if (advice.patient_name && !document.getElementById('patientName').value) {
+        document.getElementById('patientName').value = advice.patient_name;
+    }
+    if (advice.gender && !document.getElementById('gender').value) {
+        document.getElementById('gender').value = advice.gender;
+    }
+    if (advice.age && !document.getElementById('age').value) {
+        document.getElementById('age').value = advice.age;
+    }
+    if (advice.phone && !document.getElementById('phone').value) {
+        document.getElementById('phone').value = advice.phone;
+    }
+
+    // 5. Pre-fill Doctor
+    const docSelect = document.getElementById('doctor_id');
+    if (docSelect && advice.doctor_id) {
+        docSelect.value = String(advice.doctor_id);
+    }
+
+    // 6. Pre-fill Department
+    if (advice.department_id) {
+        selectRegistrationDept(advice.department_id);
+    }
+
+    // 7. Pre-fill Diagnosis
+    const diagInput = document.getElementById('diagnosis');
+    if (diagInput) {
+        diagInput.value = advice.provisional_diagnosis || advice.admission_reason || '';
+    }
+
+    // 8. Bind Admission Advice Number
+    const advInput = document.getElementById('admission_advice_number');
+    if (advInput) {
+        advInput.value = advice.advice_number || '';
+    }
+
+    // Focus ward input for reception to assign bed
+    const uiWard = document.getElementById('ui_ward_input');
+    if (uiWard) {
+        uiWard.focus();
+    }
+}
+
 
