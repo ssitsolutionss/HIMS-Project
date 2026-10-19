@@ -2595,8 +2595,20 @@ function formatDateStr(dStr) {
 // =========================================================================
 
 let currentActiveOrderData = null;
+let currentOrderTab = 'ALL';
 let orderFilterDebounceTimer = null;
 let cachedMedicineOrders = [];
+
+// Helper to safely set date on inputs (handling Flatpickr altInput sync if present)
+function setOrderDateInput(id, dateStr) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el._flatpickr) {
+        el._flatpickr.setDate(dateStr, false);
+    } else {
+        el.value = dateStr;
+    }
+}
 
 function openMedicineOrdersView(filterTab = 'ALL') {
     closeAllModals();
@@ -2605,6 +2617,7 @@ function openMedicineOrdersView(filterTab = 'ALL') {
     const ord = document.getElementById('ordersWorkspace');
     const adm = document.getElementById('admissionsWorkspace');
     const rx = document.getElementById('prescriptionsWorkspace');
+
     if (dash) dash.style.display = 'none';
     if (ord) ord.style.display = 'flex';
     if (adm) adm.style.display = 'none';
@@ -2625,6 +2638,7 @@ function openMedicineOrdersView(filterTab = 'ALL') {
 }
 
 function filterOrdersByTab(tab = 'ALL', btn = null) {
+    currentOrderTab = tab;
     document.querySelectorAll('#orderSourceFilterButtons .filter-btn').forEach(b => b.classList.remove('active'));
 
     if (btn) {
@@ -2645,35 +2659,6 @@ function filterOrdersByTab(tab = 'ALL', btn = null) {
         if (targetBtn) targetBtn.classList.add('active');
     }
 
-    const srcSelect = document.getElementById('orderFilterSource');
-    const statusSelect = document.getElementById('orderFilterStatus');
-
-    if (tab === 'ALL') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'ALL';
-    } else if (tab === 'WARD_NURSE') {
-        if (srcSelect) srcSelect.value = 'WARD_NURSE';
-        if (statusSelect) statusSelect.value = 'ALL';
-    } else if (tab === 'DOCTOR_RX') {
-        if (srcSelect) srcSelect.value = 'DOCTOR_RX';
-        if (statusSelect) statusSelect.value = 'ALL';
-    } else if (tab === 'PENDING_APPROVAL') {
-        if (srcSelect) srcSelect.value = 'WARD_NURSE';
-        if (statusSelect) statusSelect.value = 'Pending Approval';
-    } else if (tab === 'PENDING_DISPENSING') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Pending Dispensing';
-    } else if (tab === 'PARTIALLY_DISPENSED') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Partially Dispensed';
-    } else if (tab === 'FULLY_DISPENSED') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Fully Dispensed';
-    } else if (tab === 'CANCELLED') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Cancelled';
-    }
-
     loadMedicineOrders();
 }
 
@@ -2683,31 +2668,42 @@ function debounceFilterOrders() {
 }
 
 function resetOrderFilters() {
-    const ids = ['orderSearchInput', 'orderFilterWard', 'orderFilterBed', 'orderFilterDoctor', 'orderFilterNurse', 'orderFilterDateFrom', 'orderFilterDateTo'];
-    ids.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    const s = document.getElementById('orderFilterSource');
-    if (s) s.value = 'ALL';
-    const st = document.getElementById('orderFilterStatus');
-    if (st) st.value = 'ALL';
     filterOrdersByTab('ALL');
 }
+
+let currentMedicineOrdersReqId = 0;
 
 async function loadMedicineOrders() {
     const tbody = document.getElementById('ordersTableBody');
     if (!tbody) return;
 
-    const search = document.getElementById('orderSearchInput') ? document.getElementById('orderSearchInput').value.trim() : '';
-    const source = document.getElementById('orderFilterSource') ? document.getElementById('orderFilterSource').value : 'ALL';
-    const status = document.getElementById('orderFilterStatus') ? document.getElementById('orderFilterStatus').value : 'ALL';
-    const ward = document.getElementById('orderFilterWard') ? document.getElementById('orderFilterWard').value.trim() : '';
-    const bed = document.getElementById('orderFilterBed') ? document.getElementById('orderFilterBed').value.trim() : '';
-    const doctor = document.getElementById('orderFilterDoctor') ? document.getElementById('orderFilterDoctor').value.trim() : '';
-    const nurse = document.getElementById('orderFilterNurse') ? document.getElementById('orderFilterNurse').value.trim() : '';
-    const startDate = document.getElementById('orderFilterDateFrom') ? document.getElementById('orderFilterDateFrom').value : '';
-    const endDate = document.getElementById('orderFilterDateTo') ? document.getElementById('orderFilterDateTo').value : '';
+    const reqId = ++currentMedicineOrdersReqId;
+
+    let source = 'ALL';
+    let status = 'ALL';
+
+    if (currentOrderTab === 'WARD_NURSE') {
+        source = 'WARD_NURSE';
+        status = 'ALL';
+    } else if (currentOrderTab === 'DOCTOR_RX') {
+        source = 'DOCTOR_RX';
+        status = 'ALL';
+    } else if (currentOrderTab === 'PENDING_APPROVAL') {
+        source = 'WARD_NURSE';
+        status = 'Pending Approval';
+    } else if (currentOrderTab === 'PENDING_DISPENSING') {
+        source = 'ALL';
+        status = 'Pending Dispensing';
+    } else if (currentOrderTab === 'PARTIALLY_DISPENSED') {
+        source = 'ALL';
+        status = 'Partially Dispensed';
+    } else if (currentOrderTab === 'FULLY_DISPENSED') {
+        source = 'ALL';
+        status = 'Fully Dispensed';
+    } else if (currentOrderTab === 'CANCELLED') {
+        source = 'ALL';
+        status = 'Cancelled';
+    }
 
     tbody.innerHTML = `
         <tr>
@@ -2720,16 +2716,12 @@ async function loadMedicineOrders() {
 
     try {
         let url = `/api/pharmacy/orders?source=${encodeURIComponent(source)}&status=${encodeURIComponent(status)}`;
-        if (search) url += `&search=${encodeURIComponent(search)}`;
-        if (ward) url += `&ward=${encodeURIComponent(ward)}`;
-        if (bed) url += `&bed=${encodeURIComponent(bed)}`;
-        if (doctor) url += `&doctor=${encodeURIComponent(doctor)}`;
-        if (nurse) url += `&nurse=${encodeURIComponent(nurse)}`;
-        if (startDate) url += `&startDate=${startDate}`;
-        if (endDate) url += `&endDate=${endDate}`;
 
         const res = await fetch(url);
+        if (reqId !== currentMedicineOrdersReqId) return;
+
         const data = await res.json();
+        if (reqId !== currentMedicineOrdersReqId) return;
 
         if (!data.success) {
             tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Error: ${escapeHtml(data.message)}</td></tr>`;

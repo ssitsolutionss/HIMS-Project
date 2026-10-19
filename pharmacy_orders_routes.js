@@ -269,11 +269,11 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     nurseParams.push(doctor, `%${doctor}%`);
                 }
                 if (startDate) {
-                    nurseQuery += ` AND r.request_date >= ?`;
+                    nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) >= date(?)`;
                     nurseParams.push(startDate);
                 }
                 if (endDate) {
-                    nurseQuery += ` AND r.request_date <= ?`;
+                    nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) <= date(?)`;
                     nurseParams.push(endDate);
                 }
                 if (search) {
@@ -294,7 +294,7 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     }
                 }
 
-                nurseQuery += ` ORDER BY r.id DESC LIMIT 150`;
+                nurseQuery += ` ORDER BY r.id DESC LIMIT 300`;
                 const nurseRows = await d.all(nurseQuery, nurseParams);
 
                 for (const row of nurseRows) {
@@ -345,12 +345,16 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     rxQuery += ` AND (dp.doctor_name = ? OR dp.doctor_name LIKE ?)`;
                     rxParams.push(doctor, `%${doctor}%`);
                 }
+                if (nurse) {
+                    // Doctor prescriptions don't have a nurse requester; exclude when nurse filter is active
+                    rxQuery += ` AND 1=0`;
+                }
                 if (startDate) {
-                    rxQuery += ` AND dp.prescription_date >= ?`;
+                    rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) >= date(?)`;
                     rxParams.push(startDate);
                 }
                 if (endDate) {
-                    rxQuery += ` AND dp.prescription_date <= ?`;
+                    rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) <= date(?)`;
                     rxParams.push(endDate);
                 }
                 if (search) {
@@ -371,7 +375,7 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     rxQuery += ` AND dp.status != 'Draft'`;
                 }
 
-                rxQuery += ` ORDER BY dp.id DESC LIMIT 150`;
+                rxQuery += ` ORDER BY dp.id DESC LIMIT 300`;
                 const rxRows = await d.all(rxQuery, rxParams);
 
                 for (const row of rxRows) {
@@ -386,10 +390,10 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     }
 
                     // Apply ward filter if specified
-                    if (ward && row.ward && !row.ward.toLowerCase().includes(ward.toLowerCase())) {
+                    if (ward && (!row.ward || !row.ward.toLowerCase().includes(ward.toLowerCase()))) {
                         continue;
                     }
-                    if (bed && row.bed_number && row.bed_number !== bed) {
+                    if (bed && (!row.bed_number || row.bed_number.toLowerCase() !== bed.toLowerCase())) {
                         continue;
                     }
 

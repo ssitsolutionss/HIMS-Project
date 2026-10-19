@@ -6,6 +6,18 @@
 
 const BASE_URL = 'http://localhost:8080';
 
+const originalFetch = fetch;
+fetch = function(url, options = {}) {
+    options = options || {};
+    options.headers = options.headers || {};
+    if (typeof options.headers.set === 'function') {
+        options.headers.set('x-hims-username', 'admin');
+    } else {
+        options.headers['x-hims-username'] = 'admin';
+    }
+    return originalFetch(url, options);
+};
+
 async function runTests() {
     console.log("==================================================");
     console.log("🧪 STARTING MGU HOSPITAL PHARMACY TEST SUITE");
