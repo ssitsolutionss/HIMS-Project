@@ -132,6 +132,148 @@
             display: flex;
             flex-direction: column;
         }
+
+        /* All IPD Report Windows - Movable, Compact, Resizable */
+        .ipd-report-window, #departmentOccupancyReportWindow {
+            position: fixed !important;
+            width: 950px;
+            max-width: 96vw;
+            height: 520px;
+            max-height: 86vh;
+            min-width: min(520px, 95vw);
+            min-height: min(280px, 85vh);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+            border: 1px solid #7ba7d7;
+            border-radius: 6px;
+            background: #ffffff;
+            z-index: 1050;
+            overflow: hidden;
+            display: none;
+            flex-direction: column;
+            box-sizing: border-box;
+            resize: none;
+        }
+
+        .ipd-report-window .window-header, #departmentOccupancyReportWindow .window-header, #departmentOccupancyReportWindow #dorWindowHeader {
+            background: linear-gradient(to bottom, #d0e4f5, #a3cbf0);
+            padding: 6px 12px;
+            border-bottom: 1px solid #999;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: move;
+            user-select: none;
+            flex-shrink: 0;
+        }
+
+        .ipd-report-window .window-title, #departmentOccupancyReportWindow .window-title {
+            font-weight: bold;
+            color: #1a4980;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            user-select: none;
+        }
+
+        .ipd-report-window .win-btn, #departmentOccupancyReportWindow .win-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: #d9534f;
+            font-size: 14px;
+            padding: 2px 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .ipd-report-window .win-btn:hover, #departmentOccupancyReportWindow .win-btn:hover {
+            color: #b52b27;
+            background: rgba(0, 0, 0, 0.05);
+            border-radius: 3px;
+        }
+
+        .ipd-report-window .window-content, #departmentOccupancyReportWindow .window-content {
+            padding: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+            max-height: none !important;
+            background: #ffffff;
+        }
+
+        /* Toolbars / filter rows stay visible and pinned at top */
+        .ipd-report-window .window-content > div:not([id*="printable_area"]):not([id*="grid"]):not([style*="overflow"]):not([id$="_table_container"]),
+        #departmentOccupancyReportWindow .window-content > div:first-child {
+            flex-shrink: 0 !important;
+        }
+
+        /* Scrollable report table container */
+        .ipd-report-window .window-content > div[id*="printable_area"],
+        .ipd-report-window .window-content > div[id*="grid"],
+        .ipd-report-window .window-content > div[style*="overflow"],
+        #departmentOccupancyReportWindow #dor_grid_container {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow: auto !important;
+            background: white;
+        }
+
+        /* Sticky table headers in all report tables */
+        .ipd-report-window table thead th,
+        #departmentOccupancyReportWindow table thead th {
+            background: #e0e0e0;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+
+        /* 8-direction resizers for all IPD report windows */
+        .ipd-resizer, .dor-resizer {
+            position: absolute;
+            z-index: 120;
+        }
+        .ipd-resizer-t, .dor-resizer-t {
+            top: 0; left: 8px; right: 8px; height: 6px; cursor: n-resize;
+        }
+        .ipd-resizer-b, .dor-resizer-b {
+            bottom: 0; left: 8px; right: 8px; height: 6px; cursor: s-resize;
+        }
+        .ipd-resizer-l, .dor-resizer-l {
+            top: 8px; bottom: 8px; left: 0; width: 6px; cursor: w-resize;
+        }
+        .ipd-resizer-r, .dor-resizer-r {
+            top: 8px; bottom: 8px; right: 0; width: 6px; cursor: e-resize;
+        }
+        .ipd-resizer-tl, .dor-resizer-tl {
+            top: 0; left: 0; width: 12px; height: 12px; cursor: nw-resize; z-index: 121;
+        }
+        .ipd-resizer-tr, .dor-resizer-tr {
+            top: 0; right: 0; width: 12px; height: 12px; cursor: ne-resize; z-index: 121;
+        }
+        .ipd-resizer-bl, .dor-resizer-bl {
+            bottom: 0; left: 0; width: 12px; height: 12px; cursor: sw-resize; z-index: 121;
+        }
+        .ipd-resizer-br, .dor-resizer-br {
+            bottom: 0; right: 0; width: 12px; height: 12px; cursor: se-resize; z-index: 121;
+        }
+        .ipd-resizer-br::after, .dor-resizer-br::after {
+            content: '';
+            position: absolute;
+            right: 3px;
+            bottom: 3px;
+            width: 6px;
+            height: 6px;
+            border-right: 2px solid #5b87b7;
+            border-bottom: 2px solid #5b87b7;
+        }
+
         
         .window-header {
             background: linear-gradient(to bottom, #d0e4f5, #a3cbf0);
@@ -728,7 +870,7 @@
             <i class="fa-solid fa-binoculars" style="color: #1565c0;"></i> In Patient Search
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item dropdown">
+        <div class="menu-item dropdown" id="menuInPatientReport">
             <div><i class="fa-solid fa-file-medical" style="color: #1565c0;"></i> In Patient Report</div>
             <div class="dropdown-content">
                 <div onclick="openDateWiseAdmissionReport()">Date Wise Admission</div>
@@ -738,7 +880,7 @@
                 <div onclick="openPatientAdmitReport()">Patient Admit Report</div>
                 <div onclick="openPatientDischargeReport()">Patient Discharge</div>
                 <div onclick="openDepartmentCensusReport()">Department Census Report</div>
-                <div onclick="openDepartmentOccupancyReport()">Department Occupancy Rate</div>
+                <div id="menuDeptOccupancyRate" onclick="openDepartmentOccupancyReport()">Department Occupancy Rate</div>
                 <div onclick="openWardOccupancyReport()">Ward/Bed Occupancy Rate</div>
                 <div onclick="openPatientAvgRateReport()">Patient Avg Rate</div>
                 <div onclick="openPatientMonthRateReport()">Patient Month Rate</div>
@@ -1929,7 +2071,7 @@
             </div>
         </div>
     <!-- Date Wise Admission Report Window -->
-    <div id="dateWiseAdmissionReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="dateWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-calendar-days"></i> Date Wise Admission</div>
             <button class="win-btn" onclick="closeWindow('dateWiseAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2010,7 +2152,7 @@
     </div>
 
     <!-- Department Wise Admission Report Window -->
-    <div id="departmentWiseAdmissionReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="departmentWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-building-user"></i> Department Wise Admission</div>
             <button class="win-btn" onclick="closeWindow('departmentWiseAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2079,7 +2221,7 @@
     </div>
 
     <!-- Male/Female Admission Report Window -->
-    <div id="maleFemaleAdmissionReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="maleFemaleAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-venus-mars"></i> Male/Female Admission</div>
             <button class="win-btn" onclick="closeWindow('maleFemaleAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2141,7 +2283,7 @@
     </div>
 
     <!-- Patient Admit Report Window -->
-    <div id="patientAdmitReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="patientAdmitReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Patient Admit Report</div>
             <button class="win-btn" onclick="closeWindow('patientAdmitReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2219,7 +2361,7 @@
     </div>
 
     <!-- Patient Transfer Report Window -->
-    <div id="patientTransferReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="patientTransferReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-truck-medical"></i> Patient Transfer Report</div>
             <button class="win-btn" onclick="closeWindow('patientTransferReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2280,7 +2422,7 @@
     </div>
 
     <!-- Patient Discharge Report Window -->
-    <div id="patientDischargeReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="patientDischargeReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-file-medical"></i> Patient Discharge Report</div>
             <button class="win-btn" onclick="closeWindow('patientDischargeReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2349,15 +2491,25 @@
     </div>
 
     <!-- Department Occupancy Report Window -->
-    <div id="departmentOccupancyReportWindow" class="modal-overlay" style="display: none;">
-        <div class="window-header">
+    <div id="departmentOccupancyReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <!-- 8 Resizer Handles for Edges and Corners -->
+        <div class="dor-resizer dor-resizer-t" data-direction="top"></div>
+        <div class="dor-resizer dor-resizer-r" data-direction="right"></div>
+        <div class="dor-resizer dor-resizer-b" data-direction="bottom"></div>
+        <div class="dor-resizer dor-resizer-l" data-direction="left"></div>
+        <div class="dor-resizer dor-resizer-tl" data-direction="top-left"></div>
+        <div class="dor-resizer dor-resizer-tr" data-direction="top-right"></div>
+        <div class="dor-resizer dor-resizer-bl" data-direction="bottom-left"></div>
+        <div class="dor-resizer dor-resizer-br" data-direction="bottom-right"></div>
+
+        <div class="window-header" id="dorWindowHeader">
             <div class="window-title"><i class="fa-solid fa-bed"></i> Department Occupancy Rate</div>
             <button class="win-btn" onclick="closeWindow('departmentOccupancyReportWindow')"><i class="fa-solid fa-xmark"></i></button>
         </div>
-        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; max-height: none;">
             
             <!-- ToolBar -->
-            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px;">
+            <div id="dor_toolbar" style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap;">
                 <span>From date :</span>
                 <input type="date" id="dor_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
                 
@@ -2370,17 +2522,17 @@
             </div>
             
             <!-- Data Grid -->
-            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
-                <table class="grid-table" id="dor_table" style="width: 100%;">
-                    <thead style="position: sticky; top: 0; z-index: 10;">
+            <div id="dor_grid_container" style="flex: 1 1 auto; min-height: 0; overflow: auto; background: white;">
+                <table class="grid-table" id="dor_table" style="width: 100%; min-width: 650px; border-collapse: collapse;">
+                    <thead style="position: sticky; top: 0; z-index: 10; background: #e0e0e0;">
                         <tr>
-                            <th style="width: 50px; text-align: center;">S.No.</th>
-                            <th>Service</th>
-                            <th style="text-align: center;">Available beds</th>
-                            <th style="text-align: center;">Male Occupied</th>
-                            <th style="text-align: center;">Female Occupied</th>
-                            <th style="text-align: center;">Occupied beds</th>
-                            <th style="text-align: center;">Bed Occupancy (%)</th>
+                            <th style="width: 50px; text-align: center; background: #e0e0e0;">S.No.</th>
+                            <th style="background: #e0e0e0;">Service</th>
+                            <th style="text-align: center; background: #e0e0e0;">Available beds</th>
+                            <th style="text-align: center; background: #e0e0e0;">Male Occupied</th>
+                            <th style="text-align: center; background: #e0e0e0;">Female Occupied</th>
+                            <th style="text-align: center; background: #e0e0e0;">Occupied beds</th>
+                            <th style="text-align: center; background: #e0e0e0;">Bed Occupancy (%)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -2388,12 +2540,12 @@
                     </tbody>
                     <tfoot style="position: sticky; bottom: 0; z-index: 10; font-weight: bold; background-color: #e8f5e9;">
                         <tr>
-                            <td colspan="2" style="text-align: right; padding: 10px;">GRAND TOTAL</td>
-                            <td id="dor_total_available" style="text-align: center;">0</td>
-                            <td id="dor_total_male" style="text-align: center;">0</td>
-                            <td id="dor_total_female" style="text-align: center;">0</td>
-                            <td id="dor_total_occupied" style="text-align: center;">0</td>
-                            <td id="dor_total_percent" style="text-align: center;">0</td>
+                            <td colspan="2" style="text-align: right; padding: 10px; background-color: #e8f5e9;">GRAND TOTAL</td>
+                            <td id="dor_total_available" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_male" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_female" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_occupied" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_percent" style="text-align: center; background-color: #e8f5e9;">0</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -2402,7 +2554,7 @@
     </div>
 
     <!-- Ward/Bed Occupancy Report Window -->
-    <div id="wardOccupancyReportWindow" class="modal-overlay" style="display: none;">
+    <div id="wardOccupancyReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Ward/Bed Occupancy Rate</div>
             <button class="win-btn" onclick="closeWindow('wardOccupancyReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2452,7 +2604,7 @@
     </div>
 
     <!-- Patient Avg Rate Report Window -->
-    <div id="patientAvgRateReportWindow" class="modal-overlay" style="display: none;">
+    <div id="patientAvgRateReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Avg. Rate</div>
             <button class="win-btn" onclick="closeWindow('patientAvgRateReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2503,7 +2655,7 @@
     </div>
 
     <!-- Patient Avg Rate Ward Report Window -->
-    <div id="patientAvgRateWardReportWindow" class="modal-overlay" style="display: none;">
+    <div id="patientAvgRateWardReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Avg Rate-Ward</div>
             <button class="win-btn" onclick="closeWindow('patientAvgRateWardReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2555,7 +2707,7 @@
     </div>
 
     <!-- Patient Death Report Window -->
-    <div id="patientDeathReportWindow" class="modal-overlay" style="display: none;">
+    <div id="patientDeathReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Patient Death Report</div>
             <button class="win-btn" onclick="closeWindow('patientDeathReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2614,7 +2766,7 @@
     </div>
 
     <!-- Time Wise Admission Report Window -->
-    <div id="timeWiseAdmissionReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="timeWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-clock"></i> Time Wise Admission</div>
             <button class="win-btn" onclick="closeWindow('timeWiseAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2662,7 +2814,7 @@
     </div>
 
     <!-- Patient Month Rate Window -->
-    <div id="patientMonthRateWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="patientMonthRateWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Month Rate</div>
             <button class="win-btn" onclick="closeWindow('patientMonthRateWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2703,7 +2855,7 @@
     </div>
 
     <!-- Department Census Report Window -->
-    <div id="departmentCensusReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="departmentCensusReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-users-viewfinder"></i> Department Census Report</div>
             <button class="win-btn" onclick="closeWindow('departmentCensusReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2745,7 +2897,7 @@
     </div>
 
     <!-- ICD Report Window -->
-    <div id="icdReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="icdReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-stethoscope"></i> ICD Report</div>
             <button class="win-btn" onclick="closeWindow('icdReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2793,7 +2945,7 @@
     </div>
 
     <!-- ICD Census Report Window -->
-    <div id="icdCensusReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="icdCensusReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-pie"></i> ICD Census Report</div>
             <button class="win-btn" onclick="closeWindow('icdCensusReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -2837,7 +2989,7 @@
     </div>
 
     <!-- Diagnosis Wise Report Window -->
-    <div id="diagnosisWiseReportWindow" class="modal-overlay" style="display: none; width: 95%;">
+    <div id="diagnosisWiseReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-notes-medical"></i> Diagnosis Wise Report</div>
             <button class="win-btn" onclick="closeWindow('diagnosisWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
@@ -3000,7 +3152,7 @@
         window.escapeHtml = escapeHtml;
     </script>
     <script src="js/unit_mapping.js"></script>
-    <script src="js/ipd.js?v=3"></script>
+    <script src="js/ipd.js?v=4"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 <script src="js/global_date.js"></script>

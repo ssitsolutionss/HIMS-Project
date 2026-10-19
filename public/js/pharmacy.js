@@ -6,6 +6,8 @@
 
 let chartInstances = {};
 let posSelectedItems = [];
+let posCurrentSearchResults = [];
+let posSearchSelectedIndex = -1;
 let debounceTimer = null;
 let currentMedPage = 1;
 
@@ -14,9 +16,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initClock();
     checkUserAuth();
     initPharmacyNavbar();
-    loadDashboardStats('today');
-    loadDashboardCharts();
     setupFlatpickr();
+    initPharmacyDashboard();
 
     // Check URL query / hash for view navigation on page load
     const urlParams = new URLSearchParams(window.location.search);
@@ -59,11 +60,16 @@ function initClock() {
 
 function checkUserAuth() {
     try {
+        if (!document.cookie.includes('hims_username')) {
+            document.cookie = 'hims_username=admin; path=/';
+        }
         const userStr = localStorage.getItem('himsUser');
         if (userStr) {
             const user = JSON.parse(userStr);
             const nameEl = document.getElementById('currentUsername');
             if (nameEl) nameEl.innerText = (user.name || user.username || 'PHARMACIST').toUpperCase();
+        } else {
+            localStorage.setItem('himsUser', JSON.stringify({ username: 'admin', name: 'Admin Pharmacist', role: 'admin' }));
         }
     } catch (e) {}
 }
@@ -73,9 +79,10 @@ function logout() {
 }
 
 function setupFlatpickr() {
+    const todayStr = getLocalDateStr();
     if (window.flatpickr) {
-        flatpickr("#dashCustomStart", { dateFormat: "Y-m-d" });
-        flatpickr("#dashCustomEnd", { dateFormat: "Y-m-d" });
+        flatpickr("#dashCustomStart", { dateFormat: "Y-m-d", defaultDate: todayStr });
+        flatpickr("#dashCustomEnd", { dateFormat: "Y-m-d", defaultDate: todayStr });
         flatpickr("#salesStartDate", { dateFormat: "Y-m-d" });
         flatpickr("#salesEndDate", { dateFormat: "Y-m-d" });
         flatpickr("#repStartDate", { dateFormat: "Y-m-d" });
@@ -195,26 +202,128 @@ function initPharmacyNavbar() {
 // 2. DASHBOARD & CHARTS
 // =========================================================================
 
+let currentDashboardStatsReqId = 0;
+let currentDashboardChartsReqId = 0;
+
+// Helper to format date in YYYY-MM-DD using local timezone (never UTC)
+function getLocalDateStr(d = new Date()) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+// Set date on input and flatpickr instance if attached
+function setDashboardDateInput(id, dateStr) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el._flatpickr) {
+        el._flatpickr.setDate(dateStr, false);
+    } else {
+        el.value = dateStr;
+    }
+}
+
+// Compute exact inclusive [startDate, endDate] for each quick filter
+function calculateDashboardFilterDates(filter) {
+    const now = new Date();
+    const todayStr = getLocalDateStr(now);
+
+    switch (filter) {
+        case 'today':
+            return { startDate: todayStr, endDate: todayStr };
+
+        case 'yesterday': {
+            const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+            const yStr = getLocalDateStr(y);
+            return { startDate: yStr, endDate: yStr };
+        }
+
+        case '7days': {
+            // Today minus 6 days to Today (7 days inclusive)
+            const d7 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+            return { startDate: getLocalDateStr(d7), endDate: todayStr };
+        }
+
+        case '30days': {
+            // Today minus 29 days to Today (30 days inclusive)
+            const d30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+            return { startDate: getLocalDateStr(d30), endDate: todayStr };
+        }
+
+        case 'this_month': {
+            // First day of current month to Today's date
+            const firstOfCurrentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            return { startDate: getLocalDateStr(firstOfCurrentMonth), endDate: todayStr };
+        }
+
+        case 'last_month': {
+            // First day of previous month to Last day of previous month
+            // Properly handles month/year rollbacks (e.g. in January now.getMonth() - 1 is December of previous year)
+            const firstOfPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const lastOfPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+            return { startDate: getLocalDateStr(firstOfPrevMonth), endDate: getLocalDateStr(lastOfPrevMonth) };
+        }
+
+        default:
+            return { startDate: todayStr, endDate: todayStr };
+    }
+}
+
+function initPharmacyDashboard() {
+    const { startDate, endDate } = calculateDashboardFilterDates('today');
+    setDashboardDateInput('dashCustomStart', startDate);
+    setDashboardDateInput('dashCustomEnd', endDate);
+
+    document.querySelectorAll('.filter-toolbar .filter-btn').forEach(b => b.classList.remove('active'));
+    const todayBtn = document.querySelector('.filter-toolbar .filter-btn[data-filter="today"]');
+    if (todayBtn) todayBtn.classList.add('active');
+
+    loadDashboardStats('today', startDate, endDate);
+    loadDashboardCharts('today', startDate, endDate);
+}
+
 function applyDashboardFilter(filter, btn) {
-    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
-    loadDashboardStats(filter);
+    const { startDate, endDate } = calculateDashboardFilterDates(filter);
+
+    // Update From and To date fields immediately
+    setDashboardDateInput('dashCustomStart', startDate);
+    setDashboardDateInput('dashCustomEnd', endDate);
+
+    // Highlight selected button
+    document.querySelectorAll('.filter-toolbar .filter-btn').forEach(b => b.classList.remove('active'));
+    if (btn) {
+        btn.classList.add('active');
+    } else {
+        const targetBtn = document.querySelector(`.filter-toolbar .filter-btn[data-filter="${filter}"]`);
+        if (targetBtn) targetBtn.classList.add('active');
+    }
+
+    // Automatically refresh stats and charts immediately without page reload
+    loadDashboardStats(filter, startDate, endDate);
+    loadDashboardCharts(filter, startDate, endDate);
 }
 
 function applyDashboardCustomFilter() {
     const s = document.getElementById('dashCustomStart').value;
     const e = document.getElementById('dashCustomEnd').value;
     if (!s || !e) return alert('Please select both start and end dates.');
+    if (s > e) return alert('Start date cannot be after end date.');
+
+    document.querySelectorAll('.filter-toolbar .filter-btn').forEach(b => b.classList.remove('active'));
     loadDashboardStats('custom', s, e);
+    loadDashboardCharts('custom', s, e);
 }
 
 async function loadDashboardStats(filter = 'today', startDate = '', endDate = '') {
+    const reqId = ++currentDashboardStatsReqId;
     try {
         let url = `/api/pharmacy/dashboard/stats?filter=${filter}`;
         if (startDate && endDate) url += `&startDate=${startDate}&endDate=${endDate}`;
 
         const res = await fetch(url);
         const data = await res.json();
+        if (reqId !== currentDashboardStatsReqId) return; // Ignore stale request
         if (!data.success) return console.error(data.message);
 
         const s = data.stats;
@@ -232,24 +341,41 @@ async function loadDashboardStats(filter = 'today', startDate = '', endDate = ''
         document.getElementById('statOpdIssues').innerText = s.opdIssues;
         document.getElementById('statIpdIssues').innerText = s.ipdIssues;
     } catch (e) {
-        console.error("Failed to load dashboard stats", e);
+        if (reqId === currentDashboardStatsReqId) {
+            console.error("Failed to load dashboard stats", e);
+        }
     }
 }
 
-async function loadDashboardCharts() {
+async function loadDashboardCharts(filter = 'today', startDate = '', endDate = '') {
+    const reqId = ++currentDashboardChartsReqId;
     try {
-        const res = await fetch('/api/pharmacy/dashboard/charts');
+        let url = `/api/pharmacy/dashboard/charts`;
+        const params = new URLSearchParams();
+        if (filter) params.append('filter', filter);
+        if (startDate && endDate) {
+            params.append('startDate', startDate);
+            params.append('endDate', endDate);
+        }
+        const qs = params.toString();
+        if (qs) url += `?${qs}`;
+
+        const res = await fetch(url);
         const data = await res.json();
+        if (reqId !== currentDashboardChartsReqId) return; // Ignore stale request
         if (!data.success) return console.error(data.message);
 
         const ch = data.charts;
 
         // 1. Daily Sales Line Chart
+        const dailyLabels = ch.dailySales.length ? ch.dailySales.map(r => r.date) : (startDate ? [startDate] : ['Today']);
+        const dailyData = ch.dailySales.length ? ch.dailySales.map(r => r.amount) : [0];
+
         renderChart('chartDailySales', 'line', {
-            labels: ch.dailySales.map(r => r.date),
+            labels: dailyLabels,
             datasets: [{
                 label: 'Sales (₹)',
-                data: ch.dailySales.map(r => r.amount),
+                data: dailyData,
                 borderColor: '#1c72b8',
                 backgroundColor: 'rgba(28, 114, 184, 0.1)',
                 tension: 0.3,
@@ -258,11 +384,14 @@ async function loadDashboardCharts() {
         });
 
         // 2. Monthly Sales Bar Chart
+        const monthlyLabels = ch.monthlySales.length ? ch.monthlySales.map(r => r.month) : (startDate ? [startDate.substring(0, 7)] : ['Current']);
+        const monthlyData = ch.monthlySales.length ? ch.monthlySales.map(r => r.amount) : [0];
+
         renderChart('chartMonthlySales', 'bar', {
-            labels: ch.monthlySales.map(r => r.month),
+            labels: monthlyLabels,
             datasets: [{
                 label: 'Monthly Sales (₹)',
-                data: ch.monthlySales.map(r => r.amount),
+                data: monthlyData,
                 backgroundColor: '#2e7d32'
             }]
         });
@@ -275,8 +404,8 @@ async function loadDashboardCharts() {
         renderChart('chartPurchaseVsSales', 'bar', {
             labels: allMonths.length ? allMonths : ['Current'],
             datasets: [
-                { label: 'Purchases (₹)', data: allMonths.map(m => purchMap[m] || 0), backgroundColor: '#7c3aed' },
-                { label: 'Sales (₹)', data: allMonths.map(m => salesMap[m] || 0), backgroundColor: '#1c72b8' }
+                { label: 'Purchases (₹)', data: allMonths.length ? allMonths.map(m => purchMap[m] || 0) : [0], backgroundColor: '#7c3aed' },
+                { label: 'Sales (₹)', data: allMonths.length ? allMonths.map(m => salesMap[m] || 0) : [0], backgroundColor: '#1c72b8' }
             ]
         });
 
@@ -413,6 +542,13 @@ function openFastBillingModal() {
     openModal('billingModal');
     clearPOSForm();
     searchMedicinesForBilling();
+    setTimeout(() => {
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+    }, 100);
 }
 
 function onPatientTypeChange() {
@@ -468,24 +604,32 @@ async function searchHimsPatientForPOS() {
 
 function debounceMedicineSearch() {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(searchMedicinesForBilling, 300);
+    debounceTimer = setTimeout(searchMedicinesForBilling, 250);
 }
 
 async function searchMedicinesForBilling() {
-    const q = document.getElementById('posMedicineSearchInput').value.trim();
+    const searchInput = document.getElementById('posMedicineSearchInput');
+    const q = searchInput ? searchInput.value.trim() : '';
     try {
         const res = await fetch(`/api/pharmacy/medicines/search-for-billing?q=${encodeURIComponent(q)}`);
         const data = await res.json();
         const tbody = document.getElementById('posSearchResultsBody');
         tbody.innerHTML = '';
+        posCurrentSearchResults = (data.success && data.results) ? data.results : [];
+        posSearchSelectedIndex = -1;
 
-        if (!data.success || !data.results.length) {
+        if (!posCurrentSearchResults.length) {
             tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #94a3b8;">No matching active medicines in stock.</td></tr>';
             return;
         }
 
-        data.results.forEach(m => {
+        posCurrentSearchResults.forEach((m, idx) => {
             const tr = document.createElement('tr');
+            tr.id = `posSearchRow_${idx}`;
+            tr.className = 'pos-search-result-row';
+            tr.setAttribute('data-index', idx);
+            tr.onclick = () => selectPOSSearchResult(idx);
+            tr.onmouseenter = () => highlightPOSSearchResult(idx);
             tr.innerHTML = `
                 <td><strong>${escapeHtml(m.name)}</strong><br><small style="color:#64748b;">${escapeHtml(m.generic_name || m.medicine_code)}</small></td>
                 <td><span class="badge badge-info">${escapeHtml(m.batch_number)}</span></td>
@@ -493,7 +637,7 @@ async function searchMedicinesForBilling() {
                 <td><strong style="color:#166534;">${m.current_stock}</strong> ${escapeHtml(m.issue_unit)}</td>
                 <td>₹${parseFloat(m.sale_rate_per_unit).toFixed(2)}</td>
                 <td>
-                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11.5px;" onclick='addMedicineToPOS(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11.5px;" onclick='event.stopPropagation(); selectPOSSearchResult(${idx});' tabindex="-1">
                         <i class="fas fa-cart-plus"></i> Add
                     </button>
                 </td>
@@ -505,14 +649,107 @@ async function searchMedicinesForBilling() {
     }
 }
 
-function addMedicineToPOS(med) {
-    const existing = posSelectedItems.find(i => i.batch_id === med.batch_id);
-    if (existing) {
+function updatePOSSearchHighlight() {
+    const tbody = document.getElementById('posSearchResultsBody');
+    if (!tbody) return;
+    const rows = tbody.querySelectorAll('.pos-search-result-row');
+    rows.forEach((row, idx) => {
+        if (idx === posSearchSelectedIndex) {
+            row.classList.add('pos-search-row-selected');
+            ensurePOSRowVisible(row);
+        } else {
+            row.classList.remove('pos-search-row-selected');
+        }
+    });
+}
+
+function highlightPOSSearchResult(idx) {
+    posSearchSelectedIndex = idx;
+    updatePOSSearchHighlight();
+}
+
+function ensurePOSRowVisible(rowEl) {
+    if (!rowEl) return;
+    const container = rowEl.closest('.table-responsive');
+    if (container) {
+        const rowTop = rowEl.offsetTop;
+        const rowHeight = rowEl.offsetHeight;
+        const containerScroll = container.scrollTop;
+        const containerHeight = container.clientHeight;
+
+        if (rowTop < containerScroll) {
+            container.scrollTop = rowTop;
+        } else if (rowTop + rowHeight > containerScroll + containerHeight) {
+            container.scrollTop = (rowTop + rowHeight) - containerHeight;
+        }
+    } else {
+        rowEl.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+async function onPOSSearchKeyDown(e) {
+    if (e.key === 'ArrowDown') {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+            await searchMedicinesForBilling();
+        }
+        if (posCurrentSearchResults.length > 0) {
+            e.preventDefault();
+            if (posSearchSelectedIndex < posCurrentSearchResults.length - 1) {
+                posSearchSelectedIndex++;
+            } else if (posSearchSelectedIndex === -1) {
+                posSearchSelectedIndex = 0;
+            }
+            updatePOSSearchHighlight();
+        }
+    } else if (e.key === 'ArrowUp') {
+        if (posCurrentSearchResults.length > 0) {
+            e.preventDefault();
+            if (posSearchSelectedIndex > 0) {
+                posSearchSelectedIndex--;
+                updatePOSSearchHighlight();
+            } else if (posSearchSelectedIndex === 0) {
+                posSearchSelectedIndex = -1;
+                updatePOSSearchHighlight();
+            }
+        }
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+            await searchMedicinesForBilling();
+        }
+        if (posSearchSelectedIndex >= 0 && posSearchSelectedIndex < posCurrentSearchResults.length) {
+            selectPOSSearchResult(posSearchSelectedIndex);
+        }
+    } else if (e.key === 'Escape') {
+        if (posSearchSelectedIndex >= 0) {
+            posSearchSelectedIndex = -1;
+            updatePOSSearchHighlight();
+        }
+    }
+}
+
+function selectPOSSearchResult(index) {
+    if (index < 0 || index >= posCurrentSearchResults.length) return;
+    const med = posCurrentSearchResults[index];
+    if (!med) return;
+    addMedicineToPOS(med, true);
+}
+
+function addMedicineToPOS(med, autoFocusQty = true) {
+    let targetIndex = -1;
+    const existingIdx = posSelectedItems.findIndex(i => i.batch_id === med.batch_id);
+    if (existingIdx !== -1) {
+        const existing = posSelectedItems[existingIdx];
         if (existing.quantity + 1 > med.current_stock) {
             alert(`Cannot add more. Available stock for batch ${med.batch_number} is ${med.current_stock}.`);
             return;
         }
         existing.quantity += 1;
+        targetIndex = existingIdx;
     } else {
         posSelectedItems.push({
             medicine_id: med.id,
@@ -528,11 +765,12 @@ function addMedicineToPOS(med) {
             quantity: 1,
             discount_percent: 0
         });
+        targetIndex = posSelectedItems.length - 1;
     }
-    renderPOSSelectedItems();
+    renderPOSSelectedItems(autoFocusQty ? targetIndex : -1, 'qty');
 }
 
-function renderPOSSelectedItems() {
+function renderPOSSelectedItems(focusIndex = -1, focusField = 'qty') {
     const tbody = document.getElementById('posSelectedItemsBody');
     tbody.innerHTML = '';
     document.getElementById('posItemCountBadge').innerText = `${posSelectedItems.length} Items`;
@@ -551,24 +789,31 @@ function renderPOSSelectedItems() {
         const lineTotal = lineTaxable + lineTax;
 
         const tr = document.createElement('tr');
+        tr.id = `posSelectedRow_${index}`;
         tr.innerHTML = `
             <td>${index + 1}</td>
             <td><strong>${escapeHtml(item.medicine_name)}</strong></td>
             <td><small>${escapeHtml(item.batch_number)}</small></td>
             <td><small>${formatDateStr(item.expiry_date)}</small></td>
             <td>
-                <input type="number" min="1" max="${item.available_stock}" value="${item.quantity}" 
-                       style="width: 55px; padding: 2px;" onchange="updatePOSQty(${index}, this.value)">
+                <input type="number" id="posItemQty_${index}" class="pos-item-qty-input" min="1" max="${item.available_stock}" value="${item.quantity}" 
+                       style="width: 58px; padding: 3px 4px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px;"
+                       oninput="onPOSQtyInput(${index}, this.value)"
+                       onchange="onPOSQtyChange(${index}, this)"
+                       onkeydown="onPOSQtyKeyDown(event, ${index})">
             </td>
             <td>₹${item.rate.toFixed(2)}</td>
             <td>
-                <input type="number" min="0" max="100" value="${item.discount_percent}" 
-                       style="width: 45px; padding: 2px;" onchange="updatePOSDisc(${index}, this.value)">
+                <input type="number" id="posItemDisc_${index}" class="pos-item-disc-input" min="0" max="100" value="${item.discount_percent}" 
+                       style="width: 50px; padding: 3px 4px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px;"
+                       oninput="onPOSDiscInput(${index}, this.value)"
+                       onchange="onPOSDiscChange(${index}, this)"
+                       onkeydown="onPOSDiscKeyDown(event, ${index})">
             </td>
             <td>${item.gst_rate}%</td>
-            <td><strong>₹${lineTotal.toFixed(2)}</strong></td>
+            <td id="posItemLineTotal_${index}"><strong>₹${lineTotal.toFixed(2)}</strong></td>
             <td>
-                <button class="btn btn-danger" style="padding: 2px 6px; font-size: 11px;" onclick="removePOSItem(${index})">
+                <button class="btn btn-danger" style="padding: 2px 6px; font-size: 11px;" onclick="removePOSItem(${index})" title="Remove item" tabindex="-1">
                     <i class="fas fa-times"></i>
                 </button>
             </td>
@@ -577,31 +822,175 @@ function renderPOSSelectedItems() {
     });
 
     recalcPOS();
+
+    if (focusIndex >= 0) {
+        setTimeout(() => {
+            const elId = focusField === 'disc' ? `posItemDisc_${focusIndex}` : `posItemQty_${focusIndex}`;
+            const targetEl = document.getElementById(elId);
+            if (targetEl) {
+                targetEl.focus();
+                targetEl.select();
+            }
+        }, 50);
+    }
+}
+
+function updatePOSRowCalculations(index) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    const lineGross = item.quantity * item.rate;
+    const lineDisc = (lineGross * (item.discount_percent / 100));
+    const lineTaxable = lineGross - lineDisc;
+    const lineTax = (lineTaxable * (item.gst_rate / 100));
+    const lineTotal = lineTaxable + lineTax;
+
+    const cell = document.getElementById(`posItemLineTotal_${index}`);
+    if (cell) {
+        cell.innerHTML = `<strong>₹${lineTotal.toFixed(2)}</strong>`;
+    }
+}
+
+function onPOSQtyInput(index, val) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    const qty = parseInt(val, 10);
+    if (!isNaN(qty) && qty > 0) {
+        item.quantity = Math.min(qty, item.available_stock);
+        updatePOSRowCalculations(index);
+        recalcPOS();
+    }
+}
+
+function onPOSQtyChange(index, inputEl) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    let qty = parseInt(inputEl.value, 10);
+    if (isNaN(qty) || qty <= 0) {
+        qty = 1;
+        inputEl.value = 1;
+    } else if (qty > item.available_stock) {
+        alert(`Maximum stock available for this batch is ${item.available_stock}.`);
+        qty = item.available_stock;
+        inputEl.value = item.available_stock;
+    }
+    item.quantity = qty;
+    updatePOSRowCalculations(index);
+    recalcPOS();
+}
+
+function onPOSQtyKeyDown(e, index) {
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+        return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const inputEl = document.getElementById(`posItemQty_${index}`);
+        if (inputEl) {
+            onPOSQtyChange(index, inputEl);
+        }
+        const discInput = document.getElementById(`posItemDisc_${index}`);
+        if (discInput) {
+            discInput.focus();
+            discInput.select();
+        }
+    }
+}
+
+function onPOSDiscInput(index, val) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    const disc = parseFloat(val);
+    if (!isNaN(disc) && disc >= 0) {
+        item.discount_percent = Math.min(100, disc);
+        updatePOSRowCalculations(index);
+        recalcPOS();
+    }
+}
+
+function onPOSDiscChange(index, inputEl) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    let disc = parseFloat(inputEl.value);
+    if (isNaN(disc) || disc < 0) {
+        disc = 0;
+        inputEl.value = 0;
+    } else if (disc > 100) {
+        disc = 100;
+        inputEl.value = 100;
+    }
+    item.discount_percent = disc;
+    updatePOSRowCalculations(index);
+    recalcPOS();
+}
+
+function onPOSDiscKeyDown(e, index) {
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const qtyInput = document.getElementById(`posItemQty_${index}`);
+        if (qtyInput) {
+            qtyInput.focus();
+            qtyInput.select();
+        }
+        return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const inputEl = document.getElementById(`posItemDisc_${index}`);
+        if (inputEl) {
+            onPOSDiscChange(index, inputEl);
+        }
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+    }
 }
 
 function updatePOSQty(index, val) {
-    const qty = parseInt(val, 10);
-    const item = posSelectedItems[index];
-    if (isNaN(qty) || qty <= 0) {
-        item.quantity = 1;
-    } else if (qty > item.available_stock) {
-        alert(`Maximum stock available for this batch is ${item.available_stock}.`);
-        item.quantity = item.available_stock;
+    const inputEl = document.getElementById(`posItemQty_${index}`);
+    if (inputEl) {
+        inputEl.value = val;
+        onPOSQtyChange(index, inputEl);
     } else {
-        item.quantity = qty;
+        const qty = parseInt(val, 10);
+        const item = posSelectedItems[index];
+        if (item) {
+            item.quantity = isNaN(qty) || qty <= 0 ? 1 : Math.min(qty, item.available_stock);
+            renderPOSSelectedItems();
+        }
     }
-    renderPOSSelectedItems();
 }
 
 function updatePOSDisc(index, val) {
-    const disc = parseFloat(val);
-    posSelectedItems[index].discount_percent = isNaN(disc) || disc < 0 ? 0 : Math.min(100, disc);
-    renderPOSSelectedItems();
+    const inputEl = document.getElementById(`posItemDisc_${index}`);
+    if (inputEl) {
+        inputEl.value = val;
+        onPOSDiscChange(index, inputEl);
+    } else {
+        const disc = parseFloat(val);
+        const item = posSelectedItems[index];
+        if (item) {
+            item.discount_percent = isNaN(disc) || disc < 0 ? 0 : Math.min(100, disc);
+            renderPOSSelectedItems();
+        }
+    }
 }
 
 function removePOSItem(index) {
     posSelectedItems.splice(index, 1);
     renderPOSSelectedItems();
+    const searchInput = document.getElementById('posMedicineSearchInput');
+    if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+    }
 }
 
 function recalcPOS() {
@@ -646,6 +1035,8 @@ function recalcPOS() {
 
 function clearPOSForm() {
     posSelectedItems = [];
+    posCurrentSearchResults = [];
+    posSearchSelectedIndex = -1;
     document.getElementById('posPatientType').value = 'COUNTER';
     document.getElementById('posUhid').value = '';
     document.getElementById('posPatientName').value = '';

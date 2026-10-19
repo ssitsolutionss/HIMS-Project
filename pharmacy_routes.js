@@ -172,21 +172,26 @@ function initPharmacyRoutes(app, getDb) {
             let payDateCond = "date(payment_date) = date('now', 'localtime')";
             let returnDateCond = "date(return_date) = date('now', 'localtime')";
 
-            if (filter === 'yesterday') {
+            if (startDate && endDate) {
+                dateCondition = `date(sale_date) BETWEEN '${startDate}' AND '${endDate}'`;
+                purchaseDateCond = `date(purchase_date) BETWEEN '${startDate}' AND '${endDate}'`;
+                payDateCond = `date(payment_date) BETWEEN '${startDate}' AND '${endDate}'`;
+                returnDateCond = `date(return_date) BETWEEN '${startDate}' AND '${endDate}'`;
+            } else if (filter === 'yesterday') {
                 dateCondition = "date(sale_date) = date('now', 'localtime', '-1 day')";
                 purchaseDateCond = "date(purchase_date) = date('now', 'localtime', '-1 day')";
                 payDateCond = "date(payment_date) = date('now', 'localtime', '-1 day')";
                 returnDateCond = "date(return_date) = date('now', 'localtime', '-1 day')";
             } else if (filter === '7days') {
-                dateCondition = "date(sale_date) >= date('now', 'localtime', '-7 days')";
-                purchaseDateCond = "date(purchase_date) >= date('now', 'localtime', '-7 days')";
-                payDateCond = "date(payment_date) >= date('now', 'localtime', '-7 days')";
-                returnDateCond = "date(return_date) >= date('now', 'localtime', '-7 days')";
+                dateCondition = "date(sale_date) >= date('now', 'localtime', '-6 days')";
+                purchaseDateCond = "date(purchase_date) >= date('now', 'localtime', '-6 days')";
+                payDateCond = "date(payment_date) >= date('now', 'localtime', '-6 days')";
+                returnDateCond = "date(return_date) >= date('now', 'localtime', '-6 days')";
             } else if (filter === '30days') {
-                dateCondition = "date(sale_date) >= date('now', 'localtime', '-30 days')";
-                purchaseDateCond = "date(purchase_date) >= date('now', 'localtime', '-30 days')";
-                payDateCond = "date(payment_date) >= date('now', 'localtime', '-30 days')";
-                returnDateCond = "date(return_date) >= date('now', 'localtime', '-30 days')";
+                dateCondition = "date(sale_date) >= date('now', 'localtime', '-29 days')";
+                purchaseDateCond = "date(purchase_date) >= date('now', 'localtime', '-29 days')";
+                payDateCond = "date(payment_date) >= date('now', 'localtime', '-29 days')";
+                returnDateCond = "date(return_date) >= date('now', 'localtime', '-29 days')";
             } else if (filter === 'this_month') {
                 dateCondition = "strftime('%Y-%m', sale_date) = strftime('%Y-%m', 'now', 'localtime')";
                 purchaseDateCond = "strftime('%Y-%m', purchase_date) = strftime('%Y-%m', 'now', 'localtime')";
@@ -197,11 +202,6 @@ function initPharmacyRoutes(app, getDb) {
                 purchaseDateCond = "strftime('%Y-%m', purchase_date) = strftime('%Y-%m', 'now', 'localtime', '-1 month')";
                 payDateCond = "strftime('%Y-%m', payment_date) = strftime('%Y-%m', 'now', 'localtime', '-1 month')";
                 returnDateCond = "strftime('%Y-%m', return_date) = strftime('%Y-%m', 'now', 'localtime', '-1 month')";
-            } else if (filter === 'custom' && startDate && endDate) {
-                dateCondition = `date(sale_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                purchaseDateCond = `date(purchase_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                payDateCond = `date(payment_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                returnDateCond = `date(return_date) BETWEEN '${startDate}' AND '${endDate}'`;
             }
 
             // 1. Total Medicines
@@ -332,30 +332,55 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/dashboard/charts', async (req, res) => {
         try {
             const d = db();
+            const { filter, startDate, endDate } = req.query;
 
-            // 1. Daily Pharmacy Sales (Last 7 days)
+            let dailyWhere = "date(sale_date) >= date('now', 'localtime', '-6 days')";
+            let monthlySalesWhere = "date(sale_date) >= date('now', 'localtime', '-6 months')";
+            let monthlyPurchWhere = "date(purchase_date) >= date('now', 'localtime', '-6 months')";
+
+            if (startDate && endDate) {
+                dailyWhere = `date(sale_date) BETWEEN '${startDate}' AND '${endDate}'`;
+                const startMonth = startDate.substring(0, 7);
+                const endMonth = endDate.substring(0, 7);
+                monthlySalesWhere = `strftime('%Y-%m', sale_date) BETWEEN '${startMonth}' AND '${endMonth}'`;
+                monthlyPurchWhere = `strftime('%Y-%m', purchase_date) BETWEEN '${startMonth}' AND '${endMonth}'`;
+            } else if (filter === 'today') {
+                dailyWhere = "date(sale_date) = date('now', 'localtime')";
+            } else if (filter === 'yesterday') {
+                dailyWhere = "date(sale_date) = date('now', 'localtime', '-1 day')";
+            } else if (filter === '7days') {
+                dailyWhere = "date(sale_date) >= date('now', 'localtime', '-6 days')";
+            } else if (filter === '30days') {
+                dailyWhere = "date(sale_date) >= date('now', 'localtime', '-29 days')";
+            } else if (filter === 'this_month') {
+                dailyWhere = "strftime('%Y-%m', sale_date) = strftime('%Y-%m', 'now', 'localtime')";
+            } else if (filter === 'last_month') {
+                dailyWhere = "strftime('%Y-%m', sale_date) = strftime('%Y-%m', 'now', 'localtime', '-1 month')";
+            }
+
+            // 1. Daily Pharmacy Sales
             const dailySales = await d.all(`
                 SELECT date(sale_date) as date, COALESCE(SUM(net_amount), 0) as amount
                 FROM pharmacy_sales
-                WHERE status = 'Completed' AND date(sale_date) >= date('now', 'localtime', '-7 days')
+                WHERE status = 'Completed' AND ${dailyWhere}
                 GROUP BY date(sale_date)
                 ORDER BY date(sale_date) ASC
             `);
 
-            // 2. Monthly Pharmacy Sales (Last 6 months)
+            // 2. Monthly Pharmacy Sales
             const monthlySales = await d.all(`
                 SELECT strftime('%Y-%m', sale_date) as month, COALESCE(SUM(net_amount), 0) as amount
                 FROM pharmacy_sales
-                WHERE status = 'Completed' AND date(sale_date) >= date('now', 'localtime', '-6 months')
+                WHERE status = 'Completed' AND ${monthlySalesWhere}
                 GROUP BY strftime('%Y-%m', sale_date)
                 ORDER BY month ASC
             `);
 
-            // 3. Purchase vs Sales (Last 6 months)
+            // 3. Purchase vs Sales
             const monthlyPurchases = await d.all(`
                 SELECT strftime('%Y-%m', purchase_date) as month, COALESCE(SUM(net_amount), 0) as amount
                 FROM pharmacy_purchases
-                WHERE status = 'Posted' AND date(purchase_date) >= date('now', 'localtime', '-6 months')
+                WHERE status = 'Posted' AND ${monthlyPurchWhere}
                 GROUP BY strftime('%Y-%m', purchase_date)
                 ORDER BY month ASC
             `);
