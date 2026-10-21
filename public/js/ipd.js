@@ -41,13 +41,275 @@ function formatGlobalDate(dateInput) {
     return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
+// ===============================================================
+// REUSABLE MOVABLE, DRAGGABLE & RESIZABLE IPD REPORT SYSTEM
+// ===============================================================
+const IPD_REPORT_WINDOW_IDS = [
+    'dateWiseAdmissionReportWindow',
+    'departmentWiseAdmissionReportWindow',
+    'timeWiseAdmissionReportWindow',
+    'maleFemaleAdmissionReportWindow',
+    'patientAdmitReportWindow',
+    'patientTransferReportWindow',
+    'patientDischargeReportWindow',
+    'departmentCensusReportWindow',
+    'departmentOccupancyReportWindow',
+    'wardOccupancyReportWindow',
+    'patientAvgRateReportWindow',
+    'patientAvgRateWardReportWindow',
+    'patientMonthRateWindow',
+    'patientDeathReportWindow',
+    'icdReportWindow',
+    'icdCensusReportWindow',
+    'diagnosisWiseReportWindow'
+];
+
+let highestReportZIndex = 1100;
+
+function setupMovableResizableReportWindow(winOrId) {
+    const win = (typeof winOrId === 'string') ? document.getElementById(winOrId) : winOrId;
+    if (!win) return null;
+
+    if (!win.classList.contains('ipd-report-window')) {
+        win.classList.add('ipd-report-window');
+    }
+
+    if (win._initializedMovableResizable) return win;
+    win._initializedMovableResizable = true;
+
+    // 1. Bring active window to front on mousedown
+    win.addEventListener('mousedown', () => {
+        highestReportZIndex++;
+        win.style.zIndex = highestReportZIndex;
+    });
+
+    // 2. Ensure 8-direction resizer elements exist
+    if (!win.querySelector('.ipd-resizer') && !win.querySelector('.dor-resizer')) {
+        const resizerDirections = [
+            { dir: 'top', cls: 'ipd-resizer-t' },
+            { dir: 'right', cls: 'ipd-resizer-r' },
+            { dir: 'bottom', cls: 'ipd-resizer-b' },
+            { dir: 'left', cls: 'ipd-resizer-l' },
+            { dir: 'top-left', cls: 'ipd-resizer-tl' },
+            { dir: 'top-right', cls: 'ipd-resizer-tr' },
+            { dir: 'bottom-left', cls: 'ipd-resizer-bl' },
+            { dir: 'bottom-right', cls: 'ipd-resizer-br' }
+        ];
+        resizerDirections.forEach(rd => {
+            const rDiv = document.createElement('div');
+            rDiv.className = `ipd-resizer ${rd.cls}`;
+            rDiv.setAttribute('data-direction', rd.dir);
+            win.appendChild(rDiv);
+        });
+    }
+
+    // 3. Title bar dragging logic
+    const header = win.querySelector('.window-header');
+    if (header) {
+        header.style.cursor = 'move';
+        header.style.userSelect = 'none';
+
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let winStartLeft = 0;
+        let winStartTop = 0;
+
+        header.addEventListener('mousedown', (e) => {
+            // Prevent drag on buttons, inputs, selects, links
+            if (e.target.closest('button, input, select, textarea, a, .win-btn, .f-btn, .btn')) return;
+
+            isDragging = true;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+
+            highestReportZIndex++;
+            win.style.zIndex = highestReportZIndex;
+
+            const rect = win.getBoundingClientRect();
+            winStartLeft = rect.left;
+            winStartTop = rect.top;
+
+            win.style.left = winStartLeft + 'px';
+            win.style.top = winStartTop + 'px';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+            win.style.transform = 'none';
+            win.style.transition = 'none';
+
+            e.preventDefault();
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+
+            const dx = e.clientX - dragStartX;
+            const dy = e.clientY - dragStartY;
+
+            let newLeft = winStartLeft + dx;
+            let newTop = winStartTop + dy;
+
+            // Keep strictly within visible viewport
+            const maxLeft = Math.max(0, window.innerWidth - win.offsetWidth);
+            const maxTop = Math.max(0, window.innerHeight - win.offsetHeight);
+
+            newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+            newTop = Math.max(0, Math.min(newTop, maxTop));
+
+            win.style.left = newLeft + 'px';
+            win.style.top = newTop + 'px';
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+    }
+
+    // 4. 8-direction resizing logic
+    const resizers = win.querySelectorAll('.ipd-resizer, .dor-resizer');
+    resizers.forEach((resizer) => {
+        resizer.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+
+            const direction = resizer.getAttribute('data-direction');
+            const startMouseX = e.clientX;
+            const startMouseY = e.clientY;
+
+            highestReportZIndex++;
+            win.style.zIndex = highestReportZIndex;
+
+            const rect = win.getBoundingClientRect();
+            const startWidth = rect.width;
+            const startHeight = rect.height;
+            const startLeft = rect.left;
+            const startTop = rect.top;
+
+            const minWidth = Math.min(520, window.innerWidth * 0.95);
+            const minHeight = Math.min(280, window.innerHeight * 0.85);
+            const maxViewportWidth = window.innerWidth;
+            const maxViewportHeight = window.innerHeight;
+
+            win.style.left = startLeft + 'px';
+            win.style.top = startTop + 'px';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+            win.style.transform = 'none';
+            win.style.transition = 'none';
+
+            function onMouseMove(e) {
+                const dx = e.clientX - startMouseX;
+                const dy = e.clientY - startMouseY;
+
+                let newWidth = startWidth;
+                let newHeight = startHeight;
+                let newLeft = startLeft;
+                let newTop = startTop;
+
+                if (direction.includes('right')) {
+                    newWidth = Math.max(minWidth, Math.min(startWidth + dx, maxViewportWidth - startLeft));
+                }
+                if (direction.includes('bottom')) {
+                    newHeight = Math.max(minHeight, Math.min(startHeight + dy, maxViewportHeight - startTop));
+                }
+                if (direction.includes('left')) {
+                    const maxDx = startWidth - minWidth;
+                    const minDx = -startLeft;
+                    const clampedDx = Math.max(minDx, Math.min(dx, maxDx));
+                    newLeft = startLeft + clampedDx;
+                    newWidth = startWidth - clampedDx;
+                }
+                if (direction.includes('top')) {
+                    const maxDy = startHeight - minHeight;
+                    const minDy = -startTop;
+                    const clampedDy = Math.max(minDy, Math.min(dy, maxDy));
+                    newTop = startTop + clampedDy;
+                    newHeight = startHeight - clampedDy;
+                }
+
+                win.style.width = Math.round(newWidth) + 'px';
+                win.style.height = Math.round(newHeight) + 'px';
+                win.style.left = Math.round(newLeft) + 'px';
+                win.style.top = Math.round(newTop) + 'px';
+            }
+
+            function onMouseUp() {
+                document.removeEventListener('mousemove', onMouseMove);
+                document.removeEventListener('mouseup', onMouseUp);
+            }
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+        });
+    });
+
+    return win;
+}
+
+function centerAndOpenReportWindow(winOrId, defaultWidth = 950, defaultHeight = 520) {
+    const win = setupMovableResizableReportWindow(winOrId);
+    if (!win) return;
+
+    highestReportZIndex++;
+    win.style.zIndex = highestReportZIndex;
+
+    const initialWidth = Math.min(defaultWidth, Math.floor(window.innerWidth * 0.95));
+    const initialHeight = Math.min(defaultHeight, Math.floor(window.innerHeight * 0.85));
+    const left = Math.max(0, Math.floor((window.innerWidth - initialWidth) / 2));
+    const top = Math.max(0, Math.floor((window.innerHeight - initialHeight) / 2));
+
+    win.style.width = initialWidth + 'px';
+    win.style.height = initialHeight + 'px';
+    win.style.left = left + 'px';
+    win.style.top = top + 'px';
+    win.style.right = 'auto';
+    win.style.bottom = 'auto';
+    win.style.transform = 'none';
+    win.style.display = 'flex';
+}
+
 function openWindow(id) {
-    document.getElementById(id).style.display = 'flex';
+    if (IPD_REPORT_WINDOW_IDS.includes(id)) {
+        centerAndOpenReportWindow(id);
+    } else {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'flex';
+    }
 }
 
 function closeWindow(id) {
-    document.getElementById(id).style.display = 'none';
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
 }
+
+// Window resize listener to keep open report windows bounded inside viewport
+window.addEventListener('resize', () => {
+    IPD_REPORT_WINDOW_IDS.forEach(id => {
+        const win = document.getElementById(id);
+        if (!win || win.style.display === 'none') return;
+
+        const rect = win.getBoundingClientRect();
+        let width = rect.width;
+        let height = rect.height;
+
+        if (width > window.innerWidth * 0.96) {
+            width = Math.max(Math.min(520, window.innerWidth), window.innerWidth * 0.96);
+            win.style.width = width + 'px';
+        }
+        if (height > window.innerHeight * 0.86) {
+            height = Math.max(Math.min(280, window.innerHeight), window.innerHeight * 0.86);
+            win.style.height = height + 'px';
+        }
+
+        const maxLeft = Math.max(0, window.innerWidth - width);
+        const maxTop = Math.max(0, window.innerHeight - height);
+        let left = Math.max(0, Math.min(rect.left, maxLeft));
+        let top = Math.max(0, Math.min(rect.top, maxTop));
+
+        win.style.left = left + 'px';
+        win.style.top = top + 'px';
+    });
+});
 
 function notifyIpdLiveChange(type, ipdNumber) {
     try {
@@ -2328,8 +2590,13 @@ function printPatientDischargeReport() {
 // Department Occupancy Report Logic
 let dorReportDataCache = [];
 
+function initDepartmentOccupancyReportWindow() {
+    setupMovableResizableReportWindow('departmentOccupancyReportWindow');
+}
+
 function openDepartmentOccupancyReport() {
-    openWindow('departmentOccupancyReportWindow');
+    centerAndOpenReportWindow('departmentOccupancyReportWindow', 900, 500);
+
     const today = new Date().toISOString().split('T')[0];
     document.getElementById('dor_from_date').value = today;
     document.getElementById('dor_to_date').value = today;
@@ -3277,6 +3544,9 @@ function printPatientDeathReport() {
 
 document.addEventListener('DOMContentLoaded', () => {
     makeDraggable('regModal', 'regHeader');
+    IPD_REPORT_WINDOW_IDS.forEach(id => {
+        setupMovableResizableReportWindow(id);
+    });
 });
 
 // ==========================================

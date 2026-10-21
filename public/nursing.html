@@ -267,24 +267,333 @@
         .filter-toolbar {
             display: flex;
             flex-wrap: wrap;
-            gap: 10px;
+            gap: 8px;
             align-items: center;
             background: #f8fafc;
-            padding: 10px 12px;
+            padding: 8px 10px;
             border-radius: 6px;
             border: 1px solid #e2e8f0;
             margin-bottom: 12px;
         }
 
         .filter-toolbar input, .filter-toolbar select {
-            padding: 6px 10px;
+            padding: 5px 8px;
             border: 1px solid #cbd5e1;
             border-radius: 4px;
-            font-size: 13px;
+            font-size: 12px;
             outline: none;
+            box-sizing: border-box;
+            background-color: #ffffff;
+            color: #1e293b;
         }
         .filter-toolbar input:focus, .filter-toolbar select:focus {
             border-color: #0284c7;
+        }
+
+        /* Single-Line Compact Filter Toolbars */
+        .filter-toolbar.compact-filter-toolbar {
+            display: flex !important;
+            align-items: center !important;
+            flex-wrap: nowrap !important;
+            gap: 5px !important;
+            margin-bottom: 12px !important;
+            padding: 5px 8px !important;
+            background: #f8fafc !important;
+            border: 1px solid #e2e8f0 !important;
+            border-radius: 6px !important;
+            overflow-x: auto !important;
+            scrollbar-width: thin !important;
+            scrollbar-color: #cbd5e1 #f8fafc !important;
+        }
+
+        .filter-toolbar.compact-filter-toolbar::-webkit-scrollbar {
+            height: 4px;
+        }
+        .filter-toolbar.compact-filter-toolbar::-webkit-scrollbar-track {
+            background: #f8fafc;
+        }
+        .filter-toolbar.compact-filter-toolbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+
+        .compact-filter-toolbar input,
+        .compact-filter-toolbar select {
+            height: 30px !important;
+            padding: 2px 6px !important;
+            font-size: 11.5px !important;
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 4px !important;
+            box-sizing: border-box !important;
+            outline: none !important;
+            flex-shrink: 0 !important;
+            color: #1e293b !important;
+            background-color: #ffffff !important;
+        }
+
+        .compact-filter-toolbar input:focus,
+        .compact-filter-toolbar select:focus {
+            border-color: #0284c7 !important;
+        }
+
+        /* Shared Date Wrappers */
+        .compact-filter-toolbar .date-filter-wrapper {
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 3px !important;
+            flex-shrink: 0 !important;
+            white-space: nowrap !important;
+        }
+
+        .compact-filter-toolbar .date-filter-wrapper label {
+            font-size: 11px !important;
+            color: #475569 !important;
+            font-weight: 600 !important;
+            margin: 0 !important;
+            line-height: 1 !important;
+        }
+
+        .compact-filter-toolbar .date-filter-wrapper input,
+        .compact-filter-toolbar .date-filter-wrapper .flatpickr-input,
+        #assessmentFromDate, #assessmentToDate,
+        #vitalsFromDate, #vitalsToDate,
+        #cpFromDate, #cpToDate,
+        #taskFromDate, #taskToDate,
+        #medReqFromDate, #medReqToDate,
+        #shFromDate, #shToDate {
+            width: 110px !important;
+            min-width: 104px !important;
+            max-width: 118px !important;
+            height: 30px !important;
+            padding: 2px 4px !important;
+            font-size: 11.5px !important;
+            text-align: center !important;
+        }
+
+        /* Action & Reset Buttons in Filter Toolbar */
+        .compact-filter-toolbar .btn-action {
+            height: 30px !important;
+            padding: 0 9px !important;
+            font-size: 11.5px !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 4px !important;
+            border-radius: 4px !important;
+            cursor: pointer !important;
+            line-height: 1 !important;
+        }
+
+        /* Record Counts */
+        .compact-filter-toolbar .record-count {
+            margin-left: auto !important;
+            font-size: 11.5px !important;
+            font-weight: 600 !important;
+            color: #64748b !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            padding-left: 6px !important;
+        }
+
+        /* 1. Assessments Filter Widths */
+        #assessmentSearchInput {
+            width: 195px !important;
+            min-width: 160px !important;
+            max-width: 240px !important;
+            flex: 1 1 195px !important;
+        }
+        #assessmentDeptFilter {
+            width: 130px !important;
+            min-width: 120px !important;
+            max-width: 145px !important;
+            flex: 0 1 130px !important;
+        }
+        #assessmentWardFilter {
+            width: 100px !important;
+            min-width: 90px !important;
+            max-width: 115px !important;
+            flex: 0 1 100px !important;
+        }
+        #assessmentDatePreset {
+            width: 118px !important;
+            min-width: 110px !important;
+            max-width: 130px !important;
+            flex: 0 1 118px !important;
+        }
+        #assessmentStatusFilter {
+            width: 105px !important;
+            min-width: 95px !important;
+            max-width: 115px !important;
+            flex: 0 1 105px !important;
+        }
+
+        /* 2. Vital Signs Filter Widths */
+        #vitalsSearchInput {
+            width: 190px !important;
+            min-width: 155px !important;
+            max-width: 230px !important;
+            flex: 1 1 190px !important;
+        }
+        #vitalsDeptFilter {
+            width: 130px !important;
+            min-width: 120px !important;
+            max-width: 145px !important;
+            flex: 0 1 130px !important;
+        }
+        #vitalsWardFilter {
+            width: 100px !important;
+            min-width: 90px !important;
+            max-width: 115px !important;
+            flex: 0 1 100px !important;
+        }
+        #vitalsDatePreset {
+            width: 118px !important;
+            min-width: 110px !important;
+            max-width: 130px !important;
+            flex: 0 1 118px !important;
+        }
+        #vitalsAlertFilter {
+            width: 165px !important;
+            min-width: 150px !important;
+            max-width: 185px !important;
+            flex: 0 1 165px !important;
+        }
+
+        /* 3. Care Plans Filter Widths */
+        #cpSearchInput {
+            width: 195px !important;
+            min-width: 160px !important;
+            max-width: 240px !important;
+            flex: 1 1 195px !important;
+        }
+        #cpDeptFilter {
+            width: 130px !important;
+            min-width: 120px !important;
+            max-width: 145px !important;
+            flex: 0 1 130px !important;
+        }
+        #cpWardFilter {
+            width: 100px !important;
+            min-width: 90px !important;
+            max-width: 115px !important;
+            flex: 0 1 100px !important;
+        }
+        #cpDatePreset {
+            width: 118px !important;
+            min-width: 110px !important;
+            max-width: 130px !important;
+            flex: 0 1 118px !important;
+        }
+        #cpStatusFilter {
+            width: 110px !important;
+            min-width: 100px !important;
+            max-width: 125px !important;
+            flex: 0 1 110px !important;
+        }
+
+        /* 4. Nursing Tasks Filter Widths */
+        #taskSearchInput {
+            width: 165px !important;
+            min-width: 140px !important;
+            max-width: 200px !important;
+            flex: 1 1 165px !important;
+        }
+        #taskDatePreset {
+            width: 112px !important;
+            min-width: 105px !important;
+            max-width: 122px !important;
+            flex: 0 1 112px !important;
+        }
+        .task-filter-toolbar .date-filter-wrapper input,
+        .task-filter-toolbar .date-filter-wrapper .flatpickr-input,
+        #taskFromDate, #taskToDate {
+            width: 106px !important;
+            min-width: 100px !important;
+            max-width: 112px !important;
+        }
+        #taskStatusFilter {
+            width: 102px !important;
+            min-width: 95px !important;
+            max-width: 112px !important;
+            flex: 0 1 102px !important;
+        }
+        #taskTypeFilter {
+            width: 112px !important;
+            min-width: 102px !important;
+            max-width: 125px !important;
+            flex: 0 1 112px !important;
+        }
+        #taskScopeFilter {
+            width: 132px !important;
+            min-width: 122px !important;
+            max-width: 145px !important;
+            flex: 0 1 132px !important;
+        }
+
+        /* 5. Medicine Requests Filter Widths */
+        #medReqSearchInput {
+            width: 180px !important;
+            min-width: 150px !important;
+            max-width: 220px !important;
+            flex: 1 1 180px !important;
+        }
+        #medReqDeptFilter {
+            width: 125px !important;
+            min-width: 115px !important;
+            max-width: 140px !important;
+            flex: 0 1 125px !important;
+        }
+        #medReqWardFilter {
+            width: 98px !important;
+            min-width: 88px !important;
+            max-width: 110px !important;
+            flex: 0 1 98px !important;
+        }
+        #medReqDatePreset {
+            width: 115px !important;
+            min-width: 105px !important;
+            max-width: 125px !important;
+            flex: 0 1 115px !important;
+        }
+        #medReqStatusFilter {
+            width: 105px !important;
+            min-width: 95px !important;
+            max-width: 115px !important;
+            flex: 0 1 105px !important;
+        }
+
+        /* 6. Shift Handover Filter Widths */
+        #shDeptFilter {
+            width: 140px !important;
+            min-width: 125px !important;
+            max-width: 160px !important;
+            flex: 0 1 140px !important;
+        }
+        #shWardFilter {
+            width: 110px !important;
+            min-width: 98px !important;
+            max-width: 125px !important;
+            flex: 0 1 110px !important;
+        }
+        #shDatePreset {
+            width: 120px !important;
+            min-width: 110px !important;
+            max-width: 135px !important;
+            flex: 0 1 120px !important;
+        }
+
+        /* Responsive Breakpoint for Smaller Displays */
+        @media (max-width: 1024px) {
+            .filter-toolbar.compact-filter-toolbar {
+                flex-wrap: wrap !important;
+                gap: 6px !important;
+            }
+            .compact-filter-toolbar .record-count {
+                margin-left: 0 !important;
+                width: 100% !important;
+                text-align: right !important;
+            }
         }
 
         /* Table Styling */
@@ -1433,8 +1742,8 @@
                     <button class="btn-action" onclick="openNewAssessmentModal()"><i class="fas fa-plus"></i> New Assessment</button>
                 </div>
 
-                <div class="filter-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-                    <input type="text" id="assessmentSearchInput" placeholder="Search by Assessment No / Patient..." style="width:230px;" oninput="onAssessmentSearchInput()">
+                <div class="filter-toolbar compact-filter-toolbar assessment-filter-toolbar">
+                    <input type="text" id="assessmentSearchInput" placeholder="Search Assessment No / Patient..." oninput="onAssessmentSearchInput()">
                     <select id="assessmentDeptFilter" onchange="onAssessmentDeptChange()">
                         <option value="">All Departments</option>
                     </select>
@@ -1449,13 +1758,13 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="assessmentFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="assessmentFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="assessmentFromDate" style="width:130px;" onchange="onAssessmentCustomDateChange('from')" oninput="onAssessmentCustomDateChange('from')">
+                    <div id="assessmentFromDateWrapper" class="date-filter-wrapper">
+                        <label for="assessmentFromDate">From:</label>
+                        <input type="date" id="assessmentFromDate" onchange="onAssessmentCustomDateChange('from')" oninput="onAssessmentCustomDateChange('from')">
                     </div>
-                    <div id="assessmentToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="assessmentToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="assessmentToDate" style="width:130px;" onchange="onAssessmentCustomDateChange('to')" oninput="onAssessmentCustomDateChange('to')">
+                    <div id="assessmentToDateWrapper" class="date-filter-wrapper">
+                        <label for="assessmentToDate">To:</label>
+                        <input type="date" id="assessmentToDate" onchange="onAssessmentCustomDateChange('to')" oninput="onAssessmentCustomDateChange('to')">
                     </div>
                     <select id="assessmentStatusFilter" onchange="loadAssessments()">
                         <option value="">All Statuses</option>
@@ -1463,7 +1772,7 @@
                         <option value="Submitted">Submitted</option>
                     </select>
                     <button class="btn-action btn-secondary" onclick="resetAssessmentFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
-                    <span id="assessmentRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 assessments</span>
+                    <span id="assessmentRecordCount" class="record-count">Showing 0 assessments</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1499,8 +1808,8 @@
                     <button class="btn-action" onclick="openNewVitalsModal()"><i class="fas fa-plus"></i> Record Vital Signs</button>
                 </div>
 
-                <div class="filter-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-                    <input type="text" id="vitalsSearchInput" placeholder="Search by UHID / Patient / IPD No..." style="width:230px;" oninput="onVitalsSearchInput()">
+                <div class="filter-toolbar compact-filter-toolbar vitals-filter-toolbar">
+                    <input type="text" id="vitalsSearchInput" placeholder="Search UHID / Patient / IPD No..." oninput="onVitalsSearchInput()">
                     <select id="vitalsDeptFilter" onchange="onVitalsDeptChange()">
                         <option value="">All Departments</option>
                     </select>
@@ -1515,13 +1824,13 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="vitalsFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="vitalsFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="vitalsFromDate" style="width:130px;" onchange="onVitalsCustomDateChange('from')" oninput="onVitalsCustomDateChange('from')">
+                    <div id="vitalsFromDateWrapper" class="date-filter-wrapper">
+                        <label for="vitalsFromDate">From:</label>
+                        <input type="date" id="vitalsFromDate" onchange="onVitalsCustomDateChange('from')" oninput="onVitalsCustomDateChange('from')">
                     </div>
-                    <div id="vitalsToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="vitalsToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="vitalsToDate" style="width:130px;" onchange="onVitalsCustomDateChange('to')" oninput="onVitalsCustomDateChange('to')">
+                    <div id="vitalsToDateWrapper" class="date-filter-wrapper">
+                        <label for="vitalsToDate">To:</label>
+                        <input type="date" id="vitalsToDate" onchange="onVitalsCustomDateChange('to')" oninput="onVitalsCustomDateChange('to')">
                     </div>
                     <select id="vitalsAlertFilter" onchange="loadVitals()">
                         <option value="">All Readings</option>
@@ -1529,7 +1838,7 @@
                         <option value="0">Normal Only</option>
                     </select>
                     <button class="btn-action btn-secondary" onclick="resetVitalsFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
-                    <span id="vitalsRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 vitals</span>
+                    <span id="vitalsRecordCount" class="record-count">Showing 0 vitals</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1566,8 +1875,8 @@
                     <button class="btn-action" onclick="openNewCarePlanModal()"><i class="fas fa-plus"></i> Create Care Plan</button>
                 </div>
 
-                <div class="filter-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-                    <input type="text" id="cpSearchInput" placeholder="Search by Plan ID / Patient / Need..." style="width:230px;" oninput="onCarePlanSearchInput()">
+                <div class="filter-toolbar compact-filter-toolbar careplan-filter-toolbar">
+                    <input type="text" id="cpSearchInput" placeholder="Search Plan ID / Patient / Need..." oninput="onCarePlanSearchInput()">
                     <select id="cpDeptFilter" onchange="onCarePlanDeptChange()">
                         <option value="">All Departments</option>
                     </select>
@@ -1582,13 +1891,13 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="cpFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="cpFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="cpFromDate" style="width:130px;" onchange="onCarePlanCustomDateChange('from')" oninput="onCarePlanCustomDateChange('from')">
+                    <div id="cpFromDateWrapper" class="date-filter-wrapper">
+                        <label for="cpFromDate">From:</label>
+                        <input type="date" id="cpFromDate" onchange="onCarePlanCustomDateChange('from')" oninput="onCarePlanCustomDateChange('from')">
                     </div>
-                    <div id="cpToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="cpToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="cpToDate" style="width:130px;" onchange="onCarePlanCustomDateChange('to')" oninput="onCarePlanCustomDateChange('to')">
+                    <div id="cpToDateWrapper" class="date-filter-wrapper">
+                        <label for="cpToDate">To:</label>
+                        <input type="date" id="cpToDate" onchange="onCarePlanCustomDateChange('to')" oninput="onCarePlanCustomDateChange('to')">
                     </div>
                     <select id="cpStatusFilter" onchange="loadCarePlans()">
                         <option value="">All Statuses</option>
@@ -1597,7 +1906,7 @@
                         <option value="Discontinued">Discontinued</option>
                     </select>
                     <button class="btn-action btn-secondary" onclick="resetCarePlanFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
-                    <span id="cpRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 care plans</span>
+                    <span id="cpRecordCount" class="record-count">Showing 0 care plans</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1633,8 +1942,8 @@
                     <button class="btn-action" onclick="openNewTaskModal()"><i class="fas fa-plus"></i> Create Task</button>
                 </div>
 
-                <div class="filter-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-                    <input type="text" id="taskSearchInput" placeholder="Search IPD No / Patient Name / Task ID..." style="width:230px;" oninput="onTaskSearchInput()">
+                <div class="filter-toolbar compact-filter-toolbar task-filter-toolbar">
+                    <input type="text" id="taskSearchInput" placeholder="Search IPD / Patient / Task..." oninput="onTaskSearchInput()">
                     <select id="taskDatePreset" onchange="onTaskDatePresetChange()">
                         <option value="Today" selected>Today</option>
                         <option value="Yesterday">Yesterday</option>
@@ -1643,13 +1952,13 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="taskFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="taskFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="taskFromDate" style="width:130px;" onchange="onTaskCustomDateChange('from')" oninput="onTaskCustomDateChange('from')">
+                    <div id="taskFromDateWrapper" class="date-filter-wrapper">
+                        <label for="taskFromDate">From:</label>
+                        <input type="date" id="taskFromDate" onchange="onTaskCustomDateChange('from')" oninput="onTaskCustomDateChange('from')">
                     </div>
-                    <div id="taskToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="taskToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="taskToDate" style="width:130px;" onchange="onTaskCustomDateChange('to')" oninput="onTaskCustomDateChange('to')">
+                    <div id="taskToDateWrapper" class="date-filter-wrapper">
+                        <label for="taskToDate">To:</label>
+                        <input type="date" id="taskToDate" onchange="onTaskCustomDateChange('to')" oninput="onTaskCustomDateChange('to')">
                     </div>
                     <select id="taskStatusFilter" onchange="loadTasks()">
                         <option value="">All Statuses</option>
@@ -1667,7 +1976,7 @@
                         <option value="all">All / Historical Records</option>
                     </select>
                     <button class="btn-action btn-secondary" onclick="resetTaskFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
-                    <span id="taskRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 tasks</span>
+                    <span id="taskRecordCount" class="record-count">Showing 0 tasks</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1702,8 +2011,8 @@
                     <button class="btn-action" onclick="openNewMedRequestModal()"><i class="fas fa-plus"></i> Create Medicine Request</button>
                 </div>
 
-                <div class="filter-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
-                    <input type="text" id="medReqSearchInput" placeholder="Search Request / Patient / UHID / IPD / Medicine..." style="width:230px;" oninput="onMedReqSearchInput()">
+                <div class="filter-toolbar compact-filter-toolbar medreq-filter-toolbar">
+                    <input type="text" id="medReqSearchInput" placeholder="Search Req / Patient / UHID / IPD / Medicine..." oninput="onMedReqSearchInput()">
                     <select id="medReqDeptFilter" onchange="onMedReqDeptChange()">
                         <option value="">All Departments</option>
                     </select>
@@ -1718,13 +2027,13 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="medReqFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="medReqFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="medReqFromDate" style="width:130px;" onchange="onMedReqCustomDateChange('from')" oninput="onMedReqCustomDateChange('from')">
+                    <div id="medReqFromDateWrapper" class="date-filter-wrapper">
+                        <label for="medReqFromDate">From:</label>
+                        <input type="date" id="medReqFromDate" onchange="onMedReqCustomDateChange('from')" oninput="onMedReqCustomDateChange('from')">
                     </div>
-                    <div id="medReqToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="medReqToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="medReqToDate" style="width:130px;" onchange="onMedReqCustomDateChange('to')" oninput="onMedReqCustomDateChange('to')">
+                    <div id="medReqToDateWrapper" class="date-filter-wrapper">
+                        <label for="medReqToDate">To:</label>
+                        <input type="date" id="medReqToDate" onchange="onMedReqCustomDateChange('to')" oninput="onMedReqCustomDateChange('to')">
                     </div>
                     <select id="medReqStatusFilter" onchange="loadMedicineRequests()">
                         <option value="">All Statuses</option>
@@ -1735,7 +2044,7 @@
                         <option value="Rejected">Rejected</option>
                     </select>
                     <button class="btn-action btn-secondary" id="btnResetMedReqFilters" onclick="resetMedicineRequestFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
-                    <span id="medReqRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 requests</span>
+                    <span id="medReqRecordCount" class="record-count">Showing 0 requests</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1771,7 +2080,7 @@
                     <button class="btn-action" onclick="openNewHandoverModal()"><i class="fas fa-plus"></i> Submit Handover</button>
                 </div>
 
-                <div class="filter-toolbar" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px;">
+                <div class="filter-toolbar compact-filter-toolbar handover-filter-toolbar">
                     <select id="shDeptFilter" onchange="onShiftHandoverDeptChange()">
                         <option value="">All Departments</option>
                     </select>
@@ -1786,16 +2095,16 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="shFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="shFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="shFromDate" style="width:130px;" onchange="onShiftHandoverCustomDateChange('from')" oninput="onShiftHandoverCustomDateChange('from')">
+                    <div id="shFromDateWrapper" class="date-filter-wrapper">
+                        <label for="shFromDate">From:</label>
+                        <input type="date" id="shFromDate" onchange="onShiftHandoverCustomDateChange('from')" oninput="onShiftHandoverCustomDateChange('from')">
                     </div>
-                    <div id="shToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="shToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="shToDate" style="width:130px;" onchange="onShiftHandoverCustomDateChange('to')" oninput="onShiftHandoverCustomDateChange('to')">
+                    <div id="shToDateWrapper" class="date-filter-wrapper">
+                        <label for="shToDate">To:</label>
+                        <input type="date" id="shToDate" onchange="onShiftHandoverCustomDateChange('to')" oninput="onShiftHandoverCustomDateChange('to')">
                     </div>
                     <button class="btn-action btn-secondary" id="btnResetShiftHandoverFilters" onclick="resetShiftHandoverFilters()"><i class="fas fa-undo"></i> Reset Filters</button>
-                    <span id="shRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 handovers</span>
+                    <span id="shRecordCount" class="record-count">Showing 0 handovers</span>
                 </div>
 
                 <div class="table-responsive">

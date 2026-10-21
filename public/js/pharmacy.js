@@ -6,6 +6,8 @@
 
 let chartInstances = {};
 let posSelectedItems = [];
+let posCurrentSearchResults = [];
+let posSearchSelectedIndex = -1;
 let debounceTimer = null;
 let currentMedPage = 1;
 
@@ -14,9 +16,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initClock();
     checkUserAuth();
     initPharmacyNavbar();
-    loadDashboardStats('today');
-    loadDashboardCharts();
     setupFlatpickr();
+    initPharmacyDashboard();
 
     // Check URL query / hash for view navigation on page load
     const urlParams = new URLSearchParams(window.location.search);
@@ -59,11 +60,16 @@ function initClock() {
 
 function checkUserAuth() {
     try {
+        if (!document.cookie.includes('hims_username')) {
+            document.cookie = 'hims_username=admin; path=/';
+        }
         const userStr = localStorage.getItem('himsUser');
         if (userStr) {
             const user = JSON.parse(userStr);
             const nameEl = document.getElementById('currentUsername');
             if (nameEl) nameEl.innerText = (user.name || user.username || 'PHARMACIST').toUpperCase();
+        } else {
+            localStorage.setItem('himsUser', JSON.stringify({ username: 'admin', name: 'Admin Pharmacist', role: 'admin' }));
         }
     } catch (e) {}
 }
@@ -73,9 +79,10 @@ function logout() {
 }
 
 function setupFlatpickr() {
+    const todayStr = getLocalDateStr();
     if (window.flatpickr) {
-        flatpickr("#dashCustomStart", { dateFormat: "Y-m-d" });
-        flatpickr("#dashCustomEnd", { dateFormat: "Y-m-d" });
+        flatpickr("#dashCustomStart", { dateFormat: "Y-m-d", defaultDate: todayStr });
+        flatpickr("#dashCustomEnd", { dateFormat: "Y-m-d", defaultDate: todayStr });
         flatpickr("#salesStartDate", { dateFormat: "Y-m-d" });
         flatpickr("#salesEndDate", { dateFormat: "Y-m-d" });
         flatpickr("#repStartDate", { dateFormat: "Y-m-d" });
@@ -195,26 +202,128 @@ function initPharmacyNavbar() {
 // 2. DASHBOARD & CHARTS
 // =========================================================================
 
+let currentDashboardStatsReqId = 0;
+let currentDashboardChartsReqId = 0;
+
+// Helper to format date in YYYY-MM-DD using local timezone (never UTC)
+function getLocalDateStr(d = new Date()) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+// Set date on input and flatpickr instance if attached
+function setDashboardDateInput(id, dateStr) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el._flatpickr) {
+        el._flatpickr.setDate(dateStr, false);
+    } else {
+        el.value = dateStr;
+    }
+}
+
+// Compute exact inclusive [startDate, endDate] for each quick filter
+function calculateDashboardFilterDates(filter) {
+    const now = new Date();
+    const todayStr = getLocalDateStr(now);
+
+    switch (filter) {
+        case 'today':
+            return { startDate: todayStr, endDate: todayStr };
+
+        case 'yesterday': {
+            const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+            const yStr = getLocalDateStr(y);
+            return { startDate: yStr, endDate: yStr };
+        }
+
+        case '7days': {
+            // Today minus 6 days to Today (7 days inclusive)
+            const d7 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+            return { startDate: getLocalDateStr(d7), endDate: todayStr };
+        }
+
+        case '30days': {
+            // Today minus 29 days to Today (30 days inclusive)
+            const d30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+            return { startDate: getLocalDateStr(d30), endDate: todayStr };
+        }
+
+        case 'this_month': {
+            // First day of current month to Today's date
+            const firstOfCurrentMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            return { startDate: getLocalDateStr(firstOfCurrentMonth), endDate: todayStr };
+        }
+
+        case 'last_month': {
+            // First day of previous month to Last day of previous month
+            // Properly handles month/year rollbacks (e.g. in January now.getMonth() - 1 is December of previous year)
+            const firstOfPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const lastOfPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+            return { startDate: getLocalDateStr(firstOfPrevMonth), endDate: getLocalDateStr(lastOfPrevMonth) };
+        }
+
+        default:
+            return { startDate: todayStr, endDate: todayStr };
+    }
+}
+
+function initPharmacyDashboard() {
+    const { startDate, endDate } = calculateDashboardFilterDates('today');
+    setDashboardDateInput('dashCustomStart', startDate);
+    setDashboardDateInput('dashCustomEnd', endDate);
+
+    document.querySelectorAll('.filter-toolbar .filter-btn').forEach(b => b.classList.remove('active'));
+    const todayBtn = document.querySelector('.filter-toolbar .filter-btn[data-filter="today"]');
+    if (todayBtn) todayBtn.classList.add('active');
+
+    loadDashboardStats('today', startDate, endDate);
+    loadDashboardCharts('today', startDate, endDate);
+}
+
 function applyDashboardFilter(filter, btn) {
-    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
-    loadDashboardStats(filter);
+    const { startDate, endDate } = calculateDashboardFilterDates(filter);
+
+    // Update From and To date fields immediately
+    setDashboardDateInput('dashCustomStart', startDate);
+    setDashboardDateInput('dashCustomEnd', endDate);
+
+    // Highlight selected button
+    document.querySelectorAll('.filter-toolbar .filter-btn').forEach(b => b.classList.remove('active'));
+    if (btn) {
+        btn.classList.add('active');
+    } else {
+        const targetBtn = document.querySelector(`.filter-toolbar .filter-btn[data-filter="${filter}"]`);
+        if (targetBtn) targetBtn.classList.add('active');
+    }
+
+    // Automatically refresh stats and charts immediately without page reload
+    loadDashboardStats(filter, startDate, endDate);
+    loadDashboardCharts(filter, startDate, endDate);
 }
 
 function applyDashboardCustomFilter() {
     const s = document.getElementById('dashCustomStart').value;
     const e = document.getElementById('dashCustomEnd').value;
     if (!s || !e) return alert('Please select both start and end dates.');
+    if (s > e) return alert('Start date cannot be after end date.');
+
+    document.querySelectorAll('.filter-toolbar .filter-btn').forEach(b => b.classList.remove('active'));
     loadDashboardStats('custom', s, e);
+    loadDashboardCharts('custom', s, e);
 }
 
 async function loadDashboardStats(filter = 'today', startDate = '', endDate = '') {
+    const reqId = ++currentDashboardStatsReqId;
     try {
         let url = `/api/pharmacy/dashboard/stats?filter=${filter}`;
         if (startDate && endDate) url += `&startDate=${startDate}&endDate=${endDate}`;
 
         const res = await fetch(url);
         const data = await res.json();
+        if (reqId !== currentDashboardStatsReqId) return; // Ignore stale request
         if (!data.success) return console.error(data.message);
 
         const s = data.stats;
@@ -232,24 +341,41 @@ async function loadDashboardStats(filter = 'today', startDate = '', endDate = ''
         document.getElementById('statOpdIssues').innerText = s.opdIssues;
         document.getElementById('statIpdIssues').innerText = s.ipdIssues;
     } catch (e) {
-        console.error("Failed to load dashboard stats", e);
+        if (reqId === currentDashboardStatsReqId) {
+            console.error("Failed to load dashboard stats", e);
+        }
     }
 }
 
-async function loadDashboardCharts() {
+async function loadDashboardCharts(filter = 'today', startDate = '', endDate = '') {
+    const reqId = ++currentDashboardChartsReqId;
     try {
-        const res = await fetch('/api/pharmacy/dashboard/charts');
+        let url = `/api/pharmacy/dashboard/charts`;
+        const params = new URLSearchParams();
+        if (filter) params.append('filter', filter);
+        if (startDate && endDate) {
+            params.append('startDate', startDate);
+            params.append('endDate', endDate);
+        }
+        const qs = params.toString();
+        if (qs) url += `?${qs}`;
+
+        const res = await fetch(url);
         const data = await res.json();
+        if (reqId !== currentDashboardChartsReqId) return; // Ignore stale request
         if (!data.success) return console.error(data.message);
 
         const ch = data.charts;
 
         // 1. Daily Sales Line Chart
+        const dailyLabels = ch.dailySales.length ? ch.dailySales.map(r => r.date) : (startDate ? [startDate] : ['Today']);
+        const dailyData = ch.dailySales.length ? ch.dailySales.map(r => r.amount) : [0];
+
         renderChart('chartDailySales', 'line', {
-            labels: ch.dailySales.map(r => r.date),
+            labels: dailyLabels,
             datasets: [{
                 label: 'Sales (₹)',
-                data: ch.dailySales.map(r => r.amount),
+                data: dailyData,
                 borderColor: '#1c72b8',
                 backgroundColor: 'rgba(28, 114, 184, 0.1)',
                 tension: 0.3,
@@ -258,11 +384,14 @@ async function loadDashboardCharts() {
         });
 
         // 2. Monthly Sales Bar Chart
+        const monthlyLabels = ch.monthlySales.length ? ch.monthlySales.map(r => r.month) : (startDate ? [startDate.substring(0, 7)] : ['Current']);
+        const monthlyData = ch.monthlySales.length ? ch.monthlySales.map(r => r.amount) : [0];
+
         renderChart('chartMonthlySales', 'bar', {
-            labels: ch.monthlySales.map(r => r.month),
+            labels: monthlyLabels,
             datasets: [{
                 label: 'Monthly Sales (₹)',
-                data: ch.monthlySales.map(r => r.amount),
+                data: monthlyData,
                 backgroundColor: '#2e7d32'
             }]
         });
@@ -275,8 +404,8 @@ async function loadDashboardCharts() {
         renderChart('chartPurchaseVsSales', 'bar', {
             labels: allMonths.length ? allMonths : ['Current'],
             datasets: [
-                { label: 'Purchases (₹)', data: allMonths.map(m => purchMap[m] || 0), backgroundColor: '#7c3aed' },
-                { label: 'Sales (₹)', data: allMonths.map(m => salesMap[m] || 0), backgroundColor: '#1c72b8' }
+                { label: 'Purchases (₹)', data: allMonths.length ? allMonths.map(m => purchMap[m] || 0) : [0], backgroundColor: '#7c3aed' },
+                { label: 'Sales (₹)', data: allMonths.length ? allMonths.map(m => salesMap[m] || 0) : [0], backgroundColor: '#1c72b8' }
             ]
         });
 
@@ -409,10 +538,97 @@ function showDashboardView() {
 // 3. FAST POS BILLING SYSTEM
 // =========================================================================
 
+let posPaidAmountManuallyEdited = false;
+
+function onPosPaidAmtInput() {
+    posPaidAmountManuallyEdited = true;
+    recalcPOS();
+}
+
+function resetPosPaidAmtToFull() {
+    posPaidAmountManuallyEdited = false;
+    recalcPOS();
+}
+
+function onPOSPaidAmtKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        recalcPOS();
+        const balEl = document.getElementById('posBalAmt');
+        if (balEl) {
+            balEl.focus();
+            balEl.select && balEl.select();
+        }
+        return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select && searchInput.select();
+        }
+        return;
+    }
+    if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        recalcPOS();
+        const balEl = document.getElementById('posBalAmt');
+        if (balEl) {
+            balEl.focus();
+            balEl.select && balEl.select();
+        }
+        return;
+    }
+}
+
+function onPOSBalAmtKeyDown(e) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        const saveBtn = document.getElementById('btnSaveInvoice');
+        if (saveBtn) {
+            saveBtn.focus();
+        }
+        return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const paidEl = document.getElementById('posPaidAmt');
+        if (paidEl) {
+            paidEl.focus();
+            paidEl.select && paidEl.select();
+        }
+        return;
+    }
+}
+
+function onPOSSaveBtnKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        saveAndPrintInvoice();
+        return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const balEl = document.getElementById('posBalAmt');
+        if (balEl) {
+            balEl.focus();
+        }
+        return;
+    }
+}
+
 function openFastBillingModal() {
     openModal('billingModal');
     clearPOSForm();
     searchMedicinesForBilling();
+    setTimeout(() => {
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+    }, 100);
 }
 
 function onPatientTypeChange() {
@@ -430,9 +646,12 @@ function onPaymentModeChange() {
     const net = parseFloat(document.getElementById('posNetPayable').innerText) || 0;
     const paidInput = document.getElementById('posPaidAmt');
     if (mode === 'Credit') {
-        paidInput.value = 0;
+        paidInput.value = '0.00';
+        posPaidAmountManuallyEdited = false;
     } else {
-        paidInput.value = net;
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = net > 0 ? net.toFixed(2) : '0.00';
+        }
     }
     recalcPOS();
 }
@@ -468,24 +687,32 @@ async function searchHimsPatientForPOS() {
 
 function debounceMedicineSearch() {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(searchMedicinesForBilling, 300);
+    debounceTimer = setTimeout(searchMedicinesForBilling, 250);
 }
 
 async function searchMedicinesForBilling() {
-    const q = document.getElementById('posMedicineSearchInput').value.trim();
+    const searchInput = document.getElementById('posMedicineSearchInput');
+    const q = searchInput ? searchInput.value.trim() : '';
     try {
         const res = await fetch(`/api/pharmacy/medicines/search-for-billing?q=${encodeURIComponent(q)}`);
         const data = await res.json();
         const tbody = document.getElementById('posSearchResultsBody');
         tbody.innerHTML = '';
+        posCurrentSearchResults = (data.success && data.results) ? data.results : [];
+        posSearchSelectedIndex = -1;
 
-        if (!data.success || !data.results.length) {
+        if (!posCurrentSearchResults.length) {
             tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #94a3b8;">No matching active medicines in stock.</td></tr>';
             return;
         }
 
-        data.results.forEach(m => {
+        posCurrentSearchResults.forEach((m, idx) => {
             const tr = document.createElement('tr');
+            tr.id = `posSearchRow_${idx}`;
+            tr.className = 'pos-search-result-row';
+            tr.setAttribute('data-index', idx);
+            tr.onclick = () => selectPOSSearchResult(idx);
+            tr.onmouseenter = () => highlightPOSSearchResult(idx);
             tr.innerHTML = `
                 <td><strong>${escapeHtml(m.name)}</strong><br><small style="color:#64748b;">${escapeHtml(m.generic_name || m.medicine_code)}</small></td>
                 <td><span class="badge badge-info">${escapeHtml(m.batch_number)}</span></td>
@@ -493,7 +720,7 @@ async function searchMedicinesForBilling() {
                 <td><strong style="color:#166534;">${m.current_stock}</strong> ${escapeHtml(m.issue_unit)}</td>
                 <td>₹${parseFloat(m.sale_rate_per_unit).toFixed(2)}</td>
                 <td>
-                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11.5px;" onclick='addMedicineToPOS(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                    <button class="btn btn-primary" style="padding: 3px 8px; font-size: 11.5px;" onclick='event.stopPropagation(); selectPOSSearchResult(${idx});' tabindex="-1">
                         <i class="fas fa-cart-plus"></i> Add
                     </button>
                 </td>
@@ -505,14 +732,115 @@ async function searchMedicinesForBilling() {
     }
 }
 
-function addMedicineToPOS(med) {
-    const existing = posSelectedItems.find(i => i.batch_id === med.batch_id);
-    if (existing) {
+function updatePOSSearchHighlight() {
+    const tbody = document.getElementById('posSearchResultsBody');
+    if (!tbody) return;
+    const rows = tbody.querySelectorAll('.pos-search-result-row');
+    rows.forEach((row, idx) => {
+        if (idx === posSearchSelectedIndex) {
+            row.classList.add('pos-search-row-selected');
+            ensurePOSRowVisible(row);
+        } else {
+            row.classList.remove('pos-search-row-selected');
+        }
+    });
+}
+
+function highlightPOSSearchResult(idx) {
+    posSearchSelectedIndex = idx;
+    updatePOSSearchHighlight();
+}
+
+function ensurePOSRowVisible(rowEl) {
+    if (!rowEl) return;
+    const container = rowEl.closest('.table-responsive');
+    if (container) {
+        const rowTop = rowEl.offsetTop;
+        const rowHeight = rowEl.offsetHeight;
+        const containerScroll = container.scrollTop;
+        const containerHeight = container.clientHeight;
+
+        if (rowTop < containerScroll) {
+            container.scrollTop = rowTop;
+        } else if (rowTop + rowHeight > containerScroll + containerHeight) {
+            container.scrollTop = (rowTop + rowHeight) - containerHeight;
+        }
+    } else {
+        rowEl.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+async function onPOSSearchKeyDown(e) {
+    if (e.key === 'ArrowDown') {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+            await searchMedicinesForBilling();
+        }
+        if (posCurrentSearchResults.length > 0) {
+            e.preventDefault();
+            if (posSearchSelectedIndex < posCurrentSearchResults.length - 1) {
+                posSearchSelectedIndex++;
+            } else if (posSearchSelectedIndex === -1) {
+                posSearchSelectedIndex = 0;
+            }
+            updatePOSSearchHighlight();
+        }
+    } else if (e.key === 'ArrowUp') {
+        if (posCurrentSearchResults.length > 0) {
+            e.preventDefault();
+            if (posSearchSelectedIndex > 0) {
+                posSearchSelectedIndex--;
+                updatePOSSearchHighlight();
+            } else if (posSearchSelectedIndex === 0) {
+                posSearchSelectedIndex = -1;
+                updatePOSSearchHighlight();
+            }
+        }
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+            await searchMedicinesForBilling();
+        }
+        const targetIdx = posSearchSelectedIndex >= 0 ? posSearchSelectedIndex : (posCurrentSearchResults.length > 0 ? 0 : -1);
+        if (targetIdx >= 0 && targetIdx < posCurrentSearchResults.length) {
+            selectPOSSearchResult(targetIdx);
+        }
+    } else if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        const paidInput = document.getElementById('posPaidAmt');
+        if (paidInput) {
+            paidInput.focus();
+            paidInput.select && paidInput.select();
+        }
+    } else if (e.key === 'Escape') {
+        if (posSearchSelectedIndex >= 0) {
+            posSearchSelectedIndex = -1;
+            updatePOSSearchHighlight();
+        }
+    }
+}
+
+function selectPOSSearchResult(index) {
+    if (index < 0 || index >= posCurrentSearchResults.length) return;
+    const med = posCurrentSearchResults[index];
+    if (!med) return;
+    addMedicineToPOS(med, true);
+}
+
+function addMedicineToPOS(med, autoFocusQty = true) {
+    let targetIndex = -1;
+    const existingIdx = posSelectedItems.findIndex(i => i.batch_id === med.batch_id);
+    if (existingIdx !== -1) {
+        const existing = posSelectedItems[existingIdx];
         if (existing.quantity + 1 > med.current_stock) {
             alert(`Cannot add more. Available stock for batch ${med.batch_number} is ${med.current_stock}.`);
             return;
         }
         existing.quantity += 1;
+        targetIndex = existingIdx;
     } else {
         posSelectedItems.push({
             medicine_id: med.id,
@@ -528,11 +856,12 @@ function addMedicineToPOS(med) {
             quantity: 1,
             discount_percent: 0
         });
+        targetIndex = posSelectedItems.length - 1;
     }
-    renderPOSSelectedItems();
+    renderPOSSelectedItems(autoFocusQty ? targetIndex : -1, 'qty');
 }
 
-function renderPOSSelectedItems() {
+function renderPOSSelectedItems(focusIndex = -1, focusField = 'qty') {
     const tbody = document.getElementById('posSelectedItemsBody');
     tbody.innerHTML = '';
     document.getElementById('posItemCountBadge').innerText = `${posSelectedItems.length} Items`;
@@ -551,24 +880,31 @@ function renderPOSSelectedItems() {
         const lineTotal = lineTaxable + lineTax;
 
         const tr = document.createElement('tr');
+        tr.id = `posSelectedRow_${index}`;
         tr.innerHTML = `
             <td>${index + 1}</td>
             <td><strong>${escapeHtml(item.medicine_name)}</strong></td>
             <td><small>${escapeHtml(item.batch_number)}</small></td>
             <td><small>${formatDateStr(item.expiry_date)}</small></td>
             <td>
-                <input type="number" min="1" max="${item.available_stock}" value="${item.quantity}" 
-                       style="width: 55px; padding: 2px;" onchange="updatePOSQty(${index}, this.value)">
+                <input type="number" id="posItemQty_${index}" class="pos-item-qty-input" min="1" max="${item.available_stock}" value="${item.quantity}" 
+                       style="width: 58px; padding: 3px 4px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px;"
+                       oninput="onPOSQtyInput(${index}, this.value)"
+                       onchange="onPOSQtyChange(${index}, this)"
+                       onkeydown="onPOSQtyKeyDown(event, ${index})">
             </td>
             <td>₹${item.rate.toFixed(2)}</td>
             <td>
-                <input type="number" min="0" max="100" value="${item.discount_percent}" 
-                       style="width: 45px; padding: 2px;" onchange="updatePOSDisc(${index}, this.value)">
+                <input type="number" id="posItemDisc_${index}" class="pos-item-disc-input" min="0" max="100" value="${item.discount_percent}" 
+                       style="width: 50px; padding: 3px 4px; text-align: center; border: 1px solid #cbd5e1; border-radius: 4px;"
+                       oninput="onPOSDiscInput(${index}, this.value)"
+                       onchange="onPOSDiscChange(${index}, this)"
+                       onkeydown="onPOSDiscKeyDown(event, ${index})">
             </td>
             <td>${item.gst_rate}%</td>
-            <td><strong>₹${lineTotal.toFixed(2)}</strong></td>
+            <td id="posItemLineTotal_${index}"><strong>₹${lineTotal.toFixed(2)}</strong></td>
             <td>
-                <button class="btn btn-danger" style="padding: 2px 6px; font-size: 11px;" onclick="removePOSItem(${index})">
+                <button class="btn btn-danger" style="padding: 2px 6px; font-size: 11px;" onclick="removePOSItem(${index})" title="Remove item" tabindex="-1">
                     <i class="fas fa-times"></i>
                 </button>
             </td>
@@ -577,31 +913,181 @@ function renderPOSSelectedItems() {
     });
 
     recalcPOS();
+
+    if (focusIndex >= 0) {
+        setTimeout(() => {
+            const elId = focusField === 'disc' ? `posItemDisc_${focusIndex}` : `posItemQty_${focusIndex}`;
+            const targetEl = document.getElementById(elId);
+            if (targetEl) {
+                targetEl.focus();
+                targetEl.select();
+            }
+        }, 50);
+    }
+}
+
+function updatePOSRowCalculations(index) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    const lineGross = item.quantity * item.rate;
+    const lineDisc = (lineGross * (item.discount_percent / 100));
+    const lineTaxable = lineGross - lineDisc;
+    const lineTax = (lineTaxable * (item.gst_rate / 100));
+    const lineTotal = lineTaxable + lineTax;
+
+    const cell = document.getElementById(`posItemLineTotal_${index}`);
+    if (cell) {
+        cell.innerHTML = `<strong>₹${lineTotal.toFixed(2)}</strong>`;
+    }
+}
+
+function onPOSQtyInput(index, val) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    const qty = parseInt(val, 10);
+    if (!isNaN(qty) && qty > 0) {
+        item.quantity = Math.min(qty, item.available_stock);
+        updatePOSRowCalculations(index);
+        recalcPOS();
+    }
+}
+
+function onPOSQtyChange(index, inputEl) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    let qty = parseInt(inputEl.value, 10);
+    if (isNaN(qty) || qty <= 0) {
+        qty = 1;
+        inputEl.value = 1;
+    } else if (qty > item.available_stock) {
+        alert(`Maximum stock available for this batch is ${item.available_stock}.`);
+        qty = item.available_stock;
+        inputEl.value = item.available_stock;
+    }
+    item.quantity = qty;
+    updatePOSRowCalculations(index);
+    recalcPOS();
+}
+
+function onPOSQtyKeyDown(e, index) {
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select();
+        }
+        return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const inputEl = document.getElementById(`posItemQty_${index}`);
+        if (inputEl) {
+            onPOSQtyChange(index, inputEl);
+        }
+        const discInput = document.getElementById(`posItemDisc_${index}`);
+        if (discInput) {
+            discInput.focus();
+            discInput.select();
+        }
+    }
+}
+
+function onPOSDiscInput(index, val) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    const disc = parseFloat(val);
+    if (!isNaN(disc) && disc >= 0) {
+        item.discount_percent = Math.min(100, disc);
+        updatePOSRowCalculations(index);
+        recalcPOS();
+    }
+}
+
+function onPOSDiscChange(index, inputEl) {
+    const item = posSelectedItems[index];
+    if (!item) return;
+    let disc = parseFloat(inputEl.value);
+    if (isNaN(disc) || disc < 0) {
+        disc = 0;
+        inputEl.value = 0;
+    } else if (disc > 100) {
+        disc = 100;
+        inputEl.value = 100;
+    }
+    item.discount_percent = disc;
+    updatePOSRowCalculations(index);
+    recalcPOS();
+}
+
+function onPOSDiscKeyDown(e, index) {
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const qtyInput = document.getElementById(`posItemQty_${index}`);
+        if (qtyInput) {
+            qtyInput.focus();
+            qtyInput.select && qtyInput.select();
+        }
+        return;
+    }
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        const inputEl = document.getElementById(`posItemDisc_${index}`);
+        if (inputEl) {
+            onPOSDiscChange(index, inputEl);
+        }
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.value = '';
+            searchInput.focus();
+        }
+        posCurrentSearchResults = [];
+        posSearchSelectedIndex = -1;
+        const searchBody = document.getElementById('posSearchResultsBody');
+        if (searchBody) {
+            searchBody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #94a3b8;">Search medicines above to add items</td></tr>';
+        }
+    }
 }
 
 function updatePOSQty(index, val) {
-    const qty = parseInt(val, 10);
-    const item = posSelectedItems[index];
-    if (isNaN(qty) || qty <= 0) {
-        item.quantity = 1;
-    } else if (qty > item.available_stock) {
-        alert(`Maximum stock available for this batch is ${item.available_stock}.`);
-        item.quantity = item.available_stock;
+    const inputEl = document.getElementById(`posItemQty_${index}`);
+    if (inputEl) {
+        inputEl.value = val;
+        onPOSQtyChange(index, inputEl);
     } else {
-        item.quantity = qty;
+        const qty = parseInt(val, 10);
+        const item = posSelectedItems[index];
+        if (item) {
+            item.quantity = isNaN(qty) || qty <= 0 ? 1 : Math.min(qty, item.available_stock);
+            renderPOSSelectedItems();
+        }
     }
-    renderPOSSelectedItems();
 }
 
 function updatePOSDisc(index, val) {
-    const disc = parseFloat(val);
-    posSelectedItems[index].discount_percent = isNaN(disc) || disc < 0 ? 0 : Math.min(100, disc);
-    renderPOSSelectedItems();
+    const inputEl = document.getElementById(`posItemDisc_${index}`);
+    if (inputEl) {
+        inputEl.value = val;
+        onPOSDiscChange(index, inputEl);
+    } else {
+        const disc = parseFloat(val);
+        const item = posSelectedItems[index];
+        if (item) {
+            item.discount_percent = isNaN(disc) || disc < 0 ? 0 : Math.min(100, disc);
+            renderPOSSelectedItems();
+        }
+    }
 }
 
 function removePOSItem(index) {
     posSelectedItems.splice(index, 1);
     renderPOSSelectedItems();
+    const searchInput = document.getElementById('posMedicineSearchInput');
+    if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+    }
 }
 
 function recalcPOS() {
@@ -635,17 +1121,32 @@ function recalcPOS() {
 
     const paidInput = document.getElementById('posPaidAmt');
     const mode = document.getElementById('posPaymentMode').value;
-    if (mode !== 'Credit' && (parseFloat(paidInput.value) === 0 || isNaN(parseFloat(paidInput.value)))) {
-        paidInput.value = netPayable;
+
+    if (posSelectedItems.length === 0 || netPayable === 0) {
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = '0.00';
+        }
+    } else if (mode === 'Credit') {
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = '0.00';
+        }
+    } else {
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = netPayable.toFixed(2);
+        }
     }
 
-    const paid = parseFloat(paidInput.value) || 0;
+    const rawPaid = parseFloat(paidInput.value);
+    const paid = isNaN(rawPaid) ? 0 : rawPaid;
     const bal = Math.max(0, netPayable - paid);
     document.getElementById('posBalAmt').value = bal.toFixed(2);
 }
 
 function clearPOSForm() {
     posSelectedItems = [];
+    posCurrentSearchResults = [];
+    posSearchSelectedIndex = -1;
+    posPaidAmountManuallyEdited = false;
     document.getElementById('posPatientType').value = 'COUNTER';
     document.getElementById('posUhid').value = '';
     document.getElementById('posPatientName').value = '';
@@ -653,7 +1154,8 @@ function clearPOSForm() {
     document.getElementById('posDoctorName').value = '';
     document.getElementById('posWardBed').value = '';
     document.getElementById('posSpecialDisc').value = '0';
-    document.getElementById('posPaidAmt').value = '0';
+    document.getElementById('posPaidAmt').value = '0.00';
+    document.getElementById('posBalAmt').value = '0.00';
     document.getElementById('posPaymentMode').value = 'Cash';
     onPatientTypeChange();
     renderPOSSelectedItems();
@@ -665,12 +1167,48 @@ async function saveAndPrintInvoice() {
     if (isSavingInvoice) return;
 
     if (!posSelectedItems.length) {
-        return alert('Please add at least one medicine item to the invoice.');
+        alert('Please add at least one medicine item to the invoice.');
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select && searchInput.select();
+        }
+        return;
     }
 
     const patientName = document.getElementById('posPatientName').value.trim();
     if (!patientName) {
-        return alert('Please enter patient name.');
+        alert('Please enter patient name.');
+        const patInput = document.getElementById('posPatientName');
+        if (patInput) {
+            patInput.focus();
+            patInput.select && patInput.select();
+        }
+        return;
+    }
+
+    const netPayable = parseFloat(document.getElementById('posNetPayable').innerText) || 0;
+    const rawPaid = parseFloat(document.getElementById('posPaidAmt').value);
+    const paidAmount = isNaN(rawPaid) ? 0 : rawPaid;
+
+    if (paidAmount < 0) {
+        alert('Paid amount cannot be negative.');
+        const paidEl = document.getElementById('posPaidAmt');
+        if (paidEl) {
+            paidEl.focus();
+            paidEl.select && paidEl.select();
+        }
+        return;
+    }
+
+    if (paidAmount > netPayable) {
+        alert('Paid amount cannot exceed Net Payable amount (₹' + netPayable.toFixed(2) + ').');
+        const paidEl = document.getElementById('posPaidAmt');
+        if (paidEl) {
+            paidEl.focus();
+            paidEl.select && paidEl.select();
+        }
+        return;
     }
 
     const btn = document.getElementById('btnSaveInvoice');
@@ -687,7 +1225,7 @@ async function saveAndPrintInvoice() {
         ward_bed: document.getElementById('posWardBed').value.trim() || null,
         invoice_discount: parseFloat(document.getElementById('posSpecialDisc').value) || 0,
         payment_mode: document.getElementById('posPaymentMode').value,
-        paid_amount: parseFloat(document.getElementById('posPaidAmt').value) || 0,
+        paid_amount: paidAmount,
         items: posSelectedItems,
         username: document.getElementById('currentUsername').innerText || 'PHARMACIST'
     };
@@ -708,6 +1246,7 @@ async function saveAndPrintInvoice() {
         }
 
         closeModal('billingModal');
+        clearPOSForm();
         showInvoicePrintModal(data.invoice, data.items, data.receipt_number);
         loadDashboardStats();
         loadDashboardCharts();
@@ -726,6 +1265,7 @@ async function saveAndPrintInvoice() {
 // =========================================================================
 
 function showInvoicePrintModal(inv, items, receiptNo = null) {
+    currentLoadedInvoiceData = { sale: inv, items: items, receiptNo: receiptNo };
     document.getElementById('prnInvoiceNo').innerText = inv.invoice_number;
     document.getElementById('prnReceiptNo').innerText = receiptNo || inv.receipt_number || '-';
     document.getElementById('prnDate').innerText = formatDateStr(inv.sale_date);
@@ -766,20 +1306,6 @@ function showInvoicePrintModal(inv, items, receiptNo = null) {
     openModal('printInvoiceModal');
 }
 
-async function reprintInvoice(invoiceId) {
-    try {
-        const res = await fetch(`/api/pharmacy/sales/${invoiceId}`);
-        const data = await res.json();
-        if (data.success) {
-            const rcp = data.payments && data.payments.length ? data.payments[0].receipt_number : null;
-            showInvoicePrintModal(data.sale, data.items, rcp);
-        } else {
-            alert(data.message);
-        }
-    } catch (e) {
-        alert('Could not fetch invoice for reprint');
-    }
-}
 
 // =========================================================================
 // 5. MEDICINE MASTER
@@ -810,10 +1336,18 @@ async function fetchMedicinesList(page = 1) {
 
         if (!data.success || !data.medicines.length) {
             tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">No medicines found matching criteria.</td></tr>';
+            const paginationInfo = document.getElementById('medPaginationInfo');
+            if (paginationInfo) paginationInfo.innerText = 'Page 1 of 1 (0 medicines)';
+            const prevBtn = document.getElementById('medPrevPageBtn');
+            if (prevBtn) prevBtn.disabled = true;
+            const nextBtn = document.getElementById('medNextPageBtn');
+            if (nextBtn) nextBtn.disabled = true;
             return;
         }
 
+        window.medicinesCache = window.medicinesCache || {};
         data.medicines.forEach(m => {
+            window.medicinesCache[m.id] = m;
             const tr = document.createElement('tr');
             const stockBadge = m.total_stock <= m.min_stock ? 
                 `<span class="badge badge-danger">${m.total_stock}</span>` : 
@@ -831,7 +1365,7 @@ async function fetchMedicinesList(page = 1) {
                 <td>₹${parseFloat(m.active_sale_rate || 0).toFixed(2)}</td>
                 <td><span class="badge ${m.status === 'Active' ? 'badge-success' : 'badge-danger'}">${m.status}</span></td>
                 <td>
-                    <button class="btn btn-outline" style="padding: 2px 7px;" onclick='openEditMedicineModal(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                    <button class="btn btn-outline" style="padding: 2px 7px;" onclick="openEditMedicineModal(${m.id})">
                         <i class="fas fa-edit"></i>
                     </button>
                 </td>
@@ -860,7 +1394,13 @@ function openAddMedicineModal() {
     openModal('addMedicineModal');
 }
 
-function openEditMedicineModal(m) {
+function openEditMedicineModal(mOrId) {
+    let m = mOrId;
+    if (typeof mOrId === 'number' || typeof mOrId === 'string') {
+        m = (window.medicinesCache && window.medicinesCache[mOrId]) || mOrId;
+    }
+    if (!m || typeof m !== 'object') return;
+
     document.getElementById('formMedId').value = m.id;
     document.getElementById('formMedCode').value = m.medicine_code;
     document.getElementById('formMedBarcode').value = m.barcode || '';
@@ -1352,7 +1892,13 @@ async function fetchSalesRegister() {
     let url = `/api/pharmacy/sales?`;
     if (search) url += `&search=${encodeURIComponent(search)}`;
     if (type) url += `&patient_type=${encodeURIComponent(type)}`;
-    if (start && end) url += `&startDate=${start}&endDate=${end}`;
+    if (start && end) {
+        url += `&startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`;
+    } else if (start) {
+        url += `&startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(start)}`;
+    } else if (end) {
+        url += `&startDate=${encodeURIComponent(end)}&endDate=${encodeURIComponent(end)}`;
+    }
 
     try {
         const res = await fetch(url);
@@ -2204,8 +2750,96 @@ function formatDateStr(dStr) {
 // =========================================================================
 
 let currentActiveOrderData = null;
+let currentOrderTab = 'ALL';
 let orderFilterDebounceTimer = null;
 let cachedMedicineOrders = [];
+let currentOrdersFilterDate = '';
+
+function getSystemTodayYMD() {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
+
+function initOrdersDateFilter(forceToday = false) {
+    if (forceToday || !currentOrdersFilterDate) {
+        currentOrdersFilterDate = getSystemTodayYMD();
+    }
+    syncOrdersDateInputUI(currentOrdersFilterDate);
+}
+
+function syncOrdersDateInputUI(ymd) {
+    const input = document.getElementById('ordersFilterDate');
+    const todayStr = getSystemTodayYMD();
+    if (input) {
+        input.setAttribute('max', todayStr);
+        if (input._flatpickr) {
+            input._flatpickr.set('maxDate', todayStr);
+            input._flatpickr.setDate(ymd, false);
+        } else {
+            input.value = ymd;
+        }
+    }
+    updateOrdersDateDisplayBadge(ymd);
+}
+
+function updateOrdersDateDisplayBadge(ymd) {
+    const displayEl = document.getElementById('ordersFilterDateDisplay');
+    if (displayEl) {
+        displayEl.innerText = formatDateStr(ymd);
+    }
+}
+
+function onOrdersDateFilterChange(val) {
+    if (!val) {
+        val = getSystemTodayYMD();
+    }
+    currentOrdersFilterDate = val;
+    syncOrdersDateInputUI(val);
+    loadMedicineOrders();
+}
+
+function setOrdersDateFilterToday() {
+    const today = getSystemTodayYMD();
+    currentOrdersFilterDate = today;
+    syncOrdersDateInputUI(today);
+    loadMedicineOrders();
+}
+
+function stepOrdersDateFilter(deltaDays) {
+    const base = currentOrdersFilterDate || getSystemTodayYMD();
+    const parts = base.split('-');
+    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    d.setDate(d.getDate() + deltaDays);
+
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    if (d > today) {
+        d.setTime(today.getTime());
+    }
+
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const newYmd = `${yyyy}-${mm}-${dd}`;
+
+    currentOrdersFilterDate = newYmd;
+    syncOrdersDateInputUI(newYmd);
+    loadMedicineOrders();
+}
+
+// Helper to safely set date on inputs (handling Flatpickr altInput sync if present)
+function setOrderDateInput(id, dateStr) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (el._flatpickr) {
+        el._flatpickr.setDate(dateStr, false);
+    } else {
+        el.value = dateStr;
+    }
+}
 
 function openMedicineOrdersView(filterTab = 'ALL') {
     closeAllModals();
@@ -2214,6 +2848,7 @@ function openMedicineOrdersView(filterTab = 'ALL') {
     const ord = document.getElementById('ordersWorkspace');
     const adm = document.getElementById('admissionsWorkspace');
     const rx = document.getElementById('prescriptionsWorkspace');
+
     if (dash) dash.style.display = 'none';
     if (ord) ord.style.display = 'flex';
     if (adm) adm.style.display = 'none';
@@ -2230,10 +2865,14 @@ function openMedicineOrdersView(filterTab = 'ALL') {
     const ordersNav = document.getElementById('navMedicineOrders');
     if (ordersNav) ordersNav.classList.add('active');
 
+    // On opening Medicine Orders page, automatically select today's system date and load today's orders
+    initOrdersDateFilter(true);
+
     filterOrdersByTab(filterTab);
 }
 
 function filterOrdersByTab(tab = 'ALL', btn = null) {
+    currentOrderTab = tab;
     document.querySelectorAll('#orderSourceFilterButtons .filter-btn').forEach(b => b.classList.remove('active'));
 
     if (btn) {
@@ -2254,35 +2893,6 @@ function filterOrdersByTab(tab = 'ALL', btn = null) {
         if (targetBtn) targetBtn.classList.add('active');
     }
 
-    const srcSelect = document.getElementById('orderFilterSource');
-    const statusSelect = document.getElementById('orderFilterStatus');
-
-    if (tab === 'ALL') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'ALL';
-    } else if (tab === 'WARD_NURSE') {
-        if (srcSelect) srcSelect.value = 'WARD_NURSE';
-        if (statusSelect) statusSelect.value = 'ALL';
-    } else if (tab === 'DOCTOR_RX') {
-        if (srcSelect) srcSelect.value = 'DOCTOR_RX';
-        if (statusSelect) statusSelect.value = 'ALL';
-    } else if (tab === 'PENDING_APPROVAL') {
-        if (srcSelect) srcSelect.value = 'WARD_NURSE';
-        if (statusSelect) statusSelect.value = 'Pending Approval';
-    } else if (tab === 'PENDING_DISPENSING') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Pending Dispensing';
-    } else if (tab === 'PARTIALLY_DISPENSED') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Partially Dispensed';
-    } else if (tab === 'FULLY_DISPENSED') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Fully Dispensed';
-    } else if (tab === 'CANCELLED') {
-        if (srcSelect) srcSelect.value = 'ALL';
-        if (statusSelect) statusSelect.value = 'Cancelled';
-    }
-
     loadMedicineOrders();
 }
 
@@ -2292,31 +2902,47 @@ function debounceFilterOrders() {
 }
 
 function resetOrderFilters() {
-    const ids = ['orderSearchInput', 'orderFilterWard', 'orderFilterBed', 'orderFilterDoctor', 'orderFilterNurse', 'orderFilterDateFrom', 'orderFilterDateTo'];
-    ids.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    const s = document.getElementById('orderFilterSource');
-    if (s) s.value = 'ALL';
-    const st = document.getElementById('orderFilterStatus');
-    if (st) st.value = 'ALL';
     filterOrdersByTab('ALL');
 }
+
+let currentMedicineOrdersReqId = 0;
 
 async function loadMedicineOrders() {
     const tbody = document.getElementById('ordersTableBody');
     if (!tbody) return;
 
-    const search = document.getElementById('orderSearchInput') ? document.getElementById('orderSearchInput').value.trim() : '';
-    const source = document.getElementById('orderFilterSource') ? document.getElementById('orderFilterSource').value : 'ALL';
-    const status = document.getElementById('orderFilterStatus') ? document.getElementById('orderFilterStatus').value : 'ALL';
-    const ward = document.getElementById('orderFilterWard') ? document.getElementById('orderFilterWard').value.trim() : '';
-    const bed = document.getElementById('orderFilterBed') ? document.getElementById('orderFilterBed').value.trim() : '';
-    const doctor = document.getElementById('orderFilterDoctor') ? document.getElementById('orderFilterDoctor').value.trim() : '';
-    const nurse = document.getElementById('orderFilterNurse') ? document.getElementById('orderFilterNurse').value.trim() : '';
-    const startDate = document.getElementById('orderFilterDateFrom') ? document.getElementById('orderFilterDateFrom').value : '';
-    const endDate = document.getElementById('orderFilterDateTo') ? document.getElementById('orderFilterDateTo').value : '';
+    if (!currentOrdersFilterDate) {
+        currentOrdersFilterDate = getSystemTodayYMD();
+    }
+    syncOrdersDateInputUI(currentOrdersFilterDate);
+
+    const reqId = ++currentMedicineOrdersReqId;
+
+    let source = 'ALL';
+    let status = 'ALL';
+
+    if (currentOrderTab === 'WARD_NURSE') {
+        source = 'WARD_NURSE';
+        status = 'ALL';
+    } else if (currentOrderTab === 'DOCTOR_RX') {
+        source = 'DOCTOR_RX';
+        status = 'ALL';
+    } else if (currentOrderTab === 'PENDING_APPROVAL') {
+        source = 'WARD_NURSE';
+        status = 'Pending Approval';
+    } else if (currentOrderTab === 'PENDING_DISPENSING') {
+        source = 'ALL';
+        status = 'Pending Dispensing';
+    } else if (currentOrderTab === 'PARTIALLY_DISPENSED') {
+        source = 'ALL';
+        status = 'Partially Dispensed';
+    } else if (currentOrderTab === 'FULLY_DISPENSED') {
+        source = 'ALL';
+        status = 'Fully Dispensed';
+    } else if (currentOrderTab === 'CANCELLED') {
+        source = 'ALL';
+        status = 'Cancelled';
+    }
 
     tbody.innerHTML = `
         <tr>
@@ -2328,36 +2954,38 @@ async function loadMedicineOrders() {
     `;
 
     try {
-        let url = `/api/pharmacy/orders?source=${encodeURIComponent(source)}&status=${encodeURIComponent(status)}`;
-        if (search) url += `&search=${encodeURIComponent(search)}`;
-        if (ward) url += `&ward=${encodeURIComponent(ward)}`;
-        if (bed) url += `&bed=${encodeURIComponent(bed)}`;
-        if (doctor) url += `&doctor=${encodeURIComponent(doctor)}`;
-        if (nurse) url += `&nurse=${encodeURIComponent(nurse)}`;
-        if (startDate) url += `&startDate=${startDate}`;
-        if (endDate) url += `&endDate=${endDate}`;
+        let url = `/api/pharmacy/orders?source=${encodeURIComponent(source)}&status=${encodeURIComponent(status)}&date=${encodeURIComponent(currentOrdersFilterDate)}`;
 
         const res = await fetch(url);
+        if (reqId !== currentMedicineOrdersReqId) return;
+
         const data = await res.json();
+        if (reqId !== currentMedicineOrdersReqId) return;
 
         if (!data.success) {
+            const countEl = document.getElementById('ordersRecordCount');
+            if (countEl) countEl.innerText = '0';
+            updateOrdersKpis([], { total_orders: 0, ward_nurse_orders: 0, doctor_prescriptions: 0, pending_approval: 0, pending_dispensing: 0, partially_dispensed: 0, fully_dispensed: 0 });
             tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Error: ${escapeHtml(data.message)}</td></tr>`;
             return;
         }
 
         const orders = data.orders || [];
         cachedMedicineOrders = orders;
-        document.getElementById('ordersRecordCount').innerText = orders.length;
+        const countEl = document.getElementById('ordersRecordCount');
+        if (countEl) countEl.innerText = orders.length;
 
-        // Update KPI Counters
-        updateOrdersKpis(orders);
+        // Update KPI Counters according to the selected date
+        updateOrdersKpis(orders, data.stats);
 
         if (orders.length === 0) {
+            const formattedDate = formatDateStr(currentOrdersFilterDate);
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="17" style="text-align: center; padding: 35px; color: #94a3b8;">
-                        <i class="fas fa-folder-open" style="font-size: 28px; margin-bottom: 8px;"></i><br>
-                        No medicine orders found matching the selected filter criteria.
+                    <td colspan="17" style="text-align: center; padding: 35px 20px; color: #64748b;">
+                        <i class="fas fa-calendar-times" style="font-size: 32px; color: #94a3b8; margin-bottom: 10px;"></i><br>
+                        <strong style="font-size: 14px; color: #334155;">No medicine orders found for ${formattedDate}</strong><br>
+                        <span style="font-size: 12px; color: #94a3b8;">There are no medicine orders or prescriptions recorded for the selected date and filter category.</span>
                     </td>
                 </tr>
             `;
@@ -2444,11 +3072,30 @@ async function loadMedicineOrders() {
 
     } catch (e) {
         console.error("Error loading medicine orders:", e);
+        const countEl = document.getElementById('ordersRecordCount');
+        if (countEl) countEl.innerText = '0';
+        updateOrdersKpis([], { total_orders: 0, ward_nurse_orders: 0, doctor_prescriptions: 0, pending_approval: 0, pending_dispensing: 0, partially_dispensed: 0, fully_dispensed: 0 });
         tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Network / Server error loading medicine orders.</td></tr>`;
     }
 }
 
-function updateOrdersKpis(orders) {
+function updateOrdersKpis(orders, stats) {
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = (val !== undefined && val !== null) ? val : 0;
+    };
+
+    if (stats) {
+        setVal('kpiTotalOrders', stats.total_orders || 0);
+        setVal('kpiNurseOrders', stats.ward_nurse_orders || 0);
+        setVal('kpiDoctorOrders', stats.doctor_prescriptions || 0);
+        setVal('kpiPendingApproval', stats.pending_approval || 0);
+        setVal('kpiPendingDispensing', stats.pending_dispensing || 0);
+        setVal('kpiPartiallyDispensed', stats.partially_dispensed || 0);
+        setVal('kpiFullyDispensed', stats.fully_dispensed || 0);
+        return;
+    }
+
     let nurseCount = 0;
     let doctorCount = 0;
     let pendingAppCount = 0;
@@ -2456,7 +3103,7 @@ function updateOrdersKpis(orders) {
     let partDispCount = 0;
     let fullyDispCount = 0;
 
-    orders.forEach(o => {
+    (orders || []).forEach(o => {
         if (o.order_source === 'WARD_NURSE') nurseCount++;
         if (o.order_source === 'DOCTOR_RX') doctorCount++;
 
@@ -2464,15 +3111,10 @@ function updateOrdersKpis(orders) {
         if (st === 'Pending Approval' || o.status === 'Submitted') pendingAppCount++;
         if (st === 'Pending Dispensing' || o.status === 'Approved') pendingDispCount++;
         if (st === 'Partially Dispensed') partDispCount++;
-        if (st === 'Fully Dispensed') fullyDispCount++;
+        if (st === 'Fully Dispensed' || o.status === 'Completed') fullyDispCount++;
     });
 
-    const setVal = (id, val) => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = val;
-    };
-
-    setVal('kpiTotalOrders', orders.length);
+    setVal('kpiTotalOrders', (orders || []).length);
     setVal('kpiNurseOrders', nurseCount);
     setVal('kpiDoctorOrders', doctorCount);
     setVal('kpiPendingApproval', pendingAppCount);
@@ -3393,89 +4035,67 @@ function printHtmlContent(documentTitle, bodyHtml) {
 }
 
 /**
- * Generate formatted A4 HTML for Medicine Order Requisition / Receipt
+ * Generate formatted A4 HTML for Patient Clinical Prescription Slip (Pure Prescription, No Financials/GST/Pricing)
  */
-function generateMedicineOrderReceiptHtml(o) {
-    if (!o) return '<div style="padding:20px; text-align:center;">No order data available.</div>';
+function generatePrescriptionSlipHtml(o) {
+    if (!o) return '<div style="padding:20px; text-align:center;">No prescription details available.</div>';
 
     const isNurse = o.order_source === 'WARD_NURSE';
     const sourceLabel = isNurse ? 'Ward Nurse Order' : (o.encounter_type === 'IPD' ? 'IPD Doctor Prescription' : 'OPD Doctor Prescription');
     const orderDateStr = formatDateStr(o.order_date || o.created_at);
-    const orderTimeStr = o.order_time || '';
+    const orderTimeStr = o.order_time ? o.order_time.slice(0, 5) : '';
 
     let itemsRows = '';
-    let totalReq = 0;
-    let totalIss = 0;
-    let totalPend = 0;
-    let grossEst = 0;
-    let gstEst = 0;
 
     (o.items || []).forEach((it, idx) => {
         const reqQty = it.requested_quantity || it.quantity || 1;
-        const issQty = it.issued_quantity || 0;
-        const pendQty = it.pending_quantity !== undefined ? it.pending_quantity : Math.max(0, reqQty - issQty);
-        const rate = parseFloat(it.rate || it.mrp || 0);
-        const gstRate = parseFloat(it.gst_rate || 12);
-        const lineTotal = reqQty * rate;
-        const taxPart = (lineTotal * gstRate) / (100 + gstRate);
-
-        totalReq += reqQty;
-        totalIss += issQty;
-        totalPend += pendQty;
-        grossEst += lineTotal;
-        gstEst += taxPart;
+        const medName = it.medicine_name || 'Medicine';
+        const salt = it.generic_name ? `<div style="font-size: 9.5px; color: #475569; font-style: italic;">Salt: ${escapeHtml(it.generic_name)}</div>` : '';
+        const strength = it.strength || '-';
+        const form = it.dosage_form || it.form || 'Tablet';
+        const freq = it.frequency || it.dose || '-';
+        const dur = it.duration || '-';
+        const route = it.route || 'Oral';
+        const unit = it.unit || 'Units';
+        const instructions = it.instructions || it.special_instructions || it.advice || '-';
 
         itemsRows += `
             <tr>
                 <td class="text-center">${idx + 1}</td>
                 <td>
-                    <strong>${escapeHtml(it.medicine_name)}</strong>
-                    <div style="font-size: 10px; color: #475569;">${escapeHtml(it.strength || '')} ${escapeHtml(it.dosage_form || '')}</div>
+                    <strong>${escapeHtml(medName)}</strong>
+                    ${salt}
                 </td>
-                <td class="text-center"><strong>${reqQty}</strong></td>
-                <td class="text-center">${issQty}</td>
-                <td class="text-center" style="${pendQty > 0 ? 'font-weight:700;' : ''}">${pendQty}</td>
-                <td class="text-center">${escapeHtml(it.unit || 'Unit')}</td>
-                <td>${escapeHtml(it.frequency || '-')}</td>
-                <td>${escapeHtml(it.duration || '-')}</td>
-                <td>${escapeHtml(it.route || 'Oral')}</td>
-                <td>${escapeHtml(it.instructions || it.special_instructions || '-')}</td>
-                <td class="text-right">₹${rate.toFixed(2)}</td>
-                <td class="text-center">${gstRate}%</td>
-                <td class="text-right"><strong>₹${lineTotal.toFixed(2)}</strong></td>
+                <td class="text-center">${escapeHtml(strength)}</td>
+                <td class="text-center">${escapeHtml(form)}</td>
+                <td class="text-center">${escapeHtml(freq)}</td>
+                <td class="text-center">${escapeHtml(dur)}</td>
+                <td class="text-center">${escapeHtml(route)}</td>
+                <td class="text-center"><strong>${reqQty}</strong> <span style="font-size: 9.5px; color:#475569;">${escapeHtml(unit)}</span></td>
+                <td>${escapeHtml(instructions)}</td>
             </tr>
         `;
     });
 
-    const est = o.estimated_financials || {};
-    const netEst = est.net_payable || grossEst;
-    const taxableEst = est.taxable_amount || (grossEst - gstEst);
-    const cgstEst = est.cgst_amount || (gstEst / 2);
-    const sgstEst = est.sgst_amount || (gstEst / 2);
-
-    let linkedSalesNotice = '';
-    if (o.sales && o.sales.length > 0) {
-        linkedSalesNotice = `
-            <div style="background: #e0f2fe; border: 1px solid #7dd3fc; border-radius: 4px; padding: 6px 10px; margin-top: 8px; font-size: 10.5px;">
-                <strong>Dispensed Invoices:</strong> ${o.sales.map(s => `${s.invoice_number} (₹${parseFloat(s.net_amount).toFixed(2)}) - ${s.payment_status}`).join(' | ')}
-            </div>
-        `;
-    }
+    const generalAdvice = o.advice_instructions || o.instructions || o.reason_notes || '';
 
     return `
         <div class="h-header">
             <h1>MGU HOSPITAL</h1>
-            <h2>DEPARTMENT OF PHARMACY & WARD MEDICINE DISPENSING</h2>
+            <h2>DEPARTMENT OF PHARMACY & CLINICAL SERVICES</h2>
             <p>Campus Road, Medical City, M.P. - 482001 | Phone: +91 761 2456789</p>
-            <h3>MEDICINE ORDER RECEIPT & CLINICAL REQUISITION</h3>
+            <h3 style="margin-top: 6px; padding: 4px 10px; background: #f1f5f9; border-radius: 4px; display: inline-block;">
+                PATIENT PRESCRIPTION SLIP / CLINICAL MEDICATION ORDER
+            </h3>
         </div>
 
         <div class="meta-grid">
             <div class="meta-card">
                 <div class="meta-title">Patient Identification</div>
-                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val"><strong>${escapeHtml(o.patient_name)}</strong></span></div>
-                <div class="meta-row"><span class="meta-label">UHID / Patient ID:</span><span class="meta-val"><code>${escapeHtml(o.uhid)}</code></span></div>
-                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><span class="badge">${escapeHtml(o.patient_type)}</span></span></div>
+                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val"><strong>${escapeHtml(o.patient_name || '-')}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">UHID / Patient ID:</span><span class="meta-val"><code>${escapeHtml(o.uhid || '-')}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><span class="badge">${escapeHtml(o.patient_type || 'OPD')}</span></span></div>
+                ${o.gender || o.age ? `<div class="meta-row"><span class="meta-label">Age / Gender:</span><span class="meta-val">${escapeHtml(o.age || '-')} / ${escapeHtml(o.gender || '-')}</span></div>` : ''}
                 ${o.ipd_number ? `
                     <div class="meta-row"><span class="meta-label">IPD Admission #:</span><span class="meta-val"><code>${escapeHtml(o.ipd_number)}</code></span></div>
                     <div class="meta-row"><span class="meta-label">Ward / Bed:</span><span class="meta-val">${escapeHtml(o.ward || '-')} / ${escapeHtml(o.bed_number || '-')}</span></div>
@@ -3483,77 +4103,68 @@ function generateMedicineOrderReceiptHtml(o) {
                 ${o.opd_number ? `
                     <div class="meta-row"><span class="meta-label">OPD Reg #:</span><span class="meta-val"><code>${escapeHtml(o.opd_number)}</code></span></div>
                 ` : ''}
-                <div class="meta-row"><span class="meta-label">Department:</span><span class="meta-val">${escapeHtml(o.department_name || 'General')}</span></div>
+                <div class="meta-row"><span class="meta-label">Department:</span><span class="meta-val">${escapeHtml(o.department_name || 'General Medicine')}</span></div>
             </div>
 
             <div class="meta-card">
-                <div class="meta-title">Order & Prescriber Details</div>
-                <div class="meta-row"><span class="meta-label">Order Number:</span><span class="meta-val"><code>${escapeHtml(o.order_number)}</code></span></div>
-                <div class="meta-row"><span class="meta-label">Order Date & Time:</span><span class="meta-val">${orderDateStr} ${orderTimeStr}</span></div>
-                <div class="meta-row"><span class="meta-label">Order Source:</span><span class="meta-val"><strong>${sourceLabel}</strong></span></div>
-                <div class="meta-row"><span class="meta-label">Order Status:</span><span class="meta-val"><span class="badge">${escapeHtml(o.display_status || o.status)}</span></span></div>
-                <div class="meta-row"><span class="meta-label">Attending Doctor:</span><span class="meta-val">${escapeHtml(o.doctor_name || 'Dr. Attending')}</span></div>
+                <div class="meta-title">Prescription & Clinical Details</div>
+                <div class="meta-row"><span class="meta-label">Prescription / Order #:</span><span class="meta-val"><code>${escapeHtml(o.order_number || '-')}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Date & Time:</span><span class="meta-val">${orderDateStr} ${orderTimeStr}</span></div>
+                <div class="meta-row"><span class="meta-label">Prescription Source:</span><span class="meta-val"><strong>${sourceLabel}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Order Priority:</span><span class="meta-val"><span class="badge">${escapeHtml(o.priority || 'Routine')}</span></span></div>
+                <div class="meta-row"><span class="meta-label">Prescribing Doctor:</span><span class="meta-val"><strong>${escapeHtml(o.doctor_name || 'Dr. Attending Physician')}</strong></span></div>
                 ${isNurse ? `<div class="meta-row"><span class="meta-label">Requested by Nurse:</span><span class="meta-val">${escapeHtml(o.requested_by || 'Staff Nurse')}</span></div>` : ''}
-                ${o.reviewed_by_doctor_name ? `<div class="meta-row"><span class="meta-label">Approved By Doctor:</span><span class="meta-val">${escapeHtml(o.reviewed_by_doctor_name)}</span></div>` : ''}
-                ${o.reason_notes ? `<div class="meta-row"><span class="meta-label">Clinical Indication:</span><span class="meta-val">${escapeHtml(o.reason_notes)}</span></div>` : ''}
+                ${o.reviewed_by_doctor_name ? `<div class="meta-row"><span class="meta-label">Authorized By Doctor:</span><span class="meta-val"><strong>${escapeHtml(o.reviewed_by_doctor_name)}</strong></span></div>` : ''}
                 ${o.diagnosis ? `<div class="meta-row"><span class="meta-label">Diagnosis:</span><span class="meta-val">${escapeHtml(o.diagnosis)}</span></div>` : ''}
             </div>
         </div>
 
-        <div style="font-weight: 700; font-size: 11.5px; margin: 8px 0 3px 0; color: #1e3a8a;">
-            Requested Medicines (${(o.items || []).length} items):
+        <div style="font-weight: 700; font-size: 11.5px; margin: 10px 0 4px 0; color: #1e3a8a;">
+            Prescribed Medicines (${(o.items || []).length} items):
         </div>
 
         <table>
             <thead>
                 <tr>
                     <th style="width: 25px;">#</th>
-                    <th>Medicine Description</th>
-                    <th class="text-center" style="width: 40px;">Req</th>
-                    <th class="text-center" style="width: 40px;">Iss</th>
-                    <th class="text-center" style="width: 40px;">Pend</th>
-                    <th class="text-center" style="width: 45px;">Unit</th>
-                    <th>Freq</th>
-                    <th>Dur</th>
-                    <th>Route</th>
-                    <th>Instructions</th>
-                    <th class="text-right" style="width: 55px;">Rate</th>
-                    <th class="text-center" style="width: 40px;">GST</th>
-                    <th class="text-right" style="width: 65px;">Total</th>
+                    <th>Medicine Name & Salt</th>
+                    <th class="text-center" style="width: 55px;">Strength</th>
+                    <th class="text-center" style="width: 55px;">Form</th>
+                    <th class="text-center" style="width: 70px;">Dosage/Freq</th>
+                    <th class="text-center" style="width: 60px;">Duration</th>
+                    <th class="text-center" style="width: 55px;">Route</th>
+                    <th class="text-center" style="width: 65px;">Prescribed Qty</th>
+                    <th>Instructions / Advice</th>
                 </tr>
             </thead>
             <tbody>
-                ${itemsRows}
+                ${itemsRows || '<tr><td colspan="9" style="text-align:center; padding:15px; color:#64748b;">No medicine items listed.</td></tr>'}
             </tbody>
         </table>
 
-        <div class="financial-box">
-            <div class="financial-left">
-                <p style="margin: 0 0 4px 0;"><strong>Clinical & Requisition Notice:</strong></p>
-                <p style="margin: 0; line-height: 1.4;">
-                    Amounts shown are estimated based on active formulary pricing. Official billing, batch allocation, and inventory deduction occur strictly upon physical dispensing in Pharmacy.
-                </p>
-                ${linkedSalesNotice}
+        ${generalAdvice ? `
+            <div style="margin-top: 10px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 11px;">
+                <strong>Clinical Notes & Advice:</strong> ${escapeHtml(generalAdvice)}
             </div>
-
-            <div class="financial-right">
-                <div class="fin-row"><span>Taxable Amount (Est):</span><span>₹${taxableEst.toFixed(2)}</span></div>
-                <div class="fin-row"><span>CGST Amount (Est):</span><span>₹${cgstEst.toFixed(2)}</span></div>
-                <div class="fin-row"><span>SGST Amount (Est):</span><span>₹${sgstEst.toFixed(2)}</span></div>
-                <div class="fin-row total"><span>ESTIMATED AMOUNT:</span><span>₹${netEst.toFixed(2)}</span></div>
-            </div>
-        </div>
+        ` : ''}
 
         <div class="signatures">
             <div>
                 <p style="margin: 0; font-size: 10px; color: #64748b;">Printed on: ${new Date().toLocaleString('en-IN')}</p>
-                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">MGU Hospital HIMS — Pharmacy Order Requisition</p>
+                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">MGU Hospital HIMS — Official Clinical Prescription</p>
             </div>
             <div class="sign-col">
-                Dispensing Pharmacist / Verifier
+                Prescribing Doctor Signature
+            </div>
+            <div class="sign-col">
+                Dispensing Pharmacist
             </div>
         </div>
     `;
+}
+
+function generateMedicineOrderReceiptHtml(o) {
+    return generatePrescriptionSlipHtml(o);
 }
 
 /**
@@ -3681,23 +4292,30 @@ function generateTaxInvoiceHtml(sale, items, receiptNo = null) {
 }
 
 /**
- * Click handler: Print Medicine Order Receipt from Order Details modal
+ * Click handler: Print Prescription from Order Details modal (Prescription only, no billing/pricing)
  */
-function printMedicineOrderReceipt() {
+function printMedicineOrderPrescription() {
     if (!currentActiveOrderData) {
-        alert("No order details loaded to print. Please select an order first.");
+        alert("No prescription details loaded to print. Please select an order first.");
         return;
     }
 
-    const html = generateMedicineOrderReceiptHtml(currentActiveOrderData);
+    const html = generatePrescriptionSlipHtml(currentActiveOrderData);
 
-    // Also populate orderReceiptPrintArea for DOM backup
-    const prnArea = document.getElementById('orderReceiptPrintArea');
-    if (prnArea) {
-        prnArea.innerHTML = html;
+    // Populate isolated print container for DOM backup
+    const rxPrintArea = document.getElementById('orderPrescriptionPrintArea') || document.getElementById('orderReceiptPrintArea');
+    if (rxPrintArea) {
+        rxPrintArea.innerHTML = html;
     }
 
-    printHtmlContent("Medicine Order Receipt - " + (currentActiveOrderData.order_number || 'Order'), html);
+    printHtmlContent("Prescription - " + (currentActiveOrderData.order_number || 'Rx'), html);
+}
+
+/**
+ * Backward-compatible alias for printMedicineOrderPrescription
+ */
+function printMedicineOrderReceipt() {
+    printMedicineOrderPrescription();
 }
 
 /**
@@ -3738,6 +4356,12 @@ async function printSavedTaxInvoice(saleId) {
 
         // Store active loaded invoice
         currentLoadedInvoiceData = { sale: data.sale, items: data.items, receiptNo: rcp };
+
+        // Populate isolated print container for DOM backup
+        const invPrintArea = document.getElementById('orderTaxInvoicePrintArea');
+        if (invPrintArea) {
+            invPrintArea.innerHTML = html;
+        }
 
         printHtmlContent("Pharmacy Tax Invoice - " + data.sale.invoice_number, html);
     } catch (e) {

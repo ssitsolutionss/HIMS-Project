@@ -72,6 +72,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             notifDropdown.style.display = 'none';
         }
 
+        const userDropdown = document.getElementById('userDropdownMenu');
+        const userPill = document.getElementById('userPill');
+        if (userDropdown && userPill && !userDropdown.contains(e.target) && !userPill.contains(e.target)) {
+            userDropdown.style.display = 'none';
+        }
+
         const toDropdown = document.getElementById('composeToDropdown');
         const ccDropdown = document.getElementById('composeCcDropdown');
         if (toDropdown && !toDropdown.contains(e.target)) toDropdown.style.display = 'none';
@@ -163,7 +169,12 @@ async function initCurrentUser() {
             if (nameEl) nameEl.innerText = (currentUser.username || 'User').toUpperCase();
             if (roleEl) roleEl.innerText = `${currentUser.role || 'Staff'} (${currentUser.departmentName || 'General'})`;
 
-            // Apply Role & Permission Restrictions to Sidebar UI
+            const ddNameEl = document.getElementById('userDdFullName');
+            const ddRoleEl = document.getElementById('userDdRoleDept');
+            if (ddNameEl) ddNameEl.innerText = (currentUser.username || 'User').toUpperCase();
+            if (ddRoleEl) ddRoleEl.innerText = `${currentUser.role || 'Staff'} (${currentUser.departmentName || 'General'})`;
+
+            // Apply Role & Permission Restrictions to Navigation UI
             applySidebarPermissions(perms);
 
             switchView('dashboard');
@@ -199,7 +210,7 @@ function applySidebarPermissions(perms) {
     // Rule 7: If all three permissions under IT Complaints are NO, hide the entire IT Complaints section.
     const navIt = document.getElementById('navComplaintsIT');
     if (navIt) {
-        navIt.style.display = canIt ? 'flex' : 'none';
+        navIt.style.display = canIt ? 'inline-flex' : 'none';
         if (!canIt) {
             const badge = document.getElementById('badgeItTickets');
             if (badge) badge.innerText = '0';
@@ -210,7 +221,7 @@ function applySidebarPermissions(perms) {
     // Rule 8: If all three permissions under Maintenance are NO, hide the entire Maintenance section.
     const navMaint = document.getElementById('navComplaintsMaint');
     if (navMaint) {
-        navMaint.style.display = canMaint ? 'flex' : 'none';
+        navMaint.style.display = canMaint ? 'inline-flex' : 'none';
         if (!canMaint) {
             const badge = document.getElementById('badgeMaintTickets');
             if (badge) badge.innerText = '0';
@@ -226,7 +237,7 @@ function applySidebarPermissions(perms) {
     // 5. Admin Settings Group
     const adminGrp = document.getElementById('navAdminSettingsGroup');
     if (adminGrp) {
-        adminGrp.style.display = isAdmin ? 'block' : 'none';
+        adminGrp.style.display = isAdmin ? 'inline-flex' : 'none';
     }
 }
 
@@ -244,14 +255,55 @@ function logoutHIMS() {
     window.location.href = 'dashboard.html';
 }
 
+function logoutUser() {
+    localStorage.removeItem('himsUser');
+    window.location.href = 'login.html';
+}
+
+function toggleUserDropdown(event) {
+    if (event) event.stopPropagation();
+    const dd = document.getElementById('userDropdownMenu');
+    if (!dd) return;
+    const isVisible = dd.style.display === 'flex' || dd.style.display === 'block';
+    dd.style.display = isVisible ? 'none' : 'flex';
+}
+
+function handleGlobalSearch(event) {
+    if (event.key === 'Enter') {
+        const query = event.target.value.trim();
+        executeGlobalSearch(query);
+    }
+}
+
+function executeGlobalSearch(query) {
+    if (!query) return;
+
+    // If query starts with TKT or numbers or currently viewing tickets, search helpdesk
+    const isTicketQuery = /^TKT/i.test(query) || ['my-tickets', 'assigned-tickets', 'all-tickets', 'complaints-it', 'complaints-maint'].includes(currentView);
+
+    if (isTicketQuery) {
+        if (!['my-tickets', 'assigned-tickets', 'all-tickets'].includes(currentView)) {
+            openComplaintSection(currentTicketDomain || 'IT');
+        }
+        const sInput = document.getElementById('ticketSearchInput');
+        if (sInput) sInput.value = query;
+        loadTicketsList(1);
+    } else {
+        switchView('inbox');
+        const mInput = document.getElementById('mailSearchInput');
+        if (mInput) mInput.value = query;
+        loadMailList(1);
+    }
+}
+
 // =========================================================================
 // 2. VIEW NAVIGATION
 // =========================================================================
 function switchView(viewName) {
     currentView = viewName;
 
-    // Update Sidebar active state
-    document.querySelectorAll('aside.sidebar .nav-item').forEach(el => {
+    // Update Top Navbar active state
+    document.querySelectorAll('.top-nav-item, .nav-item').forEach(el => {
         if (el.getAttribute('data-view') === viewName) {
             el.classList.add('active');
         } else {
@@ -390,8 +442,8 @@ function openComplaintSection(domain) {
         return;
     }
 
-    // Update active state in sidebar
-    document.querySelectorAll('aside.sidebar .nav-item').forEach(el => el.classList.remove('active'));
+    // Update active state in top navigation
+    document.querySelectorAll('.top-nav-item, .nav-item').forEach(el => el.classList.remove('active'));
     const navEl = document.getElementById(domain === 'IT' ? 'navComplaintsIT' : 'navComplaintsMaint');
     if (navEl) navEl.classList.add('active');
 

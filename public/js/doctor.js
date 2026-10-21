@@ -132,6 +132,12 @@ function closeModal(id) {
     if (id === 'prescriptionModal' && typeof closeDocMedDropdown === 'function') {
         closeDocMedDropdown();
     }
+    if (id === 'consultationModal') {
+        const f = document.getElementById('consultationForm');
+        if (f) f.reset();
+        const cid = document.getElementById('conConsultationId');
+        if (cid) cid.value = '';
+    }
 }
 
 // ============================================================================
@@ -658,7 +664,7 @@ async function loadOpdPatients(isManualRefresh = false) {
                     </td>
                     <td>
                         <div style="display:flex; gap:4px;">
-                            <button class="btn-action" style="padding:3px 7px; font-size:11px;" title="Start Consultation" onclick="selectOpdForConsultation('${p.opd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}', '${p.department_name || ''}')">
+                            <button class="btn-action" style="padding:3px 7px; font-size:11px;" title="Start Consultation" onclick="selectOpdForConsultation('${p.opd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}', '${escapeHtml(p.department_name || '')}')">
                                 <i class="fas fa-stethoscope"></i> Consult
                             </button>
                             <button class="btn-action btn-blue" style="padding:3px 7px; font-size:11px;" title="Prescribe" onclick="selectOpdForPrescription('${p.opd_number}', '${p.uhid}', '${escapeHtml(p.patient_name)}')">
@@ -1309,16 +1315,135 @@ function printDoctorDischargedPatientsReport() {
 // ============================================================================
 // 4. OPD CONSULTATION WORKFLOW
 // ============================================================================
-function selectOpdForConsultation(opdNo, uhid, patientName, deptName) {
-    document.getElementById('conPatName').innerText = patientName;
-    document.getElementById('conPatUHID').innerText = uhid;
-    document.getElementById('conPatOPD').innerText = opdNo;
-    document.getElementById('conPatDept').innerText = deptName || 'General Medicine';
+async function selectOpdForConsultation(opdNo, uhid, patientName, deptName) {
+    const list = window.currentOpdPatients || [];
+    const p = list.find(x => String(x.opd_number) === String(opdNo) || (uhid && String(x.uhid) === String(uhid)));
+    if (p) {
+        opdNo = p.opd_number || opdNo;
+        uhid = p.uhid || uhid;
+        patientName = p.patient_name || patientName;
+        deptName = p.department_name || deptName;
+    }
 
-    document.getElementById('conUHID').value = uhid;
-    document.getElementById('conOPD').value = opdNo;
+    // Populate patient banner safely
+    const elName = document.getElementById('conPatName');
+    if (elName) elName.innerText = patientName || '--';
 
+    const elUHID = document.getElementById('conPatUHID');
+    if (elUHID) elUHID.innerText = uhid || '--';
+
+    const elOPD = document.getElementById('conPatOPD');
+    if (elOPD) elOPD.innerText = opdNo || '--';
+
+    const elDept = document.getElementById('conPatDept');
+    if (elDept) elDept.innerText = deptName || 'General Medicine';
+
+    const elAgeSex = document.getElementById('conPatAgeSex');
+    if (elAgeSex) {
+        elAgeSex.innerText = (p && (p.age || p.gender)) ? `${p.age || '--'} / ${p.gender || '--'}` : '--';
+    }
+
+    // Clear previous patient inputs before opening to avoid showing stale data from another patient
+    const form = document.getElementById('consultationForm');
+    if (form) form.reset();
+
+    // Re-set patient identity fields
+    const inputUHID = document.getElementById('conUHID');
+    if (inputUHID) inputUHID.value = uhid || '';
+
+    const inputOPD = document.getElementById('conOPD');
+    if (inputOPD) inputOPD.value = opdNo || '';
+
+    const inputConId = document.getElementById('conConsultationId');
+    if (inputConId) inputConId.value = (p && p.consultation_id) ? p.consultation_id : '';
+
+    const inputDocId = document.getElementById('conDoctorId');
+    if (inputDocId && p && p.doctor_id) inputDocId.value = p.doctor_id;
+
+    const inputDocName = document.getElementById('conDoctorName');
+    if (inputDocName && p && p.doctor_name) inputDocName.value = p.doctor_name;
+
+    // Pre-populate diagnosis if present from OPD registration
+    if (p && p.diagnosis && document.getElementById('conDiagnosis')) {
+        document.getElementById('conDiagnosis').value = p.diagnosis;
+    }
+
+    // Open consultation modal immediately so the user experiences zero lag
     openModal('consultationModal');
+
+    // Asynchronously load existing consultation details for this patient / OPD visit
+    try {
+        let existing = null;
+        if (p && p.consultation_id) {
+            try {
+                const res = await fetch(`/api/doctor/consultations/${p.consultation_id}`);
+                const cdata = await res.json();
+                if (cdata.success && cdata.consultation) existing = cdata.consultation;
+            } catch (e) {
+                console.warn('Error fetching consultation by ID:', e);
+            }
+        }
+
+        if (!existing && opdNo) {
+            try {
+                const res = await fetch(`/api/doctor/consultations?opd_number=${encodeURIComponent(opdNo)}`);
+                const cdata = await res.json();
+                if (cdata.success && cdata.consultations && cdata.consultations.length > 0) {
+                    existing = cdata.consultations[0];
+                }
+            } catch (e) {
+                console.warn('Error fetching consultation by OPD number:', e);
+            }
+        }
+
+        if (!existing && uhid) {
+            try {
+                const res = await fetch(`/api/doctor/consultations?uhid=${encodeURIComponent(uhid)}&limit=1`);
+                const cdata = await res.json();
+                if (cdata.success && cdata.consultations && cdata.consultations.length > 0) {
+                    const latest = cdata.consultations[0];
+                    if (latest.opd_number === opdNo) {
+                        existing = latest;
+                    } else {
+                        // Prefill past medical history and allergies from previous record
+                        if (document.getElementById('conOPD')?.value === opdNo) {
+                            if (document.getElementById('conPastHistory') && !document.getElementById('conPastHistory').value) {
+                                document.getElementById('conPastHistory').value = latest.past_medical_history || '';
+                            }
+                            if (document.getElementById('conAllergies') && !document.getElementById('conAllergies').value) {
+                                document.getElementById('conAllergies').value = latest.allergies || '';
+                            }
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('Error fetching patient previous consultation history:', e);
+            }
+        }
+
+        if (existing) {
+            // Guard: ensure the modal is still open for the selected patient
+            if (document.getElementById('conOPD')?.value === opdNo) {
+                if (document.getElementById('conConsultationId')) document.getElementById('conConsultationId').value = existing.id || '';
+                if (document.getElementById('conChiefComplaint')) document.getElementById('conChiefComplaint').value = existing.chief_complaint || '';
+                if (document.getElementById('conHPI')) document.getElementById('conHPI').value = existing.history_present_illness || '';
+                if (document.getElementById('conPastHistory')) document.getElementById('conPastHistory').value = existing.past_medical_history || '';
+                if (document.getElementById('conAllergies')) document.getElementById('conAllergies').value = existing.allergies || '';
+                if (document.getElementById('conExam')) document.getElementById('conExam').value = existing.clinical_examination || '';
+                if (document.getElementById('conVitals')) document.getElementById('conVitals').value = existing.vitals_review || '';
+                if (document.getElementById('conDiagnosis')) document.getElementById('conDiagnosis').value = existing.diagnosis_description || '';
+                if (document.getElementById('conDiagCode')) document.getElementById('conDiagCode').value = existing.diagnosis_code || '';
+                if (document.getElementById('conTreatment')) document.getElementById('conTreatment').value = existing.treatment_plan || '';
+                if (document.getElementById('conInvestigation')) document.getElementById('conInvestigation').value = existing.investigation_advice || '';
+                if (document.getElementById('conAdvice')) document.getElementById('conAdvice').value = existing.doctor_advice || '';
+                if (document.getElementById('conFollowUpDate')) document.getElementById('conFollowUpDate').value = existing.follow_up_date || '';
+                if (document.getElementById('conDoctorId') && existing.doctor_id) document.getElementById('conDoctorId').value = existing.doctor_id;
+                if (document.getElementById('conDoctorName') && existing.doctor_name) document.getElementById('conDoctorName').value = existing.doctor_name;
+            }
+        }
+    } catch (err) {
+        console.warn('Could not load patient existing consultation details:', err);
+    }
 }
 
 async function saveConsultation(status) {
@@ -1342,35 +1467,45 @@ async function saveConsultation(status) {
         uhid,
         opd_number: opd,
         patient_type: 'OPD',
-        doctor_id: parseInt(document.getElementById('conDoctorId').value, 10) || 1,
-        doctor_name: document.getElementById('conDoctorName').value,
-        department_name: document.getElementById('conPatDept').innerText,
+        doctor_id: parseInt(document.getElementById('conDoctorId')?.value, 10) || 1,
+        doctor_name: document.getElementById('conDoctorName')?.value || 'Dr. Consultant',
+        department_name: document.getElementById('conPatDept')?.innerText || '',
         chief_complaint: complaint,
-        history_present_illness: document.getElementById('conHPI').value,
-        past_medical_history: document.getElementById('conPastHistory').value,
-        allergies: document.getElementById('conAllergies').value,
-        clinical_examination: document.getElementById('conExam').value,
-        vitals_review: document.getElementById('conVitals').value,
+        history_present_illness: document.getElementById('conHPI')?.value || '',
+        past_medical_history: document.getElementById('conPastHistory')?.value || '',
+        allergies: document.getElementById('conAllergies')?.value || '',
+        clinical_examination: document.getElementById('conExam')?.value || '',
+        vitals_review: document.getElementById('conVitals')?.value || '',
         diagnosis_description: diagnosis,
-        diagnosis_code: document.getElementById('conDiagCode').value,
-        treatment_plan: document.getElementById('conTreatment').value,
-        investigation_advice: document.getElementById('conInvestigation').value,
-        doctor_advice: document.getElementById('conAdvice').value,
-        follow_up_date: document.getElementById('conFollowUpDate').value,
+        diagnosis_code: document.getElementById('conDiagCode')?.value || '',
+        treatment_plan: document.getElementById('conTreatment')?.value || '',
+        investigation_advice: document.getElementById('conInvestigation')?.value || '',
+        doctor_advice: document.getElementById('conAdvice')?.value || '',
+        follow_up_date: document.getElementById('conFollowUpDate')?.value || null,
         status: status
     };
 
     try {
-        const res = await fetch('/api/doctor/consultations', {
-            method: 'POST',
+        const conId = document.getElementById('conConsultationId')?.value;
+        let url = '/api/doctor/consultations';
+        let method = 'POST';
+        if (conId) {
+            url = `/api/doctor/consultations/${conId}`;
+            method = 'PUT';
+        }
+
+        const res = await fetch(url, {
+            method: method,
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
         const d = await res.json();
         if (d.success) {
-            showToast(`Consultation ${d.consultation_no} ${status.toLowerCase()} successfully!`, 'success');
+            const numStr = d.consultation_no ? ` ${d.consultation_no}` : '';
+            showToast(`Consultation${numStr} ${status.toLowerCase()} successfully!`, 'success');
             closeModal('consultationModal');
             document.getElementById('consultationForm').reset();
+            if (document.getElementById('conConsultationId')) document.getElementById('conConsultationId').value = '';
             loadOpdPatients();
             loadDashboardStats();
             loadConsultations();

@@ -18,24 +18,23 @@
 
     <style>
         :root {
-            --header-bg: #2b577a;
-            --sidebar-bg: #1e3a5f;
-            --sidebar-active: #0284c7;
+            --header-bg: #0f1e36;
+            --nav-bg: #0c192c;
             --main-bg: #f1f5f9;
             --card-bg: #ffffff;
-            --border-color: #cbd5e1;
+            --border-color: #e2e8f0;
             --primary-blue: #0284c7;
             --primary-dark: #0369a1;
             --success-green: #16a34a;
             --danger-red: #dc2626;
             --warning-amber: #d97706;
-            --purple-accent: #7c3aed;
+            --purple-accent: #6366f1;
             --text-dark: #0f172a;
             --text-muted: #64748b;
-            --shadow-sm: 0 1px 3px rgba(0,0,0,0.08);
-            --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -2px rgba(0,0,0,0.06);
-            --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.05);
-            --radius: 8px;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.04);
+            --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.04);
+            --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.08), 0 4px 6px -4px rgba(0,0,0,0.04);
+            --radius: 12px;
         }
 
         * {
@@ -55,60 +54,133 @@
             flex-direction: column;
         }
 
-        /* 1. Header */
-        header {
+        /* 1. Header (Top Row - Image 2) */
+        header, header.app-header {
             background-color: var(--header-bg);
             color: white;
-            padding: 0 20px;
+            padding: 0 24px;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            height: 48px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            height: 56px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.15);
             z-index: 100;
             flex-shrink: 0;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
         }
 
         .header-left {
             display: flex;
             align-items: center;
+            gap: 14px;
         }
 
-        .header-title {
+        .header-brand {
             display: flex;
             align-items: center;
             gap: 10px;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 17px;
-            font-weight: 700;
-            letter-spacing: 0.3px;
         }
 
-        .header-title .tag-badge {
-            background: #8b5cf6;
+        .brand-icon {
+            font-size: 18px;
+            color: #38bdf8;
+        }
+
+        .brand-title {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            color: #ffffff;
+            white-space: nowrap;
+        }
+
+        .tag-badge {
+            background: #6366f1;
             color: white;
-            font-size: 11px;
-            font-weight: 600;
-            padding: 2px 8px;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 3px 8px;
             border-radius: 12px;
             text-transform: uppercase;
+            letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+
+        /* Global Search in Header */
+        .header-search-box {
+            position: relative;
+            display: flex;
+            align-items: center;
+            width: 350px;
+            max-width: 35vw;
+            margin-left: 10px;
+        }
+        .header-search-box i {
+            position: absolute;
+            left: 14px;
+            color: #94a3b8;
+            font-size: 13px;
+            pointer-events: none;
+        }
+        .header-search-box input {
+            width: 100%;
+            height: 35px;
+            background: #1b2d49;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 20px;
+            padding: 0 14px 0 36px;
+            color: #ffffff;
+            font-size: 12.5px;
+            outline: none;
+            transition: all 0.2s ease;
+        }
+        .header-search-box input::placeholder {
+            color: #94a3b8;
+        }
+        .header-search-box input:focus {
+            background: #203554;
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
         }
 
         .header-right {
             display: flex;
             align-items: center;
-            gap: 18px;
+            gap: 16px;
             font-size: 13px;
         }
 
-        .clock-badge {
-            font-family: monospace;
-            background: rgba(0,0,0,0.2);
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 13px;
-            color: #e2e8f0;
-            letter-spacing: 0.5px;
+        /* System Online Badge */
+        .system-online-badge {
+            background: #d1fae5;
+            color: #065f46;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 4px 12px;
+            border-radius: 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            white-space: nowrap;
+        }
+        .online-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+        }
+
+        .clock-display, .clock-badge {
+            color: #cbd5e1;
+            font-size: 12.5px;
+            font-weight: 500;
+            font-family: 'Inter', sans-serif;
+            white-space: nowrap;
+            letter-spacing: 0.3px;
+            background: transparent;
+            padding: 0;
         }
 
         /* Notification Bell & Dropdown */
@@ -219,134 +291,188 @@
         .notif-desc { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .notif-time { font-size: 11px; color: #94a3b8; margin-top: 4px; }
 
+        /* User Pill in Header */
         .user-pill {
             display: flex;
             align-items: center;
-            gap: 8px;
-            background: rgba(255,255,255,0.12);
-            padding: 4px 10px;
-            border-radius: 20px;
+            gap: 9px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 4px 12px 4px 6px;
+            border-radius: 24px;
+            cursor: pointer;
+            position: relative;
+            transition: background 0.15s ease;
+        }
+        .user-pill:hover {
+            background: rgba(255, 255, 255, 0.14);
         }
         .user-avatar {
-            width: 24px;
-            height: 24px;
-            background: #38bdf8;
-            color: #0f2744;
+            width: 26px;
+            height: 26px;
+            background: #3b82f6;
+            color: #ffffff;
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
             font-size: 11px;
-            font-weight: bold;
+            font-weight: 700;
+            flex-shrink: 0;
         }
         .user-info-text {
-            font-size: 12px;
+            font-size: 11.5px;
             line-height: 1.2;
+            display: flex;
+            flex-direction: column;
         }
-        .user-info-text strong { display: block; font-size: 12px; }
-        .user-info-text span { font-size: 10px; opacity: 0.85; }
+        .user-info-text strong {
+            display: block;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        .user-info-text span {
+            font-size: 10px;
+            color: #94a3b8;
+        }
+        .user-pill-chevron {
+            font-size: 10px;
+            color: #94a3b8;
+            margin-left: 2px;
+        }
 
-        .logout-btn,
+        .user-dropdown-menu {
+            position: absolute;
+            top: 44px;
+            right: 0;
+            width: 220px;
+            background: white;
+            color: var(--text-dark);
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            border: 1px solid var(--border-color);
+            display: none;
+            flex-direction: column;
+            z-index: 1000;
+            overflow: hidden;
+            animation: fadeIn 0.15s ease-out;
+        }
+        .user-dd-header {
+            padding: 12px 14px;
+            border-bottom: 1px solid #f1f5f9;
+            background: #f8fafc;
+        }
+        .user-dd-name { font-weight: 700; font-size: 13px; color: #0f172a; }
+        .user-dd-role { font-size: 11px; color: #64748b; margin-top: 2px; }
+        .user-dd-item {
+            padding: 10px 14px;
+            font-size: 13px;
+            color: #334155;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: background 0.15s;
+        }
+        .user-dd-item:hover { background: #f1f5f9; }
+        .user-dd-item.text-danger { color: #dc2626; border-top: 1px solid #f1f5f9; }
+        .user-dd-item.text-danger:hover { background: #fee2e2; }
+
+        /* Close Button on Header Right - Sleek Outline Button Matching Image 2 */
+        .header-close-btn,
         .close-btn {
-            background-color: #dc2626;
-            color: white;
-            border: 1px solid #b91c1c;
-            padding: 5px 12px;
+            background: rgba(255, 255, 255, 0.06);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 6px 14px;
             border-radius: 6px;
             cursor: pointer;
-            font-size: 12px;
+            font-size: 12.5px;
             font-weight: 600;
             display: flex;
             align-items: center;
-            gap: 5px;
-            transition: background 0.2s;
-        }
-        .logout-btn:hover,
-        .close-btn:hover { background-color: #b91c1c; }
-
-        /* 2. Main App Container */
-        .app-body {
-            display: flex;
-            height: calc(100vh - 48px);
-            width: 100vw;
-            overflow: hidden;
-        }
-
-        /* 3. Left Navigation Sidebar */
-        aside.sidebar {
-            width: 240px;
-            background-color: var(--sidebar-bg);
-            color: #e2e8f0;
-            display: flex;
-            flex-direction: column;
-            padding: 16px 12px;
-            flex-shrink: 0;
-            overflow-y: auto;
-            border-right: 1px solid #1e293b;
             gap: 6px;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+        .header-close-btn:hover,
+        .close-btn:hover {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: #ef4444;
+            color: #fca5a5;
         }
 
-        .compose-btn-wrap {
-            margin-bottom: 12px;
+        /* 2. Top Navigation Bar (Horizontal Row 2 - Image 2) */
+        nav.app-navbar {
+            background-color: var(--nav-bg);
+            height: 48px;
+            padding: 0 24px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            border-bottom: 1px solid rgba(0, 0, 0, 0.15);
+            flex-shrink: 0;
+            overflow-x: auto;
+            white-space: nowrap;
+            z-index: 90;
+        }
+        nav.app-navbar::-webkit-scrollbar {
+            height: 3px;
+        }
+        nav.app-navbar::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.2);
+            border-radius: 3px;
         }
 
-        .btn-compose {
-            width: 100%;
+        .btn-top-compose {
             background: linear-gradient(135deg, #0284c7, #0369a1);
             color: white;
             border: none;
-            padding: 11px 16px;
-            border-radius: var(--radius);
-            font-size: 14px;
+            padding: 7px 18px;
+            border-radius: 6px;
+            font-size: 13px;
             font-weight: 700;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            justify-content: center;
-            gap: 8px;
-            box-shadow: 0 4px 10px rgba(2, 132, 199, 0.35);
-            transition: all 0.2s;
+            gap: 7px;
+            box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35);
+            margin-right: 10px;
+            flex-shrink: 0;
+            transition: all 0.15s ease;
         }
-        .btn-compose:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 6px 14px rgba(2, 132, 199, 0.45);
+        .btn-top-compose:hover {
             background: linear-gradient(135deg, #0369a1, #075985);
+            box-shadow: 0 4px 10px rgba(2, 132, 199, 0.5);
+            transform: translateY(-1px);
         }
 
-        .sidebar-section-title {
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.8px;
-            color: #94a3b8;
-            padding: 8px 10px 4px 10px;
-            margin-top: 6px;
-        }
-
-        .nav-item {
-            display: flex;
+        .top-nav-item, .nav-item {
+            display: inline-flex;
             align-items: center;
-            justify-content: space-between;
-            padding: 8px 12px;
+            gap: 7px;
+            padding: 6px 13px;
             color: #cbd5e1;
             text-decoration: none;
             border-radius: 6px;
             font-size: 13px;
             font-weight: 500;
             cursor: pointer;
-            transition: all 0.15s;
+            transition: all 0.15s ease;
+            user-select: none;
+            flex-shrink: 0;
         }
-        .nav-item:hover {
-            background: rgba(255,255,255,0.08);
-            color: white;
+        .top-nav-item:hover, .nav-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
         }
-        .nav-item.active {
-            background: var(--sidebar-active);
-            color: white;
+        .top-nav-item.active, .nav-item.active {
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
             font-weight: 600;
-            box-shadow: 0 2px 6px rgba(2, 132, 199, 0.4);
         }
-        .nav-item.disabled, .btn-compose.disabled, .compose-btn-wrap.disabled {
+        .top-nav-item.disabled, .nav-item.disabled, .btn-top-compose.disabled {
             opacity: 0.4;
             cursor: not-allowed !important;
             pointer-events: none;
@@ -385,21 +511,22 @@
         .nav-item-left {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
         }
         .nav-item-left i {
-            width: 18px;
+            width: 16px;
             text-align: center;
-            font-size: 14px;
+            font-size: 13px;
         }
 
         .nav-badge {
             background: rgba(255,255,255,0.18);
             color: #f8fafc;
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 700;
-            padding: 1px 7px;
+            padding: 1px 6px;
             border-radius: 10px;
+            margin-left: 2px;
         }
         .nav-badge.danger {
             background: #ef4444;
@@ -411,20 +538,18 @@
         }
 
         .btn-ticket-create {
-            width: 100%;
+            width: auto;
             background: #f8fafc;
             color: #0f2744;
             border: 1px solid #cbd5e1;
-            padding: 8px 12px;
+            padding: 7px 14px;
             border-radius: 6px;
             font-size: 12px;
             font-weight: 700;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            justify-content: center;
             gap: 6px;
-            margin: 6px 0 10px 0;
             transition: all 0.2s;
         }
         .btn-ticket-create:hover {
@@ -432,21 +557,17 @@
             border-color: #94a3b8;
         }
 
-        .sidebar-footer-note {
-            margin-top: auto;
-            background: rgba(0,0,0,0.25);
-            border: 1px solid rgba(255,255,255,0.06);
-            border-radius: 6px;
-            padding: 10px;
-            font-size: 11px;
-            color: #94a3b8;
-            line-height: 1.4;
+        /* 3. Main App Container (Full Width - Sidebar Removed) */
+        .app-body {
+            display: flex;
+            height: calc(100vh - 104px);
+            width: 100vw;
+            overflow: hidden;
         }
-        .sidebar-footer-note i { color: #f59e0b; margin-right: 4px; }
 
-        /* 4. Main Work Area */
         main.main-content {
             flex: 1;
+            width: 100%;
             display: flex;
             flex-direction: column;
             overflow: hidden;
@@ -459,8 +580,9 @@
             flex: 1;
             flex-direction: column;
             overflow-y: auto;
-            padding: 18px 22px;
+            padding: 22px 28px;
             height: 100%;
+            width: 100%;
         }
         .view-panel.active {
             display: flex;
@@ -584,24 +706,35 @@
             background: #fecaca;
         }
 
-        /* 5. Dashboard Grid */
+        /* 5. Dashboard Grid (Image 2 Match) */
         .dash-stats-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            gap: 14px;
-            margin-bottom: 20px;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        @media (max-width: 1200px) {
+            .dash-stats-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        @media (max-width: 640px) {
+            .dash-stats-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         .dash-card {
-            background: white;
+            background: #ffffff;
             border-radius: var(--radius);
-            padding: 16px;
+            padding: 16px 20px;
             box-shadow: var(--shadow-sm);
             border: 1px solid #e2e8f0;
             display: flex;
             align-items: center;
-            gap: 14px;
-            transition: all 0.2s;
+            gap: 16px;
+            min-height: 86px;
+            transition: all 0.2s ease;
             cursor: pointer;
         }
         .dash-card:hover {
@@ -621,13 +754,13 @@
             flex-shrink: 0;
         }
         .dash-info h3 {
-            font-size: 22px;
+            font-size: 24px;
             font-weight: 700;
             color: #0f172a;
             line-height: 1.1;
         }
         .dash-info p {
-            font-size: 12px;
+            font-size: 13px;
             font-weight: 500;
             color: var(--text-muted);
             margin-top: 4px;
@@ -636,16 +769,16 @@
         .dash-panels-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 16px;
+            gap: 20px;
             flex: 1;
-            min-height: 380px;
+            min-height: 400px;
         }
-        @media (max-width: 992px) {
+        @media (max-width: 1024px) {
             .dash-panels-grid { grid-template-columns: 1fr; }
         }
 
         .panel-card {
-            background: white;
+            background: #ffffff;
             border-radius: var(--radius);
             border: 1px solid #e2e8f0;
             box-shadow: var(--shadow-sm);
@@ -655,15 +788,15 @@
         }
 
         .panel-card-header {
-            padding: 12px 16px;
+            padding: 16px 20px;
             border-bottom: 1px solid #f1f5f9;
-            background: #f8fafc;
+            background: #ffffff;
             display: flex;
             justify-content: space-between;
             align-items: center;
         }
         .panel-card-header h3 {
-            font-size: 14px;
+            font-size: 15px;
             font-weight: 700;
             color: #1e293b;
             display: flex;
@@ -671,8 +804,8 @@
             gap: 8px;
         }
         .panel-card-header a {
-            font-size: 12px;
-            color: var(--primary-blue);
+            font-size: 13px;
+            color: #2563eb;
             font-weight: 600;
             text-decoration: none;
         }
@@ -682,6 +815,7 @@
             padding: 0;
             overflow-y: auto;
             flex: 1;
+            background: #ffffff;
         }
 
         /* 6. Data Tables */
@@ -1479,33 +1613,43 @@
             to { transform: translateX(0); opacity: 1; }
         }
 
-        /* Responsive helper */
-        @media (max-width: 768px) {
-            aside.sidebar { width: 68px; padding: 10px 6px; }
-            aside.sidebar .sidebar-section-title,
-            aside.sidebar .compose-btn-wrap span,
-            aside.sidebar .nav-item-left span,
-            aside.sidebar .nav-badge,
-            aside.sidebar .sidebar-footer-note { display: none; }
-            aside.sidebar .btn-compose { padding: 10px; border-radius: 50%; width: 44px; height: 44px; margin: 0 auto 10px auto; }
-            aside.sidebar .nav-item { justify-content: center; padding: 12px 0; }
-            aside.sidebar .nav-item-left i { font-size: 18px; }
+        /* Responsive helper for Header and Navbar */
+        @media (max-width: 900px) {
+            .header-search-box { width: 200px; }
+            .system-online-badge { display: none; }
+            .user-info-text { display: none; }
+        }
+        @media (max-width: 680px) {
+            .tag-badge { display: none; }
+            .clock-display { display: none; }
+            .header-search-box { width: 140px; }
         }
     </style>
 </head>
 <body>
 
-    <!-- Top Header -->
-    <header>
+    <!-- 1. Top Header (Dark Navy - Image 2) -->
+    <header class="app-header">
         <div class="header-left">
-            <div class="header-title">
-                <i class="fas fa-hospital-user text-info"></i>
-                <span>Mail & Helpdesk</span>
-                <span class="tag-badge">Internal Enterprise</span>
+            <div class="header-brand">
+                <i class="fa-solid fa-hospital-user brand-icon"></i>
+                <span class="brand-title">Mail & Helpdesk</span>
+                <span class="tag-badge">INTERNAL ENTERPRISE</span>
+            </div>
+            <div class="header-search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="globalSearchInput" placeholder="Search for tickets, messages, or staff..." onkeyup="handleGlobalSearch(event)">
             </div>
         </div>
         <div class="header-right">
-            <div class="clock-badge" id="liveClock">DD-MM-YYYY 00:00:00</div>
+            <!-- System Online Status Badge -->
+            <div class="system-online-badge">
+                <span class="online-dot"></span>
+                <span>System Online</span>
+            </div>
+
+            <!-- Live Clock Display -->
+            <div class="clock-display" id="liveClock">19-10-2026 11:22:01</div>
             
             <!-- In-App Notification Bell -->
             <div class="notif-container">
@@ -1526,84 +1670,95 @@
                 </div>
             </div>
 
-            <!-- Current Logged In User Pill -->
-            <div class="user-pill" id="userPill">
-                <div class="user-avatar" id="userAvatar">U</div>
+            <!-- Current Logged In User Pill with Dropdown -->
+            <div class="user-pill" id="userPill" onclick="toggleUserDropdown()">
+                <div class="user-avatar" id="userAvatar">AD</div>
                 <div class="user-info-text">
-                    <strong id="userFullName">User</strong>
-                    <span id="userRoleDept">Staff</span>
+                    <strong id="userFullName">ADMIN</strong>
+                    <span id="userRoleDept">Administrator (General Medicine)</span>
+                </div>
+                <i class="fa-solid fa-chevron-down user-pill-chevron"></i>
+                
+                <div class="user-dropdown-menu" id="userDropdownMenu" style="display: none;">
+                    <div class="user-dd-header">
+                        <div class="user-dd-name" id="userDdFullName">ADMIN</div>
+                        <div class="user-dd-role" id="userDdRoleDept">Administrator</div>
+                    </div>
+                    <a href="javascript:void(0)" onclick="window.location.href='dashboard.html'" class="user-dd-item">
+                        <i class="fa-solid fa-house"></i> Main Dashboard
+                    </a>
+                    <a href="javascript:void(0)" onclick="logoutUser()" class="user-dd-item text-danger">
+                        <i class="fa-solid fa-right-from-bracket"></i> Sign Out
+                    </a>
                 </div>
             </div>
 
-            <button class="close-btn" onclick="window.location.href='dashboard.html'" title="Close Module"><i class="fas fa-times"></i> Close</button>
+            <!-- Close Module Button Matching Image 2 Outline Style -->
+            <button class="header-close-btn" onclick="window.location.href='dashboard.html'" title="Close Module">
+                <i class="fas fa-times"></i> Close
+            </button>
         </div>
     </header>
 
-    <!-- App Body -->
+    <!-- 2. Horizontal Navigation Bar (Row 2 - Image 2) -->
+    <nav class="app-navbar" id="appNavbar">
+        <div id="sidebarComposeWrap" style="display: inline-flex;">
+            <button class="btn-top-compose" id="btnComposeMail" onclick="openComposeModal()">
+                <i class="fas fa-plus"></i> <span>Compose Mail</span>
+            </button>
+        </div>
+
+        <div class="top-nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+            <i class="fa-solid fa-gauge-high"></i> <span>Dashboard</span>
+        </div>
+
+        <div class="top-nav-item" id="navMailInbox" data-view="inbox" onclick="switchView('inbox')">
+            <i class="fa-regular fa-envelope"></i> <span>Inbox</span>
+            <span class="nav-badge danger" id="badgeInbox" style="display:none;">0</span>
+        </div>
+
+        <div class="top-nav-item" id="navMailSent" data-view="sent" onclick="switchView('sent')">
+            <i class="fa-solid fa-paper-plane"></i> <span>Sent</span>
+            <span class="nav-badge" id="badgeSent" style="display:none;">0</span>
+        </div>
+
+        <div class="top-nav-item" id="navMailDrafts" data-view="drafts" onclick="switchView('drafts')">
+            <i class="fa-regular fa-file-lines"></i> <span>Drafts</span>
+            <span class="nav-badge" id="badgeDrafts" style="display:none;">0</span>
+        </div>
+
+        <div class="top-nav-item" id="navMailStarred" data-view="starred" onclick="switchView('starred')">
+            <i class="fa-solid fa-star" style="color: #f59e0b;"></i> <span>Starred</span>
+            <span class="nav-badge" id="badgeStarred" style="display:none;">0</span>
+        </div>
+
+        <div class="top-nav-item" id="navMailArchive" data-view="archive" onclick="switchView('archive')">
+            <i class="fa-solid fa-box-archive"></i> <span>Archive</span>
+        </div>
+
+        <div class="top-nav-item" id="navMailTrash" data-view="trash" onclick="switchView('trash')">
+            <i class="fa-regular fa-trash-can"></i> <span>Trash</span>
+        </div>
+
+        <div class="top-nav-item" id="navComplaintsIT" data-view="complaints-it" onclick="openComplaintSection('IT')">
+            <i class="fa-solid fa-desktop"></i> <span>IT Helpdesk</span>
+            <span class="nav-badge warning" id="badgeItTickets" style="display:none;">0</span>
+        </div>
+
+        <div class="top-nav-item" id="navComplaintsMaint" data-view="complaints-maint" onclick="openComplaintSection('Maintenance')">
+            <i class="fa-solid fa-wrench"></i> <span>Maintenance</span>
+            <span class="nav-badge warning" id="badgeMaintTickets" style="display:none;">0</span>
+        </div>
+
+        <div class="top-nav-item" id="navAdminSettingsGroup" data-view="settings" onclick="switchView('settings')" style="display: none;">
+            <i class="fa-solid fa-gear"></i> <span>Settings</span>
+        </div>
+    </nav>
+
+    <!-- App Body (Full Width - Sidebar Removed) -->
     <div class="app-body">
         
-        <!-- Left Sidebar Navigation -->
-        <aside class="sidebar">
-            <div class="compose-btn-wrap" id="sidebarComposeWrap">
-                <button class="btn-compose" id="btnComposeMail" onclick="openComposeModal()">
-                    <i class="fas fa-plus"></i> <span>Compose Mail</span>
-                </button>
-            </div>
-
-            <div class="sidebar-section-title">Navigation</div>
-            <div class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
-                <div class="nav-item-left"><i class="fas fa-chart-pie"></i> <span>Dashboard</span></div>
-            </div>
-
-            <div class="sidebar-section-title" id="sectionMailTitle">Internal Mail</div>
-            <div class="nav-item" id="navMailInbox" data-view="inbox" onclick="switchView('inbox')">
-                <div class="nav-item-left"><i class="fas fa-inbox"></i> <span>Inbox</span></div>
-                <span class="nav-badge danger" id="badgeInbox">0</span>
-            </div>
-            <div class="nav-item" id="navMailSent" data-view="sent" onclick="switchView('sent')">
-                <div class="nav-item-left"><i class="fas fa-paper-plane"></i> <span>Sent</span></div>
-                <span class="nav-badge" id="badgeSent">0</span>
-            </div>
-            <div class="nav-item" id="navMailDrafts" data-view="drafts" onclick="switchView('drafts')">
-                <div class="nav-item-left"><i class="fas fa-file-alt"></i> <span>Drafts</span></div>
-                <span class="nav-badge" id="badgeDrafts">0</span>
-            </div>
-            <div class="nav-item" id="navMailStarred" data-view="starred" onclick="switchView('starred')">
-                <div class="nav-item-left"><i class="fas fa-star" style="color: #f59e0b;"></i> <span>Starred</span></div>
-                <span class="nav-badge" id="badgeStarred">0</span>
-            </div>
-            <div class="nav-item" id="navMailArchive" data-view="archive" onclick="switchView('archive')">
-                <div class="nav-item-left"><i class="fas fa-archive"></i> <span>Archive</span></div>
-            </div>
-            <div class="nav-item" id="navMailTrash" data-view="trash" onclick="switchView('trash')">
-                <div class="nav-item-left"><i class="fas fa-trash-alt"></i> <span>Trash</span></div>
-            </div>
-
-            <div class="sidebar-section-title" id="sectionComplaintsTitle">COMPLAINTS & HELPDESK</div>
-            <div class="nav-item" id="navComplaintsIT" data-view="complaints-it" onclick="openComplaintSection('IT')">
-                <div class="nav-item-left"><i class="fas fa-laptop-code"></i> <span>IT</span></div>
-                <span class="nav-badge warning" id="badgeItTickets">0</span>
-            </div>
-            <div class="nav-item" id="navComplaintsMaint" data-view="complaints-maint" onclick="openComplaintSection('Maintenance')">
-                <div class="nav-item-left"><i class="fas fa-tools"></i> <span>Maintenance</span></div>
-                <span class="nav-badge warning" id="badgeMaintTickets">0</span>
-            </div>
-
-            <!-- Admin Settings -->
-            <div id="navAdminSettingsGroup" style="display: none;">
-                <div class="sidebar-section-title">Administration</div>
-                <div class="nav-item" data-view="settings" onclick="switchView('settings')">
-                    <div class="nav-item-left"><i class="fas fa-cog"></i> <span>Settings</span></div>
-                </div>
-            </div>
-
-            <div class="sidebar-footer-note">
-                <i class="fas fa-shield-alt"></i>
-                <strong>HIMS Secure Mail:</strong> Confidential hospital communication. Patient records must use verified UHID references.
-            </div>
-        </aside>
-
-        <!-- Main Content Area -->
+        <!-- Main Content Area (100% Width) -->
         <main class="main-content">
             
             <!-- 1. VIEW: DASHBOARD -->

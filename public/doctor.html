@@ -37,7 +37,8 @@
             margin: 0;
             padding: 0;
             height: 100%;
-            width: 100vw;
+            width: 100%;
+            max-width: 100%;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: var(--main-bg);
             color: var(--text-dark);
@@ -55,29 +56,39 @@
             justify-content: space-between;
             align-items: center;
             height: 44px;
+            min-height: 44px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.2);
             z-index: 100;
+            flex-shrink: 0;
+            width: 100%;
+            box-sizing: border-box;
+            position: sticky;
+            top: 0;
         }
 
         .header-left {
             display: flex;
             align-items: center;
+            flex-shrink: 0;
         }
 
         .header-left h1 {
             margin: 0;
-            font-size: 17px;
+            font-size: 16px;
             font-weight: 600;
             display: flex;
             align-items: center;
             gap: 8px;
+            white-space: nowrap;
         }
 
         .header-right {
             display: flex;
             align-items: center;
-            gap: 16px;
-            font-size: 13px;
+            gap: 12px;
+            font-size: 12.5px;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
 
         .user-badge {
@@ -85,6 +96,7 @@
             padding: 3px 10px;
             border-radius: 12px;
             font-weight: 500;
+            white-space: nowrap;
         }
 
         .header-right button.logout-btn,
@@ -99,6 +111,8 @@
             display: flex;
             align-items: center;
             gap: 5px;
+            white-space: nowrap;
+            flex-shrink: 0;
         }
         .header-right button.logout-btn:hover,
         .header-right button.close-btn:hover { background-color: #c9302c; }
@@ -109,28 +123,44 @@
             border-bottom: 1px solid var(--border-color);
             display: flex;
             align-items: center;
-            padding: 0 10px;
+            padding: 0 8px;
             height: 38px;
-            gap: 4px;
+            min-height: 38px;
+            gap: 2px;
             overflow-x: auto;
             flex-shrink: 0;
+            width: 100%;
+            box-sizing: border-box;
+            white-space: nowrap;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            position: sticky;
+            top: 44px;
+            z-index: 99;
+        }
+
+        .top-menu-bar::-webkit-scrollbar {
+            display: none;
+            height: 0;
+            width: 0;
         }
 
         .nav-tab-btn {
             background: transparent;
             border: none;
             outline: none;
-            padding: 7px 12px;
-            font-size: 13px;
+            padding: 5px 8px;
+            font-size: 12px;
             font-weight: 600;
             color: #1e3a5f;
             border-radius: 4px;
             cursor: pointer;
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 4px;
             transition: all 0.2s;
             white-space: nowrap;
+            flex-shrink: 0;
         }
 
         .nav-tab-btn:hover {
@@ -147,8 +177,10 @@
         .main-container {
             flex: 1;
             overflow-y: auto;
-            padding: 14px 18px;
+            overflow-x: hidden;
+            padding: 12px 16px;
             position: relative;
+            box-sizing: border-box;
         }
 
         .tab-view {
@@ -288,6 +320,417 @@
         }
         .filter-toolbar input:focus, .filter-toolbar select:focus {
             border-color: #16a34a;
+        }
+
+        /* Unified Doctor Module Queue & Listing Panel Layout */
+        #opdQueueView .card-panel,
+        #ipdPatientsView .card-panel,
+        #prescriptionsView .card-panel,
+        #nursingRequestsView .card-panel,
+        #followUpsView .card-panel,
+        #reportsView .card-panel {
+            padding: 10px 14px;
+        }
+
+        #opdQueueView .panel-header,
+        #ipdPatientsView .panel-header,
+        #prescriptionsView .panel-header,
+        #nursingRequestsView .panel-header,
+        #followUpsView .panel-header,
+        #reportsView .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        #opdQueueView .panel-header h3,
+        #ipdPatientsView .panel-header h3,
+        #prescriptionsView .panel-header h3,
+        #nursingRequestsView .panel-header h3,
+        #followUpsView .panel-header h3,
+        #reportsView .panel-header h3 {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 600;
+            color: #0f172a;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+        }
+
+        #opdQueueView .panel-header .btn-action,
+        #ipdPatientsView .panel-header .btn-action,
+        #prescriptionsView .panel-header .btn-action,
+        #nursingRequestsView .panel-header .btn-action,
+        #followUpsView .panel-header .btn-action,
+        #reportsView .panel-header .btn-action {
+            padding: 4px 10px;
+            font-size: 11.5px;
+            height: 28px;
+        }
+
+        /* Unified Single-Line Filter Toolbar for All Doctor Modules */
+        .opd-filter-toolbar,
+        .ipd-filter-toolbar,
+        .rx-filter-toolbar,
+        .nurse-filter-toolbar,
+        .followup-filter-toolbar,
+        .report-filter-toolbar {
+            display: flex !important;
+            flex-wrap: nowrap !important;
+            align-items: center !important;
+            gap: 5px !important;
+            background: #f8fafc;
+            padding: 6px 10px !important;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+            margin-bottom: 8px !important;
+            width: 100%;
+            box-sizing: border-box;
+            overflow-x: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
+        }
+
+        .opd-filter-toolbar::-webkit-scrollbar,
+        .ipd-filter-toolbar::-webkit-scrollbar,
+        .rx-filter-toolbar::-webkit-scrollbar,
+        .nurse-filter-toolbar::-webkit-scrollbar,
+        .followup-filter-toolbar::-webkit-scrollbar,
+        .report-filter-toolbar::-webkit-scrollbar {
+            height: 3px;
+        }
+
+        .opd-filter-toolbar::-webkit-scrollbar-thumb,
+        .ipd-filter-toolbar::-webkit-scrollbar-thumb,
+        .rx-filter-toolbar::-webkit-scrollbar-thumb,
+        .nurse-filter-toolbar::-webkit-scrollbar-thumb,
+        .followup-filter-toolbar::-webkit-scrollbar-thumb,
+        .report-filter-toolbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+
+        .opd-filter-toolbar input,
+        .opd-filter-toolbar select,
+        .ipd-filter-toolbar input,
+        .ipd-filter-toolbar select,
+        .rx-filter-toolbar input,
+        .rx-filter-toolbar select,
+        .nurse-filter-toolbar input,
+        .nurse-filter-toolbar select,
+        .followup-filter-toolbar input,
+        .followup-filter-toolbar select,
+        .report-filter-toolbar input,
+        .report-filter-toolbar select {
+            height: 30px !important;
+            padding: 2px 6px !important;
+            font-size: 11.5px !important;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            box-sizing: border-box;
+            outline: none;
+            flex-shrink: 0;
+            color: #1e293b;
+            background-color: #ffffff;
+        }
+
+        .opd-filter-toolbar input:focus,
+        .opd-filter-toolbar select:focus,
+        .ipd-filter-toolbar input:focus,
+        .ipd-filter-toolbar select:focus,
+        .rx-filter-toolbar input:focus,
+        .rx-filter-toolbar select:focus,
+        .nurse-filter-toolbar input:focus,
+        .nurse-filter-toolbar select:focus,
+        .followup-filter-toolbar input:focus,
+        .followup-filter-toolbar select:focus,
+        .report-filter-toolbar input:focus,
+        .report-filter-toolbar select:focus {
+            border-color: #16a34a;
+        }
+
+        /* 1. OPD Queue Filter Widths */
+        #opdSearchInput {
+            width: 215px !important;
+            min-width: 180px !important;
+            max-width: 260px !important;
+            flex: 1 1 215px !important;
+        }
+        #opdDeptFilter {
+            width: 135px !important;
+            min-width: 125px !important;
+            max-width: 155px !important;
+            flex: 0 1 135px !important;
+        }
+        #opdUnitFilter {
+            width: 88px !important;
+            min-width: 80px !important;
+            max-width: 95px !important;
+            flex: 0 1 88px !important;
+        }
+        #opdStatusFilter {
+            width: 102px !important;
+            min-width: 95px !important;
+            max-width: 110px !important;
+            flex: 0 1 102px !important;
+        }
+        #opdDatePreset {
+            width: 122px !important;
+            min-width: 112px !important;
+            max-width: 135px !important;
+            flex: 0 1 122px !important;
+        }
+
+        /* 2. Inpatients Round Filter Widths */
+        #ipdSearchInput {
+            width: 215px !important;
+            min-width: 180px !important;
+            max-width: 260px !important;
+            flex: 1 1 215px !important;
+        }
+        #ipdDeptFilter {
+            width: 135px !important;
+            min-width: 125px !important;
+            max-width: 155px !important;
+            flex: 0 1 135px !important;
+        }
+        #ipdWardFilter {
+            width: 105px !important;
+            min-width: 95px !important;
+            max-width: 120px !important;
+            flex: 0 1 105px !important;
+        }
+        #ipdDatePreset {
+            width: 122px !important;
+            min-width: 112px !important;
+            max-width: 135px !important;
+            flex: 0 1 122px !important;
+        }
+
+        /* 3. Prescriptions Filter Widths */
+        #rxSearchInput {
+            width: 200px !important;
+            min-width: 165px !important;
+            max-width: 250px !important;
+            flex: 1 1 200px !important;
+        }
+        #rxDeptFilter {
+            width: 130px !important;
+            min-width: 120px !important;
+            max-width: 145px !important;
+            flex: 0 1 130px !important;
+        }
+        #rxWardFilter {
+            width: 95px !important;
+            min-width: 85px !important;
+            max-width: 110px !important;
+            flex: 0 1 95px !important;
+        }
+        #rxDatePreset {
+            width: 118px !important;
+            min-width: 110px !important;
+            max-width: 130px !important;
+            flex: 0 1 118px !important;
+        }
+        #rxStatusFilter {
+            width: 110px !important;
+            min-width: 100px !important;
+            max-width: 125px !important;
+            flex: 0 1 110px !important;
+        }
+
+        /* 4. Nursing Requests Review Filter Widths */
+        #nurseReqSearchInput {
+            width: 215px !important;
+            min-width: 175px !important;
+            max-width: 265px !important;
+            flex: 1 1 215px !important;
+        }
+        #nurseReqStatusFilter {
+            width: 165px !important;
+            min-width: 145px !important;
+            max-width: 185px !important;
+            flex: 0 1 165px !important;
+        }
+        #nurseReqDatePreset {
+            width: 122px !important;
+            min-width: 112px !important;
+            max-width: 135px !important;
+            flex: 0 1 122px !important;
+        }
+
+        /* 5. Patient Follow-ups Filter Widths */
+        #followUpSearchInput {
+            width: 200px !important;
+            min-width: 170px !important;
+            max-width: 250px !important;
+            flex: 1 1 200px !important;
+        }
+        #followUpDeptFilter {
+            width: 135px !important;
+            min-width: 125px !important;
+            max-width: 150px !important;
+            flex: 0 1 135px !important;
+        }
+        #followUpUnitFilter {
+            width: 88px !important;
+            min-width: 80px !important;
+            max-width: 95px !important;
+            flex: 0 1 88px !important;
+        }
+        #followUpDatePreset {
+            width: 122px !important;
+            min-width: 112px !important;
+            max-width: 135px !important;
+            flex: 0 1 122px !important;
+        }
+        #followUpStatusFilter {
+            width: 102px !important;
+            min-width: 95px !important;
+            max-width: 110px !important;
+            flex: 0 1 102px !important;
+        }
+
+        /* 6. Reports Filter Widths */
+        .report-filter-toolbar {
+            gap: 4px !important;
+            padding: 5px 8px !important;
+        }
+        #reportSearchInput {
+            width: 155px !important;
+            min-width: 135px !important;
+            max-width: 210px !important;
+            flex: 1 1 155px !important;
+        }
+        #reportDeptFilter {
+            width: 115px !important;
+            min-width: 105px !important;
+            max-width: 130px !important;
+            flex: 0 1 115px !important;
+        }
+        #reportUnitFilter {
+            width: 76px !important;
+            min-width: 70px !important;
+            max-width: 85px !important;
+            flex: 0 1 76px !important;
+        }
+        #reportDatePreset {
+            width: 110px !important;
+            min-width: 100px !important;
+            max-width: 122px !important;
+            flex: 0 1 110px !important;
+        }
+        #reportActionTypeFilter {
+            width: 90px !important;
+            min-width: 82px !important;
+            max-width: 102px !important;
+            flex: 0 1 90px !important;
+        }
+        #reportTypeFilter {
+            width: 145px !important;
+            min-width: 130px !important;
+            max-width: 165px !important;
+            flex: 0 1 145px !important;
+        }
+
+        /* Date Wrappers for All Modules */
+        #opdFromDateWrapper, #opdToDateWrapper,
+        #ipdFromDateWrapper, #ipdToDateWrapper,
+        #rxFromDateWrapper, #rxToDateWrapper,
+        #nurseReqFromDateWrapper, #nurseReqToDateWrapper,
+        #followUpFromDateWrapper, #followUpToDateWrapper,
+        #reportFromDateWrapper, #reportToDateWrapper {
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 3px !important;
+            flex-shrink: 0 !important;
+            white-space: nowrap !important;
+        }
+
+        #opdFromDateWrapper label, #opdToDateWrapper label,
+        #ipdFromDateWrapper label, #ipdToDateWrapper label,
+        #rxFromDateWrapper label, #rxToDateWrapper label,
+        #nurseReqFromDateWrapper label, #nurseReqToDateWrapper label,
+        #followUpFromDateWrapper label, #followUpToDateWrapper label,
+        #reportFromDateWrapper label, #reportToDateWrapper label {
+            font-size: 11px !important;
+            color: #475569 !important;
+            font-weight: 600 !important;
+            margin: 0 !important;
+            line-height: 1 !important;
+        }
+
+        #opdFromDateWrapper input, #opdToDateWrapper input,
+        #ipdFromDateWrapper input, #ipdToDateWrapper input,
+        #rxFromDateWrapper input, #rxToDateWrapper input,
+        #nurseReqFromDateWrapper input, #nurseReqToDateWrapper input,
+        #followUpFromDateWrapper input, #followUpToDateWrapper input,
+        #reportFromDateWrapper input, #reportToDateWrapper input,
+        #opdFromDateWrapper .flatpickr-input, #opdToDateWrapper .flatpickr-input,
+        #ipdFromDateWrapper .flatpickr-input, #ipdToDateWrapper .flatpickr-input,
+        #rxFromDateWrapper .flatpickr-input, #rxToDateWrapper .flatpickr-input,
+        #nurseReqFromDateWrapper .flatpickr-input, #nurseReqToDateWrapper .flatpickr-input,
+        #followUpFromDateWrapper .flatpickr-input, #followUpToDateWrapper .flatpickr-input,
+        #reportFromDateWrapper .flatpickr-input, #reportToDateWrapper .flatpickr-input {
+            width: 114px !important;
+            min-width: 108px !important;
+            max-width: 122px !important;
+            height: 30px !important;
+            padding: 2px 4px !important;
+            font-size: 11.5px !important;
+            text-align: center !important;
+        }
+
+        #reportFromDateWrapper input, #reportToDateWrapper input,
+        #reportFromDateWrapper .flatpickr-input, #reportToDateWrapper .flatpickr-input {
+            width: 106px !important;
+            min-width: 100px !important;
+            max-width: 114px !important;
+        }
+
+        /* Action Buttons for All Modules */
+        #opdApplyFiltersBtn, #opdResetBtn,
+        #ipdApplyFiltersBtn, #ipdResetBtn,
+        #rxApplyFiltersBtn, #rxResetBtn,
+        #nurseReqApplyFiltersBtn, #nurseReqResetBtn,
+        #followUpApplyFiltersBtn, #followUpResetBtn,
+        #reportApplyFiltersBtn, #reportResetBtn {
+            height: 30px !important;
+            padding: 0 9px !important;
+            font-size: 11.5px !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 4px !important;
+            border-radius: 4px !important;
+            cursor: pointer !important;
+            line-height: 1 !important;
+        }
+
+        #reportApplyFiltersBtn, #reportResetBtn {
+            padding: 0 7px !important;
+        }
+
+        /* Record Counts for All Modules */
+        #opdRecordCount,
+        #ipdRecordCount,
+        #rxRecordCount,
+        #nurseReqRecordCount,
+        #followUpRecordCount,
+        #reportRecordCount {
+            margin-left: auto !important;
+            font-size: 11.5px !important;
+            font-weight: 600 !important;
+            color: #64748b !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            padding-left: 6px !important;
         }
 
         /* Table Styling */
@@ -1089,20 +1532,20 @@
                     <button class="btn-action btn-secondary" onclick="loadOpdPatients()"><i class="fas fa-sync"></i> Refresh</button>
                 </div>
 
-                <div class="filter-toolbar">
-                    <input type="text" id="opdSearchInput" placeholder="Search OPD No / UHID / Name / Phone..." style="width:230px;" oninput="onOpdSearchInput()">
-                    <select id="opdDeptFilter" onchange="onOpdDeptChange()" style="min-width:160px;">
+                <div class="filter-toolbar opd-filter-toolbar">
+                    <input type="text" id="opdSearchInput" placeholder="Search OPD No / UHID / Name / Phone..." oninput="onOpdSearchInput()">
+                    <select id="opdDeptFilter" onchange="onOpdDeptChange()">
                         <option value="">All Departments</option>
                     </select>
-                    <select id="opdUnitFilter" onchange="onOpdUnitChange()" style="min-width:120px;">
+                    <select id="opdUnitFilter" onchange="onOpdUnitChange()">
                         <option value="">All Units</option>
                     </select>
                     <select id="opdStatusFilter" onchange="onOpdStatusChange()">
                         <option value="">All Statuses</option>
-                        <option value="Pending" selected>Pending Consultation</option>
+                        <option value="Pending" selected>Pending</option>
                         <option value="Completed">Completed</option>
                     </select>
-                    <select id="opdDatePreset" onchange="onOpdDatePresetChange()" style="min-width:130px;">
+                    <select id="opdDatePreset" onchange="onOpdDatePresetChange()">
                         <option value="Today" selected>Today</option>
                         <option value="Yesterday">Yesterday</option>
                         <option value="Last 7 Days">Last 7 Days</option>
@@ -1111,21 +1554,21 @@
                         <option value="All Dates">All Dates</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="opdFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="opdFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="opdFromDate" style="width:130px;" onchange="onOpdCustomDateChange()">
+                    <div id="opdFromDateWrapper">
+                        <label for="opdFromDate">From:</label>
+                        <input type="date" id="opdFromDate" onchange="onOpdCustomDateChange()">
                     </div>
-                    <div id="opdToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="opdToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="opdToDate" style="width:130px;" onchange="onOpdCustomDateChange()">
+                    <div id="opdToDateWrapper">
+                        <label for="opdToDate">To:</label>
+                        <input type="date" id="opdToDate" onchange="onOpdCustomDateChange()">
                     </div>
-                    <button type="button" class="btn-action" id="opdApplyFiltersBtn" onclick="loadOpdPatients()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action" id="opdApplyFiltersBtn" onclick="loadOpdPatients()">
                         <i class="fas fa-filter"></i> Apply Filters
                     </button>
-                    <button type="button" class="btn-action btn-secondary" id="opdResetBtn" onclick="resetOpdFilters()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action btn-secondary" id="opdResetBtn" onclick="resetOpdFilters()">
                         <i class="fas fa-undo"></i> Reset Filters
                     </button>
-                    <span id="opdRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 patients</span>
+                    <span id="opdRecordCount">Showing 0 patients</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1229,15 +1672,15 @@
                     <button class="btn-action btn-secondary" onclick="loadIpdPatients()"><i class="fas fa-sync"></i> Refresh</button>
                 </div>
 
-                <div class="filter-toolbar">
-                    <input type="text" id="ipdSearchInput" placeholder="Search IPD No / UHID / Name..." style="width:220px;" oninput="onIpdSearchInput()">
-                    <select id="ipdDeptFilter" onchange="onIpdDeptChange()" style="min-width:160px;">
+                <div class="filter-toolbar ipd-filter-toolbar">
+                    <input type="text" id="ipdSearchInput" placeholder="Search IPD No / UHID / Name..." oninput="onIpdSearchInput()">
+                    <select id="ipdDeptFilter" onchange="onIpdDeptChange()">
                         <option value="">All Departments</option>
                     </select>
-                    <select id="ipdWardFilter" onchange="onIpdWardChange()" style="min-width:140px;">
+                    <select id="ipdWardFilter" onchange="onIpdWardChange()">
                         <option value="">All Wards</option>
                     </select>
-                    <select id="ipdDatePreset" onchange="onIpdDatePresetChange()" style="min-width:140px;">
+                    <select id="ipdDatePreset" onchange="onIpdDatePresetChange()">
                         <option value="All Dates" selected>All Dates</option>
                         <option value="Today">Today</option>
                         <option value="Yesterday">Yesterday</option>
@@ -1246,21 +1689,21 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="ipdFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="ipdFromDate" style="font-size:12px; color:#475569; font-weight:600;">Adm From:</label>
-                        <input type="date" id="ipdFromDate" style="width:130px;" onchange="onIpdCustomDateChange()">
+                    <div id="ipdFromDateWrapper">
+                        <label for="ipdFromDate">From:</label>
+                        <input type="date" id="ipdFromDate" onchange="onIpdCustomDateChange()">
                     </div>
-                    <div id="ipdToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="ipdToDate" style="font-size:12px; color:#475569; font-weight:600;">Adm To:</label>
-                        <input type="date" id="ipdToDate" style="width:130px;" onchange="onIpdCustomDateChange()">
+                    <div id="ipdToDateWrapper">
+                        <label for="ipdToDate">To:</label>
+                        <input type="date" id="ipdToDate" onchange="onIpdCustomDateChange()">
                     </div>
-                    <button type="button" class="btn-action" id="ipdApplyFiltersBtn" onclick="loadIpdPatients()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action" id="ipdApplyFiltersBtn" onclick="loadIpdPatients()">
                         <i class="fas fa-filter"></i> Apply Filters
                     </button>
-                    <button type="button" class="btn-action btn-secondary" id="ipdResetBtn" onclick="resetIpdFilters()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action btn-secondary" id="ipdResetBtn" onclick="resetIpdFilters()">
                         <i class="fas fa-undo"></i> Reset Filters
                     </button>
-                    <span id="ipdRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 patients</span>
+                    <span id="ipdRecordCount">Showing 0 patients</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1377,15 +1820,15 @@
                     <button class="btn-action" onclick="openNewPrescriptionModal()"><i class="fas fa-plus"></i> New Prescription</button>
                 </div>
 
-                <div class="filter-toolbar">
-                    <input type="text" id="rxSearchInput" placeholder="Search Rx No / Patient / UHID / Diagnosis..." style="width:230px;" oninput="onRxSearchInput()">
-                    <select id="rxDeptFilter" onchange="onRxDeptChange()" style="min-width:150px;">
+                <div class="filter-toolbar rx-filter-toolbar">
+                    <input type="text" id="rxSearchInput" placeholder="Search Rx No / Patient / UHID / Diagnosis..." oninput="onRxSearchInput()">
+                    <select id="rxDeptFilter" onchange="onRxDeptChange()">
                         <option value="">All Departments</option>
                     </select>
-                    <select id="rxWardFilter" onchange="onRxWardChange()" style="min-width:140px;">
+                    <select id="rxWardFilter" onchange="onRxWardChange()">
                         <option value="">All Wards</option>
                     </select>
-                    <select id="rxDatePreset" onchange="onRxDatePresetChange()" style="min-width:130px;">
+                    <select id="rxDatePreset" onchange="onRxDatePresetChange()">
                         <option value="Today" selected>Today</option>
                         <option value="Yesterday">Yesterday</option>
                         <option value="Last 7 Days">Last 7 Days</option>
@@ -1393,15 +1836,15 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="rxFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="rxFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="rxFromDate" style="width:130px;" onchange="onRxCustomDateChange()">
+                    <div id="rxFromDateWrapper">
+                        <label for="rxFromDate">From:</label>
+                        <input type="date" id="rxFromDate" onchange="onRxCustomDateChange()">
                     </div>
-                    <div id="rxToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="rxToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="rxToDate" style="width:130px;" onchange="onRxCustomDateChange()">
+                    <div id="rxToDateWrapper">
+                        <label for="rxToDate">To:</label>
+                        <input type="date" id="rxToDate" onchange="onRxCustomDateChange()">
                     </div>
-                    <select id="rxStatusFilter" onchange="loadPrescriptions()" style="min-width:120px;">
+                    <select id="rxStatusFilter" onchange="loadPrescriptions()">
                         <option value="">All Statuses</option>
                         <option value="Submitted">Submitted</option>
                         <option value="Draft">Draft</option>
@@ -1409,13 +1852,13 @@
                         <option value="Partially Dispensed">Partially Dispensed</option>
                         <option value="Fully Dispensed">Fully Dispensed</option>
                     </select>
-                    <button type="button" class="btn-action" id="rxApplyFiltersBtn" onclick="loadPrescriptions()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action" id="rxApplyFiltersBtn" onclick="loadPrescriptions()">
                         <i class="fas fa-filter"></i> Apply Filters
                     </button>
-                    <button type="button" class="btn-action btn-secondary" id="rxResetBtn" onclick="resetPrescriptionFilters()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action btn-secondary" id="rxResetBtn" onclick="resetPrescriptionFilters()">
                         <i class="fas fa-undo"></i> Reset Filters
                     </button>
-                    <span id="rxRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 prescriptions</span>
+                    <span id="rxRecordCount">Showing 0 prescriptions</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1450,8 +1893,8 @@
                     <button class="btn-action btn-secondary" onclick="loadDoctorNursingRequests()"><i class="fas fa-sync"></i> Refresh</button>
                 </div>
 
-                <div class="filter-toolbar">
-                    <input type="text" id="nurseReqSearchInput" placeholder="Search Request No / Patient / UHID..." style="width:230px;" oninput="onNurseReqSearchInput()">
+                <div class="filter-toolbar nurse-filter-toolbar">
+                    <input type="text" id="nurseReqSearchInput" placeholder="Search Request No / Patient / UHID..." oninput="onNurseReqSearchInput()">
                     <select id="nurseReqStatusFilter" onchange="loadDoctorNursingRequests()">
                         <option value="">All Requests</option>
                         <option value="Submitted" selected>Pending Review (Submitted)</option>
@@ -1459,7 +1902,7 @@
                         <option value="Rejected">Rejected</option>
                         <option value="Clarification Requested">Clarification Requested</option>
                     </select>
-                    <select id="nurseReqDatePreset" onchange="onNurseReqDatePresetChange()" style="min-width:130px;">
+                    <select id="nurseReqDatePreset" onchange="onNurseReqDatePresetChange()">
                         <option value="Today" selected>Today</option>
                         <option value="Yesterday">Yesterday</option>
                         <option value="Last 7 Days">Last 7 Days</option>
@@ -1467,21 +1910,21 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="nurseReqFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="nurseReqFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="nurseReqFromDate" style="width:130px;" onchange="onNurseReqCustomDateChange()">
+                    <div id="nurseReqFromDateWrapper">
+                        <label for="nurseReqFromDate">From:</label>
+                        <input type="date" id="nurseReqFromDate" onchange="onNurseReqCustomDateChange()">
                     </div>
-                    <div id="nurseReqToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="nurseReqToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="nurseReqToDate" style="width:130px;" onchange="onNurseReqCustomDateChange()">
+                    <div id="nurseReqToDateWrapper">
+                        <label for="nurseReqToDate">To:</label>
+                        <input type="date" id="nurseReqToDate" onchange="onNurseReqCustomDateChange()">
                     </div>
-                    <button type="button" class="btn-action" id="nurseReqApplyFiltersBtn" onclick="loadDoctorNursingRequests()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action" id="nurseReqApplyFiltersBtn" onclick="loadDoctorNursingRequests()">
                         <i class="fas fa-filter"></i> Apply Filters
                     </button>
-                    <button type="button" class="btn-action btn-secondary" id="nurseReqResetBtn" onclick="resetNurseReqFilters()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action btn-secondary" id="nurseReqResetBtn" onclick="resetNurseReqFilters()">
                         <i class="fas fa-undo"></i> Reset Filters
                     </button>
-                    <span id="nurseReqRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 requests</span>
+                    <span id="nurseReqRecordCount">Showing 0 requests</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1516,15 +1959,15 @@
                     <button class="btn-action btn-secondary" onclick="loadFollowUps()"><i class="fas fa-sync"></i> Refresh</button>
                 </div>
 
-                <div class="filter-toolbar">
-                    <input type="text" id="followUpSearchInput" placeholder="Search Patient Name / UHID..." style="width:230px;" oninput="onFollowUpSearchInput()">
-                    <select id="followUpDeptFilter" onchange="onFollowUpDeptChange()" style="min-width:150px;">
+                <div class="filter-toolbar followup-filter-toolbar">
+                    <input type="text" id="followUpSearchInput" placeholder="Search Patient Name / UHID..." oninput="onFollowUpSearchInput()">
+                    <select id="followUpDeptFilter" onchange="onFollowUpDeptChange()">
                         <option value="">All Departments</option>
                     </select>
-                    <select id="followUpUnitFilter" onchange="onFollowUpUnitChange()" style="min-width:130px;">
+                    <select id="followUpUnitFilter" onchange="onFollowUpUnitChange()">
                         <option value="">All Units</option>
                     </select>
-                    <select id="followUpDatePreset" onchange="onFollowUpDatePresetChange()" style="min-width:130px;">
+                    <select id="followUpDatePreset" onchange="onFollowUpDatePresetChange()">
                         <option value="Today" selected>Today</option>
                         <option value="Tomorrow">Tomorrow</option>
                         <option value="Yesterday">Yesterday</option>
@@ -1533,27 +1976,27 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="followUpFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="followUpFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="followUpFromDate" style="width:130px;" onchange="onFollowUpCustomDateChange()">
+                    <div id="followUpFromDateWrapper">
+                        <label for="followUpFromDate">From:</label>
+                        <input type="date" id="followUpFromDate" onchange="onFollowUpCustomDateChange()">
                     </div>
-                    <div id="followUpToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="followUpToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="followUpToDate" style="width:130px;" onchange="onFollowUpCustomDateChange()">
+                    <div id="followUpToDateWrapper">
+                        <label for="followUpToDate">To:</label>
+                        <input type="date" id="followUpToDate" onchange="onFollowUpCustomDateChange()">
                     </div>
-                    <select id="followUpStatusFilter" onchange="loadFollowUps()" style="min-width:120px;">
+                    <select id="followUpStatusFilter" onchange="loadFollowUps()">
                         <option value="">All Statuses</option>
                         <option value="Scheduled">Scheduled</option>
                         <option value="Attended">Attended</option>
                         <option value="Missed">Missed</option>
                     </select>
-                    <button type="button" class="btn-action" id="followUpApplyFiltersBtn" onclick="loadFollowUps()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action" id="followUpApplyFiltersBtn" onclick="loadFollowUps()">
                         <i class="fas fa-filter"></i> Apply Filters
                     </button>
-                    <button type="button" class="btn-action btn-secondary" id="followUpResetBtn" onclick="resetFollowUpFilters()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action btn-secondary" id="followUpResetBtn" onclick="resetFollowUpFilters()">
                         <i class="fas fa-undo"></i> Reset Filters
                     </button>
-                    <span id="followUpRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 follow-ups</span>
+                    <span id="followUpRecordCount">Showing 0 follow-ups</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1580,7 +2023,7 @@
         <!-- TAB 8: REPORTS -->
         <div id="reportsView" class="tab-view">
             <div class="card-panel">
-                <div class="panel-header" style="flex-wrap:wrap; gap:8px;">
+                <div class="panel-header">
                     <div>
                         <h3 style="margin:0;"><i class="fas fa-file-medical-alt" style="color:#16a34a;"></i> Doctor Desk Activity & Clinical Reports</h3>
                         <div id="reportPrintSubtitle" style="font-size:12px; color:#64748b; margin-top:3px;">
@@ -1590,15 +2033,15 @@
                     <button class="btn-action btn-secondary" onclick="printDoctorReport()"><i class="fas fa-print"></i> Print Report</button>
                 </div>
 
-                <div class="filter-toolbar">
-                    <input type="text" id="reportSearchInput" placeholder="Search Doctor / Reference No / UHID..." style="width:230px;" oninput="onDoctorReportSearchInput()">
-                    <select id="reportDeptFilter" onchange="onDoctorReportDeptChange()" style="min-width:150px;">
+                <div class="filter-toolbar report-filter-toolbar">
+                    <input type="text" id="reportSearchInput" placeholder="Search Doctor / Ref No / UHID..." oninput="onDoctorReportSearchInput()">
+                    <select id="reportDeptFilter" onchange="onDoctorReportDeptChange()">
                         <option value="">All Departments</option>
                     </select>
-                    <select id="reportUnitFilter" onchange="onDoctorReportUnitChange()" style="min-width:130px;">
+                    <select id="reportUnitFilter" onchange="onDoctorReportUnitChange()">
                         <option value="">All Units</option>
                     </select>
-                    <select id="reportDatePreset" onchange="onDoctorReportDatePresetChange()" style="min-width:130px;">
+                    <select id="reportDatePreset" onchange="onDoctorReportDatePresetChange()">
                         <option value="Today" selected>Today</option>
                         <option value="Yesterday">Yesterday</option>
                         <option value="Last 7 Days">Last 7 Days</option>
@@ -1606,18 +2049,18 @@
                         <option value="Current Month">Current Month</option>
                         <option value="Custom Date Range">Custom Date Range</option>
                     </select>
-                    <div id="reportFromDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="reportFromDate" style="font-size:12px; color:#475569; font-weight:600;">From:</label>
-                        <input type="date" id="reportFromDate" style="width:130px;" onchange="onDoctorReportCustomDateChange()">
+                    <div id="reportFromDateWrapper">
+                        <label for="reportFromDate">From:</label>
+                        <input type="date" id="reportFromDate" onchange="onDoctorReportCustomDateChange()">
                     </div>
-                    <div id="reportToDateWrapper" style="display:inline-flex; align-items:center; gap:4px;">
-                        <label for="reportToDate" style="font-size:12px; color:#475569; font-weight:600;">To:</label>
-                        <input type="date" id="reportToDate" style="width:130px;" onchange="onDoctorReportCustomDateChange()">
+                    <div id="reportToDateWrapper">
+                        <label for="reportToDate">To:</label>
+                        <input type="date" id="reportToDate" onchange="onDoctorReportCustomDateChange()">
                     </div>
-                    <select id="reportActionTypeFilter" onchange="loadDoctorReports()" style="min-width:150px;">
+                    <select id="reportActionTypeFilter" onchange="loadDoctorReports()">
                         <option value="">All Actions</option>
                     </select>
-                    <select id="reportTypeFilter" onchange="onReportTypeChange()" style="min-width:160px; font-weight:600; color:#1e3a5f;">
+                    <select id="reportTypeFilter" onchange="onReportTypeChange()">
                         <option value="activity" selected>Doctor Activity & Audit Log</option>
                         <option value="consultations">Consultations Report</option>
                         <option value="prescriptions">Prescriptions Report</option>
@@ -1625,13 +2068,13 @@
                         <option value="follow_ups">Patient Follow-ups Report</option>
                         <option value="discharge_activity">Discharge Activity Report</option>
                     </select>
-                    <button type="button" class="btn-action" id="reportApplyFiltersBtn" onclick="loadDoctorReports()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action" id="reportApplyFiltersBtn" onclick="loadDoctorReports()">
                         <i class="fas fa-filter"></i> Apply Filters
                     </button>
-                    <button type="button" class="btn-action btn-secondary" id="reportResetBtn" onclick="resetDoctorReportFilters()" style="padding:6px 12px; font-size:12px;">
+                    <button type="button" class="btn-action btn-secondary" id="reportResetBtn" onclick="resetDoctorReportFilters()">
                         <i class="fas fa-undo"></i> Reset Filters
                     </button>
-                    <span id="reportRecordCount" style="margin-left:auto; font-size:12px; font-weight:600; color:#64748b;">Showing 0 records</span>
+                    <span id="reportRecordCount">Showing 0 records</span>
                 </div>
 
                 <div class="table-responsive">
@@ -1671,10 +2114,13 @@
                 <div class="patient-banner" id="conPatientBanner">
                     <div><strong>Patient:</strong> <span id="conPatName">Select Patient</span></div>
                     <div><strong>UHID No.:</strong> <span id="conPatUHID">--</span></div>
+                    <div><strong>OPD No.:</strong> <span id="conPatOPD">--</span></div>
+                    <div><strong>Age/Sex:</strong> <span id="conPatAgeSex">--</span></div>
                     <div><strong>Dept:</strong> <span id="conPatDept">--</span></div>
                 </div>
 
                 <form id="consultationForm">
+                    <input type="hidden" id="conConsultationId" value="">
                     <input type="hidden" id="conUHID">
                     <input type="hidden" id="conOPD">
                     <input type="hidden" id="conDoctorId" value="1">
