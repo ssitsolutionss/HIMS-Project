@@ -159,12 +159,9 @@ function onDashboardDateInputChange() {
 
 function applyDashboardDateFilter() {
     const picker = document.getElementById('dashboardDatePicker');
-    if (!picker || !picker.value) {
-        showToast('Please select a valid date', 'error');
-        return;
-    }
     const todayStr = getHospitalLocalDate(new Date());
-    currentDashboardDate = picker.value;
+    const val = (picker && picker.value) ? picker.value : todayStr;
+    currentDashboardDate = val;
     dashboardIsHistorical = (currentDashboardDate !== todayStr);
     loadDashboardStats(currentDashboardDate);
 }
@@ -181,12 +178,13 @@ function setDashboardToday() {
 async function loadDashboardStats(targetDate = null) {
     try {
         const todayStr = getHospitalLocalDate(new Date());
-        const selectedDate = targetDate || currentDashboardDate || todayStr;
+        const picker = document.getElementById('dashboardDatePicker');
+        const pickerVal = (picker && picker.value) ? picker.value : null;
+        const selectedDate = targetDate || pickerVal || currentDashboardDate || todayStr;
         currentDashboardDate = selectedDate;
         dashboardIsHistorical = (selectedDate !== todayStr);
 
         // Keep date picker synchronized
-        const picker = document.getElementById('dashboardDatePicker');
         if (picker && picker.value !== selectedDate) {
             picker.value = selectedDate;
         }
@@ -200,6 +198,13 @@ async function loadDashboardStats(targetDate = null) {
                 displayEl.innerHTML = `<span style="color:#0284c7; font-weight:700;"><i class="fas fa-history"></i> Historical: ${formatDisplayDate(selectedDate)}</span>`;
             }
         }
+
+        // Reset date-dependent KPI counts immediately to prevent displaying counts from previous date while loading
+        const resetKpis = ['kpiTodayOpd', 'kpiMyConsultations', 'kpiPendingConsultations', 'kpiPendingReviews', 'kpiTodayRounds', 'kpiDraftRx', 'kpiSubmittedRx', 'kpiPendingNurseReq', 'kpiCompletedConsultations'];
+        resetKpis.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerText = '0';
+        });
 
         // Fetch stats from backend
         const res = await fetch(`/api/doctor/dashboard/stats?date=${encodeURIComponent(selectedDate)}`);
