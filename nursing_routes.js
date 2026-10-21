@@ -2363,12 +2363,14 @@ function initNursingRoutes(app, getDb) {
                 totalAmount += parseFloat(item.rate || 0);
             }
 
+            try { await d.run("ALTER TABLE doctor_test_orders ADD COLUMN order_source TEXT DEFAULT 'Doctor'"); } catch(e) {}
+
             const resOrder = await d.run(`
                 INSERT INTO doctor_test_orders (
                     order_number, encounter_type, opd_number, ipd_number, uhid, patient_name,
                     age, gender, department_id, department_name, doctor_id, doctor_name,
-                    order_date, order_time, clinical_notes, status, total_amount, created_by
-                ) VALUES (?, 'IPD', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?, ?)
+                    order_date, order_time, clinical_notes, status, total_amount, created_by, order_source
+                ) VALUES (?, 'IPD', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?, ?, 'Nursing')
             `, [
                 orderNo,
                 body.ipd_number,

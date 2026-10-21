@@ -1306,20 +1306,6 @@ function showInvoicePrintModal(inv, items, receiptNo = null) {
     openModal('printInvoiceModal');
 }
 
-async function reprintInvoice(invoiceId) {
-    try {
-        const res = await fetch(`/api/pharmacy/sales/${invoiceId}`);
-        const data = await res.json();
-        if (data.success) {
-            const rcp = data.payments && data.payments.length ? data.payments[0].receipt_number : null;
-            showInvoicePrintModal(data.sale, data.items, rcp);
-        } else {
-            alert(data.message);
-        }
-    } catch (e) {
-        alert('Could not fetch invoice for reprint');
-    }
-}
 
 // =========================================================================
 // 5. MEDICINE MASTER
@@ -1350,10 +1336,18 @@ async function fetchMedicinesList(page = 1) {
 
         if (!data.success || !data.medicines.length) {
             tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;">No medicines found matching criteria.</td></tr>';
+            const paginationInfo = document.getElementById('medPaginationInfo');
+            if (paginationInfo) paginationInfo.innerText = 'Page 1 of 1 (0 medicines)';
+            const prevBtn = document.getElementById('medPrevPageBtn');
+            if (prevBtn) prevBtn.disabled = true;
+            const nextBtn = document.getElementById('medNextPageBtn');
+            if (nextBtn) nextBtn.disabled = true;
             return;
         }
 
+        window.medicinesCache = window.medicinesCache || {};
         data.medicines.forEach(m => {
+            window.medicinesCache[m.id] = m;
             const tr = document.createElement('tr');
             const stockBadge = m.total_stock <= m.min_stock ? 
                 `<span class="badge badge-danger">${m.total_stock}</span>` : 
@@ -1371,7 +1365,7 @@ async function fetchMedicinesList(page = 1) {
                 <td>₹${parseFloat(m.active_sale_rate || 0).toFixed(2)}</td>
                 <td><span class="badge ${m.status === 'Active' ? 'badge-success' : 'badge-danger'}">${m.status}</span></td>
                 <td>
-                    <button class="btn btn-outline" style="padding: 2px 7px;" onclick='openEditMedicineModal(${JSON.stringify(m).replace(/'/g, "&apos;")})'>
+                    <button class="btn btn-outline" style="padding: 2px 7px;" onclick="openEditMedicineModal(${m.id})">
                         <i class="fas fa-edit"></i>
                     </button>
                 </td>
@@ -1400,7 +1394,13 @@ function openAddMedicineModal() {
     openModal('addMedicineModal');
 }
 
-function openEditMedicineModal(m) {
+function openEditMedicineModal(mOrId) {
+    let m = mOrId;
+    if (typeof mOrId === 'number' || typeof mOrId === 'string') {
+        m = (window.medicinesCache && window.medicinesCache[mOrId]) || mOrId;
+    }
+    if (!m || typeof m !== 'object') return;
+
     document.getElementById('formMedId').value = m.id;
     document.getElementById('formMedCode').value = m.medicine_code;
     document.getElementById('formMedBarcode').value = m.barcode || '';
@@ -1892,7 +1892,13 @@ async function fetchSalesRegister() {
     let url = `/api/pharmacy/sales?`;
     if (search) url += `&search=${encodeURIComponent(search)}`;
     if (type) url += `&patient_type=${encodeURIComponent(type)}`;
-    if (start && end) url += `&startDate=${start}&endDate=${end}`;
+    if (start && end) {
+        url += `&startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(end)}`;
+    } else if (start) {
+        url += `&startDate=${encodeURIComponent(start)}&endDate=${encodeURIComponent(start)}`;
+    } else if (end) {
+        url += `&startDate=${encodeURIComponent(end)}&endDate=${encodeURIComponent(end)}`;
+    }
 
     try {
         const res = await fetch(url);

@@ -172,11 +172,25 @@ function initPharmacyRoutes(app, getDb) {
             let payDateCond = "date(payment_date) = date('now', 'localtime')";
             let returnDateCond = "date(return_date) = date('now', 'localtime')";
 
-            if (startDate && endDate) {
-                dateCondition = `date(sale_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                purchaseDateCond = `date(purchase_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                payDateCond = `date(payment_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                returnDateCond = `date(return_date) BETWEEN '${startDate}' AND '${endDate}'`;
+            const isValidDateStr = (s) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.trim())) ? s.trim() : null;
+            const validStart = isValidDateStr(startDate);
+            const validEnd = isValidDateStr(endDate);
+
+            if (validStart && validEnd) {
+                dateCondition = `date(sale_date) BETWEEN '${validStart}' AND '${validEnd}'`;
+                purchaseDateCond = `date(purchase_date) BETWEEN '${validStart}' AND '${validEnd}'`;
+                payDateCond = `date(payment_date) BETWEEN '${validStart}' AND '${validEnd}'`;
+                returnDateCond = `date(return_date) BETWEEN '${validStart}' AND '${validEnd}'`;
+            } else if (validStart) {
+                dateCondition = `date(sale_date) >= '${validStart}'`;
+                purchaseDateCond = `date(purchase_date) >= '${validStart}'`;
+                payDateCond = `date(payment_date) >= '${validStart}'`;
+                returnDateCond = `date(return_date) >= '${validStart}'`;
+            } else if (validEnd) {
+                dateCondition = `date(sale_date) <= '${validEnd}'`;
+                purchaseDateCond = `date(purchase_date) <= '${validEnd}'`;
+                payDateCond = `date(payment_date) <= '${validEnd}'`;
+                returnDateCond = `date(return_date) <= '${validEnd}'`;
             } else if (filter === 'yesterday') {
                 dateCondition = "date(sale_date) = date('now', 'localtime', '-1 day')";
                 purchaseDateCond = "date(purchase_date) = date('now', 'localtime', '-1 day')";
@@ -338,12 +352,26 @@ function initPharmacyRoutes(app, getDb) {
             let monthlySalesWhere = "date(sale_date) >= date('now', 'localtime', '-6 months')";
             let monthlyPurchWhere = "date(purchase_date) >= date('now', 'localtime', '-6 months')";
 
-            if (startDate && endDate) {
-                dailyWhere = `date(sale_date) BETWEEN '${startDate}' AND '${endDate}'`;
-                const startMonth = startDate.substring(0, 7);
-                const endMonth = endDate.substring(0, 7);
+            const isValidDateStr = (s) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.trim())) ? s.trim() : null;
+            const validStart = isValidDateStr(startDate);
+            const validEnd = isValidDateStr(endDate);
+
+            if (validStart && validEnd) {
+                dailyWhere = `date(sale_date) BETWEEN '${validStart}' AND '${validEnd}'`;
+                const startMonth = validStart.substring(0, 7);
+                const endMonth = validEnd.substring(0, 7);
                 monthlySalesWhere = `strftime('%Y-%m', sale_date) BETWEEN '${startMonth}' AND '${endMonth}'`;
                 monthlyPurchWhere = `strftime('%Y-%m', purchase_date) BETWEEN '${startMonth}' AND '${endMonth}'`;
+            } else if (validStart) {
+                dailyWhere = `date(sale_date) >= '${validStart}'`;
+                const startMonth = validStart.substring(0, 7);
+                monthlySalesWhere = `strftime('%Y-%m', sale_date) >= '${startMonth}'`;
+                monthlyPurchWhere = `strftime('%Y-%m', purchase_date) >= '${startMonth}'`;
+            } else if (validEnd) {
+                dailyWhere = `date(sale_date) <= '${validEnd}'`;
+                const endMonth = validEnd.substring(0, 7);
+                monthlySalesWhere = `strftime('%Y-%m', sale_date) <= '${endMonth}'`;
+                monthlyPurchWhere = `strftime('%Y-%m', purchase_date) <= '${endMonth}'`;
             } else if (filter === 'today') {
                 dailyWhere = "date(sale_date) = date('now', 'localtime')";
             } else if (filter === 'yesterday') {
@@ -983,6 +1011,12 @@ function initPharmacyRoutes(app, getDb) {
             if (startDate && endDate) {
                 query += ` AND date(entry_date) BETWEEN ? AND ?`;
                 params.push(startDate, endDate);
+            } else if (startDate) {
+                query += ` AND date(entry_date) >= ?`;
+                params.push(startDate);
+            } else if (endDate) {
+                query += ` AND date(entry_date) <= ?`;
+                params.push(endDate);
             }
 
             query += ` ORDER BY date(entry_date) ASC, id ASC`;
@@ -1085,6 +1119,12 @@ function initPharmacyRoutes(app, getDb) {
             if (startDate && endDate) {
                 query += ` AND date(purchase_date) BETWEEN ? AND ?`;
                 params.push(startDate, endDate);
+            } else if (startDate) {
+                query += ` AND date(purchase_date) >= ?`;
+                params.push(startDate);
+            } else if (endDate) {
+                query += ` AND date(purchase_date) <= ?`;
+                params.push(endDate);
             }
             if (search) {
                 query += ` AND (purchase_number LIKE ? OR supplier_invoice_no LIKE ? OR supplier_name LIKE ?)`;
@@ -1547,6 +1587,12 @@ function initPharmacyRoutes(app, getDb) {
             if (startDate && endDate) {
                 query += ` AND date(l.created_at) BETWEEN ? AND ?`;
                 params.push(startDate, endDate);
+            } else if (startDate) {
+                query += ` AND date(l.created_at) >= ?`;
+                params.push(startDate);
+            } else if (endDate) {
+                query += ` AND date(l.created_at) <= ?`;
+                params.push(endDate);
             }
 
             query += ` ORDER BY l.id DESC LIMIT ${parseInt(limit, 10)}`;
@@ -1972,6 +2018,12 @@ function initPharmacyRoutes(app, getDb) {
             if (startDate && endDate) {
                 query += ` AND date(sale_date) BETWEEN ? AND ?`;
                 params.push(startDate, endDate);
+            } else if (startDate) {
+                query += ` AND date(sale_date) >= ?`;
+                params.push(startDate);
+            } else if (endDate) {
+                query += ` AND date(sale_date) <= ?`;
+                params.push(endDate);
             }
 
             query += ` ORDER BY date(sale_date) DESC, id DESC`;
@@ -2893,6 +2945,12 @@ function initPharmacyRoutes(app, getDb) {
             if (startDate && endDate) {
                 query += ` AND date(payment_date) BETWEEN ? AND ?`;
                 params.push(startDate, endDate);
+            } else if (startDate) {
+                query += ` AND date(payment_date) >= ?`;
+                params.push(startDate);
+            } else if (endDate) {
+                query += ` AND date(payment_date) <= ?`;
+                params.push(endDate);
             }
 
             query += ` ORDER BY date(payment_date) DESC, id DESC LIMIT 100`;
@@ -3013,11 +3071,21 @@ function initPharmacyRoutes(app, getDb) {
             let sDate = startDate || '2020-01-01';
             let eDate = endDate || '2030-12-31';
 
-            if (filter === 'today') { sDate = getTodayStr(); eDate = getTodayStr(); }
-            else if (filter === 'this_month') {
-                const ym = new Date().toISOString().substring(0, 7);
+            if (startDate && !endDate) {
+                eDate = startDate;
+            } else if (!startDate && endDate) {
+                sDate = endDate;
+            }
+
+            if (filter === 'today') {
+                sDate = getTodayStr();
+                eDate = getTodayStr();
+            } else if (filter === 'this_month') {
+                const now = new Date();
+                const ym = now.toISOString().substring(0, 7);
+                const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
                 sDate = `${ym}-01`;
-                eDate = `${ym}-31`;
+                eDate = `${ym}-${String(lastDay).padStart(2, '0')}`;
             }
 
             let data = [];
