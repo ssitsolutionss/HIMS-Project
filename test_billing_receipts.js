@@ -6,10 +6,11 @@ const BASE_URL = 'http://localhost:8080';
 
 async function request(endpoint, options = {}) {
     const url = new URL(endpoint, BASE_URL);
+    const headers = Object.assign({ 'x-hims-username': 'admin' }, options.headers || {});
     return new Promise((resolve, reject) => {
         const req = http.request(url, {
             method: options.method || 'GET',
-            headers: options.headers || {}
+            headers: headers
         }, (res) => {
             let data = '';
             res.on('data', chunk => data += chunk);
@@ -98,7 +99,7 @@ async function runTestSuite() {
                 patient_type: 'COUNTER',
                 patient_name: 'Test Patient 2',
                 payment_mode: 'Cash',
-                paid_amount: 50,
+                paid_amount: 25,
                 items: [{
                     medicine_id: testBatch1.medicine_id,
                     batch_id: testBatch1.id,
@@ -234,6 +235,14 @@ async function runTestSuite() {
                     batch_id: testBatch1.id,
                     quantity: 10,
                     rate: 10.50,
+                    discount_percent: 0,
+                    gst_rate: 12.0
+                },
+                {
+                    medicine_id: testBatch2.medicine_id,
+                    batch_id: testBatch2.id,
+                    quantity: 10,
+                    rate: 20.00,
                     discount_percent: 0,
                     gst_rate: 12.0
                 }

@@ -1483,7 +1483,6 @@ async function searchAndLoadRefundReceipt(receiptNoToLoad) {
                 const detailRes = await fetch(`/api/billing/procedure-receipts/${matched.id}`).then(r => r.json());
                 if (detailRes.success && detailRes.receipt) {
                     populateRefundForm(detailRes.receipt, detailRes.items || []);
-                    showToast(`Receipt ${detailRes.receipt.receipt_no} loaded successfully.`, 'success');
                     return;
                 }
             }
@@ -1492,7 +1491,6 @@ async function searchAndLoadRefundReceipt(receiptNoToLoad) {
         }
 
         populateRefundForm(res.receipt, res.items || []);
-        showToast(`Receipt ${res.receipt.receipt_no} loaded successfully.`, 'success');
     } catch (e) {
         console.error("Search Refund Receipt Error:", e);
         showToast('Error searching receipt: ' + e.message, 'error');

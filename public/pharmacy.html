@@ -403,71 +403,73 @@
         }
 
         /* Medicine Orders Header Single-Line Toolbar Layout */
+        #ordersHeaderToolbar,
         .orders-header-toolbar {
             background: #ffffff;
             border-left: 4px solid var(--primary-blue);
             border-radius: var(--radius);
             box-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
-            padding: 10px 16px;
+            padding: 8px 16px;
             min-height: 54px;
+            height: auto;
+            width: 100%;
             display: flex;
             align-items: center;
-            justify-content: flex-start;
-            gap: 14px;
+            justify-content: space-between;
+            gap: 12px;
             flex-wrap: nowrap !important;
             overflow-x: auto;
-            overflow-y: hidden;
+            overflow-y: hidden !important;
             white-space: nowrap;
             scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
             box-sizing: border-box;
         }
 
+        #ordersHeaderToolbar::-webkit-scrollbar,
         .orders-header-toolbar::-webkit-scrollbar,
         .orders-filter-nav::-webkit-scrollbar {
             height: 4px;
+            width: 0px !important;
         }
 
+        #ordersHeaderToolbar::-webkit-scrollbar:vertical,
+        .orders-header-toolbar::-webkit-scrollbar:vertical,
+        .orders-filter-nav::-webkit-scrollbar:vertical {
+            display: none !important;
+            width: 0px !important;
+        }
+
+        #ordersHeaderToolbar::-webkit-scrollbar:horizontal,
+        .orders-header-toolbar::-webkit-scrollbar:horizontal,
+        .orders-filter-nav::-webkit-scrollbar:horizontal {
+            height: 4px;
+            display: block;
+        }
+
+        #ordersHeaderToolbar::-webkit-scrollbar-thumb,
         .orders-header-toolbar::-webkit-scrollbar-thumb,
         .orders-filter-nav::-webkit-scrollbar-thumb {
             background: #cbd5e1;
             border-radius: 4px;
         }
 
-        .orders-header-title-box {
-            display: flex;
-            align-items: center;
-            flex-shrink: 0;
-            padding-right: 14px;
-            border-right: 1.5px solid #e2e8f0;
-        }
-
-        .orders-header-title {
-            margin: 0;
-            font-size: 15.5px;
-            font-weight: 700;
-            color: var(--primary-dark);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            white-space: nowrap;
-            letter-spacing: -0.2px;
-            line-height: 1;
-        }
-
-        .orders-header-title i {
-            font-size: 16px;
-            color: var(--primary-blue);
+        #ordersHeaderToolbar::-webkit-scrollbar-track,
+        .orders-header-toolbar::-webkit-scrollbar-track,
+        .orders-filter-nav::-webkit-scrollbar-track {
+            background: transparent;
         }
 
         .orders-filter-nav {
             display: flex;
             align-items: center;
-            gap: 6px;
+            gap: 8px;
             flex-wrap: nowrap !important;
             overflow-x: auto;
-            overflow-y: hidden;
+            overflow-y: hidden !important;
             padding: 2px 0;
             scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
             flex: 1 1 auto;
             justify-content: flex-start;
         }
@@ -475,9 +477,9 @@
         .orders-filter-nav .filter-btn {
             background: #f8fafc;
             border: 1px solid #cbd5e1;
-            padding: 5px 10px;
-            border-radius: 5px;
-            font-size: 12px;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12.5px;
             font-weight: 600;
             color: #334155;
             cursor: pointer;
@@ -518,19 +520,156 @@
             gap: 6px;
             flex-shrink: 0;
             margin-left: auto;
+            overflow: visible;
         }
 
         .orders-header-actions .btn {
             white-space: nowrap !important;
             flex-shrink: 0;
-            padding: 5px 12px;
-            font-size: 12px;
+            padding: 6px 14px;
+            font-size: 12.5px;
             font-weight: 600;
             line-height: 1.35;
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            border-radius: 5px;
+            border-radius: 6px;
+        }
+
+        /* Medicine Orders Date-Wise Filter Bar */
+        .orders-date-filter-bar {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-left: 4px solid var(--primary-blue);
+            border-radius: var(--radius);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            padding: 8px 16px;
+            min-height: 50px;
+            width: 100%;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .orders-date-filter-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .orders-date-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+
+        .orders-date-picker-wrap {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .orders-date-input-container {
+            position: relative;
+            display: inline-block;
+        }
+
+        .orders-date-input-container input,
+        .orders-date-input {
+            height: 32px;
+            padding: 4px 10px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: #f8fafc;
+            outline: none;
+            cursor: pointer;
+            width: 135px;
+            text-align: center;
+            transition: all 0.15s ease;
+        }
+
+        .orders-date-input-container input:focus,
+        .orders-date-input:focus {
+            border-color: var(--primary-blue);
+            background: #ffffff;
+            box-shadow: 0 0 0 2px rgba(3, 105, 161, 0.15);
+        }
+
+        .orders-date-step-btn {
+            height: 32px;
+            padding: 0 10px;
+            font-size: 12px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            border-radius: 6px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            color: #334155;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .orders-date-step-btn:hover {
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+
+        .orders-date-today-btn {
+            height: 32px;
+            padding: 0 12px;
+            font-size: 12px;
+            font-weight: 600;
+            background: #eff6ff;
+            color: #0284c7;
+            border: 1px solid #bae6fd;
+            border-radius: 6px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.15s ease;
+        }
+
+        .orders-date-today-btn:hover {
+            background: #e0f2fe;
+            border-color: #7dd3fc;
+            color: #0369a1;
+        }
+
+        .orders-date-filter-right {
+            display: flex;
+            align-items: center;
+        }
+
+        .orders-date-active-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12.5px;
+            color: #0369a1;
+            background: #f0f9ff;
+            border: 1px solid #bae6fd;
+            padding: 5px 12px;
+            border-radius: 6px;
+            font-weight: 500;
+        }
+
+        .orders-date-active-badge strong {
+            color: #0c4a6e;
+            font-weight: 700;
+            letter-spacing: 0.3px;
         }
 
         /* 4. KPI Cards Grid */
@@ -587,6 +726,110 @@
         .kpi-card.amber { border-left-color: var(--warning-amber); }
         .kpi-card.purple { border-left-color: #7c3aed; }
         .kpi-card.teal { border-left-color: #0d9488; }
+
+        /* Medicine Orders Compact KPI Cards Row (Single Horizontal Row) */
+        #ordersWorkspace {
+            gap: 12px;
+        }
+
+        .orders-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 8px;
+            width: 100%;
+            box-sizing: border-box;
+            margin: 0;
+        }
+
+        .orders-kpi-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-left: 4px solid var(--primary-blue);
+            border-radius: var(--radius);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+            padding: 7px 10px !important;
+            min-height: 36px;
+            height: auto;
+            display: flex !important;
+            flex-direction: row !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+            gap: 6px !important;
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+            white-space: nowrap;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .orders-kpi-card:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 3px 6px rgba(0, 0, 0, 0.08);
+        }
+
+        .orders-kpi-card .orders-kpi-title {
+            font-size: 11px;
+            font-weight: 600;
+            color: #475569;
+            text-transform: capitalize;
+            letter-spacing: 0.1px;
+            white-space: nowrap;
+            margin: 0 !important;
+            line-height: 1.2;
+        }
+
+        .orders-kpi-card .orders-kpi-value {
+            font-size: 14px;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.2;
+            margin: 0 !important;
+            display: inline-block;
+        }
+
+        .orders-kpi-card.teal { border-left-color: #0d9488 !important; }
+        .orders-kpi-card.purple { border-left-color: #7c3aed !important; }
+        .orders-kpi-card.amber { border-left-color: var(--warning-amber, #d97706) !important; }
+        .orders-kpi-card.red { border-left-color: var(--danger-red, #ef4444) !important; }
+        .orders-kpi-card.green { border-left-color: var(--success-green, #10b981) !important; }
+
+        @media (max-width: 1200px) {
+            .orders-kpi-grid {
+                gap: 6px;
+            }
+            .orders-kpi-card {
+                padding: 6px 8px !important;
+                gap: 5px !important;
+            }
+            .orders-kpi-card .orders-kpi-title {
+                font-size: 10.5px;
+            }
+            .orders-kpi-card .orders-kpi-value {
+                font-size: 13px;
+            }
+        }
+
+        @media (max-width: 992px) {
+            .orders-kpi-grid {
+                display: flex;
+                overflow-x: auto;
+                white-space: nowrap;
+                padding-bottom: 4px;
+                scrollbar-width: thin;
+                scrollbar-color: #cbd5e1 transparent;
+            }
+            .orders-kpi-grid::-webkit-scrollbar {
+                height: 3px;
+            }
+            .orders-kpi-grid::-webkit-scrollbar-thumb {
+                background: #cbd5e1;
+                border-radius: 3px;
+            }
+            .orders-kpi-card {
+                flex: 1 0 auto;
+                min-width: max-content;
+            }
+        }
 
         /* 5. Charts Grid */
         .charts-grid {
@@ -912,6 +1155,90 @@
             box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25) !important;
         }
 
+        /* Focused POS Paid Amount and Balance Due */
+        #posPaidAmt:focus,
+        #posBalAmt:focus {
+            background-color: #eff6ff !important;
+            border-color: #2563eb !important;
+            outline: 2px solid #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25) !important;
+        }
+
+        #btnSaveInvoice:focus,
+        #btnSaveInvoice:focus-visible {
+            outline: 3px solid #15803d !important;
+            outline-offset: 2px !important;
+            box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.45) !important;
+            filter: brightness(1.08);
+        }
+
+        /* Pharmacy Tax Invoice Print Receipt Button */
+        #printInvoiceModal .modal-header .btn,
+        #btnPrintInvoiceReceipt {
+            background-color: var(--primary-blue, #1c72b8) !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(255, 255, 255, 0.35) !important;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 5px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+        }
+
+        #printInvoiceModal .modal-header .btn i,
+        #btnPrintInvoiceReceipt i {
+            color: #ffffff !important;
+        }
+
+        #printInvoiceModal .modal-header .btn:hover,
+        #btnPrintInvoiceReceipt:hover {
+            background-color: var(--primary-dark, #104c7e) !important;
+            color: #ffffff !important;
+            border-color: rgba(255, 255, 255, 0.6) !important;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+        }
+
+        #printInvoiceModal .modal-header .btn:active,
+        #btnPrintInvoiceReceipt:active {
+            background-color: #0b3c66 !important;
+            color: #ffffff !important;
+            transform: translateY(1px);
+        }
+
+        #printInvoiceModal .modal-header .btn:focus,
+        #printInvoiceModal .modal-header .btn:focus-visible,
+        #btnPrintInvoiceReceipt:focus,
+        #btnPrintInvoiceReceipt:focus-visible {
+            background-color: var(--primary-blue, #1c72b8) !important;
+            color: #ffffff !important;
+            outline: 2px solid #ffffff !important;
+            outline-offset: 1px !important;
+            box-shadow: 0 0 0 3px rgba(28, 114, 184, 0.5) !important;
+        }
+
+        #printInvoiceModal .modal-header .btn:disabled,
+        #printInvoiceModal .modal-header .btn[disabled],
+        #btnPrintInvoiceReceipt:disabled,
+        #btnPrintInvoiceReceipt[disabled] {
+            background-color: #64748b !important;
+            color: #e2e8f0 !important;
+            border-color: #64748b !important;
+            cursor: not-allowed !important;
+            opacity: 0.65 !important;
+            box-shadow: none !important;
+            transform: none !important;
+        }
+
+        #printInvoiceModal .modal-header .btn:disabled i,
+        #btnPrintInvoiceReceipt:disabled i {
+            color: #e2e8f0 !important;
+        }
+
         /* Medicine Orders Integration Styles */
         .badge-source-nurse { background-color: #0284c7; color: white; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
         .badge-source-doctor { background-color: #7c3aed; color: white; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
@@ -942,7 +1269,7 @@
 
         /* Invoice & Receipt Print Fallback View */
         @media print {
-            .no-print, .btn, .close-btn, .modal-header, .top-header, .sidebar, .pharmacy-topbar, .pharmacy-header {
+            .no-print, .btn, .close-btn, .modal-header, .modal-footer, .top-header, .sidebar, .pharmacy-topbar, .pharmacy-header {
                 display: none !important;
             }
             body {
@@ -1056,7 +1383,12 @@
             </div>
         </div>
 
-        <!-- 5. Inventory Management -->
+        <!-- 5. Pharmacy Billing (Fast POS) -->
+        <div class="nav-item" onclick="openFastBillingModal()">
+            <i class="fas fa-cash-register"></i> Fast Billing (POS)
+        </div>
+
+        <!-- 6. Inventory Management -->
         <div class="nav-item">
             <i class="fas fa-boxes"></i> Inventory <i class="fas fa-chevron-down" style="font-size: 10px;"></i>
             <div class="dropdown-menu">
@@ -1068,11 +1400,6 @@
                 <div class="dropdown-item" onclick="openStockAlertsModal('low')"><i class="fas fa-exclamation-triangle"></i> Low Stock Alerts</div>
                 <div class="dropdown-item" onclick="openStockAlertsModal('expiry')"><i class="fas fa-calendar-times"></i> Near Expiry / Expired</div>
             </div>
-        </div>
-
-        <!-- 6. Pharmacy Billing (Fast POS) -->
-        <div class="nav-item" onclick="openFastBillingModal()">
-            <i class="fas fa-cash-register"></i> Fast Billing (POS)
         </div>
 
         <!-- MEDICINE ORDERS -->
@@ -1094,10 +1421,12 @@
             <i class="fas fa-prescription"></i> Prescriptions
         </div>
 
-        <!-- 10. Payments & Accounts -->
+        <!-- 10. Reports -->
         <div class="nav-item">
-            <i class="fas fa-wallet"></i> Accounts <i class="fas fa-chevron-down" style="font-size: 10px;"></i>
+            <i class="fas fa-chart-line"></i> Reports <i class="fas fa-chevron-down" style="font-size: 10px;"></i>
             <div class="dropdown-menu">
+                <div class="dropdown-item" onclick="openReportsModal()"><i class="fas fa-chart-bar"></i> Pharmacy Reports</div>
+                <div class="dropdown-divider"></div>
                 <div class="dropdown-item" onclick="openDailyCashSummaryModal()"><i class="fas fa-coins"></i> Daily Cash Summary</div>
                 <div class="dropdown-item" onclick="openPatientDuesModal()"><i class="fas fa-user-clock"></i> Patient Outstanding Dues</div>
                 <div class="dropdown-item" onclick="openSupplierListModal()"><i class="fas fa-hand-holding-usd"></i> Supplier Outstandings</div>
@@ -1300,13 +1629,36 @@
 
     <!-- 3.B Workspace: Medicine Orders Management (Ward Nurse + Doctor Prescriptions) -->
     <main class="workspace-container" id="ordersWorkspace" style="display: none;">
-        <!-- Top Toolbar & Stats -->
-        <div class="orders-header-toolbar filter-toolbar" id="ordersHeaderToolbar">
-            <div class="orders-header-title-box">
-                <h2 class="orders-header-title">
-                    <i class="fas fa-notes-medical" style="color: var(--primary-blue);"></i> Medicine Orders & Prescriptions
-                </h2>
+        <!-- 1. Date Filter (First Row at Top) -->
+        <div class="orders-date-filter-bar" id="ordersDateFilterBar">
+            <div class="orders-date-filter-left">
+                <span class="orders-date-label">
+                    <i class="fas fa-calendar-day" style="color: var(--primary-blue);"></i> Date Filter:
+                </span>
+                <div class="orders-date-picker-wrap">
+                    <button type="button" class="orders-date-step-btn" onclick="stepOrdersDateFilter(-1)" title="Previous Day">
+                        <i class="fas fa-chevron-left"></i> Prev
+                    </button>
+                    <div class="orders-date-input-container">
+                        <input type="date" id="ordersFilterDate" class="orders-date-input" onchange="onOrdersDateFilterChange(this.value)" title="Select Date (DD-MM-YYYY)">
+                    </div>
+                    <button type="button" class="orders-date-step-btn" onclick="stepOrdersDateFilter(1)" title="Next Day">
+                        Next <i class="fas fa-chevron-right"></i>
+                    </button>
+                    <button type="button" class="orders-date-today-btn" onclick="setOrdersDateFilterToday()" title="Select Today">
+                        <i class="fas fa-calendar-check"></i> Today
+                    </button>
+                </div>
             </div>
+            <div class="orders-date-filter-right">
+                <span class="orders-date-active-badge">
+                    <i class="fas fa-filter"></i> Selected Date: <strong id="ordersFilterDateDisplay">--</strong>
+                </span>
+            </div>
+        </div>
+
+        <!-- 2. Order Navigation Buttons & Refresh -->
+        <div class="orders-header-toolbar filter-toolbar" id="ordersHeaderToolbar">
             <div class="orders-filter-nav filter-buttons" id="orderSourceFilterButtons">
                 <button class="filter-btn active" id="btnFilterAll" onclick="filterOrdersByTab('ALL', this)"><i class="fas fa-list"></i> All Orders</button>
                 <button class="filter-btn" id="btnFilterNurse" onclick="filterOrdersByTab('WARD_NURSE', this)"><i class="fas fa-user-nurse"></i> Ward Nurse Orders</button>
@@ -1317,39 +1669,39 @@
                 <button class="filter-btn" id="btnFilterComp" onclick="filterOrdersByTab('FULLY_DISPENSED', this)"><i class="fas fa-check-double"></i> Completed</button>
             </div>
             <div class="orders-header-actions">
-                <button class="btn btn-primary" onclick="loadMedicineOrders()"><i class="fas fa-sync-alt"></i> Refresh Orders</button>
+                <button class="btn btn-primary" onclick="loadMedicineOrders()"><i class="fas fa-sync-alt"></i> Refresh</button>
             </div>
         </div>
 
-        <!-- KPI Quick Counters Grid -->
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;">
-            <div class="kpi-card" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('ALL')">
-                <div class="kpi-title" style="font-size: 11px;">Total Orders</div>
-                <div class="kpi-value" id="kpiTotalOrders" style="font-size: 20px;">0</div>
+        <!-- 3. KPI Quick Counters Row (Compact Single Horizontal Row) -->
+        <div class="orders-kpi-grid" id="ordersKpiGrid">
+            <div class="kpi-card orders-kpi-card" onclick="filterOrdersByTab('ALL')">
+                <span class="kpi-title orders-kpi-title">Total Orders</span>
+                <span class="kpi-value orders-kpi-value" id="kpiTotalOrders">0</span>
             </div>
-            <div class="kpi-card teal" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('WARD_NURSE')">
-                <div class="kpi-title" style="font-size: 11px;">Ward Nurse Orders</div>
-                <div class="kpi-value" id="kpiNurseOrders" style="font-size: 20px;">0</div>
+            <div class="kpi-card teal orders-kpi-card" onclick="filterOrdersByTab('WARD_NURSE')">
+                <span class="kpi-title orders-kpi-title">Ward Nurse Orders</span>
+                <span class="kpi-value orders-kpi-value" id="kpiNurseOrders">0</span>
             </div>
-            <div class="kpi-card purple" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('DOCTOR_RX')">
-                <div class="kpi-title" style="font-size: 11px;">Doctor Rx</div>
-                <div class="kpi-value" id="kpiDoctorOrders" style="font-size: 20px;">0</div>
+            <div class="kpi-card purple orders-kpi-card" onclick="filterOrdersByTab('DOCTOR_RX')">
+                <span class="kpi-title orders-kpi-title">Doctor Rx</span>
+                <span class="kpi-value orders-kpi-value" id="kpiDoctorOrders">0</span>
             </div>
-            <div class="kpi-card amber" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('PENDING_APPROVAL')">
-                <div class="kpi-title" style="font-size: 11px;">Pending Approval</div>
-                <div class="kpi-value" id="kpiPendingApproval" style="font-size: 20px;">0</div>
+            <div class="kpi-card amber orders-kpi-card" onclick="filterOrdersByTab('PENDING_APPROVAL')">
+                <span class="kpi-title orders-kpi-title">Pending Approval</span>
+                <span class="kpi-value orders-kpi-value" id="kpiPendingApproval">0</span>
             </div>
-            <div class="kpi-card red" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('PENDING_DISPENSING')">
-                <div class="kpi-title" style="font-size: 11px;">Pending Dispensing</div>
-                <div class="kpi-value" id="kpiPendingDispensing" style="font-size: 20px;">0</div>
+            <div class="kpi-card red orders-kpi-card" onclick="filterOrdersByTab('PENDING_DISPENSING')">
+                <span class="kpi-title orders-kpi-title">Pending Dispensing</span>
+                <span class="kpi-value orders-kpi-value" id="kpiPendingDispensing">0</span>
             </div>
-            <div class="kpi-card amber" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('PARTIALLY_DISPENSED')">
-                <div class="kpi-title" style="font-size: 11px;">Partially Dispensed</div>
-                <div class="kpi-value" id="kpiPartiallyDispensed" style="font-size: 20px;">0</div>
+            <div class="kpi-card amber orders-kpi-card" onclick="filterOrdersByTab('PARTIALLY_DISPENSED')">
+                <span class="kpi-title orders-kpi-title">Partially Dispensed</span>
+                <span class="kpi-value orders-kpi-value" id="kpiPartiallyDispensed">0</span>
             </div>
-            <div class="kpi-card green" style="padding: 10px 14px; cursor: pointer;" onclick="filterOrdersByTab('FULLY_DISPENSED')">
-                <div class="kpi-title" style="font-size: 11px;">Fully Dispensed</div>
-                <div class="kpi-value" id="kpiFullyDispensed" style="font-size: 20px;">0</div>
+            <div class="kpi-card green orders-kpi-card" onclick="filterOrdersByTab('FULLY_DISPENSED')">
+                <span class="kpi-title orders-kpi-title">Fully Dispensed</span>
+                <span class="kpi-value orders-kpi-value" id="kpiFullyDispensed">0</span>
             </div>
         </div>
 
@@ -1805,7 +2157,7 @@
                             </div>
                             <div style="display: flex; gap: 6px; margin-bottom: 8px;">
                                 <input type="text" id="posMedicineSearchInput" style="flex: 1; padding: 7px;" placeholder="Type Brand, Salt, Barcode or Scan..." oninput="debounceMedicineSearch()" onkeydown="onPOSSearchKeyDown(event)" autocomplete="off" autofocus>
-                                <button class="btn btn-primary" onclick="searchMedicinesForBilling()"><i class="fas fa-search"></i> Find</button>
+                                <button class="btn btn-primary" onclick="searchMedicinesForBilling()" tabindex="-1"><i class="fas fa-search"></i> Find</button>
                             </div>
                             <div class="table-responsive" style="flex: 1; max-height: 220px;">
                                 <table class="hims-table" id="posSearchResultsTable">
@@ -1899,18 +2251,18 @@
                                 </div>
                                 <div class="form-group">
                                     <label>Paid Amount (₹)</label>
-                                    <input type="number" id="posPaidAmt" value="0" min="0" oninput="recalcPOS()">
+                                    <input type="number" id="posPaidAmt" value="0.00" min="0" step="any" oninput="onPosPaidAmtInput()" onkeydown="onPOSPaidAmtKeyDown(event)" ondblclick="resetPosPaidAmtToFull()" title="Enter amount paid or double-click to pay in full">
                                 </div>
                                 <div class="form-group">
                                     <label>Balance Due (₹)</label>
-                                    <input type="text" id="posBalAmt" value="0.00" readonly style="background: #f1f5f9; font-weight: bold;">
+                                    <input type="text" id="posBalAmt" value="0.00" readonly tabindex="0" onkeydown="onPOSBalAmtKeyDown(event)" style="background: #f1f5f9; font-weight: bold; cursor: default;">
                                 </div>
                             </div>
                         </div>
 
                         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px;">
-                            <button class="btn btn-secondary" onclick="clearPOSForm()"><i class="fas fa-trash"></i> Clear</button>
-                            <button class="btn btn-success" style="font-size: 14px; padding: 8px 18px;" id="btnSaveInvoice" onclick="saveAndPrintInvoice()"><i class="fas fa-check-circle"></i> Save & Print Invoice</button>
+                            <button class="btn btn-secondary" onclick="clearPOSForm()" tabindex="-1"><i class="fas fa-trash"></i> Clear</button>
+                            <button class="btn btn-success" style="font-size: 14px; padding: 8px 18px;" id="btnSaveInvoice" onclick="saveAndPrintInvoice()" onkeydown="onPOSSaveBtnKeyDown(event)"><i class="fas fa-check-circle"></i> Save & Print Invoice</button>
                         </div>
                     </div>
 
@@ -2247,7 +2599,7 @@
             <div class="modal-header no-print">
                 <div><i class="fas fa-print"></i> Pharmacy Tax Invoice / Cash Receipt</div>
                 <div>
-                    <button class="btn btn-outline" style="color: white; border-color: white;" onclick="printCurrentLoadedInvoice()"><i class="fas fa-print"></i> Print Receipt</button>
+                    <button type="button" class="btn btn-primary" id="btnPrintInvoiceReceipt" onclick="printCurrentLoadedInvoice()"><i class="fas fa-print"></i> Print Receipt</button>
                     <button class="close-btn" onclick="closeModal('printInvoiceModal')">&times;</button>
                 </div>
             </div>
@@ -2604,7 +2956,7 @@
         <div class="modal-window" style="max-width: 1050px; max-height: 92vh; display: flex; flex-direction: column;">
             <div class="modal-header">
                 <div><i class="fas fa-file-invoice-medical"></i> Medicine Order & Prescribing Receipt Details</div>
-                <button class="close-btn" onclick="closeModal('orderReceiptModal')">&times;</button>
+                <button class="close-btn" id="btnCloseOrderReceiptModal" onclick="closeModal('orderReceiptModal')" title="Close" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1;">
                 <div class="receipt-container" id="orderReceiptContentArea">
@@ -2619,8 +2971,7 @@
                     <!-- Doctor review buttons rendered if pending approval -->
                 </div>
                 <div style="display: flex; gap: 8px;">
-                    <button type="button" class="btn btn-outline" onclick="closeModal('orderReceiptModal')"><i class="fas fa-times"></i> Close</button>
-                    <button type="button" class="btn btn-primary" onclick="printMedicineOrderReceipt()"><i class="fas fa-print"></i> Print Order Receipt</button>
+                    <button type="button" class="btn btn-primary" id="btnReceiptPrintPrescription" onclick="printMedicineOrderPrescription()"><i class="fas fa-prescription"></i> Print Prescription</button>
                     <button type="button" class="btn btn-secondary" id="btnReceiptPrintTaxInvoice" onclick="printDispensedTaxInvoice()" style="display: none;"><i class="fas fa-file-invoice-dollar"></i> Print Tax Invoice</button>
                     <button type="button" class="btn btn-success" id="btnReceiptDispenseShortcut" onclick="proceedToDispenseFromReceipt()"><i class="fas fa-pills"></i> Dispense Medicines</button>
                 </div>
@@ -2958,7 +3309,9 @@
         </div>
     </div>
 
-    <!-- Dedicated Isolated Printing Iframe & Container -->
+    <!-- Dedicated Isolated Printing Containers -->
+    <div id="orderPrescriptionPrintArea" style="display: none;"></div>
+    <div id="orderTaxInvoicePrintArea" style="display: none;"></div>
     <div id="orderReceiptPrintArea" style="display: none;"></div>
     <iframe id="himsPrintIframe" style="position: fixed; right: 100%; bottom: 100%; width: 0; height: 0; border: none; visibility: hidden;"></iframe>
 

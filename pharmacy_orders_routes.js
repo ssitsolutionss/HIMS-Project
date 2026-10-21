@@ -224,9 +224,13 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 doctor,
                 nurse,
                 search,
+                date: queryDate,
                 startDate,
                 endDate
             } = req.query;
+
+            const effStartDate = queryDate || startDate || null;
+            const effEndDate = queryDate || endDate || null;
 
             const orders = [];
 
@@ -268,13 +272,18 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     nurseQuery += ` AND (r.attending_doctor_name = ? OR r.attending_doctor_name LIKE ?)`;
                     nurseParams.push(doctor, `%${doctor}%`);
                 }
-                if (startDate) {
-                    nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) >= date(?)`;
-                    nurseParams.push(startDate);
-                }
-                if (endDate) {
-                    nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) <= date(?)`;
-                    nurseParams.push(endDate);
+                if (effStartDate && effEndDate && effStartDate === effEndDate) {
+                    nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) = date(?)`;
+                    nurseParams.push(effStartDate);
+                } else {
+                    if (effStartDate) {
+                        nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) >= date(?)`;
+                        nurseParams.push(effStartDate);
+                    }
+                    if (effEndDate) {
+                        nurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) <= date(?)`;
+                        nurseParams.push(effEndDate);
+                    }
                 }
                 if (search) {
                     nurseQuery += ` AND (r.request_number LIKE ? OR r.uhid LIKE ? OR r.ipd_number LIKE ? OR p.patient_name LIKE ?)`;
@@ -349,13 +358,18 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     // Doctor prescriptions don't have a nurse requester; exclude when nurse filter is active
                     rxQuery += ` AND 1=0`;
                 }
-                if (startDate) {
-                    rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) >= date(?)`;
-                    rxParams.push(startDate);
-                }
-                if (endDate) {
-                    rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) <= date(?)`;
-                    rxParams.push(endDate);
+                if (effStartDate && effEndDate && effStartDate === effEndDate) {
+                    rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) = date(?)`;
+                    rxParams.push(effStartDate);
+                } else {
+                    if (effStartDate) {
+                        rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) >= date(?)`;
+                        rxParams.push(effStartDate);
+                    }
+                    if (effEndDate) {
+                        rxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) <= date(?)`;
+                        rxParams.push(effEndDate);
+                    }
                 }
                 if (search) {
                     rxQuery += ` AND (dp.prescription_number LIKE ? OR dp.uhid LIKE ? OR dp.opd_number LIKE ? OR dp.ipd_number LIKE ? OR dp.patient_name LIKE ?)`;
@@ -430,10 +444,82 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 return dateB.localeCompare(dateA);
             });
 
+            // Compute Daily Summary Stats for the selected date range
+            let statsNurseQuery = `
+                SELECT 
+                    COUNT(*) as total_nurse,
+                    SUM(CASE WHEN r.status IN ('Submitted', 'Pending Approval') THEN 1 ELSE 0 END) as pending_approval,
+                    SUM(CASE WHEN r.status = 'Approved' THEN 1 ELSE 0 END) as pending_dispensing,
+                    SUM(CASE WHEN r.status = 'Partially Dispensed' THEN 1 ELSE 0 END) as partially_dispensed,
+                    SUM(CASE WHEN r.status IN ('Fully Dispensed', 'Completed') THEN 1 ELSE 0 END) as fully_dispensed
+                FROM nursing_medicine_requests r
+                WHERE 1=1
+            `;
+            const statsNurseParams = [];
+            if (effStartDate && effEndDate && effStartDate === effEndDate) {
+                statsNurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) = date(?)`;
+                statsNurseParams.push(effStartDate);
+            } else {
+                if (effStartDate) {
+                    statsNurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) >= date(?)`;
+                    statsNurseParams.push(effStartDate);
+                }
+                if (effEndDate) {
+                    statsNurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) <= date(?)`;
+                    statsNurseParams.push(effEndDate);
+                }
+            }
+            const nurseStats = (await d.get(statsNurseQuery, statsNurseParams)) || {};
+
+            let statsRxQuery = `
+                SELECT 
+                    COUNT(*) as total_doctor,
+                    SUM(CASE WHEN dp.status = 'Submitted' THEN 1 ELSE 0 END) as pending_dispensing,
+                    SUM(CASE WHEN dp.status = 'Partially Dispensed' THEN 1 ELSE 0 END) as partially_dispensed,
+                    SUM(CASE WHEN dp.status IN ('Fully Dispensed', 'Completed') THEN 1 ELSE 0 END) as fully_dispensed
+                FROM doctor_prescriptions dp
+                WHERE dp.status != 'Draft'
+            `;
+            const statsRxParams = [];
+            if (effStartDate && effEndDate && effStartDate === effEndDate) {
+                statsRxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) = date(?)`;
+                statsRxParams.push(effStartDate);
+            } else {
+                if (effStartDate) {
+                    statsRxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) >= date(?)`;
+                    statsRxParams.push(effStartDate);
+                }
+                if (effEndDate) {
+                    statsRxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) <= date(?)`;
+                    statsRxParams.push(effEndDate);
+                }
+            }
+            const rxStats = (await d.get(statsRxQuery, statsRxParams)) || {};
+
+            const nurseTotal = Number(nurseStats.total_nurse || 0);
+            const doctorTotal = Number(rxStats.total_doctor || 0);
+            const pendingApp = Number(nurseStats.pending_approval || 0);
+            const pendingDisp = Number(nurseStats.pending_dispensing || 0) + Number(rxStats.pending_dispensing || 0);
+            const partDisp = Number(nurseStats.partially_dispensed || 0) + Number(rxStats.partially_dispensed || 0);
+            const fullDisp = Number(nurseStats.fully_dispensed || 0) + Number(rxStats.fully_dispensed || 0);
+            const totalOrders = nurseTotal + doctorTotal;
+
+            const stats = {
+                total_orders: totalOrders,
+                ward_nurse_orders: nurseTotal,
+                doctor_prescriptions: doctorTotal,
+                pending_approval: pendingApp,
+                pending_dispensing: pendingDisp,
+                partially_dispensed: partDisp,
+                fully_dispensed: fullDisp
+            };
+
             res.json({
                 success: true,
                 count: orders.length,
-                orders
+                orders,
+                stats,
+                date: effStartDate === effEndDate ? effStartDate : null
             });
         } catch (e) {
             console.error("GET /api/pharmacy/orders error:", e);

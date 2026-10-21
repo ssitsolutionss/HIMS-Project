@@ -538,6 +538,86 @@ function showDashboardView() {
 // 3. FAST POS BILLING SYSTEM
 // =========================================================================
 
+let posPaidAmountManuallyEdited = false;
+
+function onPosPaidAmtInput() {
+    posPaidAmountManuallyEdited = true;
+    recalcPOS();
+}
+
+function resetPosPaidAmtToFull() {
+    posPaidAmountManuallyEdited = false;
+    recalcPOS();
+}
+
+function onPOSPaidAmtKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        recalcPOS();
+        const balEl = document.getElementById('posBalAmt');
+        if (balEl) {
+            balEl.focus();
+            balEl.select && balEl.select();
+        }
+        return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select && searchInput.select();
+        }
+        return;
+    }
+    if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        recalcPOS();
+        const balEl = document.getElementById('posBalAmt');
+        if (balEl) {
+            balEl.focus();
+            balEl.select && balEl.select();
+        }
+        return;
+    }
+}
+
+function onPOSBalAmtKeyDown(e) {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        const saveBtn = document.getElementById('btnSaveInvoice');
+        if (saveBtn) {
+            saveBtn.focus();
+        }
+        return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const paidEl = document.getElementById('posPaidAmt');
+        if (paidEl) {
+            paidEl.focus();
+            paidEl.select && paidEl.select();
+        }
+        return;
+    }
+}
+
+function onPOSSaveBtnKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        saveAndPrintInvoice();
+        return;
+    }
+    if (e.key === 'Tab' && e.shiftKey) {
+        e.preventDefault();
+        const balEl = document.getElementById('posBalAmt');
+        if (balEl) {
+            balEl.focus();
+        }
+        return;
+    }
+}
+
 function openFastBillingModal() {
     openModal('billingModal');
     clearPOSForm();
@@ -566,9 +646,12 @@ function onPaymentModeChange() {
     const net = parseFloat(document.getElementById('posNetPayable').innerText) || 0;
     const paidInput = document.getElementById('posPaidAmt');
     if (mode === 'Credit') {
-        paidInput.value = 0;
+        paidInput.value = '0.00';
+        posPaidAmountManuallyEdited = false;
     } else {
-        paidInput.value = net;
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = net > 0 ? net.toFixed(2) : '0.00';
+        }
     }
     recalcPOS();
 }
@@ -721,8 +804,16 @@ async function onPOSSearchKeyDown(e) {
             debounceTimer = null;
             await searchMedicinesForBilling();
         }
-        if (posSearchSelectedIndex >= 0 && posSearchSelectedIndex < posCurrentSearchResults.length) {
-            selectPOSSearchResult(posSearchSelectedIndex);
+        const targetIdx = posSearchSelectedIndex >= 0 ? posSearchSelectedIndex : (posCurrentSearchResults.length > 0 ? 0 : -1);
+        if (targetIdx >= 0 && targetIdx < posCurrentSearchResults.length) {
+            selectPOSSearchResult(targetIdx);
+        }
+    } else if (e.key === 'Tab' && !e.shiftKey) {
+        e.preventDefault();
+        const paidInput = document.getElementById('posPaidAmt');
+        if (paidInput) {
+            paidInput.focus();
+            paidInput.select && paidInput.select();
         }
     } else if (e.key === 'Escape') {
         if (posSearchSelectedIndex >= 0) {
@@ -935,11 +1026,11 @@ function onPOSDiscKeyDown(e, index) {
         const qtyInput = document.getElementById(`posItemQty_${index}`);
         if (qtyInput) {
             qtyInput.focus();
-            qtyInput.select();
+            qtyInput.select && qtyInput.select();
         }
         return;
     }
-    if (e.key === 'Enter' || e.key === 'Tab') {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
         const inputEl = document.getElementById(`posItemDisc_${index}`);
         if (inputEl) {
@@ -947,8 +1038,14 @@ function onPOSDiscKeyDown(e, index) {
         }
         const searchInput = document.getElementById('posMedicineSearchInput');
         if (searchInput) {
+            searchInput.value = '';
             searchInput.focus();
-            searchInput.select();
+        }
+        posCurrentSearchResults = [];
+        posSearchSelectedIndex = -1;
+        const searchBody = document.getElementById('posSearchResultsBody');
+        if (searchBody) {
+            searchBody.innerHTML = '<tr><td colspan="6" style="text-align: center; color: #94a3b8;">Search medicines above to add items</td></tr>';
         }
     }
 }
@@ -1024,11 +1121,23 @@ function recalcPOS() {
 
     const paidInput = document.getElementById('posPaidAmt');
     const mode = document.getElementById('posPaymentMode').value;
-    if (mode !== 'Credit' && (parseFloat(paidInput.value) === 0 || isNaN(parseFloat(paidInput.value)))) {
-        paidInput.value = netPayable;
+
+    if (posSelectedItems.length === 0 || netPayable === 0) {
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = '0.00';
+        }
+    } else if (mode === 'Credit') {
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = '0.00';
+        }
+    } else {
+        if (!posPaidAmountManuallyEdited) {
+            paidInput.value = netPayable.toFixed(2);
+        }
     }
 
-    const paid = parseFloat(paidInput.value) || 0;
+    const rawPaid = parseFloat(paidInput.value);
+    const paid = isNaN(rawPaid) ? 0 : rawPaid;
     const bal = Math.max(0, netPayable - paid);
     document.getElementById('posBalAmt').value = bal.toFixed(2);
 }
@@ -1037,6 +1146,7 @@ function clearPOSForm() {
     posSelectedItems = [];
     posCurrentSearchResults = [];
     posSearchSelectedIndex = -1;
+    posPaidAmountManuallyEdited = false;
     document.getElementById('posPatientType').value = 'COUNTER';
     document.getElementById('posUhid').value = '';
     document.getElementById('posPatientName').value = '';
@@ -1044,7 +1154,8 @@ function clearPOSForm() {
     document.getElementById('posDoctorName').value = '';
     document.getElementById('posWardBed').value = '';
     document.getElementById('posSpecialDisc').value = '0';
-    document.getElementById('posPaidAmt').value = '0';
+    document.getElementById('posPaidAmt').value = '0.00';
+    document.getElementById('posBalAmt').value = '0.00';
     document.getElementById('posPaymentMode').value = 'Cash';
     onPatientTypeChange();
     renderPOSSelectedItems();
@@ -1056,12 +1167,48 @@ async function saveAndPrintInvoice() {
     if (isSavingInvoice) return;
 
     if (!posSelectedItems.length) {
-        return alert('Please add at least one medicine item to the invoice.');
+        alert('Please add at least one medicine item to the invoice.');
+        const searchInput = document.getElementById('posMedicineSearchInput');
+        if (searchInput) {
+            searchInput.focus();
+            searchInput.select && searchInput.select();
+        }
+        return;
     }
 
     const patientName = document.getElementById('posPatientName').value.trim();
     if (!patientName) {
-        return alert('Please enter patient name.');
+        alert('Please enter patient name.');
+        const patInput = document.getElementById('posPatientName');
+        if (patInput) {
+            patInput.focus();
+            patInput.select && patInput.select();
+        }
+        return;
+    }
+
+    const netPayable = parseFloat(document.getElementById('posNetPayable').innerText) || 0;
+    const rawPaid = parseFloat(document.getElementById('posPaidAmt').value);
+    const paidAmount = isNaN(rawPaid) ? 0 : rawPaid;
+
+    if (paidAmount < 0) {
+        alert('Paid amount cannot be negative.');
+        const paidEl = document.getElementById('posPaidAmt');
+        if (paidEl) {
+            paidEl.focus();
+            paidEl.select && paidEl.select();
+        }
+        return;
+    }
+
+    if (paidAmount > netPayable) {
+        alert('Paid amount cannot exceed Net Payable amount (₹' + netPayable.toFixed(2) + ').');
+        const paidEl = document.getElementById('posPaidAmt');
+        if (paidEl) {
+            paidEl.focus();
+            paidEl.select && paidEl.select();
+        }
+        return;
     }
 
     const btn = document.getElementById('btnSaveInvoice');
@@ -1078,7 +1225,7 @@ async function saveAndPrintInvoice() {
         ward_bed: document.getElementById('posWardBed').value.trim() || null,
         invoice_discount: parseFloat(document.getElementById('posSpecialDisc').value) || 0,
         payment_mode: document.getElementById('posPaymentMode').value,
-        paid_amount: parseFloat(document.getElementById('posPaidAmt').value) || 0,
+        paid_amount: paidAmount,
         items: posSelectedItems,
         username: document.getElementById('currentUsername').innerText || 'PHARMACIST'
     };
@@ -1099,6 +1246,7 @@ async function saveAndPrintInvoice() {
         }
 
         closeModal('billingModal');
+        clearPOSForm();
         showInvoicePrintModal(data.invoice, data.items, data.receipt_number);
         loadDashboardStats();
         loadDashboardCharts();
@@ -1117,6 +1265,7 @@ async function saveAndPrintInvoice() {
 // =========================================================================
 
 function showInvoicePrintModal(inv, items, receiptNo = null) {
+    currentLoadedInvoiceData = { sale: inv, items: items, receiptNo: receiptNo };
     document.getElementById('prnInvoiceNo').innerText = inv.invoice_number;
     document.getElementById('prnReceiptNo').innerText = receiptNo || inv.receipt_number || '-';
     document.getElementById('prnDate').innerText = formatDateStr(inv.sale_date);
@@ -2598,6 +2747,82 @@ let currentActiveOrderData = null;
 let currentOrderTab = 'ALL';
 let orderFilterDebounceTimer = null;
 let cachedMedicineOrders = [];
+let currentOrdersFilterDate = '';
+
+function getSystemTodayYMD() {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
+
+function initOrdersDateFilter(forceToday = false) {
+    if (forceToday || !currentOrdersFilterDate) {
+        currentOrdersFilterDate = getSystemTodayYMD();
+    }
+    syncOrdersDateInputUI(currentOrdersFilterDate);
+}
+
+function syncOrdersDateInputUI(ymd) {
+    const input = document.getElementById('ordersFilterDate');
+    const todayStr = getSystemTodayYMD();
+    if (input) {
+        input.setAttribute('max', todayStr);
+        if (input._flatpickr) {
+            input._flatpickr.set('maxDate', todayStr);
+            input._flatpickr.setDate(ymd, false);
+        } else {
+            input.value = ymd;
+        }
+    }
+    updateOrdersDateDisplayBadge(ymd);
+}
+
+function updateOrdersDateDisplayBadge(ymd) {
+    const displayEl = document.getElementById('ordersFilterDateDisplay');
+    if (displayEl) {
+        displayEl.innerText = formatDateStr(ymd);
+    }
+}
+
+function onOrdersDateFilterChange(val) {
+    if (!val) {
+        val = getSystemTodayYMD();
+    }
+    currentOrdersFilterDate = val;
+    syncOrdersDateInputUI(val);
+    loadMedicineOrders();
+}
+
+function setOrdersDateFilterToday() {
+    const today = getSystemTodayYMD();
+    currentOrdersFilterDate = today;
+    syncOrdersDateInputUI(today);
+    loadMedicineOrders();
+}
+
+function stepOrdersDateFilter(deltaDays) {
+    const base = currentOrdersFilterDate || getSystemTodayYMD();
+    const parts = base.split('-');
+    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    d.setDate(d.getDate() + deltaDays);
+
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    if (d > today) {
+        d.setTime(today.getTime());
+    }
+
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const newYmd = `${yyyy}-${mm}-${dd}`;
+
+    currentOrdersFilterDate = newYmd;
+    syncOrdersDateInputUI(newYmd);
+    loadMedicineOrders();
+}
 
 // Helper to safely set date on inputs (handling Flatpickr altInput sync if present)
 function setOrderDateInput(id, dateStr) {
@@ -2633,6 +2858,9 @@ function openMedicineOrdersView(filterTab = 'ALL') {
     document.querySelectorAll('.top-menu-bar .nav-item').forEach(el => el.classList.remove('active'));
     const ordersNav = document.getElementById('navMedicineOrders');
     if (ordersNav) ordersNav.classList.add('active');
+
+    // On opening Medicine Orders page, automatically select today's system date and load today's orders
+    initOrdersDateFilter(true);
 
     filterOrdersByTab(filterTab);
 }
@@ -2677,6 +2905,11 @@ async function loadMedicineOrders() {
     const tbody = document.getElementById('ordersTableBody');
     if (!tbody) return;
 
+    if (!currentOrdersFilterDate) {
+        currentOrdersFilterDate = getSystemTodayYMD();
+    }
+    syncOrdersDateInputUI(currentOrdersFilterDate);
+
     const reqId = ++currentMedicineOrdersReqId;
 
     let source = 'ALL';
@@ -2715,7 +2948,7 @@ async function loadMedicineOrders() {
     `;
 
     try {
-        let url = `/api/pharmacy/orders?source=${encodeURIComponent(source)}&status=${encodeURIComponent(status)}`;
+        let url = `/api/pharmacy/orders?source=${encodeURIComponent(source)}&status=${encodeURIComponent(status)}&date=${encodeURIComponent(currentOrdersFilterDate)}`;
 
         const res = await fetch(url);
         if (reqId !== currentMedicineOrdersReqId) return;
@@ -2724,23 +2957,29 @@ async function loadMedicineOrders() {
         if (reqId !== currentMedicineOrdersReqId) return;
 
         if (!data.success) {
+            const countEl = document.getElementById('ordersRecordCount');
+            if (countEl) countEl.innerText = '0';
+            updateOrdersKpis([], { total_orders: 0, ward_nurse_orders: 0, doctor_prescriptions: 0, pending_approval: 0, pending_dispensing: 0, partially_dispensed: 0, fully_dispensed: 0 });
             tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Error: ${escapeHtml(data.message)}</td></tr>`;
             return;
         }
 
         const orders = data.orders || [];
         cachedMedicineOrders = orders;
-        document.getElementById('ordersRecordCount').innerText = orders.length;
+        const countEl = document.getElementById('ordersRecordCount');
+        if (countEl) countEl.innerText = orders.length;
 
-        // Update KPI Counters
-        updateOrdersKpis(orders);
+        // Update KPI Counters according to the selected date
+        updateOrdersKpis(orders, data.stats);
 
         if (orders.length === 0) {
+            const formattedDate = formatDateStr(currentOrdersFilterDate);
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="17" style="text-align: center; padding: 35px; color: #94a3b8;">
-                        <i class="fas fa-folder-open" style="font-size: 28px; margin-bottom: 8px;"></i><br>
-                        No medicine orders found matching the selected filter criteria.
+                    <td colspan="17" style="text-align: center; padding: 35px 20px; color: #64748b;">
+                        <i class="fas fa-calendar-times" style="font-size: 32px; color: #94a3b8; margin-bottom: 10px;"></i><br>
+                        <strong style="font-size: 14px; color: #334155;">No medicine orders found for ${formattedDate}</strong><br>
+                        <span style="font-size: 12px; color: #94a3b8;">There are no medicine orders or prescriptions recorded for the selected date and filter category.</span>
                     </td>
                 </tr>
             `;
@@ -2827,11 +3066,30 @@ async function loadMedicineOrders() {
 
     } catch (e) {
         console.error("Error loading medicine orders:", e);
+        const countEl = document.getElementById('ordersRecordCount');
+        if (countEl) countEl.innerText = '0';
+        updateOrdersKpis([], { total_orders: 0, ward_nurse_orders: 0, doctor_prescriptions: 0, pending_approval: 0, pending_dispensing: 0, partially_dispensed: 0, fully_dispensed: 0 });
         tbody.innerHTML = `<tr><td colspan="17" style="text-align: center; color: #ef4444; padding: 20px;">Network / Server error loading medicine orders.</td></tr>`;
     }
 }
 
-function updateOrdersKpis(orders) {
+function updateOrdersKpis(orders, stats) {
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = (val !== undefined && val !== null) ? val : 0;
+    };
+
+    if (stats) {
+        setVal('kpiTotalOrders', stats.total_orders || 0);
+        setVal('kpiNurseOrders', stats.ward_nurse_orders || 0);
+        setVal('kpiDoctorOrders', stats.doctor_prescriptions || 0);
+        setVal('kpiPendingApproval', stats.pending_approval || 0);
+        setVal('kpiPendingDispensing', stats.pending_dispensing || 0);
+        setVal('kpiPartiallyDispensed', stats.partially_dispensed || 0);
+        setVal('kpiFullyDispensed', stats.fully_dispensed || 0);
+        return;
+    }
+
     let nurseCount = 0;
     let doctorCount = 0;
     let pendingAppCount = 0;
@@ -2839,7 +3097,7 @@ function updateOrdersKpis(orders) {
     let partDispCount = 0;
     let fullyDispCount = 0;
 
-    orders.forEach(o => {
+    (orders || []).forEach(o => {
         if (o.order_source === 'WARD_NURSE') nurseCount++;
         if (o.order_source === 'DOCTOR_RX') doctorCount++;
 
@@ -2847,15 +3105,10 @@ function updateOrdersKpis(orders) {
         if (st === 'Pending Approval' || o.status === 'Submitted') pendingAppCount++;
         if (st === 'Pending Dispensing' || o.status === 'Approved') pendingDispCount++;
         if (st === 'Partially Dispensed') partDispCount++;
-        if (st === 'Fully Dispensed') fullyDispCount++;
+        if (st === 'Fully Dispensed' || o.status === 'Completed') fullyDispCount++;
     });
 
-    const setVal = (id, val) => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = val;
-    };
-
-    setVal('kpiTotalOrders', orders.length);
+    setVal('kpiTotalOrders', (orders || []).length);
     setVal('kpiNurseOrders', nurseCount);
     setVal('kpiDoctorOrders', doctorCount);
     setVal('kpiPendingApproval', pendingAppCount);
@@ -3776,89 +4029,67 @@ function printHtmlContent(documentTitle, bodyHtml) {
 }
 
 /**
- * Generate formatted A4 HTML for Medicine Order Requisition / Receipt
+ * Generate formatted A4 HTML for Patient Clinical Prescription Slip (Pure Prescription, No Financials/GST/Pricing)
  */
-function generateMedicineOrderReceiptHtml(o) {
-    if (!o) return '<div style="padding:20px; text-align:center;">No order data available.</div>';
+function generatePrescriptionSlipHtml(o) {
+    if (!o) return '<div style="padding:20px; text-align:center;">No prescription details available.</div>';
 
     const isNurse = o.order_source === 'WARD_NURSE';
     const sourceLabel = isNurse ? 'Ward Nurse Order' : (o.encounter_type === 'IPD' ? 'IPD Doctor Prescription' : 'OPD Doctor Prescription');
     const orderDateStr = formatDateStr(o.order_date || o.created_at);
-    const orderTimeStr = o.order_time || '';
+    const orderTimeStr = o.order_time ? o.order_time.slice(0, 5) : '';
 
     let itemsRows = '';
-    let totalReq = 0;
-    let totalIss = 0;
-    let totalPend = 0;
-    let grossEst = 0;
-    let gstEst = 0;
 
     (o.items || []).forEach((it, idx) => {
         const reqQty = it.requested_quantity || it.quantity || 1;
-        const issQty = it.issued_quantity || 0;
-        const pendQty = it.pending_quantity !== undefined ? it.pending_quantity : Math.max(0, reqQty - issQty);
-        const rate = parseFloat(it.rate || it.mrp || 0);
-        const gstRate = parseFloat(it.gst_rate || 12);
-        const lineTotal = reqQty * rate;
-        const taxPart = (lineTotal * gstRate) / (100 + gstRate);
-
-        totalReq += reqQty;
-        totalIss += issQty;
-        totalPend += pendQty;
-        grossEst += lineTotal;
-        gstEst += taxPart;
+        const medName = it.medicine_name || 'Medicine';
+        const salt = it.generic_name ? `<div style="font-size: 9.5px; color: #475569; font-style: italic;">Salt: ${escapeHtml(it.generic_name)}</div>` : '';
+        const strength = it.strength || '-';
+        const form = it.dosage_form || it.form || 'Tablet';
+        const freq = it.frequency || it.dose || '-';
+        const dur = it.duration || '-';
+        const route = it.route || 'Oral';
+        const unit = it.unit || 'Units';
+        const instructions = it.instructions || it.special_instructions || it.advice || '-';
 
         itemsRows += `
             <tr>
                 <td class="text-center">${idx + 1}</td>
                 <td>
-                    <strong>${escapeHtml(it.medicine_name)}</strong>
-                    <div style="font-size: 10px; color: #475569;">${escapeHtml(it.strength || '')} ${escapeHtml(it.dosage_form || '')}</div>
+                    <strong>${escapeHtml(medName)}</strong>
+                    ${salt}
                 </td>
-                <td class="text-center"><strong>${reqQty}</strong></td>
-                <td class="text-center">${issQty}</td>
-                <td class="text-center" style="${pendQty > 0 ? 'font-weight:700;' : ''}">${pendQty}</td>
-                <td class="text-center">${escapeHtml(it.unit || 'Unit')}</td>
-                <td>${escapeHtml(it.frequency || '-')}</td>
-                <td>${escapeHtml(it.duration || '-')}</td>
-                <td>${escapeHtml(it.route || 'Oral')}</td>
-                <td>${escapeHtml(it.instructions || it.special_instructions || '-')}</td>
-                <td class="text-right">₹${rate.toFixed(2)}</td>
-                <td class="text-center">${gstRate}%</td>
-                <td class="text-right"><strong>₹${lineTotal.toFixed(2)}</strong></td>
+                <td class="text-center">${escapeHtml(strength)}</td>
+                <td class="text-center">${escapeHtml(form)}</td>
+                <td class="text-center">${escapeHtml(freq)}</td>
+                <td class="text-center">${escapeHtml(dur)}</td>
+                <td class="text-center">${escapeHtml(route)}</td>
+                <td class="text-center"><strong>${reqQty}</strong> <span style="font-size: 9.5px; color:#475569;">${escapeHtml(unit)}</span></td>
+                <td>${escapeHtml(instructions)}</td>
             </tr>
         `;
     });
 
-    const est = o.estimated_financials || {};
-    const netEst = est.net_payable || grossEst;
-    const taxableEst = est.taxable_amount || (grossEst - gstEst);
-    const cgstEst = est.cgst_amount || (gstEst / 2);
-    const sgstEst = est.sgst_amount || (gstEst / 2);
-
-    let linkedSalesNotice = '';
-    if (o.sales && o.sales.length > 0) {
-        linkedSalesNotice = `
-            <div style="background: #e0f2fe; border: 1px solid #7dd3fc; border-radius: 4px; padding: 6px 10px; margin-top: 8px; font-size: 10.5px;">
-                <strong>Dispensed Invoices:</strong> ${o.sales.map(s => `${s.invoice_number} (₹${parseFloat(s.net_amount).toFixed(2)}) - ${s.payment_status}`).join(' | ')}
-            </div>
-        `;
-    }
+    const generalAdvice = o.advice_instructions || o.instructions || o.reason_notes || '';
 
     return `
         <div class="h-header">
             <h1>MGU HOSPITAL</h1>
-            <h2>DEPARTMENT OF PHARMACY & WARD MEDICINE DISPENSING</h2>
+            <h2>DEPARTMENT OF PHARMACY & CLINICAL SERVICES</h2>
             <p>Campus Road, Medical City, M.P. - 482001 | Phone: +91 761 2456789</p>
-            <h3>MEDICINE ORDER RECEIPT & CLINICAL REQUISITION</h3>
+            <h3 style="margin-top: 6px; padding: 4px 10px; background: #f1f5f9; border-radius: 4px; display: inline-block;">
+                PATIENT PRESCRIPTION SLIP / CLINICAL MEDICATION ORDER
+            </h3>
         </div>
 
         <div class="meta-grid">
             <div class="meta-card">
                 <div class="meta-title">Patient Identification</div>
-                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val"><strong>${escapeHtml(o.patient_name)}</strong></span></div>
-                <div class="meta-row"><span class="meta-label">UHID / Patient ID:</span><span class="meta-val"><code>${escapeHtml(o.uhid)}</code></span></div>
-                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><span class="badge">${escapeHtml(o.patient_type)}</span></span></div>
+                <div class="meta-row"><span class="meta-label">Patient Name:</span><span class="meta-val"><strong>${escapeHtml(o.patient_name || '-')}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">UHID / Patient ID:</span><span class="meta-val"><code>${escapeHtml(o.uhid || '-')}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Patient Type:</span><span class="meta-val"><span class="badge">${escapeHtml(o.patient_type || 'OPD')}</span></span></div>
+                ${o.gender || o.age ? `<div class="meta-row"><span class="meta-label">Age / Gender:</span><span class="meta-val">${escapeHtml(o.age || '-')} / ${escapeHtml(o.gender || '-')}</span></div>` : ''}
                 ${o.ipd_number ? `
                     <div class="meta-row"><span class="meta-label">IPD Admission #:</span><span class="meta-val"><code>${escapeHtml(o.ipd_number)}</code></span></div>
                     <div class="meta-row"><span class="meta-label">Ward / Bed:</span><span class="meta-val">${escapeHtml(o.ward || '-')} / ${escapeHtml(o.bed_number || '-')}</span></div>
@@ -3866,77 +4097,68 @@ function generateMedicineOrderReceiptHtml(o) {
                 ${o.opd_number ? `
                     <div class="meta-row"><span class="meta-label">OPD Reg #:</span><span class="meta-val"><code>${escapeHtml(o.opd_number)}</code></span></div>
                 ` : ''}
-                <div class="meta-row"><span class="meta-label">Department:</span><span class="meta-val">${escapeHtml(o.department_name || 'General')}</span></div>
+                <div class="meta-row"><span class="meta-label">Department:</span><span class="meta-val">${escapeHtml(o.department_name || 'General Medicine')}</span></div>
             </div>
 
             <div class="meta-card">
-                <div class="meta-title">Order & Prescriber Details</div>
-                <div class="meta-row"><span class="meta-label">Order Number:</span><span class="meta-val"><code>${escapeHtml(o.order_number)}</code></span></div>
-                <div class="meta-row"><span class="meta-label">Order Date & Time:</span><span class="meta-val">${orderDateStr} ${orderTimeStr}</span></div>
-                <div class="meta-row"><span class="meta-label">Order Source:</span><span class="meta-val"><strong>${sourceLabel}</strong></span></div>
-                <div class="meta-row"><span class="meta-label">Order Status:</span><span class="meta-val"><span class="badge">${escapeHtml(o.display_status || o.status)}</span></span></div>
-                <div class="meta-row"><span class="meta-label">Attending Doctor:</span><span class="meta-val">${escapeHtml(o.doctor_name || 'Dr. Attending')}</span></div>
+                <div class="meta-title">Prescription & Clinical Details</div>
+                <div class="meta-row"><span class="meta-label">Prescription / Order #:</span><span class="meta-val"><code>${escapeHtml(o.order_number || '-')}</code></span></div>
+                <div class="meta-row"><span class="meta-label">Date & Time:</span><span class="meta-val">${orderDateStr} ${orderTimeStr}</span></div>
+                <div class="meta-row"><span class="meta-label">Prescription Source:</span><span class="meta-val"><strong>${sourceLabel}</strong></span></div>
+                <div class="meta-row"><span class="meta-label">Order Priority:</span><span class="meta-val"><span class="badge">${escapeHtml(o.priority || 'Routine')}</span></span></div>
+                <div class="meta-row"><span class="meta-label">Prescribing Doctor:</span><span class="meta-val"><strong>${escapeHtml(o.doctor_name || 'Dr. Attending Physician')}</strong></span></div>
                 ${isNurse ? `<div class="meta-row"><span class="meta-label">Requested by Nurse:</span><span class="meta-val">${escapeHtml(o.requested_by || 'Staff Nurse')}</span></div>` : ''}
-                ${o.reviewed_by_doctor_name ? `<div class="meta-row"><span class="meta-label">Approved By Doctor:</span><span class="meta-val">${escapeHtml(o.reviewed_by_doctor_name)}</span></div>` : ''}
-                ${o.reason_notes ? `<div class="meta-row"><span class="meta-label">Clinical Indication:</span><span class="meta-val">${escapeHtml(o.reason_notes)}</span></div>` : ''}
+                ${o.reviewed_by_doctor_name ? `<div class="meta-row"><span class="meta-label">Authorized By Doctor:</span><span class="meta-val"><strong>${escapeHtml(o.reviewed_by_doctor_name)}</strong></span></div>` : ''}
                 ${o.diagnosis ? `<div class="meta-row"><span class="meta-label">Diagnosis:</span><span class="meta-val">${escapeHtml(o.diagnosis)}</span></div>` : ''}
             </div>
         </div>
 
-        <div style="font-weight: 700; font-size: 11.5px; margin: 8px 0 3px 0; color: #1e3a8a;">
-            Requested Medicines (${(o.items || []).length} items):
+        <div style="font-weight: 700; font-size: 11.5px; margin: 10px 0 4px 0; color: #1e3a8a;">
+            Prescribed Medicines (${(o.items || []).length} items):
         </div>
 
         <table>
             <thead>
                 <tr>
                     <th style="width: 25px;">#</th>
-                    <th>Medicine Description</th>
-                    <th class="text-center" style="width: 40px;">Req</th>
-                    <th class="text-center" style="width: 40px;">Iss</th>
-                    <th class="text-center" style="width: 40px;">Pend</th>
-                    <th class="text-center" style="width: 45px;">Unit</th>
-                    <th>Freq</th>
-                    <th>Dur</th>
-                    <th>Route</th>
-                    <th>Instructions</th>
-                    <th class="text-right" style="width: 55px;">Rate</th>
-                    <th class="text-center" style="width: 40px;">GST</th>
-                    <th class="text-right" style="width: 65px;">Total</th>
+                    <th>Medicine Name & Salt</th>
+                    <th class="text-center" style="width: 55px;">Strength</th>
+                    <th class="text-center" style="width: 55px;">Form</th>
+                    <th class="text-center" style="width: 70px;">Dosage/Freq</th>
+                    <th class="text-center" style="width: 60px;">Duration</th>
+                    <th class="text-center" style="width: 55px;">Route</th>
+                    <th class="text-center" style="width: 65px;">Prescribed Qty</th>
+                    <th>Instructions / Advice</th>
                 </tr>
             </thead>
             <tbody>
-                ${itemsRows}
+                ${itemsRows || '<tr><td colspan="9" style="text-align:center; padding:15px; color:#64748b;">No medicine items listed.</td></tr>'}
             </tbody>
         </table>
 
-        <div class="financial-box">
-            <div class="financial-left">
-                <p style="margin: 0 0 4px 0;"><strong>Clinical & Requisition Notice:</strong></p>
-                <p style="margin: 0; line-height: 1.4;">
-                    Amounts shown are estimated based on active formulary pricing. Official billing, batch allocation, and inventory deduction occur strictly upon physical dispensing in Pharmacy.
-                </p>
-                ${linkedSalesNotice}
+        ${generalAdvice ? `
+            <div style="margin-top: 10px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 11px;">
+                <strong>Clinical Notes & Advice:</strong> ${escapeHtml(generalAdvice)}
             </div>
-
-            <div class="financial-right">
-                <div class="fin-row"><span>Taxable Amount (Est):</span><span>₹${taxableEst.toFixed(2)}</span></div>
-                <div class="fin-row"><span>CGST Amount (Est):</span><span>₹${cgstEst.toFixed(2)}</span></div>
-                <div class="fin-row"><span>SGST Amount (Est):</span><span>₹${sgstEst.toFixed(2)}</span></div>
-                <div class="fin-row total"><span>ESTIMATED AMOUNT:</span><span>₹${netEst.toFixed(2)}</span></div>
-            </div>
-        </div>
+        ` : ''}
 
         <div class="signatures">
             <div>
                 <p style="margin: 0; font-size: 10px; color: #64748b;">Printed on: ${new Date().toLocaleString('en-IN')}</p>
-                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">MGU Hospital HIMS — Pharmacy Order Requisition</p>
+                <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">MGU Hospital HIMS — Official Clinical Prescription</p>
             </div>
             <div class="sign-col">
-                Dispensing Pharmacist / Verifier
+                Prescribing Doctor Signature
+            </div>
+            <div class="sign-col">
+                Dispensing Pharmacist
             </div>
         </div>
     `;
+}
+
+function generateMedicineOrderReceiptHtml(o) {
+    return generatePrescriptionSlipHtml(o);
 }
 
 /**
@@ -4064,23 +4286,30 @@ function generateTaxInvoiceHtml(sale, items, receiptNo = null) {
 }
 
 /**
- * Click handler: Print Medicine Order Receipt from Order Details modal
+ * Click handler: Print Prescription from Order Details modal (Prescription only, no billing/pricing)
  */
-function printMedicineOrderReceipt() {
+function printMedicineOrderPrescription() {
     if (!currentActiveOrderData) {
-        alert("No order details loaded to print. Please select an order first.");
+        alert("No prescription details loaded to print. Please select an order first.");
         return;
     }
 
-    const html = generateMedicineOrderReceiptHtml(currentActiveOrderData);
+    const html = generatePrescriptionSlipHtml(currentActiveOrderData);
 
-    // Also populate orderReceiptPrintArea for DOM backup
-    const prnArea = document.getElementById('orderReceiptPrintArea');
-    if (prnArea) {
-        prnArea.innerHTML = html;
+    // Populate isolated print container for DOM backup
+    const rxPrintArea = document.getElementById('orderPrescriptionPrintArea') || document.getElementById('orderReceiptPrintArea');
+    if (rxPrintArea) {
+        rxPrintArea.innerHTML = html;
     }
 
-    printHtmlContent("Medicine Order Receipt - " + (currentActiveOrderData.order_number || 'Order'), html);
+    printHtmlContent("Prescription - " + (currentActiveOrderData.order_number || 'Rx'), html);
+}
+
+/**
+ * Backward-compatible alias for printMedicineOrderPrescription
+ */
+function printMedicineOrderReceipt() {
+    printMedicineOrderPrescription();
 }
 
 /**
@@ -4121,6 +4350,12 @@ async function printSavedTaxInvoice(saleId) {
 
         // Store active loaded invoice
         currentLoadedInvoiceData = { sale: data.sale, items: data.items, receiptNo: rcp };
+
+        // Populate isolated print container for DOM backup
+        const invPrintArea = document.getElementById('orderTaxInvoicePrintArea');
+        if (invPrintArea) {
+            invPrintArea.innerHTML = html;
+        }
 
         printHtmlContent("Pharmacy Tax Invoice - " + data.sale.invoice_number, html);
     } catch (e) {

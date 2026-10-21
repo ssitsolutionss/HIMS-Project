@@ -11,6 +11,18 @@
 
 const BASE_URL = 'http://localhost:8080';
 
+const originalFetch = fetch;
+fetch = function(url, options = {}) {
+    options = options || {};
+    options.headers = options.headers || {};
+    if (typeof options.headers.set === 'function') {
+        options.headers.set('x-hims-username', 'admin');
+    } else {
+        options.headers['x-hims-username'] = 'admin';
+    }
+    return originalFetch(url, options);
+};
+
 async function runPrintingTests() {
     console.log('================================================================');
     console.log('🚀 RUNNING PHARMACY ORDER RECEIPT & TAX INVOICE PRINTING TESTS');

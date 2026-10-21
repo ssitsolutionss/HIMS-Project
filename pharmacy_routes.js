@@ -1817,7 +1817,16 @@ function initPharmacyRoutes(app, getDb) {
             const netAmount = Math.round(netBeforeRound);
             const roundOff = Math.round((netAmount - netBeforeRound) * 100) / 100;
 
-            const paidAmount = body.payment_mode === 'Credit' ? 0 : (parseFloat(body.paid_amount) !== undefined ? parseFloat(body.paid_amount) : netAmount);
+            const rawPaid = parseFloat(body.paid_amount);
+            const paidAmount = body.payment_mode === 'Credit' ? 0 : (!isNaN(rawPaid) ? rawPaid : netAmount);
+
+            if (paidAmount < 0) {
+                throw new Error('Paid amount cannot be negative.');
+            }
+            if (paidAmount > netAmount) {
+                throw new Error(`Paid amount (₹${paidAmount}) cannot exceed net payable amount (₹${netAmount}).`);
+            }
+
             const balanceAmount = Math.max(0, netAmount - paidAmount);
             const paymentStatus = balanceAmount === 0 ? 'Paid' : (paidAmount > 0 ? 'Partial' : 'Unpaid');
 
