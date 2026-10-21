@@ -3057,7 +3057,7 @@
         <div class="modal-container" style="max-width: 620px;">
             <div class="modal-header">
                 <h3 id="patientSelectModalTitle"><i class="fas fa-user-check"></i> Select Patient for Nursing Task</h3>
-                <button class="modal-close-btn" onclick="cancelPatientSelection()">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div style="margin-bottom: 12px;">
@@ -3156,7 +3156,7 @@
         <div class="modal-container">
             <div class="modal-header">
                 <h3><i class="fas fa-clipboard-check"></i> Patient Nursing Assessment</h3>
-                <button class="modal-close-btn" onclick="closeModal('assessmentModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="asmPatientBanner">
@@ -3257,7 +3257,7 @@
         <div class="modal-container" style="max-width:650px;">
             <div class="modal-header">
                 <h3><i class="fas fa-heartbeat"></i> Record Patient Vital Signs</h3>
-                <button class="modal-close-btn" onclick="closeModal('vitalsModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="vitPatientBanner">
@@ -3327,7 +3327,7 @@
         <div class="modal-container" style="max-width:600px;">
             <div class="modal-header">
                 <h3><i class="fas fa-tasks"></i> Create Nursing Task</h3>
-                <button class="modal-close-btn" onclick="closeModal('taskModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="tskPatientBanner">
@@ -3400,7 +3400,7 @@
         <div class="modal-container med-request-modal-container">
             <div class="modal-header">
                 <h3><i class="fas fa-pills"></i> Create Nursing Medicine Request</h3>
-                <button class="modal-close-btn" onclick="closeModal('medRequestModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="medPatientBanner">
@@ -3468,7 +3468,7 @@
         <div class="modal-container" style="max-width:700px;">
             <div class="modal-header">
                 <h3><i class="fas fa-exchange-alt"></i> Record Shift Handover</h3>
-                <button class="modal-close-btn" onclick="closeModal('handoverModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <form id="handoverForm">
@@ -3550,7 +3550,7 @@
                 <h3 style="margin:0; font-size:16px; display:flex; align-items:center; gap:8px;">
                     <i class="fas fa-notes-medical"></i> Nursing Care Plan
                 </h3>
-                <button class="modal-close-btn" onclick="closeModal('carePlanModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding:16px; overflow-y:auto; flex:1;">
                 <div class="patient-banner" id="cpPatientBanner" style="background:#f0f9ff; border:1px solid #bae6fd; margin-bottom:14px; padding:10px 14px; border-radius:6px; display:flex; flex-wrap:wrap; gap:16px; font-size:12.5px;">
@@ -3647,7 +3647,7 @@
                 <h3 style="margin:0; font-size:16px; display:flex; align-items:center; gap:8px;">
                     <i class="fas fa-file-medical"></i> Nursing Order (Investigation & Procedure)
                 </h3>
-                <button class="modal-close-btn" onclick="closeModal('nursingTestOrderModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding:16px; overflow-y:auto; flex:1;">
                 <!-- Patient Details Banner -->
@@ -3775,7 +3775,7 @@
         <div class="modal-container" style="max-width: 750px;">
             <div class="modal-header">
                 <h3 id="clinicalDetailModalTitle"><i class="fas fa-file-medical" style="color:#0284c7;"></i> Clinical Record Details</h3>
-                <button class="modal-close-btn" onclick="closeModal('clinicalDetailModal')">&times;</button>
+                
             </div>
             <div class="modal-body" id="clinicalDetailModalBody">
                 <div style="text-align:center; padding:20px; color:#64748b;">Loading record details...</div>
@@ -3794,6 +3794,7 @@
 
     <!-- Flatpickr & Global Date Standard -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/hims_window_manager.js"></script>
     <script src="js/global_date.js"></script>
     <!-- Nursing Module Frontend Logic -->
     <script src="js/nursing.js"></script>

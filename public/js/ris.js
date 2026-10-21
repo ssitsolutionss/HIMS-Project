@@ -216,17 +216,11 @@ async function openXRayReportWindow() {
     const modal = document.getElementById('xrayReportWindow');
     if (!modal) return;
     
-    // Close other windows if open
-    const usgModal = document.getElementById('usgReportWindow');
-    if (usgModal) usgModal.style.display = 'none';
-    const ctModal = document.getElementById('ctReportWindow');
-    if (ctModal) ctModal.style.display = 'none';
-    const mriModal = document.getElementById('mriReportWindow');
-    if (mriModal) mriModal.style.display = 'none';
-    const repModal = document.getElementById('patientReportsModal');
-    if (repModal) repModal.style.display = 'none';
-
-    modal.style.display = 'flex';
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open('xrayReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'X-Ray Report' });
+    } else {
+        modal.style.display = 'flex';
+    }
     
     // Set current date & time
     setLiveDateTime();
@@ -1084,17 +1078,11 @@ async function openUSGReportWindow() {
     const modal = document.getElementById('usgReportWindow');
     if (!modal) return;
     
-    // Close other windows if open
-    const xrayModal = document.getElementById('xrayReportWindow');
-    if (xrayModal) xrayModal.style.display = 'none';
-    const ctModal = document.getElementById('ctReportWindow');
-    if (ctModal) ctModal.style.display = 'none';
-    const mriModal = document.getElementById('mriReportWindow');
-    if (mriModal) mriModal.style.display = 'none';
-    const repModal = document.getElementById('patientReportsModal');
-    if (repModal) repModal.style.display = 'none';
-
-    modal.style.display = 'flex';
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open('usgReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'USG Report' });
+    } else {
+        modal.style.display = 'flex';
+    }
     setLiveUSGDateTime();
 
     const rNoInput = document.getElementById('usg_r_no');
@@ -3441,17 +3429,11 @@ async function openCTReportWindow() {
     const modal = document.getElementById('ctReportWindow');
     if (!modal) return;
     
-    // Close other windows if open
-    const xrayModal = document.getElementById('xrayReportWindow');
-    if (xrayModal) xrayModal.style.display = 'none';
-    const usgModal = document.getElementById('usgReportWindow');
-    if (usgModal) usgModal.style.display = 'none';
-    const mriModal = document.getElementById('mriReportWindow');
-    if (mriModal) mriModal.style.display = 'none';
-    const repModal = document.getElementById('patientReportsModal');
-    if (repModal) repModal.style.display = 'none';
-
-    modal.style.display = 'flex';
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open('ctReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'CT Scan Report' });
+    } else {
+        modal.style.display = 'flex';
+    }
     setLiveCTDateTime();
 
     const rNoInput = document.getElementById('ct_r_no');
@@ -4322,17 +4304,11 @@ async function openMRIReportWindow() {
     const modal = document.getElementById('mriReportWindow');
     if (!modal) return;
     
-    // Close other windows if open
-    const xrayModal = document.getElementById('xrayReportWindow');
-    if (xrayModal) xrayModal.style.display = 'none';
-    const usgModal = document.getElementById('usgReportWindow');
-    if (usgModal) usgModal.style.display = 'none';
-    const ctModal = document.getElementById('ctReportWindow');
-    if (ctModal) ctModal.style.display = 'none';
-    const repModal = document.getElementById('patientReportsModal');
-    if (repModal) repModal.style.display = 'none';
-
-    modal.style.display = 'flex';
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open('mriReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'MRI Report' });
+    } else {
+        modal.style.display = 'flex';
+    }
     setLiveMRIDateTime();
 
     const rNoInput = document.getElementById('mri_r_no');

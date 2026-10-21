@@ -1,10 +1,19 @@
 // OT JS Logic
 
 function openWindow(id, title) {
-    document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
     const win = document.getElementById(id);
-    if (win) {
+    if (!win) return;
+    
+    // Multi-Window Architecture: Do not close existing windows!
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open(id, {
+            title: title || (win.querySelector('.title, .window-title') ? win.querySelector('.title, .window-title').innerText.trim() : id),
+            defaultWidth: 920,
+            defaultHeight: 560
+        });
+    } else {
         win.style.display = 'flex';
+    }
         if (title) {
             if (id === 'otRegistrationWindow' && document.getElementById('otRegWindowTitle')) {
                 document.getElementById('otRegWindowTitle').innerText = title;

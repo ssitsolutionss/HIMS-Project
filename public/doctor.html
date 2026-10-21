@@ -2108,7 +2108,7 @@
         <div class="modal-container">
             <div class="modal-header">
                 <h3><i class="fas fa-stethoscope"></i> OPD Clinical Consultation</h3>
-                <button class="modal-close-btn" onclick="closeModal('consultationModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="conPatientBanner">
@@ -2206,7 +2206,7 @@
         <div class="modal-container">
             <div class="modal-header">
                 <h3><i class="fas fa-procedures"></i> Record IPD Daily Round & Progress Note</h3>
-                <button class="modal-close-btn" onclick="closeModal('roundModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="rndPatientBanner">
@@ -2278,7 +2278,7 @@
         <div class="modal-container" style="max-width:1080px; width:96vw;">
             <div class="modal-header">
                 <h3><i class="fas fa-prescription"></i> Create Doctor Prescription</h3>
-                <button class="modal-close-btn" onclick="closeModal('prescriptionModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="rxPatientBanner">
@@ -2338,7 +2338,7 @@
         <div class="modal-container" style="max-width:750px;">
             <div class="modal-header">
                 <h3><i class="fas fa-user-check"></i> Review Nursing Medicine Request</h3>
-                <button class="modal-close-btn" onclick="closeModal('nurseReqReviewModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="revPatientBanner">
@@ -2377,7 +2377,7 @@
                 </h3>
                 <div style="display:flex; align-items:center; gap:10px;">
                     <button class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="printDoctorDischargeSummaryIframe()"><i class="fas fa-print"></i> Print</button>
-                    <button class="modal-close-btn" style="color:#fff;" onclick="closeDoctorDischargeSummaryModal()">&times;</button>
+                    <button type="button" class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px; margin-left:6px; color:#fff; border-color:#475569;" onclick="closeDoctorDischargeSummaryModal()"><i class="fas fa-times"></i> Close</button>
                 </div>
             </div>
             <div class="modal-body" style="padding:0; flex:1; overflow:hidden; position:relative;">
@@ -2391,7 +2391,7 @@
         <div class="modal-container" style="max-width:750px;">
             <div class="modal-header">
                 <h3 id="invModalTitle"><i class="fas fa-microscope" style="color:#0284c7;"></i> Investigation Report Details</h3>
-                <button class="modal-close-btn" onclick="closeModal('investigationReportModal')">&times;</button>
+                
             </div>
             <div class="modal-body" id="invModalBody" style="font-size:13px; line-height:1.6; max-height:70vh; overflow-y:auto;">
                 <!-- Populated dynamically -->
@@ -2409,7 +2409,7 @@
                 <h3 style="margin:0; font-size:16px; display:flex; align-items:center; gap:8px;">
                     <i class="fas fa-vial"></i> Doctor Test Order (Investigation & Procedure)
                 </h3>
-                <button class="modal-close-btn" onclick="closeModal('testOrderModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding:16px; overflow-y:auto; flex:1;">
                 <!-- Patient Details Banner -->
@@ -2540,7 +2540,7 @@
                 <h3 style="margin:0; font-size:16px; display:flex; align-items:center; gap:8px;">
                     <i class="fas fa-hospital-user"></i> Doctor Admission Advice — Recommend Inpatient Admission
                 </h3>
-                <button class="modal-close-btn" onclick="closeModal('createAdmissionAdviceModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding:16px; overflow-y:auto; flex:1;">
                 <!-- Patient Search (If patient not already loaded) -->
@@ -2631,7 +2631,7 @@
                 </h3>
                 <div style="display:flex; align-items:center; gap:10px;">
                     <button type="button" class="btn-action btn-secondary" onclick="printAdmissionAdviceSlip()"><i class="fas fa-print"></i> Print</button>
-                    <button class="modal-close-btn" style="color:#fff;" onclick="closeModal('viewAdmissionAdviceModal')">&times;</button>
+                    <button type="button" class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px; margin-left:6px; color:#fff; border-color:#475569;" onclick="closeModal('viewAdmissionAdviceModal')"><i class="fas fa-times"></i> Close</button>
                 </div>
             </div>
             <div class="modal-body" id="advSlipBody" style="padding:20px; overflow-y:auto; flex:1; background:#fff; font-family:'Segoe UI', Tahoma, sans-serif;">
@@ -2645,6 +2645,7 @@
 
     <!-- Flatpickr & Global Date Standard -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/hims_window_manager.js"></script>
     <script src="js/global_date.js"></script>
     <script src="js/doctor.js"></script>
 </body>

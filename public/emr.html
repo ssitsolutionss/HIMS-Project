@@ -1160,7 +1160,7 @@
         <div id="registerReceivingWindow" class="emr-modal">
             <div class="emr-modal-header">
                 <span><i class="fa-solid fa-file-signature"></i> Register Receiving Entry</span>
-                <i class="fa-solid fa-xmark" style="cursor:pointer;" onclick="closeEMRWindow('registerReceivingWindow')"></i>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('registerReceivingWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('registerReceivingWindow')" title="Maximize">□</button></div>
             </div>
             <div class="emr-modal-body">
                 <form id="frmRegisterReceiving" onsubmit="saveRegisterReceiving(event)">
@@ -1251,7 +1251,7 @@
         <div id="icdDiagnosisWindow" class="emr-modal">
             <div class="emr-modal-header">
                 <span><i class="fa-solid fa-stethoscope"></i> ICD Diagnosis Wise Entry</span>
-                <i class="fa-solid fa-xmark" style="cursor:pointer;" onclick="closeEMRWindow('icdDiagnosisWindow')"></i>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdDiagnosisWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdDiagnosisWindow')" title="Maximize">□</button></div>
             </div>
             <div class="emr-modal-body">
                 <div style="background:#fff; padding:10px; border:1px solid #ccc; margin-bottom:15px; display:flex; align-items:center; gap:10px;">
@@ -1328,7 +1328,7 @@
         <div id="icmpCodeWindow" class="emr-modal">
             <div class="emr-modal-header">
                 <span><i class="fa-solid fa-barcode"></i> ICMP Coding Entry</span>
-                <i class="fa-solid fa-xmark" style="cursor:pointer;" onclick="closeEMRWindow('icmpCodeWindow')"></i>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icmpCodeWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icmpCodeWindow')" title="Maximize">□</button></div>
             </div>
             <div class="emr-modal-body">
                 <div style="background:#fff; padding:10px; border:1px solid #ccc; margin-bottom:15px; display:flex; align-items:center; gap:10px;">
@@ -1400,7 +1400,7 @@
         <div id="mlcEntryWindow" class="emr-modal">
             <div class="emr-modal-header">
                 <span><i class="fa-solid fa-truck-medical"></i> MLC Entry</span>
-                <i class="fa-solid fa-xmark" style="cursor:pointer;" onclick="closeEMRWindow('mlcEntryWindow')"></i>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('mlcEntryWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('mlcEntryWindow')" title="Maximize">□</button></div>
             </div>
             <div class="emr-modal-body">
                 <div style="background:#fff; padding:10px; border:1px solid #ccc; margin-bottom:15px; display:flex; align-items:center; gap:10px;">
@@ -2100,7 +2100,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Time Wise Admission</div>
-                <button onclick="closeEMRWindow('timeWiseAdmissionWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('timeWiseAdmissionWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('timeWiseAdmissionWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2148,7 +2148,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Male/Female Admission</div>
-                <button onclick="closeEMRWindow('maleFemaleAdmissionWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('maleFemaleAdmissionWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('maleFemaleAdmissionWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2197,7 +2197,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Patient Admit Report</div>
-                <button onclick="closeEMRWindow('patientAdmitReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAdmitReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAdmitReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2249,7 +2249,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Patient Discharge</div>
-                <button onclick="closeEMRWindow('patientDischargeReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDischargeReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDischargeReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2304,7 +2304,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Department Census Report</div>
-                <button onclick="closeEMRWindow('departmentCensusReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentCensusReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2343,7 +2343,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Department Occupancy Rate</div>
-                <button onclick="closeEMRWindow('departmentOccupancyRateWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentOccupancyRateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentOccupancyRateWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2385,7 +2385,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Ward/Bed Occupancy Rate</div>
-                <button onclick="closeEMRWindow('wardBedOccupancyRateWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('wardBedOccupancyRateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('wardBedOccupancyRateWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2427,7 +2427,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Old Bed Occupancy</div>
-                <button onclick="closeEMRWindow('oldBedOccupancyWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('oldBedOccupancyWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('oldBedOccupancyWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2472,7 +2472,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Old Admit Report</div>
-                <button onclick="closeEMRWindow('oldAdmitReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('oldAdmitReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('oldAdmitReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2525,7 +2525,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Patient Avg Rate</div>
-                <button onclick="closeEMRWindow('patientAvgRateWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAvgRateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAvgRateWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2566,7 +2566,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Patient Month Rate</div>
-                <button onclick="closeEMRWindow('patientMonthRateWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientMonthRateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientMonthRateWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2609,7 +2609,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Patient Death Report</div>
-                <button onclick="closeEMRWindow('patientDeathReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDeathReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDeathReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2661,7 +2661,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">ICD Report</div>
-                <button onclick="closeEMRWindow('icdReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2711,7 +2711,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">ICD Census Report</div>
-                <button onclick="closeEMRWindow('icdCensusReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdCensusReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -2754,7 +2754,7 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div style="background: white; padding: 8px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd;">
                 <div style="color: #2563eb; font-size: 15px;">Diagnosis Wise Report</div>
-                <button onclick="closeEMRWindow('diagnosisWiseReportWindow')" style="background: white; border: 1px solid #999; color: black; padding: 2px 8px; cursor: pointer; border-radius: 2px; font-weight: bold;">&#10005;</button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('diagnosisWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('diagnosisWiseReportWindow')" title="Maximize">□</button></div>
             </div>
             
             <div style="background: #2563eb; padding: 8px 15px; display: flex; align-items: center; gap: 15px; color: white; font-size: 14px; flex-wrap: wrap;">
@@ -3809,7 +3809,7 @@
             <div style="background:#ffffff; border-radius:8px; width:90%; max-width:650px; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 10px 25px rgba(0,0,0,0.2); overflow:hidden;">
                 <div style="background:#0284c7; color:#ffffff; padding:12px 18px; display:flex; justify-content:space-between; align-items:center;">
                     <h3 style="margin:0; font-size:15px; font-weight:600;" id="emrCsRecordModalTitle">Clinical Record Details</h3>
-                    <i class="fa-solid fa-xmark" style="cursor:pointer; font-size:16px;" onclick="closeEMRRecordDetailModal()"></i>
+                    
                 </div>
                 <div style="padding:8px 18px; background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:12px; color:#475569;" id="emrCsRecordModalMeta">
                     <!-- Date, author, department -->
@@ -3842,6 +3842,7 @@
     <script src="js/emr_clinical_summary.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/hims_window_manager.js"></script>
 <script src="js/global_date.js"></script>
 
 </body>

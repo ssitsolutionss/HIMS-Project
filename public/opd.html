@@ -132,10 +132,25 @@
             flex-direction: column;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
             border: 1px solid #c0d8f0;
-            position: absolute; /* Changed to absolute for dragging */
+            position: fixed;
             top: 50px;
             left: 50%;
             transform: translateX(-50%);
+            z-index: 1050;
+        }
+
+        #registrationWindow.modal-overlay,
+        #deathRegistrationWindow.modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: transparent !important;
+            pointer-events: none;
+            z-index: 1040;
+        }
+
+        #registrationWindow .modern-window,
+        #deathRegistrationWindow .modern-window {
+            pointer-events: auto;
         }
 
         .window-header-modern {
@@ -307,7 +322,7 @@
             <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
                 <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 15px; background: #c5d8ed; border-bottom: 2px solid #8ba8cd; border-radius: 0; border-left: none; border-right: none; border-top: none;">
                     <div class="window-title" style="font-weight: bold; color: #333;"><i class="fa-solid fa-chart-bar"></i> Outdoor Statistics Report</div>
-                    <button class="win-btn" onclick="closeWindow('statisticsWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('statisticsWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('statisticsWindow')" title="Maximize">□</button></div>
                 </div>
                 
                 <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
@@ -347,7 +362,8 @@
                 </div>
                 
                 <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                    <button style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold;"><i class="fa-solid fa-print"></i> Print</button>
+                    <button type="button" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold;"><i class="fa-solid fa-print"></i> Print</button>
+                    <button type="button" onclick="closeWindow('statisticsWindow')" style="padding: 5px 30px; background: #dc3545; color: white; border: none; border-radius: 2px; font-weight: bold; margin-left: 10px; cursor: pointer;"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
         </div>
@@ -501,7 +517,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="searchWindowTitle">Outdoor Patient Search</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('searchWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('searchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('searchWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             <div class="window-content-modern" style="background: #eef5fb; padding: 20px;">
@@ -671,7 +687,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="pdrWindowTitle">Patient Detail Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('patientDetailReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDetailReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDetailReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -726,7 +742,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="uwrWindowTitle">Unit Wise Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('unitWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('unitWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('unitWiseReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -793,7 +809,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="dwrWindowTitle">Department Wise Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('departmentWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentWiseReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -854,7 +870,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="nowrWindowTitle">New/Old Wise Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('newOldWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('newOldWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('newOldWiseReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -917,7 +933,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="mfwrWindowTitle">Male/Female Wise Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('maleFemaleWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('maleFemaleWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('maleFemaleWiseReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -982,7 +998,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="awrWindowTitle">Area Wise Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('areaWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('areaWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('areaWiseReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -1043,7 +1059,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="twrWindowTitle">Time Wise Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('timeWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('timeWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('timeWiseReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -1104,7 +1120,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="mlcwWindowTitle">MLC Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('mlcReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('mlcReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('mlcReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -1160,7 +1176,7 @@
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="pdwWindowTitle">Patient Death Report</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('patientDeathReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDeathReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDeathReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
             
@@ -1218,7 +1234,7 @@
                 <div class="title"><span style="font-weight: bold; color: #333;"><i class="fa-solid fa-robot"></i> OPD BULK ENTRY AUTOMATION</span></div>
                 <div class="controls" style="display: flex; gap: 10px; align-items: center;">
                     <button onclick="triggerExcelImportPrompt()" style="padding: 3px 10px; background: #0284c7; color: white; border: 1px solid #0369a1; border-radius: 3px; font-size: 11px; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-file-excel"></i> Excel Pool: <span id="excelAvailableBadge">0 Avail</span></button>
-                    <button class="win-btn" onclick="closeBulkEntryWindow()" style="background: transparent; border: none; cursor: pointer; color: #dc2626; font-size: 16px; padding: 0 5px;"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" onclick="closeBulkEntryWindow()" style="padding: 3px 10px; background: #dc3545; color: white; border: 1px solid #b91c1c; border-radius: 3px; font-size: 11px; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
             
@@ -1353,6 +1369,7 @@
     <script src="js/opd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/hims_window_manager.js"></script>
 <script src="js/global_date.js"></script>
 
 </body>

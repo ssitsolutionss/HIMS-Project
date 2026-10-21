@@ -780,7 +780,7 @@
                     <i class="fa-solid fa-x-ray"></i> X-Ray Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closeXRayReportWindow()"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('xrayReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('xrayReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
 
@@ -945,7 +945,7 @@
                     <i class="fa-solid fa-wave-square" style="color: #2e7d32;"></i> Ultra Sound Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closeUSGReportWindow()"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('usgReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('usgReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
 
@@ -1150,7 +1150,7 @@
                     <i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closePatientReportsModal()"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientReportsModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientReportsModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closePatientReportsModal()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1242,7 +1242,7 @@
                     <i class="fa-solid fa-calendar-days" style="color: #0288d1;"></i> Date Wise Radiology Summary Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closeDateWiseSummaryReport()"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('dateWiseSummaryModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('dateWiseSummaryModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closeDateWiseSummaryReport()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1349,7 +1349,7 @@
                     <i class="fa-solid fa-users-rays" style="color: #512da8;"></i> Radiology Patient Census Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closePatientCensusReport()"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('radiologyCensusModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('radiologyCensusModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closePatientCensusReport()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1556,7 +1556,7 @@
                     <i class="fa-solid fa-clipboard-check" style="color: #2e7d32;"></i> Radiology Test Report Status Tracker
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closeTestReportStatusModal()"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('testReportStatusModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('testReportStatusModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closeTestReportStatusModal()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1642,7 +1642,7 @@
                     <i class="fa-solid fa-circle-notch" style="color: #ed6c02;"></i> Computed Tomography (CT Scan) Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closeCTReportWindow()"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('ctReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('ctReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
 
@@ -1860,7 +1860,7 @@
                     <i class="fa-solid fa-magnet" style="color: #9c27b0;"></i> Magnetic Resonance Imaging (MRI) Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" onclick="closeMRIReportWindow()"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('mriReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('mriReportWindow')" title="Maximize">□</button></div>
                 </div>
             </div>
 
@@ -2080,6 +2080,7 @@
     <script src="js/ris.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/hims_window_manager.js"></script>
 <script src="js/global_date.js"></script>
 
 </body>
