@@ -77,6 +77,11 @@ function initMailHelpdeskRoutes(app, getDb) {
         const hasEffectiveAccess = Boolean(parentGranted && canMail);
         const effectiveAccessLevel = hasEffectiveAccess ? 'Granted' : 'No Access';
 
+        // Settings tab visibility condition: strictly requires BOTH Assigned Tickets = Yes AND All Tickets = Yes
+        const hasAssignedTickets = Boolean((canIt && canSupportIt) || (canMaint && canSupportMaint));
+        const hasAllTickets = Boolean((canIt && isItMgr) || (canMaint && isMaintMgr));
+        const canSettings = Boolean(hasAssignedTickets && hasAllTickets);
+
         user.perms = {
             accessLevel: effectiveAccessLevel,
             canMail: canMail,
@@ -88,7 +93,10 @@ function initMailHelpdeskRoutes(app, getDb) {
             canSupportMaint: canSupportMaint,
             isItManager: isItMgr,
             isMaintManager: isMaintMgr,
-            isHelpdeskAdmin: isHdAdmin
+            isHelpdeskAdmin: isHdAdmin,
+            hasAssignedTickets: hasAssignedTickets,
+            hasAllTickets: hasAllTickets,
+            canSettings: canSettings
         };
 
         return user;
@@ -1279,7 +1287,7 @@ function initMailHelpdeskRoutes(app, getDb) {
     });
 
     // =========================================================================
-    // 7. HELPDESK CATEGORIES (CONFIGURABLE)
+    // 7. HELPDESK CATEGORIES (CONFIGURABLE: IT & MAINTENANCE)
     // =========================================================================
     app.get('/api/helpdesk/categories', requireAuth, async (req, res) => {
         try {
@@ -1287,12 +1295,15 @@ function initMailHelpdeskRoutes(app, getDb) {
             const { domain, all } = req.query;
             let query = 'SELECT * FROM helpdesk_categories WHERE is_active = 1';
             const params = [];
-            if (all === 'true' && req.authUser.isAdmin) {
+            const canViewAll = Boolean(req.authUser.perms?.canSettings);
+
+            if (all === 'true' && canViewAll) {
                 query = 'SELECT * FROM helpdesk_categories WHERE 1=1';
             }
-            if (domain) {
+            if (domain && domain !== 'All') {
+                const normDomain = (domain === 'Maintenance' || domain === 'Maintenance Helpdesk') ? 'Maintenance' : 'IT';
                 query += ' AND domain = ?';
-                params.push(domain);
+                params.push(normDomain);
             }
             query += ' ORDER BY display_order ASC, name ASC';
 
@@ -1305,19 +1316,48 @@ function initMailHelpdeskRoutes(app, getDb) {
 
     app.post('/api/helpdesk/categories', requireAuth, async (req, res) => {
         try {
-            if (!req.authUser.isAdmin && !req.authUser.perms.isHelpdeskAdmin) {
-                return res.status(403).json({ success: false, message: "Only administrators can configure ticket categories." });
+            if (!req.authUser || !req.authUser.perms || !req.authUser.perms.canSettings) {
+                return res.status(403).json({ 
+                    success: false, 
+                    message: "Forbidden: Configuring ticket categories requires both 'Assigned Tickets' and 'All Tickets' permissions." 
+                });
             }
-            const database = db();
+
             const { name, description = '', domain = 'IT', display_order = 0 } = req.body;
+            const normDomain = (domain === 'Maintenance' || domain === 'Maintenance Helpdesk') ? 'Maintenance' : 'IT';
+
+            const isAuthorized = req.authUser.isAdmin || 
+                req.authUser.perms?.isHelpdeskAdmin || 
+                (normDomain === 'IT' && req.authUser.perms?.canSupportIt && req.authUser.perms?.isItManager) ||
+                (normDomain === 'Maintenance' && req.authUser.perms?.canSupportMaint && req.authUser.perms?.isMaintManager);
+
+            if (!isAuthorized) {
+                return res.status(403).json({ 
+                    success: false, 
+                    message: `You do not have permission to configure ${normDomain} Helpdesk categories.` 
+                });
+            }
+
             if (!name || !name.trim()) {
                 return res.status(400).json({ success: false, message: "Category name is required." });
+            }
+
+            const database = db();
+            const existing = await database.get(
+                'SELECT id FROM helpdesk_categories WHERE LOWER(name) = LOWER(?) AND domain = ?',
+                [name.trim(), normDomain]
+            );
+            if (existing) {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Category "${name.trim()}" already exists in ${normDomain} Helpdesk.` 
+                });
             }
 
             const ins = await database.run(`
                 INSERT INTO helpdesk_categories (name, description, domain, display_order, is_active)
                 VALUES (?, ?, ?, ?, 1)
-            `, [name.trim(), description.trim(), domain, parseInt(display_order, 10) || 0]);
+            `, [name.trim(), description.trim(), normDomain, parseInt(display_order, 10) || 0]);
 
             res.json({ success: true, id: ins.lastID, message: "Category created successfully." });
         } catch (e) {
@@ -1327,12 +1367,50 @@ function initMailHelpdeskRoutes(app, getDb) {
 
     app.put('/api/helpdesk/categories/:id', requireAuth, async (req, res) => {
         try {
-            if (!req.authUser.isAdmin && !req.authUser.perms.isHelpdeskAdmin) {
-                return res.status(403).json({ success: false, message: "Only administrators can modify ticket categories." });
-            }
             const database = db();
             const catId = parseInt(req.params.id, 10);
+            const current = await database.get('SELECT * FROM helpdesk_categories WHERE id = ?', [catId]);
+            if (!current) {
+                return res.status(404).json({ success: false, message: "Category not found." });
+            }
+
+            if (!req.authUser || !req.authUser.perms || !req.authUser.perms.canSettings) {
+                return res.status(403).json({ 
+                    success: false, 
+                    message: "Forbidden: Modifying ticket categories requires both 'Assigned Tickets' and 'All Tickets' permissions." 
+                });
+            }
+
             const { name, description, domain, is_active, display_order } = req.body;
+            const targetDomain = domain ? ((domain === 'Maintenance' || domain === 'Maintenance Helpdesk') ? 'Maintenance' : 'IT') : current.domain;
+
+            const isAuthorized = req.authUser.isAdmin || 
+                req.authUser.perms?.isHelpdeskAdmin || 
+                (targetDomain === 'IT' && req.authUser.perms?.canSupportIt && req.authUser.perms?.isItManager) ||
+                (targetDomain === 'Maintenance' && req.authUser.perms?.canSupportMaint && req.authUser.perms?.isMaintManager);
+
+            if (!isAuthorized) {
+                return res.status(403).json({ 
+                    success: false, 
+                    message: `You do not have permission to modify ${targetDomain} Helpdesk categories.` 
+                });
+            }
+
+            const checkName = name ? name.trim() : current.name;
+            const duplicate = await database.get(
+                'SELECT id FROM helpdesk_categories WHERE LOWER(name) = LOWER(?) AND domain = ? AND id != ?',
+                [checkName, targetDomain, catId]
+            );
+            if (duplicate) {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Category "${checkName}" already exists in ${targetDomain} Helpdesk.` 
+                });
+            }
+
+            let isActiveVal = null;
+            if (typeof is_active === 'boolean') isActiveVal = is_active ? 1 : 0;
+            else if (is_active === 0 || is_active === 1 || is_active === '0' || is_active === '1') isActiveVal = parseInt(is_active, 10);
 
             await database.run(`
                 UPDATE helpdesk_categories 
@@ -1342,7 +1420,14 @@ function initMailHelpdeskRoutes(app, getDb) {
                     is_active = COALESCE(?, is_active),
                     display_order = COALESCE(?, display_order)
                 WHERE id = ?
-            `, [name ? name.trim() : null, description ? description.trim() : null, domain || null, typeof is_active === 'boolean' ? (is_active ? 1 : 0) : null, typeof display_order === 'number' ? display_order : null, catId]);
+            `, [
+                name ? name.trim() : null, 
+                description !== undefined ? description.trim() : null, 
+                targetDomain, 
+                isActiveVal, 
+                display_order !== undefined && display_order !== null ? parseInt(display_order, 10) : null, 
+                catId
+            ]);
 
             res.json({ success: true, message: "Category updated successfully." });
         } catch (e) {
@@ -2510,6 +2595,12 @@ function initMailHelpdeskRoutes(app, getDb) {
     // =========================================================================
     app.get('/api/mail-helpdesk/settings', requireAuth, async (req, res) => {
         try {
+            if (!req.authUser || !req.authUser.perms || !req.authUser.perms.canSettings) {
+                return res.status(403).json({ 
+                    success: false, 
+                    message: "Forbidden: Settings access requires both 'Assigned Tickets' and 'All Tickets' permissions." 
+                });
+            }
             const database = db();
             const rows = await database.all('SELECT key, value FROM mail_helpdesk_settings');
             const settings = {};
@@ -2522,8 +2613,11 @@ function initMailHelpdeskRoutes(app, getDb) {
 
     app.post('/api/mail-helpdesk/settings', requireAuth, async (req, res) => {
         try {
-            if (!req.authUser.isAdmin) {
-                return res.status(403).json({ success: false, message: "Only administrators can modify module settings." });
+            if (!req.authUser || !req.authUser.perms || !req.authUser.perms.canSettings) {
+                return res.status(403).json({ 
+                    success: false, 
+                    message: "Forbidden: Modifying settings requires both 'Assigned Tickets' and 'All Tickets' permissions." 
+                });
             }
             const database = db();
             const settings = req.body;

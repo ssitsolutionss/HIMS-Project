@@ -109,43 +109,6 @@
             white-space: nowrap;
         }
 
-        /* Global Search in Header */
-        .header-search-box {
-            position: relative;
-            display: flex;
-            align-items: center;
-            width: 350px;
-            max-width: 35vw;
-            margin-left: 10px;
-        }
-        .header-search-box i {
-            position: absolute;
-            left: 14px;
-            color: #94a3b8;
-            font-size: 13px;
-            pointer-events: none;
-        }
-        .header-search-box input {
-            width: 100%;
-            height: 35px;
-            background: #1b2d49;
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            border-radius: 20px;
-            padding: 0 14px 0 36px;
-            color: #ffffff;
-            font-size: 12.5px;
-            outline: none;
-            transition: all 0.2s ease;
-        }
-        .header-search-box input::placeholder {
-            color: #94a3b8;
-        }
-        .header-search-box input:focus {
-            background: #203554;
-            border-color: #38bdf8;
-            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
-        }
-
         .header-right {
             display: flex;
             align-items: center;
@@ -1791,14 +1754,11 @@
 
         /* Responsive helper for Header and Navbar */
         @media (max-width: 900px) {
-            .header-search-box { width: 200px; }
             .system-online-badge { display: none; }
             .user-info-text { display: none; }
         }
         @media (max-width: 680px) {
-            .tag-badge { display: none; }
             .clock-display { display: none; }
-            .header-search-box { width: 140px; }
         }
     </style>
 </head>
@@ -1810,11 +1770,6 @@
             <div class="header-brand" onclick="switchMainTab('dashboard')" style="cursor: pointer;" title="Return to Dashboard">
                 <i class="fa-solid fa-hospital-user brand-icon"></i>
                 <span class="brand-title">Mail & Helpdesk</span>
-                <span class="tag-badge">INTERNAL ENTERPRISE</span>
-            </div>
-            <div class="header-search-box">
-                <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="text" id="globalSearchInput" placeholder="Search for tickets, messages, or staff..." onkeyup="handleGlobalSearch(event)">
             </div>
         </div>
         <div class="header-right">
@@ -1870,7 +1825,7 @@
             <span class="nav-badge warning" id="badgeMaintTickets" style="display:none;">0</span>
         </div>
 
-        <div class="top-nav-item" id="navAdminSettingsGroup" data-main="settings" onclick="switchMainTab('settings')">
+        <div class="top-nav-item" id="navAdminSettingsGroup" data-main="settings" onclick="switchMainTab('settings')" style="display: none;">
             <i class="fa-solid fa-gear"></i> <span>Settings</span>
         </div>
     </nav>
@@ -2265,22 +2220,32 @@
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
                     <!-- Categories Management -->
                     <div class="panel-card">
-                        <div class="panel-card-header">
+                        <div class="panel-card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                             <h3><i class="fas fa-tags text-primary"></i> Configurable Ticket Categories</h3>
-                            <button class="btn-action btn-primary" style="padding: 4px 8px; font-size: 11px;" onclick="openAddCategoryModal()">+ Add Category</button>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <label for="catHelpdeskTypeFilter" style="font-size: 12px; font-weight: 600; color: #475569; margin: 0; white-space: nowrap;">Helpdesk Type:</label>
+                                <select class="filter-select" id="catHelpdeskTypeFilter" onchange="filterCategorySettingsTable()" style="height: 30px; font-size: 12px; padding: 2px 8px; border-radius: 4px; border: 1px solid #cbd5e1; background: white; font-family: Cambria, Georgia, 'Times New Roman', serif;">
+                                    <option value="All">All Categories</option>
+                                    <option value="IT">IT Helpdesk Categories</option>
+                                    <option value="Maintenance">Maintenance Helpdesk Categories</option>
+                                </select>
+                                <button class="btn-action btn-primary" style="padding: 5px 12px; font-size: 12px;" onclick="openAddCategoryModal()">+ Add Category</button>
+                            </div>
                         </div>
                         <div class="panel-card-body">
                             <table class="hims-table">
                                 <thead>
                                     <tr>
-                                        <th>Name</th>
+                                        <th style="width: 140px;">Helpdesk Type</th>
+                                        <th>Category Name</th>
                                         <th>Description</th>
-                                        <th>Status</th>
-                                        <th>Order</th>
+                                        <th style="width: 80px; text-align: center;">Status</th>
+                                        <th style="width: 60px; text-align: center;">Order</th>
+                                        <th style="width: 80px; text-align: center;">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="categoriesTableBody">
-                                    <tr><td colspan="4" style="text-align:center; padding: 20px;">Loading categories...</td></tr>
+                                    <tr><td colspan="6" style="text-align:center; padding: 20px;">Loading categories...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -2586,7 +2551,7 @@
         </div>
     </div>
 
-    <!-- MODAL 4: ADD / EDIT CATEGORY (ADMIN) -->
+    <!-- MODAL 4: ADD / EDIT CATEGORY -->
     <div class="hims-modal-backdrop" id="categoryModal">
         <div class="hims-modal" style="max-width: 480px;">
             <div class="modal-header">
@@ -2596,21 +2561,42 @@
             <div class="modal-body">
                 <form id="catForm" onsubmit="submitCategoryForm(event)">
                     <input type="hidden" id="catId" value="">
+                    
+                    <div class="form-group">
+                        <label class="form-label">Helpdesk Type <span class="req">*</span></label>
+                        <select class="form-control" id="catHelpdeskType" required>
+                            <option value="">Select Helpdesk Type...</option>
+                            <option value="IT">IT Helpdesk</option>
+                            <option value="Maintenance">Maintenance Helpdesk</option>
+                        </select>
+                    </div>
+
                     <div class="form-group">
                         <label class="form-label">Category Name <span class="req">*</span></label>
-                        <input type="text" class="form-control" id="catName" required>
+                        <input type="text" class="form-control" id="catName" placeholder="Enter category name" required>
                     </div>
+
                     <div class="form-group">
                         <label class="form-label">Description</label>
-                        <textarea class="form-control" id="catDesc" rows="3"></textarea>
+                        <textarea class="form-control" id="catDesc" rows="3" placeholder="Category description and scope..."></textarea>
                     </div>
+
+                    <div class="form-group" id="catStatusGroup" style="display: none;">
+                        <label class="form-label">Status</label>
+                        <select class="form-control" id="catStatus">
+                            <option value="1">Active</option>
+                            <option value="0">Inactive</option>
+                        </select>
+                    </div>
+
                     <div class="form-group">
                         <label class="form-label">Display Order</label>
-                        <input type="number" class="form-control" id="catOrder" value="0">
+                        <input type="number" class="form-control" id="catOrder" value="0" min="0">
                     </div>
+
                     <div class="modal-footer" style="padding-left:0; padding-right:0; background:none; border:none;">
                         <button type="button" class="btn-action" onclick="closeCategoryModal()">Cancel</button>
-                        <button type="submit" class="btn-action btn-primary">Save Category</button>
+                        <button type="submit" class="btn-action btn-primary" id="btnSaveCategory">Save Category</button>
                     </div>
                 </form>
             </div>

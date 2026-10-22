@@ -230,10 +230,24 @@ function applySidebarPermissions(perms) {
         }
     }
 
-    // 4. Admin Settings Group
+    // 4. Settings Group Visibility
+    // Condition: Visible ONLY when BOTH Assigned Tickets = Yes AND All Tickets = Yes
+    const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+    const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+    const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+
     const adminGrp = document.getElementById('navAdminSettingsGroup');
     if (adminGrp) {
-        adminGrp.style.display = isAdmin ? 'inline-flex' : 'none';
+        adminGrp.style.display = canSettings ? 'inline-flex' : 'none';
+    }
+
+    const settingsPanel = document.getElementById('view-settings');
+    if (settingsPanel && !canSettings) {
+        settingsPanel.classList.remove('active');
+        settingsPanel.style.display = 'none';
+        if (currentMainTab === 'settings') {
+            switchMainTab('dashboard');
+        }
     }
 }
 
@@ -262,35 +276,6 @@ function toggleUserDropdown(event) {
     if (!dd) return;
     const isVisible = dd.style.display === 'flex' || dd.style.display === 'block';
     dd.style.display = isVisible ? 'none' : 'flex';
-}
-
-function handleGlobalSearch(event) {
-    if (event.key === 'Enter') {
-        const query = event.target.value.trim();
-        executeGlobalSearch(query);
-    }
-}
-
-function executeGlobalSearch(query) {
-    if (!query) return;
-
-    // If query starts with TKT or numbers or currently viewing tickets, search helpdesk
-    const isTicketQuery = /^TKT/i.test(query) || ['it', 'maint', 'my-tickets', 'assigned-tickets', 'all-tickets', 'complaints-it', 'complaints-maint'].includes(currentMainTab) || ['my-tickets', 'assigned-tickets', 'all-tickets'].includes(currentView);
-
-    if (isTicketQuery) {
-        if (!['it', 'maint'].includes(currentMainTab)) {
-            switchMainTab(currentTicketDomain === 'Maintenance' ? 'maint' : 'it');
-        }
-        const sInput = document.getElementById('ticketSearchInput');
-        if (sInput) sInput.value = query;
-        loadTicketsList(1);
-    } else {
-        switchMainTab('mail');
-        selectMailFolder('inbox');
-        const mInput = document.getElementById('mailSearchInput');
-        if (mInput) mInput.value = query;
-        loadMailList(1);
-    }
 }
 
 // =========================================================================
@@ -352,14 +337,22 @@ function switchMainTab(tabName) {
         if (settingsPanel) settingsPanel.classList.remove('active');
         openComplaintSection('Maintenance');
     } else if (tabName === 'settings') {
-        const isAdmin = currentUser?.isAdmin || currentUser?.perms?.isHelpdeskAdmin;
-        if (!isAdmin) {
-            alert("Access Denied: Only Helpdesk Administrators have access to Settings.");
+        const perms = currentUser?.perms || {};
+        const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+        const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+        const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+
+        if (!canSettings) {
+            alert("Access Denied: Settings requires both 'Assigned Tickets' and 'All Tickets' permissions.");
+            switchMainTab('dashboard');
             return;
         }
         if (mailSection) mailSection.style.display = 'none';
         if (ticketsPanel) ticketsPanel.classList.remove('active');
-        if (settingsPanel) settingsPanel.classList.add('active');
+        if (settingsPanel) {
+            settingsPanel.style.display = 'flex';
+            settingsPanel.classList.add('active');
+        }
         loadSettings();
     }
 }
@@ -1629,7 +1622,8 @@ async function loadCategories() {
 function populateDomainCategoryFilter(domain) {
     const filterSelect = document.getElementById('ticketCategoryFilter');
     if (filterSelect) {
-        const cats = allCategories.filter(c => !c.domain || c.domain === domain);
+        const targetDomain = domain || currentTicketDomain || 'IT';
+        const cats = allCategories.filter(c => c.domain === targetDomain);
         filterSelect.innerHTML = '<option value="">All Categories</option>' +
             cats.map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
     }
@@ -1691,10 +1685,10 @@ function openTicketModal(domain) {
         btnText.innerText = activeDomain === 'IT' ? 'Submit IT Ticket' : 'Submit Maintenance Ticket';
     }
 
-    // Populate category dropdown for this domain
+    // Populate category dropdown strictly for this domain (active categories only)
     const catSelect = document.getElementById('ticketCategory');
     if (catSelect) {
-        const cats = allCategories.filter(c => !c.domain || c.domain === activeDomain);
+        const cats = allCategories.filter(c => c.is_active && c.domain === activeDomain);
         catSelect.innerHTML = '<option value="">Select Category...</option>' +
             cats.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
     }
@@ -2269,27 +2263,49 @@ async function submitTicketComment() {
 }
 
 // =========================================================================
-// 10. SETTINGS & CATEGORIES MANAGEMENT
+// 10. SETTINGS & CATEGORIES MANAGEMENT (IT & MAINTENANCE HELPDESK)
 // =========================================================================
+let allSettingsCategories = [];
+
 async function loadSettings() {
     try {
-        // Load Categories Table
+        const perms = currentUser?.perms || {};
+        const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+        const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+        const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+
+        if (!canSettings) {
+            alert("Access Denied: Settings requires both 'Assigned Tickets' and 'All Tickets' permissions.");
+            switchMainTab('dashboard');
+            return;
+        }
+
+        const isAdmin = Boolean(currentUser?.isAdmin || perms.isHelpdeskAdmin);
+        const isItMgr = Boolean(perms.isItManager);
+        const isMaintMgr = Boolean(perms.isMaintManager);
+
+        // Adjust Helpdesk Type Filter options based on user role
+        const typeFilter = document.getElementById('catHelpdeskTypeFilter');
+        if (typeFilter) {
+            if (!isAdmin) {
+                if (isItMgr && !isMaintMgr) {
+                    typeFilter.value = 'IT';
+                    typeFilter.querySelector('option[value="Maintenance"]')?.setAttribute('disabled', 'disabled');
+                    typeFilter.querySelector('option[value="All"]')?.setAttribute('disabled', 'disabled');
+                } else if (isMaintMgr && !isItMgr) {
+                    typeFilter.value = 'Maintenance';
+                    typeFilter.querySelector('option[value="IT"]')?.setAttribute('disabled', 'disabled');
+                    typeFilter.querySelector('option[value="All"]')?.setAttribute('disabled', 'disabled');
+                }
+            }
+        }
+
+        // Load Categories from backend
         const catRes = await fetch('/api/helpdesk/categories?all=true');
         const catData = await catRes.json();
-        const tbody = document.getElementById('categoriesTableBody');
-        if (tbody && catData.categories) {
-            tbody.innerHTML = catData.categories.map(c => `
-                <tr>
-                    <td style="font-weight: 600;">${escapeHtml(c.name)}</td>
-                    <td style="font-size: 12px; color: #64748b;">${escapeHtml(c.description || '-')}</td>
-                    <td>
-                        <span class="status-badge ${c.is_active ? 'status-resolved' : 'status-closed'}">
-                            ${c.is_active ? 'Active' : 'Inactive'}
-                        </span>
-                    </td>
-                    <td>${c.display_order}</td>
-                </tr>
-            `).join('');
+        if (catData.success && catData.categories) {
+            allSettingsCategories = catData.categories;
+            renderCategorySettingsTable();
         }
 
         // Load System Settings
@@ -2307,9 +2323,126 @@ async function loadSettings() {
     }
 }
 
+function filterCategorySettingsTable() {
+    renderCategorySettingsTable();
+}
+
+function renderCategorySettingsTable() {
+    const tbody = document.getElementById('categoriesTableBody');
+    if (!tbody) return;
+
+    const filterVal = document.getElementById('catHelpdeskTypeFilter')?.value || 'All';
+    const filtered = allSettingsCategories.filter(c => {
+        if (filterVal === 'All') return true;
+        return c.domain === filterVal;
+    });
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 24px; color: #94a3b8; font-size: 13px;">No ${filterVal === 'All' ? '' : (filterVal + ' ')}ticket categories found.</td></tr>`;
+        return;
+    }
+
+    tbody.innerHTML = filtered.map(c => {
+        const isIt = (c.domain === 'IT');
+        const badgeHtml = isIt
+            ? `<span class="badge" style="background: #e0f2fe; color: #0369a1; font-weight: 600; padding: 3px 8px; border-radius: 4px; font-size: 11px;"><i class="fas fa-desktop" style="font-size: 10px; margin-right: 4px;"></i>IT Helpdesk</span>`
+            : `<span class="badge" style="background: #fef3c7; color: #92400e; font-weight: 600; padding: 3px 8px; border-radius: 4px; font-size: 11px;"><i class="fas fa-wrench" style="font-size: 10px; margin-right: 4px;"></i>Maintenance Helpdesk</span>`;
+
+        return `
+            <tr>
+                <td>${badgeHtml}</td>
+                <td style="font-weight: 600; color: #1e293b;">${escapeHtml(c.name)}</td>
+                <td style="font-size: 12px; color: #64748b;">${escapeHtml(c.description || '-')}</td>
+                <td style="text-align: center;">
+                    <span class="status-badge ${c.is_active ? 'status-resolved' : 'status-closed'}">
+                        ${c.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                </td>
+                <td style="text-align: center;">${c.display_order ?? 0}</td>
+                <td style="text-align: center;">
+                    <button type="button" class="btn-action" style="padding: 3px 10px; font-size: 11px;" onclick="openEditCategoryModal(${c.id})" title="Edit Category">
+                        <i class="fas fa-edit"></i> Edit
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
 function openAddCategoryModal() {
+    const perms = currentUser?.perms || {};
+    const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+    const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+    const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+    if (!canSettings) {
+        alert("Access Denied: Settings requires both 'Assigned Tickets' and 'All Tickets' permissions.");
+        return;
+    }
+
     document.getElementById('catForm')?.reset();
     document.getElementById('catId').value = '';
+    const modalTitle = document.getElementById('catModalTitle');
+    if (modalTitle) modalTitle.innerHTML = '<i class="fas fa-tag text-primary"></i> Add Ticket Category';
+    const btnSave = document.getElementById('btnSaveCategory');
+    if (btnSave) btnSave.innerText = 'Save Category';
+
+    const statusGrp = document.getElementById('catStatusGroup');
+    if (statusGrp) statusGrp.style.display = 'none';
+
+    // Default Helpdesk Type based on current filter or user permission
+    const currentFilter = document.getElementById('catHelpdeskTypeFilter')?.value;
+    const typeSelect = document.getElementById('catHelpdeskType');
+    if (typeSelect) {
+        if (currentFilter === 'Maintenance') {
+            typeSelect.value = 'Maintenance';
+        } else if (currentFilter === 'IT') {
+            typeSelect.value = 'IT';
+        } else {
+            if (perms.isMaintManager && !perms.isItManager && !currentUser?.isAdmin && !perms.isHelpdeskAdmin) {
+                typeSelect.value = 'Maintenance';
+            } else {
+                typeSelect.value = 'IT';
+            }
+        }
+    }
+
+    const modal = document.getElementById('categoryModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function openEditCategoryModal(catId) {
+    const perms = currentUser?.perms || {};
+    const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+    const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+    const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+    if (!canSettings) {
+        alert("Access Denied: Settings requires both 'Assigned Tickets' and 'All Tickets' permissions.");
+        return;
+    }
+
+    const cat = allSettingsCategories.find(c => c.id === catId) || allCategories.find(c => c.id === catId);
+    if (!cat) return;
+
+    document.getElementById('catForm')?.reset();
+    document.getElementById('catId').value = cat.id;
+    const modalTitle = document.getElementById('catModalTitle');
+    if (modalTitle) modalTitle.innerHTML = '<i class="fas fa-edit text-primary"></i> Edit Ticket Category';
+    const btnSave = document.getElementById('btnSaveCategory');
+    if (btnSave) btnSave.innerText = 'Save Category';
+
+    // Preserve existing Helpdesk Type
+    const typeSelect = document.getElementById('catHelpdeskType');
+    if (typeSelect) typeSelect.value = cat.domain || 'IT';
+
+    setValue('catName', cat.name || '');
+    setValue('catDesc', cat.description || '');
+    setValue('catOrder', cat.display_order ?? 0);
+
+    const statusSelect = document.getElementById('catStatus');
+    if (statusSelect) statusSelect.value = cat.is_active ? '1' : '0';
+    const statusGrp = document.getElementById('catStatusGroup');
+    if (statusGrp) statusGrp.style.display = 'block';
+
     const modal = document.getElementById('categoryModal');
     if (modal) modal.style.display = 'flex';
 }
@@ -2321,32 +2454,76 @@ function closeCategoryModal() {
 
 async function submitCategoryForm(e) {
     e.preventDefault();
+    const perms = currentUser?.perms || {};
+    const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+    const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+    const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+    if (!canSettings) {
+        alert("Access Denied: Settings requires both 'Assigned Tickets' and 'All Tickets' permissions.");
+        return;
+    }
+
+    const catId = document.getElementById('catId')?.value;
+    const domain = document.getElementById('catHelpdeskType')?.value;
     const name = document.getElementById('catName')?.value.trim();
     const desc = document.getElementById('catDesc')?.value.trim();
     const order = document.getElementById('catOrder')?.value || 0;
+    const statusVal = document.getElementById('catStatus')?.value;
+
+    if (!domain) {
+        alert("Please select a Helpdesk Type.");
+        document.getElementById('catHelpdeskType')?.focus();
+        return;
+    }
+    if (!name) {
+        alert("Please enter a Category Name.");
+        document.getElementById('catName')?.focus();
+        return;
+    }
+
+    const payload = {
+        domain,
+        name,
+        description: desc,
+        display_order: parseInt(order, 10) || 0
+    };
+    if (catId) {
+        payload.is_active = statusVal === '1' ? 1 : 0;
+    }
 
     try {
-        const res = await fetch('/api/helpdesk/categories', {
-            method: 'POST',
+        const url = catId ? `/api/helpdesk/categories/${catId}` : '/api/helpdesk/categories';
+        const method = catId ? 'PUT' : 'POST';
+        const res = await fetch(url, {
+            method,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, description: desc, display_order: parseInt(order, 10) })
+            body: JSON.stringify(payload)
         });
         const data = await res.json();
         if (data.success) {
             closeCategoryModal();
-            showToast("Category added successfully.", "success");
-            loadCategories();
-            loadSettings();
+            showToast(catId ? "Category updated successfully." : "Category added successfully.", "success");
+            await loadCategories();
+            await loadSettings();
         } else {
-            alert(data.message);
+            alert(data.message || "Failed to save category.");
         }
     } catch (e) {
-        alert("Failed to save category");
+        alert("Failed to save category: Server error");
     }
 }
 
 async function saveModuleSettings(e) {
     e.preventDefault();
+    const perms = currentUser?.perms || {};
+    const hasAssignedTickets = Boolean(perms?.hasAssignedTickets ?? (perms?.canSupportIt || perms?.canSupportMaint));
+    const hasAllTickets = Boolean(perms?.hasAllTickets ?? (perms?.isItManager || perms?.isMaintManager));
+    const canSettings = Boolean(perms?.canSettings ?? (hasAssignedTickets && hasAllTickets));
+    if (!canSettings) {
+        alert("Access Denied: Settings requires both 'Assigned Tickets' and 'All Tickets' permissions.");
+        return;
+    }
+
     const settings = {
         max_upload_size_mb: document.getElementById('set_max_upload_size_mb')?.value,
         allowed_file_extensions: document.getElementById('set_allowed_file_extensions')?.value,

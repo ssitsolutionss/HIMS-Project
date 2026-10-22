@@ -29,6 +29,29 @@ async function initMailHelpdeskDB(db) {
     try {
         await db.exec("ALTER TABLE helpdesk_tickets ADD COLUMN assigned_team TEXT DEFAULT 'IT';");
     } catch (e) {}
+    try {
+        const catTable = await db.get("SELECT sql FROM sqlite_master WHERE type='table' AND name='helpdesk_categories'");
+        if (catTable && catTable.sql && catTable.sql.includes('name TEXT NOT NULL UNIQUE')) {
+            await db.exec(`
+                PRAGMA foreign_keys = OFF;
+                CREATE TABLE helpdesk_categories_migrated (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    domain TEXT NOT NULL DEFAULT 'IT',
+                    description TEXT,
+                    is_active BOOLEAN DEFAULT 1,
+                    display_order INTEGER DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(name, domain)
+                );
+                INSERT INTO helpdesk_categories_migrated (id, name, domain, description, is_active, display_order, created_at)
+                SELECT id, name, domain, description, is_active, display_order, created_at FROM helpdesk_categories;
+                DROP TABLE helpdesk_categories;
+                ALTER TABLE helpdesk_categories_migrated RENAME TO helpdesk_categories;
+                PRAGMA foreign_keys = ON;
+            `);
+        }
+    } catch (e) {}
 
     // 3. Create Mail & Helpdesk Tables
     await db.exec(`
@@ -93,12 +116,13 @@ async function initMailHelpdeskDB(db) {
         -- Configurable IT & Maintenance Helpdesk Categories
         CREATE TABLE IF NOT EXISTS helpdesk_categories (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
             domain TEXT NOT NULL DEFAULT 'IT', -- 'IT' or 'Maintenance'
             description TEXT,
             is_active BOOLEAN DEFAULT 1,
             display_order INTEGER DEFAULT 0,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(name, domain)
         );
 
         -- IT & Maintenance Complaints & Service Request Tickets
