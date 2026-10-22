@@ -104,6 +104,7 @@ function initProcedureDropdown() {
 
 function toggleProcedureDropdown(e) {
     if (e) e.stopPropagation();
+    closeInvestigationDropdown();
     const menu = document.getElementById('procedureDropdownMenu');
     if (menu) {
         menu.classList.remove('force-hide');
@@ -113,6 +114,46 @@ function toggleProcedureDropdown(e) {
 
 function closeProcedureDropdown() {
     const menu = document.getElementById('procedureDropdownMenu');
+    if (menu) {
+        menu.classList.add('force-hide');
+        menu.classList.remove('show');
+    }
+}
+
+// Investigation Menu Dropdown Handlers
+function initInvestigationDropdown() {
+    const container = document.getElementById('menuInvestigationReceipt');
+    const menu = document.getElementById('investigationDropdownMenu');
+    if (!container || !menu) return;
+
+    container.addEventListener('mouseenter', () => {
+        menu.classList.remove('force-hide');
+    });
+
+    container.addEventListener('mouseleave', () => {
+        menu.classList.remove('force-hide');
+        menu.classList.remove('show');
+    });
+
+    window.addEventListener('click', (e) => {
+        if (!e.target.closest('#menuInvestigationReceipt')) {
+            closeInvestigationDropdown();
+        }
+    });
+}
+
+function toggleInvestigationDropdown(e) {
+    if (e) e.stopPropagation();
+    closeProcedureDropdown();
+    const menu = document.getElementById('investigationDropdownMenu');
+    if (menu) {
+        menu.classList.remove('force-hide');
+        menu.classList.toggle('show');
+    }
+}
+
+function closeInvestigationDropdown() {
+    const menu = document.getElementById('investigationDropdownMenu');
     if (menu) {
         menu.classList.add('force-hide');
         menu.classList.remove('show');
@@ -154,6 +195,8 @@ function getHospitalTodayIsoDate() {
 // Global Master Catalogs (Shared Across Windows)
 let procMasterLoaded = false;
 let allProcedures = [];
+let invMasterLoaded = false;
+let allInvestigations = [];
 let allDepartments = [];
 let allDoctors = [];
 let cachedProcedureAdvices = {};
@@ -168,7 +211,35 @@ let windowInstanceCounter = 0;
 let highestBillingZIndex = 1100;
 let activeBillingWindow = null;
 let cascadeOffset = 0;
-const typeCounters = { new: 0, update: 0, refund: 0, advice: 0 };
+const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0 };
+
+/**
+ * Calculates current usable workspace bounds and offsets accounting for top menu
+ * and bottom status bar.
+ */
+function getBillingWorkspaceBounds() {
+    const topMenu = document.querySelector('.top-menu');
+    const statusBar = document.querySelector('.status-bar');
+    const workspace = document.getElementById('billingMainWorkspace');
+
+    const topMenuHeight = topMenu ? topMenu.offsetHeight : 34;
+    const statusBarHeight = statusBar ? statusBar.offsetHeight : 26;
+
+    const wsRect = workspace ? workspace.getBoundingClientRect() : null;
+
+    const left = wsRect ? wsRect.left : 0;
+    const top = wsRect ? wsRect.top : topMenuHeight;
+    const width = wsRect ? wsRect.width : window.innerWidth;
+    const height = wsRect ? wsRect.height : (window.innerHeight - top - statusBarHeight);
+
+    return {
+        left: Math.round(left),
+        top: Math.round(top),
+        width: Math.round(width),
+        height: Math.round(height),
+        statusBarHeight: Math.round(statusBarHeight)
+    };
+}
 
 /**
  * Resolves window instance context `ctx` from target element, string id, event, or active window.
@@ -226,6 +297,11 @@ async function createBillingWindow(type, options = {}) {
         typeCounters.new++;
         defaultTitle = `Procedure Billing — New Receipt${typeCounters.new > 1 ? ' #' + typeCounters.new : ''}`;
         iconClass = 'fa-file-invoice-dollar';
+    } else if (type === 'investigation_new') {
+        templateId = 'tplInvestigationNewReceipt';
+        typeCounters.investigation_new++;
+        defaultTitle = `Investigation — New Receipt${typeCounters.investigation_new > 1 ? ' #' + typeCounters.investigation_new : ''}`;
+        iconClass = 'fa-microscope';
     } else if (type === 'update') {
         templateId = 'tplProcedureUpdateReceipt';
         typeCounters.update++;
@@ -239,7 +315,7 @@ async function createBillingWindow(type, options = {}) {
     } else if (type === 'advice') {
         templateId = 'tplProcedureAdvice';
         typeCounters.advice++;
-        defaultTitle = `Procedure Advice — Orders${typeCounters.advice > 1 ? ' #' + typeCounters.advice : ''}`;
+        defaultTitle = `Procedure Advice — Orders from Doctor & Nursing${typeCounters.advice > 1 ? ' #' + typeCounters.advice : ''}`;
         iconClass = 'fa-clipboard-list';
     } else {
         console.error('Unknown billing window type:', type);
@@ -281,7 +357,19 @@ async function createBillingWindow(type, options = {}) {
 
     winEl.appendChild(clone);
 
-    // Ensure title text is updated
+    // Ensure no duplicate window title bar exists (strip any redundant proc-title-bar)
+    const duplicateBars = winEl.querySelectorAll('.proc-title-bar');
+    duplicateBars.forEach(el => el.remove());
+
+    // Completely remove top-right window controls if any were rendered
+    const controls = winEl.querySelector('.window-controls');
+    if (controls) controls.remove();
+
+    // Ensure decorative MGU Hospital badges are removed from header if present
+    const hospitalBadges = winEl.querySelectorAll('.proc-banner-badge');
+    hospitalBadges.forEach(el => el.remove());
+
+    // Ensure title text is updated if a title element exists
     const titleTextEl = winEl.querySelector('.proc-win-title-text');
     if (titleTextEl) {
         titleTextEl.innerText = defaultTitle;
@@ -305,19 +393,18 @@ async function createBillingWindow(type, options = {}) {
         winEl.appendChild(rDiv);
     });
 
-    // Compute cascaded initial position & geometry
-    const defaultWidth = options.width || (type === 'refund' ? 1080 : 1180);
-    const defaultHeight = options.height || (type === 'refund' ? 590 : 640);
-    const initialWidth = Math.min(defaultWidth, Math.floor(window.innerWidth * 0.95));
-    const initialHeight = Math.min(defaultHeight, Math.floor(window.innerHeight * 0.86));
+    // Compute initial position & geometry: Center precisely inside the usable application workspace
+    const ws = getBillingWorkspaceBounds();
+    const defaultWidth = options.width || (type === 'refund' ? 1080 : (type === 'investigation_new' ? 1200 : 1180));
+    const defaultHeight = options.height || (type === 'refund' ? 580 : (type === 'investigation_new' ? 640 : 620));
+    const initialWidth = Math.min(defaultWidth, Math.max(320, Math.floor(ws.width * 0.96)));
+    const initialHeight = Math.min(defaultHeight, Math.max(260, Math.floor(ws.height * 0.95)));
 
-    const baseLeft = Math.max(10, Math.floor((window.innerWidth - initialWidth) / 2));
-    const baseTop = Math.max(38, Math.floor((window.innerHeight - initialHeight) / 2));
-    const offset = (cascadeOffset % 9) * 26;
-    cascadeOffset++;
+    const centerLeft = Math.round(ws.left + (ws.width - initialWidth) / 2);
+    const centerTop = Math.round(ws.top + (ws.height - initialHeight) / 2);
 
-    const clampedLeft = Math.max(5, Math.min(baseLeft + offset, window.innerWidth - initialWidth - 10));
-    const clampedTop = Math.max(34, Math.min(baseTop + offset, window.innerHeight - initialHeight - 34));
+    const clampedLeft = Math.max(ws.left + 5, Math.min(centerLeft, ws.left + ws.width - initialWidth - 5));
+    const clampedTop = Math.max(ws.top + 4, Math.min(centerTop, ws.top + ws.height - initialHeight - 4));
 
     winEl.style.width = initialWidth + 'px';
     winEl.style.height = initialHeight + 'px';
@@ -341,6 +428,7 @@ async function createBillingWindow(type, options = {}) {
 
         // Scoped Data State
         currentProcedureItems: [],
+        currentInvestigationItems: [],
         currentPatientProfile: null,
         currentAdviceOrder: null,
 
@@ -371,9 +459,9 @@ async function createBillingWindow(type, options = {}) {
     // Wire up movable & resizable behavior
     setupMovableResizableBillingWindow(ctx);
 
-    // Bring to front
+    // Bring to front and update tabs
     bringBillingWindowToFront(instanceId);
-    updateBillingDock();
+    updateBillingTabs();
 
     // Ensure Master Catalogs are loaded
     await loadProcedureMasters();
@@ -383,6 +471,11 @@ async function createBillingWindow(type, options = {}) {
         populateInstanceMasters(ctx);
         updateBillDate(ctx);
         const sq = ctx.get('procSearchQuery');
+        if (sq) sq.focus();
+    } else if (type === 'investigation_new') {
+        await loadInvestigationMasters();
+        populateInvestigationMasters(ctx);
+        const sq = ctx.get('invSearchQuery');
         if (sq) sq.focus();
     } else if (type === 'update') {
         populateInstanceMasters(ctx);
@@ -420,7 +513,7 @@ function setupMovableResizableBillingWindow(ctx) {
     });
 
     // 2. Title bar dragging logic
-    const header = win.querySelector('.proc-title-bar');
+    const header = win.querySelector('.proc-banner') || win.querySelector('.proc-title-bar');
     if (header) {
         header.style.cursor = 'move';
         header.style.userSelect = 'none';
@@ -470,12 +563,13 @@ function setupMovableResizableBillingWindow(ctx) {
             let newLeft = winStartLeft + dx;
             let newTop = winStartTop + dy;
 
-            // Keep strictly bounded inside browser workspace (below top menu, above status bar)
-            const minTop = 34; // top menu height offset
-            const maxLeft = Math.max(0, window.innerWidth - win.offsetWidth);
-            const maxTop = Math.max(minTop, window.innerHeight - 28 - win.offsetHeight);
+            // Keep strictly bounded inside usable application workspace
+            const ws = getBillingWorkspaceBounds();
+            const minTop = ws.top;
+            const maxLeft = Math.max(ws.left, ws.left + ws.width - win.offsetWidth);
+            const maxTop = Math.max(minTop, ws.top + ws.height - win.offsetHeight);
 
-            newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+            newLeft = Math.max(ws.left, Math.min(newLeft, maxLeft));
             newTop = Math.max(minTop, Math.min(newTop, maxTop));
 
             win.style.left = Math.round(newLeft) + 'px';
@@ -510,10 +604,11 @@ function setupMovableResizableBillingWindow(ctx) {
             const startLeft = rect.left;
             const startTop = rect.top;
 
-            const minWidth = Math.min(500, window.innerWidth * 0.95);
-            const minHeight = Math.min(260, window.innerHeight * 0.85);
-            const maxViewportWidth = window.innerWidth;
-            const maxViewportHeight = window.innerHeight - 26; // leave room for status bar
+            const ws = getBillingWorkspaceBounds();
+            const minWidth = Math.min(500, ws.width * 0.95);
+            const minHeight = Math.min(260, ws.height * 0.85);
+            const maxViewportWidth = ws.left + ws.width;
+            const maxViewportHeight = ws.top + ws.height;
 
             win.style.left = startLeft + 'px';
             win.style.top = startTop + 'px';
@@ -539,14 +634,14 @@ function setupMovableResizableBillingWindow(ctx) {
                 }
                 if (direction.includes('left')) {
                     const maxDx = startWidth - minWidth;
-                    const minDx = -startLeft;
+                    const minDx = ws.left - startLeft;
                     const clampedDx = Math.max(minDx, Math.min(dx, maxDx));
                     newLeft = startLeft + clampedDx;
                     newWidth = startWidth - clampedDx;
                 }
                 if (direction.includes('top')) {
                     const maxDy = startHeight - minHeight;
-                    const minDy = 34 - startTop; // do not resize above top menu
+                    const minDy = ws.top - startTop; // do not resize above top tab strip
                     const clampedDy = Math.max(minDy, Math.min(dy, maxDy));
                     newTop = startTop + clampedDy;
                     newHeight = startHeight - clampedDy;
@@ -605,13 +700,7 @@ function bringBillingWindowToFront(instanceId) {
     ctx.winEl.style.zIndex = highestBillingZIndex;
     activeBillingWindow = instanceId;
 
-    // Update status bar title
-    const sb = document.getElementById('billingStatusBarTitle');
-    if (sb) {
-        sb.innerHTML = `<i class="fa-solid ${ctx.icon}"></i> ${ctx.title}`;
-    }
-
-    updateBillingDock();
+    updateBillingTabs();
 }
 
 /**
@@ -635,7 +724,7 @@ function minimizeBillingWindow(instanceId) {
         }
     }
 
-    updateBillingDock();
+    updateBillingTabs();
 }
 
 /**
@@ -648,7 +737,7 @@ function restoreBillingWindow(instanceId) {
     ctx.isMinimized = false;
     ctx.winEl.style.display = 'flex';
     bringBillingWindowToFront(instanceId);
-    updateBillingDock();
+    updateBillingTabs();
 }
 
 /**
@@ -666,9 +755,10 @@ function toggleMaximizeBillingWindow(instanceId) {
         ctx.isMaximized = false;
         win.classList.remove('is-maximized');
 
+        const ws = getBillingWorkspaceBounds();
         if (ctx.savedGeometry) {
             win.style.left = ctx.savedGeometry.left + 'px';
-            win.style.top = ctx.savedGeometry.top + 'px';
+            win.style.top = Math.max(ws.top, ctx.savedGeometry.top) + 'px';
             win.style.width = ctx.savedGeometry.width + 'px';
             win.style.height = ctx.savedGeometry.height + 'px';
         }
@@ -678,7 +768,7 @@ function toggleMaximizeBillingWindow(instanceId) {
             btnMax.title = 'Maximize';
         }
     } else {
-        // Save current geometry and expand to full viewport
+        // Save current geometry and expand to usable workspace below top tab strip
         const rect = win.getBoundingClientRect();
         ctx.savedGeometry = {
             left: rect.left,
@@ -690,10 +780,11 @@ function toggleMaximizeBillingWindow(instanceId) {
         ctx.isMaximized = true;
         win.classList.add('is-maximized');
 
-        win.style.left = '0px';
-        win.style.top = '34px'; // below top menu
-        win.style.width = window.innerWidth + 'px';
-        win.style.height = (window.innerHeight - 34 - 26) + 'px'; // above status bar
+        const ws = getBillingWorkspaceBounds();
+        win.style.left = ws.left + 'px';
+        win.style.top = ws.top + 'px';
+        win.style.width = ws.width + 'px';
+        win.style.height = ws.height + 'px';
 
         if (btnMax) {
             btnMax.innerHTML = '❐';
@@ -726,7 +817,7 @@ function closeBillingWindow(instanceId) {
         }
     }
 
-    updateBillingDock();
+    updateBillingTabs();
 
     // If zero windows remain, show watermark and reset status bar
     if (billingInstances.size === 0) {
@@ -740,59 +831,45 @@ function closeBillingWindow(instanceId) {
     }
 }
 
-/**
- * Updates the desktop dock at the bottom with all active and minimized windows.
- */
+function updateBillingTabs() {
+    // Extra tab strip and empty-state bar removed per user request
+}
+
+// Backward compatibility alias
 function updateBillingDock() {
-    const dock = document.getElementById('billingWindowDock');
-    if (!dock) return;
-
-    if (billingInstances.size === 0) {
-        dock.innerHTML = '';
-        return;
-    }
-
-    dock.innerHTML = Array.from(billingInstances.values()).map(ctx => {
-        const isMin = ctx.isMinimized;
-        const isActive = (activeBillingWindow === ctx.instanceId && !isMin);
-        const classes = `billing-dock-item ${isMin ? 'minimized' : ''} ${isActive ? 'active' : ''}`;
-        return `
-            <div class="${classes}" onclick="onDockItemClick('${ctx.instanceId}')" title="${sanitizeHtml(ctx.title)}">
-                <i class="fa-solid ${ctx.icon}"></i>
-                <span>${sanitizeHtml(ctx.title)}</span>
-                <span class="dock-close" onclick="event.stopPropagation(); closeBillingWindow('${ctx.instanceId}')" title="Close Window">✕</span>
-            </div>
-        `;
-    }).join('');
+    // Dock removed per user request
 }
 
 /**
- * Dock item click handler: toggles minimize / restore / front.
+ * Top tab click handler: brings the window to front and activates it.
  */
-function onDockItemClick(instanceId) {
+function onTabClick(instanceId) {
     const ctx = billingInstances.get(instanceId);
     if (!ctx) return;
 
     if (ctx.isMinimized) {
         restoreBillingWindow(instanceId);
-    } else if (activeBillingWindow === instanceId) {
-        minimizeBillingWindow(instanceId);
     } else {
         bringBillingWindowToFront(instanceId);
     }
 }
 
+function onDockItemClick(instanceId) {
+    onTabClick(instanceId);
+}
+
 // Global browser window resize listener to keep open windows within viewport
 window.addEventListener('resize', () => {
+    const ws = getBillingWorkspaceBounds();
     billingInstances.forEach(ctx => {
         if (!ctx.winEl || ctx.isMinimized) return;
         const win = ctx.winEl;
 
         if (ctx.isMaximized) {
-            win.style.left = '0px';
-            win.style.top = '34px';
-            win.style.width = window.innerWidth + 'px';
-            win.style.height = (window.innerHeight - 34 - 26) + 'px';
+            win.style.left = ws.left + 'px';
+            win.style.top = ws.top + 'px';
+            win.style.width = ws.width + 'px';
+            win.style.height = ws.height + 'px';
             return;
         }
 
@@ -800,20 +877,20 @@ window.addEventListener('resize', () => {
         let width = rect.width;
         let height = rect.height;
 
-        if (width > window.innerWidth * 0.96) {
-            width = Math.max(Math.min(500, window.innerWidth), window.innerWidth * 0.96);
+        if (width > ws.width * 0.96) {
+            width = Math.max(Math.min(500, ws.width), ws.width * 0.96);
             win.style.width = Math.round(width) + 'px';
         }
-        if (height > window.innerHeight * 0.86) {
-            height = Math.max(Math.min(260, window.innerHeight), window.innerHeight * 0.86);
+        if (height > ws.height * 0.96) {
+            height = Math.max(Math.min(260, ws.height), ws.height * 0.96);
             win.style.height = Math.round(height) + 'px';
         }
 
-        const minTop = 34;
-        const maxLeft = Math.max(0, window.innerWidth - width);
-        const maxTop = Math.max(minTop, window.innerHeight - 28 - height);
+        const minTop = ws.top;
+        const maxLeft = Math.max(ws.left, ws.left + ws.width - width);
+        const maxTop = Math.max(minTop, ws.top + ws.height - height);
 
-        let left = Math.max(0, Math.min(rect.left, maxLeft));
+        let left = Math.max(ws.left, Math.min(rect.left, maxLeft));
         let top = Math.max(minTop, Math.min(rect.top, maxTop));
 
         win.style.left = Math.round(left) + 'px';
@@ -843,8 +920,42 @@ function selectProcedureSubmodule(submodule, e) {
     }
 }
 
+function selectInvestigationSubmodule(submodule, e) {
+    if (e) {
+        e.stopPropagation();
+        e.preventDefault();
+    }
+    closeInvestigationDropdown();
+
+    if (submodule === 'new') {
+        openInvestigationNewReceipt();
+    } else if (submodule === 'duplicate') {
+        openInvestigationDuplicateReceipt();
+    } else if (submodule === 'update') {
+        openInvestigationUpdateReceipt();
+    } else if (submodule === 'refund') {
+        openInvestigationRefundReceipt();
+    }
+}
+
 function selectInvestigationModule() {
-    showToast('Investigation Receipt Module selected.', 'info');
+    toggleInvestigationDropdown();
+}
+
+async function openInvestigationNewReceipt() {
+    return await createBillingWindow('investigation_new');
+}
+
+function openInvestigationDuplicateReceipt() {
+    showToast('Duplicate Investigation Receipt module is currently under construction.', 'info');
+}
+
+function openInvestigationUpdateReceipt() {
+    showToast('Investigation Billing — Update Receipt module is currently under construction.', 'info');
+}
+
+function openInvestigationRefundReceipt() {
+    showToast('Investigation Refund Receipt module is currently under construction.', 'info');
 }
 
 // Window Opening Wrappers
@@ -2283,9 +2394,6 @@ function populateRefundForm(ctxArg, receipt, items) {
     const sq = ctx.get('procRefSearchReceiptNo');
     if (sq) sq.value = receipt.receipt_no || '';
 
-    const mlc = ctx.get('procRefMlc');
-    if (mlc) mlc.checked = !!receipt.mlc;
-
     const pf = ctx.get('procRefPatientFrom');
     if (pf) pf.value = receipt.patient_from || 'Select';
 
@@ -2479,7 +2587,6 @@ function clearProcedureRefundForm(ctxArg = null) {
     ctx.currentRefundLoadedReceipt = null;
 
     if (ctx.get('procRefSearchReceiptNo')) ctx.get('procRefSearchReceiptNo').value = '';
-    if (ctx.get('procRefMlc')) ctx.get('procRefMlc').checked = false;
     if (ctx.get('procRefPatientFrom')) ctx.get('procRefPatientFrom').value = 'Select';
 
     const badge = ctx.get('procRefReceiptStatusBadge');
@@ -3279,4 +3386,6 @@ async function viewBilledReceipt(receiptNo) {
 document.addEventListener('DOMContentLoaded', () => {
     authorizeAccess();
     initProcedureDropdown();
+    initInvestigationDropdown();
+    updateBillingTabs();
 });

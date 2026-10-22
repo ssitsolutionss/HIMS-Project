@@ -39,6 +39,8 @@
             align-items: center;
             flex-shrink: 0;
             user-select: none;
+            z-index: 9500;
+            position: relative;
         }
 
         .menu-item {
@@ -162,6 +164,8 @@
             align-items: center;
             border-top: 1px solid #0f172a;
             flex-shrink: 0;
+            z-index: 9500;
+            position: relative;
         }
 
         #clock {
@@ -278,64 +282,7 @@
             border-bottom: 2px solid #5b87b7;
         }
 
-        /* Minimized Windows Desktop Taskbar Dock */
-        #billingWindowDock {
-            position: fixed;
-            bottom: 27px;
-            left: 10px;
-            z-index: 8500;
-            display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-            pointer-events: none;
-            max-width: calc(100vw - 260px);
-        }
-        .billing-dock-item {
-            pointer-events: auto;
-            background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
-            color: #ffffff;
-            padding: 4px 10px;
-            border-radius: 4px;
-            font-size: 11px;
-            font-weight: 600;
-            cursor: pointer;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            border: 1px solid #3b82f6;
-            transition: all 0.15s ease;
-            user-select: none;
-        }
-        .billing-dock-item:hover {
-            background: #1d4ed8;
-            transform: translateY(-1px);
-        }
-        .billing-dock-item.active {
-            background: #0284c7;
-            border-color: #38bdf8;
-            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.4);
-        }
-        .billing-dock-item.minimized {
-            background: #334155;
-            border-color: #64748b;
-            opacity: 0.85;
-        }
-        .billing-dock-item.minimized:hover {
-            background: #475569;
-            opacity: 1;
-        }
-        .billing-dock-item .dock-close {
-            margin-left: 4px;
-            opacity: 0.7;
-            padding: 0 2px;
-            border-radius: 2px;
-        }
-        .billing-dock-item .dock-close:hover {
-            opacity: 1;
-            color: #ffffff;
-            background: #dc2626;
-        }
+
 
         .proc-advice-table-wrap {
             flex: 1 1 0;
@@ -409,6 +356,9 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            flex-shrink: 0;
+            user-select: none;
+            cursor: move;
         }
 
         .proc-banner h1 {
@@ -794,6 +744,20 @@
             font-size: 11px;
         }
 
+        .proc-items-table th {
+            background-color: #1e3a8a;
+            color: #ffffff;
+            border: 1px solid #1e40af;
+            padding: 4px 6px;
+            font-size: 10.5px;
+            font-weight: 600;
+            text-align: left;
+            white-space: nowrap;
+            position: sticky;
+            top: 0;
+            z-index: 2;
+        }
+
         .proc-items-table td {
             border-bottom: 1px solid #f1f5f9;
             border-right: 1px solid #f1f5f9;
@@ -1044,8 +1008,14 @@
             </div>
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item" id="menuInvestigationReceipt" onclick="selectInvestigationModule()">
-            <i class="fa-solid fa-file-invoice-dollar" style="color: #1565c0;"></i> Investigation Receipt
+        <div class="menu-item dropdown-container" id="menuInvestigationReceipt" onclick="toggleInvestigationDropdown(event)">
+            <i class="fa-solid fa-file-invoice-dollar" style="color: #1565c0;"></i> Investigation Receipt <i class="fa-solid fa-caret-down" style="font-size:10px; margin-left:3px;"></i>
+            <div class="dropdown-content" id="investigationDropdownMenu">
+                <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('new', event)">New Receipt</a>
+                <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('duplicate', event)">Duplicate Receipt</a>
+                <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('update', event)">Update Receipt</a>
+                <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('refund', event)">Refund Receipt</a>
+            </div>
         </div>
         <span class="menu-separator">|</span>
         <div class="menu-item" onclick="alert('Final Bill Module - Under Construction')">
@@ -1069,6 +1039,8 @@
         </div>
     </div>
 
+
+
     <!-- Clean Blank Workspace -->
     <div class="workspace" id="billingMainWorkspace">
         <div class="watermark" id="billingWatermark">
@@ -1084,25 +1056,11 @@
     <!-- TEMPLATE: PROCEDURE - NEW RECEIPT                        -->
     <!-- ======================================================== -->
     <template id="tplProcedureNewReceipt">
-        <!-- Window Title Bar with Controls -->
-        <div class="proc-title-bar">
-            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
-                <i class="fa-solid fa-file-invoice-dollar" style="color:#93c5fd; font-size:12px;"></i>
-                <span class="proc-win-title-text">Procedure Billing — New Receipt</span>
-            </div>
-            <div class="window-controls">
-                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
-                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
-                <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureReceipt()">✕</button>
-            </div>
+        <!-- Main Module Header -->
+        <div class="proc-banner">
+            <h1><i class="fa-solid fa-notes-medical" style="color:#93c5fd;"></i> Outdoor/Indoor Procedure Patient Billing</h1>
         </div>
         <div class="billing-window-content">
-
-            <!-- Modern MGU Hospital Header Banner -->
-            <div class="proc-banner">
-                <h1><i class="fa-solid fa-notes-medical" style="color:#93c5fd;"></i> Outdoor/Indoor Procedure Patient Billing</h1>
-                <span class="proc-banner-badge"><i class="fa-solid fa-hospital"></i> MGU Hospital</span>
-            </div>
 
             <!-- Search & Filter Sub-Bar -->
             <div class="proc-sub-bar">
@@ -1453,7 +1411,397 @@
                         <button type="button" class="proc-btn proc-btn-clear" onclick="clearProcedureForm()">
                             <i class="fa-solid fa-rotate-left"></i> Reset
                         </button>
-                        <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureReceipt()">
+                        <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureReceipt(this)">
+                            <i class="fa-solid fa-xmark"></i> Close
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- ======================================================== -->
+    <!-- TEMPLATE: INVESTIGATION - NEW RECEIPT                    -->
+    <!-- ======================================================== -->
+    <template id="tplInvestigationNewReceipt">
+        <!-- Main Module Header -->
+        <div class="proc-banner">
+            <h1><i class="fa-solid fa-microscope" style="color:#93c5fd;"></i> Investigation-New Receipt</h1>
+        </div>
+        <div class="billing-window-content">
+
+            <!-- Sub-Bar: Panel, Patient From, Search UHID/CR, Search button, Reg No Display -->
+            <div class="proc-sub-bar" style="justify-content: flex-start; gap: 12px; flex-wrap: wrap;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span style="font-weight:700;"><i class="fa-solid fa-building-columns"></i> Panel:</span>
+                    <select id="invPanelName" style="min-width: 130px;">
+                        <option value="MGU Hospital">MGU Hospital</option>
+                        <option value="CGHS">CGHS</option>
+                        <option value="ECHS">ECHS</option>
+                        <option value="Ayushman Bharat">Ayushman Bharat</option>
+                        <option value="TPA Insurance">TPA Insurance</option>
+                        <option value="Corporate">Corporate</option>
+                        <option value="Normal">Normal</option>
+                    </select>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span>Patient From:</span>
+                    <select id="invPatientFrom" onchange="onInvPatientFromChange()">
+                        <option value="Select">Select</option>
+                        <option value="OPD">OPD</option>
+                        <option value="IPD">IPD</option>
+                        <option value="Emergency">Emergency</option>
+                        <option value="Direct">Direct</option>
+                    </select>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span>Enter UHID / C.R.No.:</span>
+                    <input type="text" id="invSearchQuery" placeholder="Search UHID / CR..." style="width: 140px;" onkeydown="if(event.key==='Enter') searchInvestigationPatient();">
+                    <button type="button" class="proc-search-btn" onclick="searchInvestigationPatient()"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:6px; margin-left: auto;">
+                    <span style="color: #475569;">Reg. No.:</span>
+                    <input type="text" id="invRegNoDisplay" style="width: 110px; font-weight:700; background:#f8fafc; color:#1e3a8a;" readonly placeholder="--">
+                </div>
+            </div>
+
+            <!-- 3 Column Layout matching Screenshot 1 -->
+            <div class="proc-body-grid">
+                <!-- Column 1 (Left): Previous Investigation / Indent Information (2 Stacked Tables) -->
+                <div class="proc-left-col">
+                    <div style="font-size: 11.5px; font-weight: 700; color: #1e3a8a; padding: 2px 4px; display: flex; align-items: center; gap: 5px;">
+                        <i class="fa-solid fa-clock-rotate-left"></i> Previous Indent Information
+                    </div>
+
+                    <!-- Table 1: OPD / Desk Indents (Date, Time, Test/Indent) -->
+                    <div class="proc-left-box">
+                        <table class="proc-left-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 75px;">Date</th>
+                                    <th style="width: 65px;">Time</th>
+                                    <th>Test / Indent</th>
+                                </tr>
+                            </thead>
+                        </table>
+                        <div class="proc-table-scroll" style="max-height: 140px; min-height: 95px;">
+                            <table class="proc-left-table">
+                                <tbody id="invOpdIndentsBody">
+                                    <tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:8px;">No OPD indents</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Table 2: IPD Indents (Date, IPD No., Test/Indent) -->
+                    <div class="proc-left-box">
+                        <table class="proc-left-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 75px;">Date</th>
+                                    <th style="width: 75px;">IPD No.</th>
+                                    <th>Test / Indent</th>
+                                </tr>
+                            </thead>
+                        </table>
+                        <div class="proc-table-scroll" style="max-height: 140px; min-height: 95px;">
+                            <table class="proc-left-table">
+                                <tbody id="invIpdIndentsBody">
+                                    <tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:8px;">No IPD indents</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Previous Receipts Summary Strip -->
+                    <div class="proc-left-box" style="margin-top: 4px;">
+                        <table class="proc-left-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 75px;">Date</th>
+                                    <th style="width: 80px;">Receipt No.</th>
+                                    <th>Tests / Status</th>
+                                </tr>
+                            </thead>
+                        </table>
+                        <div class="proc-table-scroll" style="max-height: 100px; min-height: 70px;">
+                            <table class="proc-left-table">
+                                <tbody id="invPrevReceiptsBody">
+                                    <tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:8px;">No previous receipts</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Column 2 (Middle): Patient Details Form -->
+                <div class="proc-mid-col">
+                    <div class="proc-mid-header" style="justify-content: space-between;">
+                        <span style="display:flex; align-items:center; gap:6px;"><i class="fa-solid fa-hospital-user"></i> Patient Details</span>
+                        <button type="button" class="proc-btn" onclick="toggleInvPatientEdit()" style="padding: 1px 6px; font-size: 10.5px; height: 20px; background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); color: #fff;">
+                            <i class="fa-solid fa-pen-to-square"></i> Edit
+                        </button>
+                    </div>
+                    <table class="proc-form-table">
+                        <tr>
+                            <td class="proc-label-cell">Patient Name*</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invPtName" placeholder="Patient Full Name" required>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Guardian Name</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invGuardian" placeholder="C/o / S/o / W/o">
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Room Number</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invRoomNo" placeholder="Ward / Room / Bed (IPD)">
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Age / Sex*</td>
+                            <td class="proc-input-cell">
+                                <div style="display:flex; align-items:center; gap:6px;">
+                                    <input type="text" id="invAge" placeholder="Yrs" style="width: 55px;">
+                                    <span style="font-size:11px; font-weight:600; color:#334155;">Sex</span>
+                                    <select id="invSex" style="flex:1;">
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Department*</td>
+                            <td class="proc-input-cell">
+                                <select id="invDepartment" onchange="onInvDepartmentChange()">
+                                    <option value="">-- Select Department --</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Unit*</td>
+                            <td class="proc-input-cell">
+                                <select id="invUnit">
+                                    <option value="Unit-1">Unit-1</option>
+                                    <option value="Unit-2">Unit-2</option>
+                                    <option value="Unit-3">Unit-3</option>
+                                    <option value="General">General</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Consultant</td>
+                            <td class="proc-input-cell">
+                                <select id="invConsultant">
+                                    <option value="">-- Select Consultant --</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">City</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invCity" placeholder="City / District">
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Contact</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invContact" placeholder="10-digit mobile number">
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Address/Village</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invAddress" placeholder="Address / Village">
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Source</td>
+                            <td class="proc-input-cell">
+                                <select id="invSource">
+                                    <option value="OPD">OPD</option>
+                                    <option value="IPD">IPD</option>
+                                    <option value="Emergency">Emergency</option>
+                                    <option value="Direct">Direct / Walk-In</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td class="proc-label-cell">Provisional Diag.</td>
+                            <td class="proc-input-cell">
+                                <input type="text" id="invDiagnosis" placeholder="Provisional Diagnosis">
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- Column 3 (Right): Investigation / Test Entry Area, Selected Test List & Payment Details -->
+                <div class="proc-right-col">
+                    <!-- Test Entry Area Header with Package Button -->
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
+                        <span style="font-size:12px; font-weight:700; color:#1e3a8a; display:flex; align-items:center; gap:5px;">
+                            <i class="fa-solid fa-flask-vial"></i> Investigation / Test Selection
+                        </span>
+                        <div style="display:flex; gap:6px;">
+                            <button type="button" class="proc-btn" onclick="openInvestigationPackageModal()" style="padding: 2px 8px; font-size: 11px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;">
+                                <i class="fa-solid fa-boxes-stacked"></i> Package
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Test Entry Controls Grid -->
+                    <div class="proc-items-wrap" style="padding: 6px; background:#f8fafc; gap: 6px;">
+                        <div style="display:grid; grid-template-columns: 1fr 140px; gap: 6px;">
+                            <div>
+                                <label style="font-size:10.5px; font-weight:700; color:#475569;">Test Name</label>
+                                <select id="invSelectTest" onchange="onInvestigationTestSelectChange()" style="width:100%; padding:3px 6px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:3px;">
+                                    <option value="">-- Select Test --</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="font-size:10.5px; font-weight:700; color:#475569;">Selected Test Group</label>
+                                <input type="text" id="invTestGroup" readonly placeholder="Group" style="width:100%; padding:3px 6px; font-size:11px; background:#e2e8f0; border:1px solid #cbd5e1; border-radius:3px;">
+                            </div>
+                        </div>
+
+                        <div style="display:grid; grid-template-columns: 120px 80px 80px 80px auto auto; gap: 6px; align-items: flex-end;">
+                            <div>
+                                <label style="font-size:10.5px; font-weight:700; color:#475569;">Sub Group</label>
+                                <input type="text" id="invTestSubGroup" readonly placeholder="Sub Group" style="width:100%; padding:3px 5px; font-size:11px; background:#e2e8f0; border:1px solid #cbd5e1; border-radius:3px;">
+                            </div>
+                            <div>
+                                <label style="font-size:10.5px; font-weight:700; color:#475569;">Cost (₹)</label>
+                                <input type="number" id="invTestCost" value="0.0" step="0.5" oninput="recalcInvEntryLine()" style="width:100%; padding:3px 5px; font-size:11.5px; font-weight:600; border:1px solid #cbd5e1; border-radius:3px;">
+                            </div>
+                            <div>
+                                <label style="font-size:10.5px; font-weight:700; color:#475569;">Discount (Rs.)</label>
+                                <input type="number" id="invTestDiscount" value="0.0" step="0.5" oninput="recalcInvEntryLine()" style="width:100%; padding:3px 5px; font-size:11.5px; border:1px solid #cbd5e1; border-radius:3px;">
+                            </div>
+                            <div>
+                                <label style="font-size:10.5px; font-weight:700; color:#475569;">Paid (₹)</label>
+                                <input type="number" id="invTestPaid" value="0.0" readonly style="width:100%; padding:3px 5px; font-size:11.5px; font-weight:700; color:#15803d; background:#e2e8f0; border:1px solid #cbd5e1; border-radius:3px;">
+                            </div>
+                            <div>
+                                <button type="button" class="btn-grid-add" onclick="addInvestigationItemToList()" title="Add Test" style="height:26px; padding: 0 10px; width:auto; font-size:11.5px; gap:4px;">
+                                    <i class="fa-solid fa-plus"></i> Add
+                                </button>
+                            </div>
+                            <div>
+                                <button type="button" class="proc-btn proc-btn-clear" onclick="clearInvestigationEntryFields()" title="Clear Inputs" style="height:26px; padding: 0 8px; font-size:11px;">
+                                    <i class="fa-solid fa-eraser"></i> Clear
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Selected Test List Table -->
+                    <div class="proc-items-wrap" style="flex: 1 1 140px; min-height: 120px;">
+                        <div class="proc-item-table-scroll" style="max-height: 160px; min-height: 110px;">
+                            <table class="proc-items-table" id="invItemsTable">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 32px;">S.No</th>
+                                        <th>Test Name</th>
+                                        <th style="width: 80px;">Group</th>
+                                        <th style="width: 85px;">Sub Group</th>
+                                        <th style="width: 65px;">Cost</th>
+                                        <th style="width: 65px;">Discount</th>
+                                        <th style="width: 65px;">Paid</th>
+                                        <th style="width: 30px;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="invItemsTableBody">
+                                    <tr><td colspan="8" style="text-align:center; color:#94a3b8; padding:12px;">No tests added. Please select test and click Add.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Payment Details Area -->
+                    <div class="proc-payment-section">
+                        <div class="proc-pay-title"><i class="fa-solid fa-credit-card"></i> Payment Details</div>
+                        <div class="proc-pay-row">
+                            <span style="width: 85px; font-weight: 600; color: #1e3a8a;">Discount By</span>
+                            <select id="invDiscountBy" style="width: 140px;">
+                                <option value="">Select</option>
+                                <option value="Medical Superintendent">Medical Superintendent</option>
+                                <option value="HOD">HOD</option>
+                                <option value="Director">Director</option>
+                                <option value="Trust">Trust</option>
+                                <option value="Treating Doctor">Treating Doctor</option>
+                                <option value="Other">Other</option>
+                            </select>
+                            <input type="text" id="invDiscountRemarks" placeholder="Discount Authority / Remarks" style="flex:1;">
+                        </div>
+
+                        <div class="proc-pay-row">
+                            <span style="width: 85px; font-weight: 600; color: #1e3a8a;">Payment Mode</span>
+                            <select id="invPaymentMode" style="width: 140px;" onchange="onInvPaymentModeChange()">
+                                <option value="Cash">Cash</option>
+                                <option value="UPI / QR">UPI / QR</option>
+                                <option value="Card">Card</option>
+                                <option value="Cheque">Cheque</option>
+                                <option value="NEFT/RTGS">NEFT/RTGS</option>
+                                <option value="Credit">Credit</option>
+                            </select>
+                            <input type="text" id="invTransactionRef" placeholder="Ref / Txn No." style="display:none; flex:1;">
+                        </div>
+
+                        <!-- 2-Column Amount Breakdown -->
+                        <div class="proc-amounts-grid">
+                            <div class="proc-amt-col">
+                                <div class="proc-amt-row">
+                                    <label>Total Charge</label>
+                                    <input type="number" id="invTotalCharge" readonly value="0.0" style="font-weight:bold; background:#f1f5f9; color:#1e3a8a;">
+                                </div>
+                                <div class="proc-amt-row">
+                                    <label>Discount(Rs.)</label>
+                                    <input type="number" id="invDiscountRs" value="0.0" step="0.5" oninput="onInvTotalDiscountChange()">
+                                </div>
+                                <div class="proc-amt-row">
+                                    <label>Payable</label>
+                                    <input type="number" id="invNetPayable" readonly value="0.0" style="font-weight:bold; background:#f1f5f9; color:#1e3a8a;">
+                                </div>
+                            </div>
+
+                            <div class="proc-amt-col">
+                                <div class="proc-amt-row">
+                                    <label>Cash / Paid</label>
+                                    <input type="number" id="invPaidAmount" value="0.0" step="0.5" style="font-weight:bold; color:#15803d;" oninput="onInvPaidAmountChange()">
+                                </div>
+                                <div class="proc-amt-row">
+                                    <label>Balance</label>
+                                    <input type="number" id="invBalanceAmount" readonly value="0.0" style="font-weight:bold; color:#b91c1c; background:#f1f5f9;">
+                                </div>
+                                <div class="proc-amt-row">
+                                    <label>Payment Status</label>
+                                    <select id="invPaymentStatus" style="font-weight:bold;">
+                                        <option value="Paid">Paid</option>
+                                        <option value="Partial">Partial</option>
+                                        <option value="Due">Due</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Buttons -->
+                    <div class="proc-actions-bar">
+                        <button type="button" class="proc-btn proc-btn-save" onclick="saveInvestigationReceipt()">
+                            <i class="fa-solid fa-floppy-disk"></i> Save Receipt
+                        </button>
+                        <button type="button" class="proc-btn proc-btn-clear" onclick="clearInvestigationForm()">
+                            <i class="fa-solid fa-rotate-left"></i> Reset
+                        </button>
+                        <button type="button" class="proc-btn proc-btn-close" onclick="closeInvestigationReceipt(this)">
                             <i class="fa-solid fa-xmark"></i> Close
                         </button>
                     </div>
@@ -1467,25 +1815,11 @@
     <!-- ======================================================== -->
     <template id="tplProcedureUpdateReceipt">
         <input type="hidden" id="procUpdCurrentReceiptId" value="">
-        <!-- Window Title Bar with Controls -->
-        <div class="proc-title-bar">
-            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
-                <i class="fa-solid fa-pen-to-square" style="color:#93c5fd; font-size:12px;"></i>
-                <span class="proc-win-title-text">Procedure Billing — Update Receipt</span>
-            </div>
-            <div class="window-controls">
-                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
-                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
-                <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureUpdateReceipt()">✕</button>
-            </div>
+        <!-- Main Module Header -->
+        <div class="proc-banner">
+            <h1><i class="fa-solid fa-file-signature" style="color:#93c5fd;"></i> Outdoor/Indoor Procedure Patient Billing-Update</h1>
         </div>
         <div class="billing-window-content">
-
-            <!-- Modern MGU Hospital Header Banner -->
-            <div class="proc-banner">
-                <h1><i class="fa-solid fa-file-signature" style="color:#93c5fd;"></i> Outdoor/Indoor Procedure Patient Billing-Update</h1>
-                <span class="proc-banner-badge"><i class="fa-solid fa-hospital"></i> MGU Hospital</span>
-            </div>
 
             <!-- Search Sub-Bar (Patient From, Receipt No, UHID/CR, MLC) -->
             <div class="proc-sub-bar" style="justify-content: space-between;">
@@ -1785,7 +2119,7 @@
                         <button type="button" class="proc-btn proc-btn-clear" onclick="clearUpdateProcedureForm()">
                             <i class="fa-solid fa-rotate-left"></i> Reset
                         </button>
-                        <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureUpdateReceipt()">
+                        <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureUpdateReceipt(this)">
                             <i class="fa-solid fa-xmark"></i> Close
                         </button>
                     </div>
@@ -1798,50 +2132,33 @@
     <!-- TEMPLATE: PROCEDURE - REFUND RECEIPT                     -->
     <!-- ========================================================= -->
     <template id="tplProcedureRefundReceipt">
-        <!-- Window Title Bar -->
-        <div class="proc-title-bar">
-            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
-                <i class="fa-solid fa-hand-holding-dollar" style="color:#93c5fd; font-size:12px;"></i>
-                <span class="proc-win-title-text">Procedure-Refund Receipt</span>
-            </div>
-            <div class="window-controls">
-                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
-                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
-                <button type="button" class="win-btn win-btn-close" onclick="closeProcedureRefundReceipt()" title="Close">✕</button>
-            </div>
-        </div>
-        <div class="billing-window-content">
-
-        <!-- Header Banner -->
+        <!-- Main Module Header -->
         <div class="proc-banner" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0369a1 100%);">
             <h1>
                 <i class="fa-solid fa-receipt"></i> Outdoor/Indoor Procedure Patient Billing-Refund
             </h1>
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size: 11.5px; font-weight: 600; color: #bae6fd;">Patient From :</span>
-                <select id="procRefPatientFrom" style="font-size: 11.5px; padding: 2px 8px; border-radius: 4px; border: 1px solid #38bdf8; background: #0f172a; color: #ffffff; font-weight: 600;">
-                    <option value="Select">Select</option>
-                    <option value="OPD">OPD</option>
-                    <option value="IPD">IPD</option>
-                    <option value="Emergency">Emergency</option>
-                    <option value="Direct">Direct / Outdoor</option>
-                </select>
-            </div>
         </div>
+        <div class="billing-window-content">
 
         <!-- Receipt Search Sub-Bar -->
         <div class="proc-sub-bar" style="background: #f8fafc; border-bottom: 1px solid #cbd5e1;">
-            <label style="color: #1e3a8a; font-weight: 700; white-space: nowrap;">Receipt No. :-</label>
-            <input type="text" id="procRefSearchReceiptNo" placeholder="Enter Receipt No. (e.g. PROC-20261017-0001)" style="width: 240px; font-weight: 600; text-transform: uppercase;" onkeydown="if(event.key==='Enter') searchAndLoadRefundReceipt()">
+            <label style="color: #1e3a8a; font-weight: 700; white-space: nowrap;">Patient From :</label>
+            <select id="procRefPatientFrom" style="font-size: 12px; padding: 3px 8px; border-radius: 4px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-weight: 600;">
+                <option value="Select">Select</option>
+                <option value="OPD">OPD</option>
+                <option value="IPD">IPD</option>
+                <option value="Emergency">Emergency</option>
+                <option value="Direct">Direct / Outdoor</option>
+            </select>
+
+            <label style="color: #1e3a8a; font-weight: 700; white-space: nowrap; margin-left: 6px;">Receipt No. :-</label>
+            <input type="text" id="procRefSearchReceiptNo" placeholder="Enter Receipt No. (e.g. PROC-20261017-0001)" style="width: 250px; font-weight: 600; text-transform: uppercase;" onkeydown="if(event.key==='Enter') searchAndLoadRefundReceipt()">
             <button type="button" class="proc-search-btn" onclick="searchAndLoadRefundReceipt()" title="Load Receipt">
                 <i class="fa-solid fa-magnifying-glass"></i> Search
             </button>
             <button type="button" class="proc-search-btn" style="background: linear-gradient(to bottom, #475569, #334155); border-color: #1e293b;" onclick="openRefundLookupModal()" title="Browse and pick from recent receipts">
                 <i class="fa-solid fa-list-check"></i> Browse Receipts
             </button>
-            <label style="margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: #1e3a8a; font-weight: 600; cursor: pointer;">
-                <input type="checkbox" id="procRefMlc" disabled> MLC
-            </label>
             <span id="procRefReceiptStatusBadge" style="display:none; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 12px; margin-left: 6px;"></span>
         </div>
 
@@ -2018,7 +2335,7 @@
             <button type="button" class="proc-btn proc-btn-clear" onclick="clearProcedureRefundForm()">
                 <i class="fa-solid fa-arrows-rotate"></i> Clear
             </button>
-            <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureRefundReceipt()">
+            <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureRefundReceipt(this)">
                 <i class="fa-solid fa-xmark"></i> Close
             </button>
         </div>
@@ -2029,29 +2346,13 @@
     <!-- TEMPLATE: PROCEDURE - PROCEDURE ADVICE                    -->
     <!-- ========================================================= -->
     <template id="tplProcedureAdvice">
-        <!-- Window Title Bar -->
-        <div class="proc-title-bar" style="flex-shrink: 0;">
-            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
-                <i class="fa-solid fa-clipboard-list" style="color:#93c5fd; font-size:12px;"></i>
-                <span class="proc-win-title-text">Procedure Advice — Orders from Doctor & Nursing</span>
-            </div>
-            <div class="window-controls">
-                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
-                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
-                <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureAdvice()">✕</button>
-            </div>
-        </div>
-        <div class="billing-window-content">
-
-        <!-- Header Banner -->
+        <!-- Main Module Header -->
         <div class="proc-banner" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0369a1 100%); flex-shrink: 0;">
             <h1>
                 <i class="fa-solid fa-notes-medical" style="color:#93c5fd;"></i> Doctor & Nursing Procedure Advice Orders
             </h1>
-            <span class="proc-banner-badge" style="background:rgba(255,255,255,0.15); color:#fff; border:1px solid rgba(255,255,255,0.25);">
-                <i class="fa-solid fa-hospital"></i> MGU Hospital Billing Counter
-            </span>
         </div>
+        <div class="billing-window-content">
 
         <!-- KPI / Summary Counters Row -->
         <div style="display:flex; flex-wrap:wrap; gap:10px; padding:6px 12px; background:#f1f5f9; border-bottom:1px solid #cbd5e1; flex-shrink: 0;">
@@ -2155,19 +2456,13 @@
         </div>
 
         <!-- Footer Bar -->
-        <div class="proc-actions-bar" style="background:#ffffff; border-top:1px solid #cbd5e1; padding:6px 12px; display:flex; justify-content:space-between; align-items:center; flex-shrink: 0; margin-top: 0;">
-            <div style="font-size:11px; color:#64748b;">
-                <i class="fa-solid fa-info-circle" style="color:#0284c7;"></i> Select <strong style="color:#1e3a8a;">Bill Procedure</strong> to load patient details and advised procedures directly into Procedure Receipt.
-            </div>
-            <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureAdvice()">
+        <div class="proc-actions-bar" style="background:#ffffff; border-top:1px solid #cbd5e1; padding:6px 12px; display:flex; justify-content:flex-end; align-items:center; flex-shrink: 0; margin-top: 0;">
+            <button type="button" class="proc-btn proc-btn-close" onclick="closeProcedureAdvice(this)">
                 <i class="fa-solid fa-xmark"></i> Close
             </button>
         </div>
         </div>
     </template>
-
-    <!-- Desktop Minimized Windows Dock -->
-    <div id="billingWindowDock"></div>
 
     <!-- Procedure Advice Item Breakdown Modal -->
     <div id="procedureAdviceDetailModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10002; align-items:center; justify-content:center;">
@@ -2255,6 +2550,42 @@
             <div style="padding:10px 16px; background:#f1f5f9; border-top:1px solid #cbd5e1; display:flex; justify-content:flex-end; gap:10px;">
                 <button type="button" class="proc-btn proc-btn-save" onclick="printProcReceipt()"><i class="fa-solid fa-print"></i> Print Receipt</button>
                 <button type="button" class="proc-btn proc-btn-close" onclick="closeProcPrintModal()"><i class="fa-solid fa-xmark"></i> Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Investigation Package Selection Modal -->
+    <div id="invPackageModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10001; align-items:center; justify-content:center;">
+        <div style="background:#fff; width:92%; max-width:680px; max-height:85vh; border-radius:6px; box-shadow:0 10px 25px rgba(0,0,0,0.3); display:flex; flex-direction:column; overflow:hidden;">
+            <div style="padding:10px 16px; background:#1e3a8a; color:#fff; display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-weight:600; font-size:14px;"><i class="fa-solid fa-boxes-stacked"></i> Select Investigation Package / Profile</span>
+                <button type="button" onclick="closeInvPackageModal()" style="background:none; border:none; color:#fff; font-size:16px; cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div style="padding:15px; overflow-y:auto; flex:1; background:#f8fafc;">
+                <div style="font-size:11.5px; color:#475569; margin-bottom:10px;">Select a standard diagnostic profile package to automatically add its configured investigation tests:</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;" id="invPackageCardsList">
+                    <!-- Populated dynamically via JS -->
+                </div>
+            </div>
+            <div style="padding:10px 16px; background:#f1f5f9; border-top:1px solid #cbd5e1; display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="proc-btn proc-btn-close" onclick="closeInvPackageModal()"><i class="fa-solid fa-xmark"></i> Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Investigation Receipt Print Modal -->
+    <div id="invReceiptModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center;">
+        <div style="background:#fff; width:90%; max-width:680px; max-height:92vh; border-radius:6px; box-shadow:0 10px 25px rgba(0,0,0,0.3); display:flex; flex-direction:column; overflow:hidden;">
+            <div style="padding:10px 16px; background:#1e3a8a; color:#fff; display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-weight:600; font-size:14px;"><i class="fa-solid fa-print"></i> Investigation Receipt Print Preview</span>
+                <button type="button" onclick="closeInvPrintModal()" style="background:none; border:none; color:#fff; font-size:16px; cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="invReceiptPrintArea" style="padding:20px; overflow-y:auto; flex:1; font-family:'Segoe UI', Tahoma, sans-serif; font-size:12px; color:#111;">
+                <!-- Populated dynamically via JS -->
+            </div>
+            <div style="padding:10px 16px; background:#f1f5f9; border-top:1px solid #cbd5e1; display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="proc-btn proc-btn-save" onclick="printInvReceipt()"><i class="fa-solid fa-print"></i> Print Receipt</button>
+                <button type="button" class="proc-btn proc-btn-close" onclick="closeInvPrintModal()"><i class="fa-solid fa-xmark"></i> Close</button>
             </div>
         </div>
     </div>

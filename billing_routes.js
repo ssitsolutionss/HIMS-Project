@@ -939,6 +939,397 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // 4B. GET /api/billing/investigation-patient-profile - Comprehensive patient profile for Investigation billing
+    router.get('/investigation-patient-profile', async (req, res) => {
+        try {
+            const d = db();
+            const { query, patient_from } = req.query;
+            if (!query) {
+                return res.status(400).json({ success: false, message: 'Search query is required' });
+            }
+
+            const cleanQ = query.trim();
+            const term = `%${cleanQ}%`;
+
+            // Search in patients table
+            let pRow = await d.get(`
+                SELECT * FROM patients
+                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
+                ORDER BY created_at DESC LIMIT 1
+            `, [cleanQ, cleanQ, term]);
+
+            // If not found in patients, check doctor_test_orders or ipd_admissions
+            if (!pRow) {
+                const dto = await d.get(`
+                    SELECT * FROM doctor_test_orders
+                    WHERE uhid = ? OR patient_name LIKE ? OR opd_number = ? OR ipd_number = ?
+                    ORDER BY id DESC LIMIT 1
+                `, [cleanQ, term, cleanQ, cleanQ]);
+
+                if (dto) {
+                    pRow = {
+                        uhid: dto.uhid,
+                        patient_name: dto.patient_name,
+                        age: dto.age,
+                        gender: dto.gender,
+                        source: dto.encounter_type || 'OPD',
+                        department_name: dto.department_name,
+                        department_id: dto.department_id,
+                        doctor_name: dto.doctor_name,
+                        doctor_id: dto.doctor_id,
+                        opd_number: dto.opd_number,
+                        ipd_number: dto.ipd_number,
+                        created_at: dto.order_date
+                    };
+                }
+            }
+
+            if (!pRow) {
+                return res.json({ success: false, message: 'Patient not found' });
+            }
+
+            const resolvedUhid = pRow.uhid;
+
+            // Check recent IPD admission for room, bed, provisional diagnosis, unit
+            const ipdAdm = await d.get(`
+                SELECT * FROM ipd_admissions
+                WHERE uhid = ?
+                ORDER BY id DESC LIMIT 1
+            `, [resolvedUhid]);
+
+            // Check recent OPD visit for diagnosis, unit, doctor, dept
+            const opdVis = await d.get(`
+                SELECT * FROM opd_visits
+                WHERE uhid = ?
+                ORDER BY id DESC LIMIT 1
+            `, [resolvedUhid]);
+
+            let roomNumber = '-';
+            let provDiagnosis = '';
+            let unitName = 'Unit-1';
+            let source = pRow.source || (patient_from && patient_from !== 'Select' ? patient_from : 'OPD');
+            let regNo = pRow.uhid;
+
+            if (ipdAdm && (ipdAdm.status === 'Admitted' || !opdVis || ipdAdm.id > (opdVis.id || 0))) {
+                roomNumber = [ipdAdm.ward, ipdAdm.bed_number ? `Bed: ${ipdAdm.bed_number}` : ''].filter(Boolean).join(' - ') || '-';
+                provDiagnosis = ipdAdm.provisional_diagnosis || '';
+                if (ipdAdm.unit) unitName = ipdAdm.unit;
+                if (!pRow.department_id && ipdAdm.department_id) pRow.department_id = ipdAdm.department_id;
+                if (!pRow.doctor_id && ipdAdm.doctor_id) pRow.doctor_id = ipdAdm.doctor_id;
+                source = 'IPD';
+                regNo = ipdAdm.ipd_number || pRow.uhid;
+            } else if (opdVis) {
+                provDiagnosis = opdVis.diagnosis || '';
+                if (opdVis.unit) unitName = opdVis.unit;
+                if (!pRow.department_id && opdVis.department_id) pRow.department_id = opdVis.department_id;
+                if (!pRow.doctor_id && opdVis.doctor_id) pRow.doctor_id = opdVis.doctor_id;
+                source = 'OPD';
+                regNo = opdVis.opd_number || pRow.uhid;
+            }
+
+            pRow.room_number = roomNumber;
+            pRow.provisional_diagnosis = provDiagnosis;
+            pRow.unit_name = unitName;
+            pRow.source = source;
+            pRow.registration_no = regNo;
+
+            // Fetch previous investigation receipts
+            let prevReceipts = [];
+            try {
+                prevReceipts = await d.all(`
+                    SELECT ir.*, 
+                        (SELECT GROUP_CONCAT(investigation_name, ', ') FROM billing_investigation_receipt_details WHERE receipt_id = ir.id) as test_names
+                    FROM billing_investigation_receipts ir
+                    WHERE ir.uhid = ?
+                    ORDER BY ir.id DESC LIMIT 10
+                `, [resolvedUhid]);
+            } catch(prevErr) {
+                prevReceipts = [];
+            }
+
+            // Fetch OPD test orders (desk indents)
+            const opdIndents = await d.all(`
+                SELECT dto.id, dto.order_number, dto.order_date, dto.order_time,
+                    (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
+                FROM doctor_test_orders dto
+                WHERE dto.uhid = ? AND (dto.encounter_type = 'OPD' OR dto.encounter_type IS NULL)
+                ORDER BY dto.id DESC LIMIT 5
+            `, [resolvedUhid]);
+
+            // Fetch IPD indents
+            const ipdIndents = await d.all(`
+                SELECT dto.id, dto.order_number, dto.order_date, dto.order_time, dto.ipd_number,
+                    (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
+                FROM doctor_test_orders dto
+                WHERE dto.uhid = ? AND dto.encounter_type = 'IPD'
+                ORDER BY dto.id DESC LIMIT 5
+            `, [resolvedUhid]);
+
+            res.json({
+                success: true,
+                patient: pRow,
+                previous_receipts: prevReceipts,
+                opd_indents: opdIndents,
+                ipd_indents: ipdIndents
+            });
+        } catch (e) {
+            console.error("Investigation Patient Profile Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 4C. POST /api/billing/investigation-receipts - Save new Investigation Receipt
+    router.post('/investigation-receipts', async (req, res) => {
+        const d = db();
+        let inTx = false;
+        await billingMutex.acquire();
+
+        try {
+            const {
+                patient_from,
+                uhid,
+                registration_no,
+                patient_name,
+                gender,
+                age,
+                guardian_name,
+                room_number,
+                city,
+                address,
+                mobile_no,
+                source,
+                provisional_diagnosis,
+                doctor_id,
+                doctor_name,
+                department_id,
+                department_name,
+                unit_name,
+                panel_name,
+                discount_by,
+                discount_remarks,
+                subtotal_amount,
+                discount_amount,
+                net_amount,
+                paid_amount,
+                balance_amount,
+                payment_mode,
+                transaction_ref_no,
+                items,
+                advice_order_id,
+                advice_order_number,
+                advice_item_ids
+            } = req.body;
+
+            if (!patient_name) {
+                billingMutex.release();
+                return res.status(400).json({ success: false, message: 'Patient name is required.' });
+            }
+            if (!Array.isArray(items) || items.length === 0) {
+                billingMutex.release();
+                return res.status(400).json({ success: false, message: 'At least one investigation item is required.' });
+            }
+
+            // Ensure columns exist in billing_investigation_receipts & details
+            const safeAddCol = async (t, c) => { try { await d.run(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch(e){} };
+            await safeAddCol('billing_investigation_receipts', 'panel_name TEXT');
+            await safeAddCol('billing_investigation_receipts', 'patient_from TEXT');
+            await safeAddCol('billing_investigation_receipts', 'guardian_name TEXT');
+            await safeAddCol('billing_investigation_receipts', 'room_number TEXT');
+            await safeAddCol('billing_investigation_receipts', 'unit_name TEXT');
+            await safeAddCol('billing_investigation_receipts', 'city TEXT');
+            await safeAddCol('billing_investigation_receipts', 'address TEXT');
+            await safeAddCol('billing_investigation_receipts', 'source TEXT');
+            await safeAddCol('billing_investigation_receipts', 'provisional_diagnosis TEXT');
+            await safeAddCol('billing_investigation_receipts', 'discount_by TEXT');
+            await safeAddCol('billing_investigation_receipts', 'discount_remarks TEXT');
+            await safeAddCol('billing_investigation_receipts', 'balance_amount REAL DEFAULT 0.0');
+            await safeAddCol('billing_investigation_receipts', 'order_id INTEGER');
+            await safeAddCol('billing_investigation_receipts', 'order_number TEXT');
+            await safeAddCol('billing_investigation_receipt_details', 'sub_category TEXT');
+
+            const now = new Date();
+            const dateStr = getHospitalLocalDate(now);
+            const timeStr = now.toLocaleTimeString('en-IN', { hour12: true });
+
+            // Generate receipt sequence MGU-INV-YYYYMMDD-XXXXX
+            const receiptNo = await getNextBillNumber('MGU-INV-', 'INV_RCPT');
+
+            const parsedGross = parseFloat(subtotal_amount || 0);
+            const parsedDiscRs = parseFloat(discount_amount || 0);
+            const parsedNet = Math.max(0, parseFloat(net_amount !== undefined ? net_amount : (parsedGross - parsedDiscRs)));
+            const parsedPaid = parseFloat(paid_amount || 0);
+            const parsedBalance = Math.max(0, parseFloat(balance_amount !== undefined ? balance_amount : (parsedNet - parsedPaid)));
+
+            let status = 'Due';
+            if (parsedNet === 0 || parsedPaid >= parsedNet) {
+                status = 'Paid';
+            } else if (parsedPaid > 0) {
+                status = 'Partial';
+            }
+
+            await d.run('BEGIN TRANSACTION');
+            inTx = true;
+
+            const rcpInsert = await d.run(`
+                INSERT INTO billing_investigation_receipts (
+                    receipt_no, receipt_date, receipt_time, uhid, registration_no,
+                    patient_name, gender, age, mobile_no, doctor_id, doctor_name,
+                    department_name, subtotal_amount, discount_amount, tax_amount,
+                    net_amount, paid_amount, payment_mode, transaction_ref_no, status,
+                    created_by, created_at, updated_at,
+                    panel_name, patient_from, guardian_name, room_number, unit_name,
+                    city, address, source, provisional_diagnosis, discount_by,
+                    discount_remarks, balance_amount, order_id, order_number
+                ) VALUES (
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, 0.0,
+                    ?, ?, ?, ?, ?,
+                    ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?
+                )
+            `, [
+                receiptNo, dateStr, timeStr, uhid || null, registration_no || null,
+                patient_name, gender || 'Male', parseInt(age, 10) || null, mobile_no || null, doctor_id || null, doctor_name || null,
+                department_name || null, parsedGross, parsedDiscRs,
+                parsedNet, parsedPaid, payment_mode || 'Cash', transaction_ref_no || null, status,
+                (req.user && req.user.username) || 'ADMIN',
+                panel_name || 'MGU Hospital', patient_from || 'OPD', guardian_name || null, room_number || null, unit_name || 'Unit-1',
+                city || null, address || null, source || 'OPD', provisional_diagnosis || null, discount_by || null,
+                discount_remarks || null, parsedBalance, advice_order_id || null, advice_order_number || null
+            ]);
+
+            const receiptId = rcpInsert.lastID;
+
+            // Insert line items
+            for (const it of items) {
+                const itemRate = parseFloat(it.cost || it.rate || 0);
+                const itemQty = parseInt(it.quantity || 1, 10);
+                const itemGross = parseFloat(it.amount || (itemRate * itemQty));
+                const itemDiscRs = parseFloat(it.discount_amount || it.discount || 0);
+                const itemNet = parseFloat(it.net_amount || it.paid || (itemGross - itemDiscRs));
+
+                await d.run(`
+                    INSERT INTO billing_investigation_receipt_details (
+                        receipt_id, investigation_id, investigation_code, investigation_name,
+                        category, sub_category, rate, quantity, amount, discount_amount,
+                        tax_rate, tax_amount, net_amount
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                `, [
+                    receiptId,
+                    it.investigation_id || it.id || null,
+                    it.investigation_code || it.test_code || '',
+                    it.investigation_name || it.test_name || 'Investigation Test',
+                    it.category || it.group || 'Laboratory',
+                    it.sub_category || it.sub_group || '',
+                    itemRate,
+                    itemQty,
+                    itemGross,
+                    itemDiscRs,
+                    itemNet
+                ]);
+            }
+
+            // Link to Doctor Test Orders if provided
+            if (advice_order_id) {
+                if (Array.isArray(advice_item_ids) && advice_item_ids.length > 0) {
+                    for (const itemId of advice_item_ids) {
+                        await d.run(`
+                            UPDATE doctor_test_order_items 
+                            SET billing_status = 'Billed', bill_id = ?, bill_number = ?, billed_at = CURRENT_TIMESTAMP
+                            WHERE id = ?
+                        `, [receiptId, receiptNo, itemId]);
+                    }
+                } else {
+                    await d.run(`
+                        UPDATE doctor_test_order_items 
+                        SET billing_status = 'Billed', bill_id = ?, bill_number = ?, billed_at = CURRENT_TIMESTAMP
+                        WHERE order_id = ?
+                    `, [receiptId, receiptNo, advice_order_id]);
+                }
+            }
+
+            await d.run('COMMIT');
+            inTx = false;
+            billingMutex.release();
+
+            const savedReceipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ?`, [receiptId]);
+            const savedItems = await d.all(`SELECT * FROM billing_investigation_receipt_details WHERE receipt_id = ?`, [receiptId]);
+
+            res.json({
+                success: true,
+                receipt: savedReceipt,
+                items: savedItems,
+                receipt_no: receiptNo,
+                message: `Investigation Receipt ${receiptNo} created successfully.`
+            });
+        } catch (e) {
+            if (inTx) {
+                try { await d.run('ROLLBACK'); } catch(rbErr) {}
+            }
+            billingMutex.release();
+            console.error("Save Investigation Receipt Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 4D. GET /api/billing/investigation-receipts/:id - Fetch single Investigation Receipt with items
+    router.get('/investigation-receipts/:id', async (req, res) => {
+        try {
+            const d = db();
+            const receipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
+            if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
+            const items = await d.all(`SELECT * FROM billing_investigation_receipt_details WHERE receipt_id = ?`, [receipt.id]);
+            res.json({ success: true, receipt, items });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 4E. GET /api/billing/investigation-receipts - List/Search investigation receipts
+    router.get('/investigation-receipts', async (req, res) => {
+        try {
+            const d = db();
+            const { receipt_no, uhid, query, patient_from, limit } = req.query;
+            let sql = `
+                SELECT ir.*,
+                    (SELECT GROUP_CONCAT(investigation_name, ', ') FROM billing_investigation_receipt_details WHERE receipt_id = ir.id) as test_names
+                FROM billing_investigation_receipts ir
+                WHERE 1=1
+            `;
+            const params = [];
+
+            if (receipt_no && receipt_no.trim()) {
+                sql += ` AND ir.receipt_no LIKE ?`;
+                params.push(`%${receipt_no.trim()}%`);
+            }
+            if (uhid && uhid.trim()) {
+                sql += ` AND ir.uhid = ?`;
+                params.push(uhid.trim());
+            }
+            if (query && query.trim()) {
+                const term = `%${query.trim()}%`;
+                sql += ` AND (ir.receipt_no LIKE ? OR ir.uhid LIKE ? OR ir.patient_name LIKE ? OR ir.mobile_no LIKE ?)`;
+                params.push(term, term, term, term);
+            }
+            if (patient_from && patient_from !== 'Select') {
+                sql += ` AND (ir.patient_from = ? OR ir.source = ?)`;
+                params.push(patient_from, patient_from);
+            }
+
+            sql += ` ORDER BY ir.id DESC LIMIT ?`;
+            params.push(parseInt(limit || 50, 10));
+
+            const receipts = await d.all(sql, params);
+            res.json({ success: true, receipts });
+        } catch (e) {
+            console.error("Fetch Investigation Receipts Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     // 5. POST /api/billing/procedure-receipts - Save new receipt
     router.post('/procedure-receipts', async (req, res) => {
         const d = db();

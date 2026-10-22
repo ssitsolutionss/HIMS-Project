@@ -698,6 +698,22 @@ async function initDB() {
     await safeAddColumn('ipd_admissions', 'provisional_diagnosis TEXT');
     await safeAddColumn('ipd_admissions', 'source_type TEXT DEFAULT "MANUAL"');
     await safeAddColumn('ipd_transfer_history', 'transfer_time TEXT');
+    // Investigation Billing safe columns
+    await safeAddColumn('billing_investigation_receipts', 'panel_name TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'patient_from TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'guardian_name TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'room_number TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'unit_name TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'city TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'address TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'source TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'provisional_diagnosis TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'discount_by TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'discount_remarks TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'balance_amount REAL DEFAULT 0.0');
+    await safeAddColumn('billing_investigation_receipts', 'order_id INTEGER');
+    await safeAddColumn('billing_investigation_receipts', 'order_number TEXT');
+    await safeAddColumn('billing_investigation_receipt_details', 'sub_category TEXT');
 
     // Seed Demo Data
     await dbInstance.exec(`
