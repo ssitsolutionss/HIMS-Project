@@ -1335,6 +1335,347 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // 4F. PUT /api/billing/investigation-receipts/:id - Update existing investigation receipt
+    router.put('/investigation-receipts/:id', async (req, res) => {
+        const d = db();
+        let inTx = false;
+        await billingMutex.acquire();
+
+        try {
+            const receiptId = req.params.id;
+            const existing = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ?`, [receiptId, receiptId]);
+            if (!existing) {
+                billingMutex.release();
+                return res.status(404).json({ success: false, message: 'Investigation receipt not found.' });
+            }
+
+            const {
+                patient_name,
+                gender,
+                age,
+                guardian_name,
+                room_number,
+                city,
+                address,
+                state,
+                mobile_no,
+                patient_from,
+                source,
+                provisional_diagnosis,
+                doctor_id,
+                doctor_name,
+                department_id,
+                department_name,
+                unit_name,
+                panel_name,
+                discount_by,
+                discount_remarks,
+                subtotal_amount,
+                discount_amount,
+                net_amount,
+                paid_amount,
+                balance_amount,
+                payment_mode,
+                transaction_ref_no,
+                items
+            } = req.body;
+
+            const parsedGross = parseFloat(subtotal_amount || 0);
+            const parsedDiscRs = parseFloat(discount_amount || 0);
+            const parsedNet = Math.max(0, parseFloat(net_amount !== undefined ? net_amount : (parsedGross - parsedDiscRs)));
+            const parsedPaid = parseFloat(paid_amount || 0);
+            const parsedBalance = Math.max(0, parseFloat(balance_amount !== undefined ? balance_amount : (parsedNet - parsedPaid)));
+
+            let status = 'Due';
+            if (parsedNet === 0 || parsedPaid >= parsedNet) {
+                status = 'Paid';
+            } else if (parsedPaid > 0) {
+                status = 'Partial';
+            }
+
+            await d.run('BEGIN TRANSACTION');
+            inTx = true;
+
+            await d.run(`
+                UPDATE billing_investigation_receipts SET
+                    patient_name = COALESCE(?, patient_name),
+                    gender = COALESCE(?, gender),
+                    age = COALESCE(?, age),
+                    guardian_name = COALESCE(?, guardian_name),
+                    room_number = COALESCE(?, room_number),
+                    city = COALESCE(?, city),
+                    address = COALESCE(?, address),
+                    state = COALESCE(?, state),
+                    mobile_no = COALESCE(?, mobile_no),
+                    patient_from = COALESCE(?, patient_from),
+                    source = COALESCE(?, source),
+                    provisional_diagnosis = COALESCE(?, provisional_diagnosis),
+                    doctor_id = COALESCE(?, doctor_id),
+                    doctor_name = COALESCE(?, doctor_name),
+                    department_id = COALESCE(?, department_id),
+                    department_name = COALESCE(?, department_name),
+                    unit_name = COALESCE(?, unit_name),
+                    panel_name = COALESCE(?, panel_name),
+                    discount_by = ?,
+                    discount_remarks = ?,
+                    subtotal_amount = ?,
+                    discount_amount = ?,
+                    net_amount = ?,
+                    paid_amount = ?,
+                    balance_amount = ?,
+                    payment_mode = COALESCE(?, payment_mode),
+                    transaction_ref_no = ?,
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            `, [
+                patient_name,
+                gender,
+                age !== undefined && age !== '' ? parseInt(age, 10) : existing.age,
+                guardian_name,
+                room_number,
+                city,
+                address,
+                state,
+                mobile_no,
+                patient_from,
+                source,
+                provisional_diagnosis,
+                doctor_id || null,
+                doctor_name || null,
+                department_id || null,
+                department_name || null,
+                unit_name,
+                panel_name,
+                discount_by !== undefined ? discount_by : existing.discount_by,
+                discount_remarks !== undefined ? discount_remarks : existing.discount_remarks,
+                parsedGross,
+                parsedDiscRs,
+                parsedNet,
+                parsedPaid,
+                parsedBalance,
+                payment_mode,
+                transaction_ref_no || null,
+                status,
+                existing.id
+            ]);
+
+            // Replace line items if an array is provided
+            if (Array.isArray(items) && items.length > 0) {
+                await d.run(`DELETE FROM billing_investigation_receipt_details WHERE receipt_id = ?`, [existing.id]);
+
+                for (const it of items) {
+                    const itemRate = parseFloat(it.cost || it.rate || 0);
+                    const itemQty = parseInt(it.quantity || 1, 10);
+                    const itemGross = parseFloat(it.amount || (itemRate * itemQty));
+                    const itemDiscRs = parseFloat(it.discount_amount || it.discount || 0);
+                    const itemNet = parseFloat(it.net_amount || it.paid || (itemGross - itemDiscRs));
+
+                    await d.run(`
+                        INSERT INTO billing_investigation_receipt_details (
+                            receipt_id, investigation_id, investigation_code, investigation_name,
+                            category, sub_category, rate, quantity, amount, discount_amount,
+                            tax_rate, tax_amount, net_amount
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+                    `, [
+                        existing.id,
+                        it.investigation_id || it.id || null,
+                        it.investigation_code || it.test_code || '',
+                        it.investigation_name || it.test_name || 'Investigation Test',
+                        it.category || it.group || 'Laboratory',
+                        it.sub_category || it.sub_group || '',
+                        itemRate,
+                        itemQty,
+                        itemGross,
+                        itemDiscRs,
+                        itemNet
+                    ]);
+                }
+            }
+
+            await d.run('COMMIT');
+            inTx = false;
+            billingMutex.release();
+
+            const updatedReceipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ?`, [existing.id]);
+            const updatedItems = await d.all(`SELECT * FROM billing_investigation_receipt_details WHERE receipt_id = ?`, [existing.id]);
+
+            res.json({
+                success: true,
+                receipt: updatedReceipt,
+                items: updatedItems,
+                message: `Investigation Receipt ${existing.receipt_no} updated successfully.`
+            });
+        } catch (e) {
+            if (inTx) {
+                try { await d.run('ROLLBACK'); } catch(rbErr) {}
+            }
+            billingMutex.release();
+            console.error("Update Investigation Receipt Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 4G. POST /api/billing/investigation-receipts/:id/refund - Process Investigation Refund
+    router.post('/investigation-receipts/:id/refund', async (req, res) => {
+        const d = db();
+        let inTx = false;
+        await billingMutex.acquire();
+
+        try {
+            const receiptIdentifier = req.params.id;
+            const receipt = await d.get(
+                `SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ?`,
+                [receiptIdentifier, receiptIdentifier]
+            );
+
+            if (!receipt) {
+                billingMutex.release();
+                return res.status(404).json({ success: false, message: 'Investigation receipt not found.' });
+            }
+
+            const paidAmount = parseFloat(receipt.paid_amount || 0);
+            const currentRefunded = parseFloat(receipt.refund_amount || 0);
+            const maxRefundable = Math.max(0, paidAmount - currentRefunded);
+
+            if (maxRefundable <= 0) {
+                billingMutex.release();
+                return res.status(400).json({
+                    success: false,
+                    message: 'This receipt cannot be refunded. Already fully refunded or paid amount is zero.'
+                });
+            }
+
+            const { refund_amount, refund_mode, refund_reason, created_by } = req.body;
+            const amountToRefund = parseFloat(refund_amount || 0);
+
+            if (isNaN(amountToRefund) || amountToRefund <= 0) {
+                billingMutex.release();
+                return res.status(400).json({ success: false, message: 'Please enter a valid refund amount greater than 0.' });
+            }
+
+            if (amountToRefund > maxRefundable + 0.001) {
+                billingMutex.release();
+                return res.status(400).json({
+                    success: false,
+                    message: `Refund amount (₹${amountToRefund.toFixed(2)}) cannot exceed maximum refundable amount (₹${maxRefundable.toFixed(2)}).`
+                });
+            }
+
+            await d.run('BEGIN TRANSACTION');
+            inTx = true;
+
+            // Ensure column refund_amount exists
+            try { await d.run(`ALTER TABLE billing_investigation_receipts ADD COLUMN refund_amount REAL DEFAULT 0.0`); } catch(e){}
+
+            // Ensure billing_investigation_refunds table exists
+            await d.run(`
+                CREATE TABLE IF NOT EXISTS billing_investigation_refunds (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    receipt_id INTEGER NOT NULL,
+                    receipt_no TEXT NOT NULL,
+                    refund_no TEXT NOT NULL UNIQUE,
+                    refund_amount REAL NOT NULL,
+                    refund_mode TEXT DEFAULT 'Cash',
+                    refund_reason TEXT,
+                    refund_date TEXT,
+                    created_by TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            `);
+
+            // Generate unique Refund Voucher Number
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            const datePrefix = `${year}${month}${day}`;
+
+            const countRow = await d.get(
+                `SELECT COUNT(*) as c FROM billing_investigation_refunds WHERE refund_no LIKE ?`,
+                [`REF-INV-${datePrefix}-%`]
+            );
+            const seq = (countRow?.c || 0) + 1;
+            const refundNo = `REF-INV-${datePrefix}-${String(seq).padStart(4, '0')}`;
+
+            const newTotalRefunded = currentRefunded + amountToRefund;
+            const newStatus = (newTotalRefunded >= (paidAmount - 0.01)) ? 'Refunded' : 'Partial Refund';
+
+            await d.run(`
+                UPDATE billing_investigation_receipts SET
+                    refund_amount = ?,
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            `, [newTotalRefunded, newStatus, receipt.id]);
+
+            await d.run(`
+                INSERT INTO billing_investigation_refunds (
+                    receipt_id, receipt_no, refund_no, refund_amount, refund_mode, refund_reason, refund_date, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+            `, [
+                receipt.id,
+                receipt.receipt_no,
+                refundNo,
+                amountToRefund,
+                refund_mode || 'Cash',
+                refund_reason || 'Patient Refund',
+                created_by || (req.user && req.user.username) || 'ADMIN'
+            ]);
+
+            await d.run('COMMIT');
+            inTx = false;
+            billingMutex.release();
+
+            const updatedReceipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ?`, [receipt.id]);
+
+            res.json({
+                success: true,
+                message: `Refund of ₹${amountToRefund.toFixed(2)} processed successfully.`,
+                refund_no: refundNo,
+                receipt: updatedReceipt,
+                refund: {
+                    refund_no: refundNo,
+                    refund_amount: amountToRefund,
+                    refund_mode: refund_mode || 'Cash',
+                    refund_reason: refund_reason || 'Patient Refund',
+                    new_total_refunded: newTotalRefunded,
+                    status: newStatus
+                }
+            });
+
+        } catch (e) {
+            if (inTx) {
+                try { await d.run('ROLLBACK'); } catch (rbErr) {}
+            }
+            billingMutex.release();
+            console.error("Process Investigation Refund Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // 4H. GET /api/billing/investigation-receipts/:id/refunds - History of refunds
+    router.get('/investigation-receipts/:id/refunds', async (req, res) => {
+        try {
+            const d = db();
+            const receipt = await d.get(
+                `SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ?`,
+                [req.params.id, req.params.id]
+            );
+            if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+
+            const refunds = await d.all(
+                `SELECT * FROM billing_investigation_refunds WHERE receipt_id = ? ORDER BY id DESC`,
+                [receipt.id]
+            );
+
+            res.json({ success: true, refunds });
+        } catch (e) {
+            console.error("Fetch Investigation Refunds Error:", e);
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     // 5. POST /api/billing/procedure-receipts - Save new receipt
     router.post('/procedure-receipts', async (req, res) => {
         const d = db();

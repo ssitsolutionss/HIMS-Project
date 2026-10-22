@@ -742,7 +742,7 @@ function printOTSearch() {
         <head>
             <title>OT Patient Search Report</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin: 0; color: #004080; }
                 h3 { text-align: center; margin: 5px 0 20px 0; color: #333; font-size: 14px; }
                 .filters { margin-bottom: 15px; font-size: 13px; color: #444; border-bottom: 1px solid #ddd; padding-bottom: 10px; }

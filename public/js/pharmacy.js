@@ -3851,7 +3851,7 @@ function printHtmlContent(documentTitle, bodyHtml) {
             print-color-adjust: exact !important;
         }
         body {
-            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             color: #0f172a;
             background: #ffffff;
             margin: 0;

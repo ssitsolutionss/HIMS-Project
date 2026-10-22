@@ -294,7 +294,7 @@ function printOperationDetailReport() {
             <title>Operation Detail Report</title>
             <style>
                 @page { size: landscape; margin: 8mm; }
-                body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10px; margin: 8px; color: #000; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 10px; margin: 8px; color: #000; }
                 h2 { text-align: center; margin: 0 0 4px 0; font-size: 16px; color: #003366; text-transform: uppercase; }
                 .sub-header { text-align: center; font-size: 11px; margin-bottom: 8px; color: #444; font-weight: 600; }
                 .meta-bar { display: flex; justify-content: space-between; border-top: 1px solid #777; border-bottom: 1px solid #777; padding: 4px 2px; margin-bottom: 8px; font-size: 10.5px; }
@@ -349,7 +349,7 @@ function printGenericReport(tableId, title) {
         <head>
             <title>${title}</title>
             <style>
-                body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin-bottom: 4px; color: #004080; }
                 p.sub { text-align: center; margin-top: 0; color: #555; font-size: 11px; }
                 table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 11px; }
@@ -518,7 +518,7 @@ async function loadOperationCensusReport() {
             });
 
             container.innerHTML = `
-                <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: white;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: Cambria, Georgia, 'Times New Roman', serif; background: white;">
                     <thead>
                         <tr style="background: #e4effc; color: #1a4980; font-weight: bold; border-top: 1px solid #4a7c59; border-bottom: 1px solid #4a7c59;">
                             <th rowspan="2" style="border: 1px solid #4a7c59; padding: 5px 6px; text-align: center; width: 45px;">S.No.</th>
@@ -635,7 +635,7 @@ async function loadOperationCensusReport() {
             });
 
             container.innerHTML = `
-                <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; background: white;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: Cambria, Georgia, 'Times New Roman', serif; background: white;">
                     <thead>
                         <tr style="background: #e4effc; color: #1a4980; font-weight: bold; border-top: 1px solid #4a7c59; border-bottom: 1px solid #4a7c59;">
                             <th rowspan="2" style="border: 1px solid #4a7c59; padding: 5px 6px; text-align: center; width: 40px;">S.No.</th>
@@ -715,7 +715,7 @@ function printOperationCensusReport() {
                     margin: 10mm;
                 }
                 body {
-                    font-family: 'Segoe UI', Arial, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                     margin: 0;
                     padding: 10px;
                     color: #000;

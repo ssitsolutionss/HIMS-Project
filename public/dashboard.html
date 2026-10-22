@@ -10,6 +10,7 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="css/global.css">
     <style>
         :root {
             --header-bg: #2b577a;
@@ -34,7 +35,7 @@
             height: 100%;
             width: 100vw;
             max-width: 100%;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             background: linear-gradient(to bottom right, #e2f0fb, #c6e3f7);
             color: var(--text-dark);
             overflow: hidden;
@@ -689,7 +690,7 @@
         }
 
         // Global Chart Defaults
-        Chart.defaults.font.family = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+        Chart.defaults.font.family = 'Cambria, Georgia, "Times New Roman", serif';
         Chart.defaults.plugins.legend.display = false;
         Chart.defaults.maintainAspectRatio = false;
         
@@ -700,7 +701,7 @@
             afterDraw(chart, args, options) {
                 const { ctx } = chart;
                 ctx.save();
-                ctx.font = 'bold 11px "Segoe UI"';
+                ctx.font = 'bold 11px Cambria, Georgia, "Times New Roman", serif';
                 ctx.fillStyle = '#111';
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'bottom';
@@ -796,7 +797,7 @@
                         var width = chart.width, height = chart.height, ctx = chart.ctx;
                         ctx.restore();
                         var fontSize = (height / 150).toFixed(2);
-                        ctx.font = "600 " + fontSize + "em 'Segoe UI'";
+                        ctx.font = "600 " + fontSize + "em Cambria, Georgia, 'Times New Roman', serif";
                         ctx.textBaseline = "middle";
                         ctx.fillStyle = "#111";
                         
@@ -805,7 +806,7 @@
                         
                         ctx.fillText(text1, Math.round((width - ctx.measureText(text1).width) / 2), height/2 - 12);
                         
-                        ctx.font = "bold " + (fontSize*1.3).toFixed(2) + "em 'Segoe UI'";
+                        ctx.font = "bold " + (fontSize*1.3).toFixed(2) + "em Cambria, Georgia, 'Times New Roman', serif";
                         ctx.fillText(text2, Math.round((width - ctx.measureText(text2).width) / 2), height/2 + 10);
                         ctx.save();
                     }

@@ -820,7 +820,7 @@ function printReport(areaId) {
         <head>
             <title>${title}</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 table { width: 100%; border-collapse: collapse; }
                 th, td { border: 1px solid #000; padding: 5px; text-align: left; }
                 th { background-color: #f2f2f2; }
@@ -1784,7 +1784,7 @@ function printPatientDetailReport() {
     <head>
         <title>Patient Detail Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1942,7 +1942,7 @@ function printUnitWiseReport() {
     <head>
         <title>Unit Wise Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }

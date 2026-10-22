@@ -15,6 +15,7 @@
     
     <!-- Flatpickr CSS -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="css/global.css">
 
     <style>
         :root {
@@ -25,6 +26,7 @@
             --border-color: #e2e8f0;
             --primary-blue: #0284c7;
             --primary-dark: #0369a1;
+            --status-bg: #228B22;
             --success-green: #16a34a;
             --danger-red: #dc2626;
             --warning-amber: #d97706;
@@ -46,7 +48,7 @@
         body, html {
             height: 100%;
             width: 100vw;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             background-color: var(--main-bg);
             color: var(--text-dark);
             overflow: hidden;
@@ -87,7 +89,7 @@
         }
 
         .brand-title {
-            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             font-size: 16px;
             font-weight: 700;
             letter-spacing: 0.2px;
@@ -176,7 +178,7 @@
             color: #cbd5e1;
             font-size: 12.5px;
             font-weight: 500;
-            font-family: 'Inter', sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             white-space: nowrap;
             letter-spacing: 0.3px;
             background: transparent;
@@ -557,12 +559,179 @@
             border-color: #94a3b8;
         }
 
-        /* 3. Main App Container (Full Width - Sidebar Removed) */
+        /* 3. Gmail-Style Mail Interface Layout */
+        .gmail-mail-section {
+            display: flex;
+            flex: 1;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            background: #ffffff;
+        }
+
+        .gmail-sidebar {
+            width: 230px;
+            min-width: 190px;
+            max-width: 260px;
+            background: #f8fafc;
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 16px 10px;
+            flex-shrink: 0;
+            overflow-y: auto;
+            user-select: none;
+        }
+
+        .gmail-compose-wrap {
+            margin-bottom: 16px;
+            padding: 0 4px;
+        }
+
+        .gmail-compose-btn {
+            background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+            color: #ffffff;
+            border: none;
+            width: 100%;
+            padding: 10px 18px;
+            border-radius: 24px;
+            font-size: 13.5px;
+            font-weight: 700;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            box-shadow: 0 3px 8px rgba(2, 132, 199, 0.35);
+            transition: all 0.15s ease;
+        }
+
+        .gmail-compose-btn:hover {
+            background: linear-gradient(135deg, #0369a1 0%, #075985 100%);
+            box-shadow: 0 5px 12px rgba(2, 132, 199, 0.45);
+            transform: translateY(-1px);
+        }
+
+        .gmail-folder-nav {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .gmail-folder-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 14px;
+            border-radius: 0 20px 20px 0;
+            color: #334155;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.15s ease;
+            cursor: pointer;
+        }
+
+        .gmail-folder-item:hover {
+            background: #e2e8f0;
+            color: #0f172a;
+        }
+
+        .gmail-folder-item.active {
+            background: #e0f2fe;
+            color: #0284c7;
+            font-weight: 700;
+        }
+
+        .gmail-folder-icon {
+            width: 20px;
+            text-align: center;
+            font-size: 13.5px;
+            color: #64748b;
+            flex-shrink: 0;
+        }
+
+        .gmail-folder-item.active .gmail-folder-icon {
+            color: #0284c7;
+        }
+
+        .gmail-folder-label {
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .gmail-folder-badge {
+            background: #e2e8f0;
+            color: #475569;
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 10px;
+            margin-left: auto;
+        }
+
+        .gmail-folder-badge.danger {
+            background: #ef4444;
+            color: #ffffff;
+        }
+
+        .gmail-content-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background: var(--main-bg);
+            position: relative;
+            min-width: 0;
+            height: 100%;
+        }
+
+        .gmail-content-area .view-panel {
+            padding: 16px 22px;
+            height: 100%;
+        }
+
+        /* 4. Main App Container */
         .app-body {
             display: flex;
-            height: calc(100vh - 104px);
+            flex: 1;
+            min-height: 0;
+            height: calc(100vh - 130px);
             width: 100vw;
             overflow: hidden;
+        }
+
+        /* 5. Bottom Status Bar */
+        .status-bar {
+            background-color: var(--status-bg, #228B22);
+            color: #ffffff;
+            font-size: 12px;
+            padding: 4px 15px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            border-top: 2px solid #005000;
+            flex-shrink: 0;
+            height: 26px;
+            z-index: 100;
+            box-sizing: border-box;
+            user-select: none;
+        }
+        .status-bar div {
+            border-right: 1px solid rgba(255, 255, 255, 0.4);
+            padding-right: 20px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .status-bar div:last-child {
+            border-right: none;
+            padding-right: 0;
         }
 
         main.main-content {
@@ -603,7 +772,7 @@
             gap: 10px;
         }
         .page-header-title h2 {
-            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             font-size: 20px;
             font-weight: 700;
             color: #0f2744;
@@ -866,11 +1035,18 @@
             background: #f8fafc;
         }
         table.hims-table tbody tr.unread-row {
-            background: #f0f7ff;
-            font-weight: 600;
+            background: #f0f9ff;
+            font-weight: 700;
+            border-left: 3px solid #0284c7;
+        }
+        table.hims-table tbody tr.unread-row td {
+            color: #0f172a;
         }
         table.hims-table tbody tr.unread-row:hover {
-            background: #e2effd;
+            background: #e0f2fe;
+        }
+        table.hims-table tbody tr:not(.unread-row) td {
+            color: #475569;
         }
 
         .star-icon {
@@ -986,7 +1162,7 @@
             gap: 12px;
         }
         .pane-subject {
-            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             font-size: 18px;
             font-weight: 700;
             color: #0f2744;
@@ -1326,7 +1502,7 @@
             align-items: center;
         }
         .modal-header h3 {
-            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
             font-size: 16px;
             font-weight: 700;
             color: #0f2744;
@@ -1631,7 +1807,7 @@
     <!-- 1. Top Header (Dark Navy - Image 2) -->
     <header class="app-header">
         <div class="header-left">
-            <div class="header-brand">
+            <div class="header-brand" onclick="switchMainTab('dashboard')" style="cursor: pointer;" title="Return to Dashboard">
                 <i class="fa-solid fa-hospital-user brand-icon"></i>
                 <span class="brand-title">Mail & Helpdesk</span>
                 <span class="tag-badge">INTERNAL ENTERPRISE</span>
@@ -1670,29 +1846,6 @@
                 </div>
             </div>
 
-            <!-- Current Logged In User Pill with Dropdown -->
-            <div class="user-pill" id="userPill" onclick="toggleUserDropdown()">
-                <div class="user-avatar" id="userAvatar">AD</div>
-                <div class="user-info-text">
-                    <strong id="userFullName">ADMIN</strong>
-                    <span id="userRoleDept">Administrator (General Medicine)</span>
-                </div>
-                <i class="fa-solid fa-chevron-down user-pill-chevron"></i>
-                
-                <div class="user-dropdown-menu" id="userDropdownMenu" style="display: none;">
-                    <div class="user-dd-header">
-                        <div class="user-dd-name" id="userDdFullName">ADMIN</div>
-                        <div class="user-dd-role" id="userDdRoleDept">Administrator</div>
-                    </div>
-                    <a href="javascript:void(0)" onclick="window.location.href='dashboard.html'" class="user-dd-item">
-                        <i class="fa-solid fa-house"></i> Main Dashboard
-                    </a>
-                    <a href="javascript:void(0)" onclick="logoutUser()" class="user-dd-item text-danger">
-                        <i class="fa-solid fa-right-from-bracket"></i> Sign Out
-                    </a>
-                </div>
-            </div>
-
             <!-- Close Module Button Matching Image 2 Outline Style -->
             <button class="header-close-btn" onclick="window.location.href='dashboard.html'" title="Close Module">
                 <i class="fas fa-times"></i> Close
@@ -1700,57 +1853,24 @@
         </div>
     </header>
 
-    <!-- 2. Horizontal Navigation Bar (Row 2 - Image 2) -->
+    <!-- 2. Simplified Main Navigation Bar (Exactly 4 Options) -->
     <nav class="app-navbar" id="appNavbar">
-        <div id="sidebarComposeWrap" style="display: inline-flex;">
-            <button class="btn-top-compose" id="btnComposeMail" onclick="openComposeModal()">
-                <i class="fas fa-plus"></i> <span>Compose Mail</span>
-            </button>
+        <div class="top-nav-item" id="navMainMail" data-main="mail" onclick="switchMainTab('mail')">
+            <i class="fa-regular fa-envelope"></i> <span>Mail</span>
+            <span class="nav-badge danger" id="badgeMailTotal" style="display:none;">0</span>
         </div>
 
-        <div class="top-nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
-            <i class="fa-solid fa-gauge-high"></i> <span>Dashboard</span>
-        </div>
-
-        <div class="top-nav-item" id="navMailInbox" data-view="inbox" onclick="switchView('inbox')">
-            <i class="fa-regular fa-envelope"></i> <span>Inbox</span>
-            <span class="nav-badge danger" id="badgeInbox" style="display:none;">0</span>
-        </div>
-
-        <div class="top-nav-item" id="navMailSent" data-view="sent" onclick="switchView('sent')">
-            <i class="fa-solid fa-paper-plane"></i> <span>Sent</span>
-            <span class="nav-badge" id="badgeSent" style="display:none;">0</span>
-        </div>
-
-        <div class="top-nav-item" id="navMailDrafts" data-view="drafts" onclick="switchView('drafts')">
-            <i class="fa-regular fa-file-lines"></i> <span>Drafts</span>
-            <span class="nav-badge" id="badgeDrafts" style="display:none;">0</span>
-        </div>
-
-        <div class="top-nav-item" id="navMailStarred" data-view="starred" onclick="switchView('starred')">
-            <i class="fa-solid fa-star" style="color: #f59e0b;"></i> <span>Starred</span>
-            <span class="nav-badge" id="badgeStarred" style="display:none;">0</span>
-        </div>
-
-        <div class="top-nav-item" id="navMailArchive" data-view="archive" onclick="switchView('archive')">
-            <i class="fa-solid fa-box-archive"></i> <span>Archive</span>
-        </div>
-
-        <div class="top-nav-item" id="navMailTrash" data-view="trash" onclick="switchView('trash')">
-            <i class="fa-regular fa-trash-can"></i> <span>Trash</span>
-        </div>
-
-        <div class="top-nav-item" id="navComplaintsIT" data-view="complaints-it" onclick="openComplaintSection('IT')">
+        <div class="top-nav-item" id="navComplaintsIT" data-main="it" onclick="switchMainTab('it')">
             <i class="fa-solid fa-desktop"></i> <span>IT Helpdesk</span>
             <span class="nav-badge warning" id="badgeItTickets" style="display:none;">0</span>
         </div>
 
-        <div class="top-nav-item" id="navComplaintsMaint" data-view="complaints-maint" onclick="openComplaintSection('Maintenance')">
-            <i class="fa-solid fa-wrench"></i> <span>Maintenance</span>
+        <div class="top-nav-item" id="navComplaintsMaint" data-main="maint" onclick="switchMainTab('maint')">
+            <i class="fa-solid fa-wrench"></i> <span>Maintenance Helpdesk</span>
             <span class="nav-badge warning" id="badgeMaintTickets" style="display:none;">0</span>
         </div>
 
-        <div class="top-nav-item" id="navAdminSettingsGroup" data-view="settings" onclick="switchView('settings')" style="display: none;">
+        <div class="top-nav-item" id="navAdminSettingsGroup" data-main="settings" onclick="switchMainTab('settings')">
             <i class="fa-solid fa-gear"></i> <span>Settings</span>
         </div>
     </nav>
@@ -1761,7 +1881,7 @@
         <!-- Main Content Area (100% Width) -->
         <main class="main-content">
             
-            <!-- 1. VIEW: DASHBOARD -->
+            <!-- 1. VIEW: DASHBOARD (Default Landing Page) -->
             <div class="view-panel active" id="view-dashboard">
                 <div class="page-header-row">
                     <div class="page-header-title">
@@ -1875,107 +1995,160 @@
                 </div>
             </div>
 
-            <!-- 2. VIEW: MAIL LIST (INBOX, SENT, DRAFTS, STARRED, ARCHIVE, TRASH) -->
-            <div class="view-panel" id="view-mail-list">
-                <div class="page-header-row">
-                    <div class="page-header-title">
-                        <h2 id="mailFolderTitle">Inbox</h2>
-                        <span class="count-tag" id="mailFolderCount">0 messages</span>
+            <!-- 2. GMAIL-STYLE DEDICATED MAIL SECTION -->
+            <div class="gmail-mail-section" id="section-mail" style="display: none;">
+                <!-- Gmail Left Sidebar -->
+                <aside class="gmail-sidebar" id="mailSidebar">
+                    <div class="gmail-compose-wrap">
+                        <button type="button" class="gmail-compose-btn" id="btnGmailCompose" onclick="openComposeModal()">
+                            <i class="fas fa-pen"></i> <span>Compose Mail</span>
+                        </button>
                     </div>
-                    <div class="page-actions-row">
-                        <div class="search-box">
-                            <i class="fas fa-search"></i>
-                            <input type="text" id="mailSearchInput" placeholder="Search subject, body, user..." onkeyup="handleMailSearch(event)">
+
+                    <nav class="gmail-folder-nav" id="gmailFolderNav">
+                        <a href="javascript:void(0)" class="gmail-folder-item active" id="navMailInbox" data-folder="inbox" onclick="selectMailFolder('inbox')">
+                            <span class="gmail-folder-icon"><i class="fa-regular fa-envelope"></i></span>
+                            <span class="gmail-folder-label">Inbox</span>
+                            <span class="gmail-folder-badge danger" id="badgeInbox" style="display:none;">0</span>
+                        </a>
+
+                        <a href="javascript:void(0)" class="gmail-folder-item" id="navMailStarred" data-folder="starred" onclick="selectMailFolder('starred')">
+                            <span class="gmail-folder-icon"><i class="fa-solid fa-star" style="color: #f59e0b;"></i></span>
+                            <span class="gmail-folder-label">Starred</span>
+                            <span class="gmail-folder-badge" id="badgeStarred" style="display:none;">0</span>
+                        </a>
+
+                        <a href="javascript:void(0)" class="gmail-folder-item" id="navMailSent" data-folder="sent" onclick="selectMailFolder('sent')">
+                            <span class="gmail-folder-icon"><i class="fa-solid fa-paper-plane"></i></span>
+                            <span class="gmail-folder-label">Sent</span>
+                            <span class="gmail-folder-badge" id="badgeSent" style="display:none;">0</span>
+                        </a>
+
+                        <a href="javascript:void(0)" class="gmail-folder-item" id="navMailDrafts" data-folder="drafts" onclick="selectMailFolder('drafts')">
+                            <span class="gmail-folder-icon"><i class="fa-regular fa-file-lines"></i></span>
+                            <span class="gmail-folder-label">Drafts</span>
+                            <span class="gmail-folder-badge" id="badgeDrafts" style="display:none;">0</span>
+                        </a>
+
+                        <a href="javascript:void(0)" class="gmail-folder-item" id="navMailArchive" data-folder="archive" onclick="selectMailFolder('archive')">
+                            <span class="gmail-folder-icon"><i class="fa-solid fa-box-archive"></i></span>
+                            <span class="gmail-folder-label">Archive</span>
+                            <span class="gmail-folder-badge" id="badgeArchive" style="display:none;">0</span>
+                        </a>
+
+                        <a href="javascript:void(0)" class="gmail-folder-item" id="navMailTrash" data-folder="trash" onclick="selectMailFolder('trash')">
+                            <span class="gmail-folder-icon"><i class="fa-regular fa-trash-can"></i></span>
+                            <span class="gmail-folder-label">Trash</span>
+                            <span class="gmail-folder-badge" id="badgeTrash" style="display:none;">0</span>
+                        </a>
+                    </nav>
+                </aside>
+
+                <!-- Gmail Main Content Area -->
+                <div class="gmail-content-area" id="mailContentArea">
+                    <!-- VIEW: MAIL LIST (INBOX, SENT, DRAFTS, STARRED, ARCHIVE, TRASH) -->
+                    <div class="view-panel active" id="view-mail-list">
+                        <div class="page-header-row">
+                            <div class="page-header-title">
+                                <h2 id="mailFolderTitle">Inbox</h2>
+                                <span class="count-tag" id="mailFolderCount">0 messages</span>
+                            </div>
+                            <div class="page-actions-row">
+                                <div class="search-box">
+                                    <i class="fas fa-search"></i>
+                                    <input type="text" id="mailSearchInput" placeholder="Search subject, body, user..." onkeyup="handleMailSearch(event)">
+                                </div>
+                                <select class="filter-select" id="mailFilterSelect" onchange="loadMailList(1)">
+                                    <option value="all">All Messages</option>
+                                    <option value="unread">Unread Only</option>
+                                    <option value="read">Read Only</option>
+                                    <option value="attachment">Has Attachments</option>
+                                </select>
+                                <button class="btn-action" onclick="batchMailAction('mark_read')" title="Mark as Read"><i class="fas fa-envelope-open"></i></button>
+                                <button class="btn-action" onclick="batchMailAction('archive')" title="Archive"><i class="fas fa-archive"></i></button>
+                                <button class="btn-action btn-danger" onclick="batchMailAction('trash')" title="Delete"><i class="fas fa-trash-alt"></i></button>
+                                <button class="btn-action" onclick="loadMailList(1)" title="Refresh"><i class="fas fa-sync-alt"></i></button>
+                            </div>
                         </div>
-                        <select class="filter-select" id="mailFilterSelect" onchange="loadMailList(1)">
-                            <option value="all">All Messages</option>
-                            <option value="unread">Unread Only</option>
-                            <option value="read">Read Only</option>
-                            <option value="attachment">Has Attachments</option>
-                        </select>
-                        <button class="btn-action" onclick="batchMailAction('mark_read')" title="Mark as Read"><i class="fas fa-envelope-open"></i></button>
-                        <button class="btn-action" onclick="batchMailAction('archive')" title="Archive"><i class="fas fa-archive"></i></button>
-                        <button class="btn-action btn-danger" onclick="batchMailAction('trash')" title="Delete"><i class="fas fa-trash-alt"></i></button>
-                        <button class="btn-action" onclick="loadMailList(1)" title="Refresh"><i class="fas fa-sync-alt"></i></button>
-                    </div>
-                </div>
 
-                <div class="table-container">
-                    <div class="table-responsive">
-                        <table class="hims-table" id="mailTable">
-                            <thead>
-                                <tr>
-                                    <th style="width: 36px;"><input type="checkbox" id="mailSelectAll" onchange="toggleSelectAllMails(this)"></th>
-                                    <th style="width: 32px;"><i class="fas fa-star text-muted"></i></th>
-                                    <th style="width: 40px;">S.No.</th>
-                                    <th style="width: 200px;" id="colSenderRecipient">Participant & Department</th>
-                                    <th>Subject & Latest Preview</th>
-                                    <th style="width: 60px; text-align: center;"><i class="fas fa-paperclip" title="Attachments"></i></th>
-                                    <th style="width: 140px;">Date & Time</th>
-                                    <th style="width: 100px; text-align: center;">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody id="mailTableBody">
-                                <tr><td colspan="8" style="text-align:center; padding: 30px; color:#94a3b8;">Loading conversations...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="table-pagination">
-                        <div id="mailPaginationInfo">Showing 0-0 of 0</div>
-                        <div class="pagination-btns">
-                            <button class="btn-page" id="btnMailPrev" onclick="navigateMailPage(-1)">&larr; Previous</button>
-                            <button class="btn-page" id="btnMailNext" onclick="navigateMailPage(1)">Next &rarr;</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 3. VIEW: PRIVATE CONVERSATION VIEW -->
-            <div class="view-panel" id="view-mail-detail">
-                <div class="page-header-row">
-                    <div class="page-header-title">
-                        <button class="btn-action" onclick="backToMailList()"><i class="fas fa-arrow-left"></i> Back</button>
-                        <h2 style="font-size: 16px; margin-left: 8px;" id="convDetailSubject">Private Conversation</h2>
-                    </div>
-                    <div class="page-actions-row">
-                        <button class="btn-action" id="btnDetailArchive" onclick="toggleArchiveCurrentMail()" title="Archive"><i class="fas fa-archive"></i> Archive</button>
-                        <button class="btn-action btn-danger" onclick="trashCurrentMail()" title="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
-                    </div>
-                </div>
-
-                <div class="reading-pane" id="mailReadingPane">
-                    <!-- Participants Bar -->
-                    <div class="conv-participants-bar" id="convParticipantsBar">
-                        <span class="conv-participants-label"><i class="fas fa-users text-primary"></i> Participants:</span>
-                        <div id="convParticipantsList" class="conv-participants-chips">
-                            <!-- Populated with participant chips -->
+                        <div class="table-container">
+                            <div class="table-responsive">
+                                <table class="hims-table" id="mailTable">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 36px;"><input type="checkbox" id="mailSelectAll" onchange="toggleSelectAllMails(this)"></th>
+                                            <th style="width: 32px;"><i class="fas fa-star text-muted"></i></th>
+                                            <th style="width: 40px;">S.No.</th>
+                                            <th style="width: 200px;" id="colSenderRecipient">Participant & Department</th>
+                                            <th>Subject & Latest Preview</th>
+                                            <th style="width: 60px; text-align: center;"><i class="fas fa-paperclip" title="Attachments"></i></th>
+                                            <th style="width: 140px;">Date & Time</th>
+                                            <th style="width: 100px; text-align: center;">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mailTableBody">
+                                        <tr><td colspan="8" style="text-align:center; padding: 30px; color:#94a3b8;">Loading conversations...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="table-pagination">
+                                <div id="mailPaginationInfo">Showing 0-0 of 0</div>
+                                <div class="pagination-btns">
+                                    <button class="btn-page" id="btnMailPrev" onclick="navigateMailPage(-1)">&larr; Previous</button>
+                                    <button class="btn-page" id="btnMailNext" onclick="navigateMailPage(1)">Next &rarr;</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Chronological Message History Container -->
-                    <div id="convMessagesContainer" class="conv-container">
-                        <div style="text-align: center; padding: 40px; color: #94a3b8;">Loading conversation messages...</div>
-                    </div>
-
-                    <!-- Bottom Inline Reply Box -->
-                    <div class="conv-reply-box" id="convReplyBox">
-                        <div class="conv-reply-header">
-                            <i class="fas fa-reply text-primary"></i>
-                            <span>Reply to this conversation</span>
+                    <!-- VIEW: PRIVATE CONVERSATION VIEW -->
+                    <div class="view-panel" id="view-mail-detail">
+                        <div class="page-header-row">
+                            <div class="page-header-title">
+                                <button class="btn-action" onclick="backToMailList()"><i class="fas fa-arrow-left"></i> Back</button>
+                                <h2 style="font-size: 16px; margin-left: 8px;" id="convDetailSubject">Private Conversation</h2>
+                            </div>
+                            <div class="page-actions-row">
+                                <button class="btn-action" id="btnDetailArchive" onclick="toggleArchiveCurrentMail()" title="Archive"><i class="fas fa-archive"></i> Archive</button>
+                                <button class="btn-action btn-danger" onclick="trashCurrentMail()" title="Delete"><i class="fas fa-trash-alt"></i> Delete</button>
+                            </div>
                         </div>
-                        <textarea id="convReplyText" class="form-control" rows="3" placeholder="Write your reply to this conversation..."></textarea>
-                        
-                        <div id="convReplyStagedFiles" class="staged-files-list"></div>
 
-                        <div class="conv-reply-footer">
-                            <button type="button" class="btn-action" onclick="document.getElementById('convReplyFileInput').click()">
-                                <i class="fas fa-paperclip"></i> Attach File
-                            </button>
-                            <input type="file" id="convReplyFileInput" multiple style="display: none;" onchange="handleConvReplyFile(event)">
+                        <div class="reading-pane" id="mailReadingPane">
+                            <!-- Participants Bar -->
+                            <div class="conv-participants-bar" id="convParticipantsBar">
+                                <span class="conv-participants-label"><i class="fas fa-users text-primary"></i> Participants:</span>
+                                <div id="convParticipantsList" class="conv-participants-chips">
+                                    <!-- Populated with participant chips -->
+                                </div>
+                            </div>
 
-                            <button type="button" class="btn-action btn-primary" id="btnSendConvReply" onclick="submitConversationReply()">
-                                <i class="fas fa-paper-plane"></i> Send Reply
-                            </button>
+                            <!-- Chronological Message History Container -->
+                            <div id="convMessagesContainer" class="conv-container">
+                                <div style="text-align: center; padding: 40px; color: #94a3b8;">Loading conversation messages...</div>
+                            </div>
+
+                            <!-- Bottom Inline Reply Box -->
+                            <div class="conv-reply-box" id="convReplyBox">
+                                <div class="conv-reply-header">
+                                    <i class="fas fa-reply text-primary"></i>
+                                    <span>Reply to this conversation</span>
+                                </div>
+                                <textarea id="convReplyText" class="form-control" rows="3" placeholder="Write your reply to this conversation..."></textarea>
+                                
+                                <div id="convReplyStagedFiles" class="staged-files-list"></div>
+
+                                <div class="conv-reply-footer">
+                                    <button type="button" class="btn-action" onclick="document.getElementById('convReplyFileInput').click()">
+                                        <i class="fas fa-paperclip"></i> Attach File
+                                    </button>
+                                    <input type="file" id="convReplyFileInput" multiple style="display: none;" onchange="handleConvReplyFile(event)">
+
+                                    <button type="button" class="btn-action btn-primary" id="btnSendConvReply" onclick="submitConversationReply()">
+                                        <i class="fas fa-paper-plane"></i> Send Reply
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -2145,6 +2318,13 @@
             </div>
 
         </main>
+    </div>
+
+    <!-- 3. Bottom Status Bar -->
+    <div class="status-bar" id="appStatusBar">
+        <div>User: <strong id="statusUser">admin</strong></div>
+        <div>Date/Time: <span id="statusDateTime">--</span></div>
+        <div>Day: <span id="statusDay">--</span></div>
     </div>
 
     <!-- ===================================================================== -->

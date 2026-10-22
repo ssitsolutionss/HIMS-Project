@@ -31,6 +31,7 @@
 
 // Global State
 let currentUser = null;
+let currentMainTab = 'dashboard'; // 'dashboard', 'mail', 'it', 'maint', 'settings'
 let currentView = 'dashboard';
 let currentFolder = 'inbox';
 let currentMailPage = 1;
@@ -53,6 +54,18 @@ let selectedComposeCc = [];
 // 1. INITIALIZATION & SESSION
 // =========================================================================
 document.addEventListener('DOMContentLoaded', async () => {
+    // Populate cached user in bottom status bar immediately
+    try {
+        const stored = localStorage.getItem('himsUser');
+        if (stored) {
+            const u = JSON.parse(stored);
+            if (u && u.username) {
+                const sEl = document.getElementById('statusUser');
+                if (sEl) sEl.innerText = u.username;
+            }
+        }
+    } catch(e) {}
+
     initClock();
     await initCurrentUser();
     await loadInitialData();
@@ -72,12 +85,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             notifDropdown.style.display = 'none';
         }
 
-        const userDropdown = document.getElementById('userDropdownMenu');
-        const userPill = document.getElementById('userPill');
-        if (userDropdown && userPill && !userDropdown.contains(e.target) && !userPill.contains(e.target)) {
-            userDropdown.style.display = 'none';
-        }
-
         const toDropdown = document.getElementById('composeToDropdown');
         const ccDropdown = document.getElementById('composeCcDropdown');
         if (toDropdown && !toDropdown.contains(e.target)) toDropdown.style.display = 'none';
@@ -92,11 +99,22 @@ function initClock() {
         const m = String(now.getMonth() + 1).padStart(2, '0');
         const y = now.getFullYear();
         const timeStr = now.toLocaleTimeString('en-US', { hour12: false });
+        
+        // Header clock and dashboard date
         const clockEl = document.getElementById('liveClock');
         if (clockEl) clockEl.innerText = `${d}-${m}-${y} ${timeStr}`;
 
         const dashDate = document.getElementById('dashTodayDate');
         if (dashDate) dashDate.innerText = `${d}-${m}-${y}`;
+
+        // Bottom status bar
+        const statusDateEl = document.getElementById('statusDateTime');
+        if (statusDateEl) statusDateEl.innerText = `${d}-${m}-${y} ${timeStr}`;
+
+        const statusDayEl = document.getElementById('statusDay');
+        if (statusDayEl) {
+            statusDayEl.innerText = now.toLocaleDateString('en-US', { weekday: 'long' });
+        }
     }
     update();
     setInterval(update, 1000);
@@ -144,7 +162,7 @@ async function initCurrentUser() {
             // 1. Check No Access: Rule 1: If Mail Access = NO: Block direct access to mail_helpdesk.html
             if (perms.accessLevel === 'No Access' || !perms.canMail) {
                 document.body.innerHTML = `
-                    <div style="height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: 'Segoe UI', sans-serif; text-align: center; padding: 20px;">
+                    <div style="height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #0f172a; color: white; font-family: Cambria, Georgia, 'Times New Roman', serif; text-align: center; padding: 20px;">
                         <div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; font-size: 36px; color: #ef4444;">
                             <i class="fas fa-ban"></i>
                         </div>
@@ -160,24 +178,16 @@ async function initCurrentUser() {
                 return;
             }
 
-            // Update Header User Pill
-            const avatar = document.getElementById('userAvatar');
-            const nameEl = document.getElementById('userFullName');
-            const roleEl = document.getElementById('userRoleDept');
-
-            if (avatar) avatar.innerText = (currentUser.username || 'U').substring(0, 2).toUpperCase();
-            if (nameEl) nameEl.innerText = (currentUser.username || 'User').toUpperCase();
-            if (roleEl) roleEl.innerText = `${currentUser.role || 'Staff'} (${currentUser.departmentName || 'General'})`;
-
-            const ddNameEl = document.getElementById('userDdFullName');
-            const ddRoleEl = document.getElementById('userDdRoleDept');
-            if (ddNameEl) ddNameEl.innerText = (currentUser.username || 'User').toUpperCase();
-            if (ddRoleEl) ddRoleEl.innerText = `${currentUser.role || 'Staff'} (${currentUser.departmentName || 'General'})`;
+            // Update Bottom Status Bar User
+            const uname = (currentUser.username || 'admin');
+            const statusUserEl = document.getElementById('statusUser');
+            if (statusUserEl) statusUserEl.innerText = uname;
 
             // Apply Role & Permission Restrictions to Navigation UI
             applySidebarPermissions(perms);
 
-            switchView('dashboard');
+            // Default landing page: Dashboard
+            switchMainTab('dashboard');
         }
     } catch (e) {
         console.error("Failed to initialize user session:", e);
@@ -190,24 +200,17 @@ function applySidebarPermissions(perms) {
     const canMaint = Boolean(perms && perms.canMaintenance);
     const isAdmin = Boolean(currentUser?.isAdmin || (perms && perms.isHelpdeskAdmin));
 
-    // 1. Mail Controls - Always active if user entered Mail module, but enforce strictly
-    const mailElements = [
-        document.getElementById('sidebarComposeWrap'),
-        document.getElementById('sectionMailTitle'),
-        document.getElementById('navMailInbox'),
-        document.getElementById('navMailSent'),
-        document.getElementById('navMailDrafts'),
-        document.getElementById('navMailStarred'),
-        document.getElementById('navMailArchive'),
-        document.getElementById('navMailTrash')
-    ];
-    mailElements.forEach(el => {
-        if (!el) return;
-        el.style.display = canMail ? '' : 'none';
-    });
+    // 1. Mail Controls (Top Nav Option & Gmail Sidebar)
+    const navMail = document.getElementById('navMainMail');
+    if (navMail) navMail.style.display = canMail ? 'inline-flex' : 'none';
 
-    // 2. IT Option: Rule 2: If Mail Access = YES but IT Complaints = NO: Hide IT Complaints navigation item.
-    // Rule 7: If all three permissions under IT Complaints are NO, hide the entire IT Complaints section.
+    const mailSection = document.getElementById('section-mail');
+    if (mailSection && !canMail) mailSection.style.display = 'none';
+
+    const btnCompose = document.getElementById('btnGmailCompose');
+    if (btnCompose) btnCompose.style.display = canMail ? 'inline-flex' : 'none';
+
+    // 2. IT Option: If Mail Access = YES but IT Complaints = NO: Hide IT Complaints navigation item.
     const navIt = document.getElementById('navComplaintsIT');
     if (navIt) {
         navIt.style.display = canIt ? 'inline-flex' : 'none';
@@ -217,8 +220,7 @@ function applySidebarPermissions(perms) {
         }
     }
 
-    // 3. Maintenance Option: Rule 3: If Mail Access = YES but Maintenance = NO: Hide Maintenance navigation item.
-    // Rule 8: If all three permissions under Maintenance are NO, hide the entire Maintenance section.
+    // 3. Maintenance Option: If Mail Access = YES but Maintenance = NO: Hide Maintenance navigation item.
     const navMaint = document.getElementById('navComplaintsMaint');
     if (navMaint) {
         navMaint.style.display = canMaint ? 'inline-flex' : 'none';
@@ -228,13 +230,7 @@ function applySidebarPermissions(perms) {
         }
     }
 
-    // 4. Rule 9: If both IT Complaints and Maintenance are unavailable, hide their corresponding navigation entries and sections completely.
-    const complaintsTitle = document.getElementById('sectionComplaintsTitle');
-    if (complaintsTitle) {
-        complaintsTitle.style.display = (canIt || canMaint) ? 'block' : 'none';
-    }
-
-    // 5. Admin Settings Group
+    // 4. Admin Settings Group
     const adminGrp = document.getElementById('navAdminSettingsGroup');
     if (adminGrp) {
         adminGrp.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -279,17 +275,18 @@ function executeGlobalSearch(query) {
     if (!query) return;
 
     // If query starts with TKT or numbers or currently viewing tickets, search helpdesk
-    const isTicketQuery = /^TKT/i.test(query) || ['my-tickets', 'assigned-tickets', 'all-tickets', 'complaints-it', 'complaints-maint'].includes(currentView);
+    const isTicketQuery = /^TKT/i.test(query) || ['it', 'maint', 'my-tickets', 'assigned-tickets', 'all-tickets', 'complaints-it', 'complaints-maint'].includes(currentMainTab) || ['my-tickets', 'assigned-tickets', 'all-tickets'].includes(currentView);
 
     if (isTicketQuery) {
-        if (!['my-tickets', 'assigned-tickets', 'all-tickets'].includes(currentView)) {
-            openComplaintSection(currentTicketDomain || 'IT');
+        if (!['it', 'maint'].includes(currentMainTab)) {
+            switchMainTab(currentTicketDomain === 'Maintenance' ? 'maint' : 'it');
         }
         const sInput = document.getElementById('ticketSearchInput');
         if (sInput) sInput.value = query;
         loadTicketsList(1);
     } else {
-        switchView('inbox');
+        switchMainTab('mail');
+        selectMailFolder('inbox');
         const mInput = document.getElementById('mailSearchInput');
         if (mInput) mInput.value = query;
         loadMailList(1);
@@ -297,119 +294,170 @@ function executeGlobalSearch(query) {
 }
 
 // =========================================================================
-// 2. VIEW NAVIGATION
+// 2. MAIN NAVIGATION (EXACTLY 4 OPTIONS: MAIL, IT, MAINT, SETTINGS)
 // =========================================================================
-function switchView(viewName) {
-    currentView = viewName;
+function switchMainTab(tabName) {
+    currentMainTab = tabName;
 
-    // Update Top Navbar active state
-    document.querySelectorAll('.top-nav-item, .nav-item').forEach(el => {
-        if (el.getAttribute('data-view') === viewName) {
+    // 1. Update top navbar active state
+    document.querySelectorAll('#appNavbar .top-nav-item').forEach(el => {
+        if (el.getAttribute('data-main') === tabName) {
             el.classList.add('active');
         } else {
             el.classList.remove('active');
         }
     });
 
-    // Hide all view panels
-    document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+    const mailSection = document.getElementById('section-mail');
+    const ticketsPanel = document.getElementById('view-tickets-list');
+    const settingsPanel = document.getElementById('view-settings');
+    const dashPanel = document.getElementById('view-dashboard');
 
-    if (viewName === 'dashboard') {
-        if (currentUser?.perms && currentUser.perms.canMail === false) {
-            alert("Access Denied: Internal Mail is disabled for your account.");
-            return;
+    if (tabName === 'dashboard') {
+        if (mailSection) mailSection.style.display = 'none';
+        if (ticketsPanel) ticketsPanel.classList.remove('active');
+        if (settingsPanel) settingsPanel.classList.remove('active');
+        if (dashPanel) {
+            dashPanel.style.display = 'flex';
+            dashPanel.classList.add('active');
         }
-        const p = document.getElementById('view-dashboard');
-        if (p) p.classList.add('active');
         loadDashboard();
-    } else if (['inbox', 'sent', 'drafts', 'starred', 'archive', 'trash'].includes(viewName)) {
-        if (currentUser?.perms && currentUser.perms.canMail === false) {
+        return;
+    }
+
+    if (dashPanel) {
+        dashPanel.style.display = 'none';
+        dashPanel.classList.remove('active');
+    }
+
+    if (tabName === 'mail') {
+        const perms = currentUser?.perms || {};
+        if (perms.canMail === false) {
             alert("Access Denied: Internal Mail is disabled for your account.");
             return;
         }
-        currentFolder = viewName;
-        const p = document.getElementById('view-mail-list');
-        if (p) p.classList.add('active');
-        
-        const titles = {
-            inbox: 'Inbox',
-            sent: 'Sent Mail',
-            drafts: 'Drafts',
-            starred: 'Starred Messages',
-            archive: 'Archived Mail',
-            trash: 'Trash'
-        };
-        const titleEl = document.getElementById('mailFolderTitle');
-        if (titleEl) titleEl.innerText = titles[viewName] || 'Mail';
 
-        const senderRecipientCol = document.getElementById('colSenderRecipient');
-        if (senderRecipientCol) {
-            senderRecipientCol.innerText = 'Participant & Department';
-        }
+        if (mailSection) mailSection.style.display = 'flex';
+        if (ticketsPanel) ticketsPanel.classList.remove('active');
+        if (settingsPanel) settingsPanel.classList.remove('active');
 
-        loadMailList(1);
-    } else if (['my-tickets', 'assigned-tickets', 'all-tickets'].includes(viewName)) {
-        const perms = currentUser?.perms || {};
-        const canIt = Boolean(perms.canIt);
-        const canMaint = Boolean(perms.canMaintenance);
-        if (!canIt && !canMaint) {
-            alert("Access Denied: Complaints & Helpdesk access is disabled for your account.");
-            return;
-        }
-        if (!canIt && currentTicketDomain === 'IT') {
-            currentTicketDomain = 'Maintenance';
-        } else if (!canMaint && currentTicketDomain === 'Maintenance') {
-            currentTicketDomain = 'IT';
-        }
-
-        const hasMy = Boolean(currentTicketDomain === 'IT' ? perms.canItMy : perms.canMaintMy);
-        const isDomainSupport = (currentTicketDomain === 'IT' && perms.canSupportIt) ||
-                                (currentTicketDomain === 'Maintenance' && perms.canSupportMaint);
-        const isDomainManager = (currentTicketDomain === 'IT' && perms.isItManager) ||
-                                (currentTicketDomain === 'Maintenance' && perms.isMaintManager);
-
-        if (viewName === 'my-tickets' && !hasMy) {
-            alert(`Access Denied: You do not have permission to view My Tickets in ${currentTicketDomain}.`);
-            return;
-        }
-        if (viewName === 'assigned-tickets' && !isDomainSupport) {
-            alert(`Access Denied: You do not have permission to view assigned ${currentTicketDomain} tickets.`);
-            return;
-        }
-        if (viewName === 'all-tickets' && !isDomainManager) {
-            alert(`Access Denied: Only authorized managers can view all ${currentTicketDomain} tickets.`);
-            return;
-        }
-
-        currentTicketMode = viewName;
-        const p = document.getElementById('view-tickets-list');
-        if (p) p.classList.add('active');
-
-        const titleMap = {
-            'my-tickets': `${currentTicketDomain} Complaints (My Tickets)`,
-            'assigned-tickets': `${currentTicketDomain} Tickets Assigned to Staff`,
-            'all-tickets': `All Hospital ${currentTicketDomain} Tickets (Master View)`
-        };
-        const titleEl = document.getElementById('ticketsViewTitle');
-        if (titleEl) titleEl.innerText = titleMap[viewName];
-
-        const advFilters = document.getElementById('allTicketsAdvancedFilters');
-        if (advFilters) {
-            advFilters.style.display = viewName === 'all-tickets' ? 'flex' : 'none';
-        }
-
-        configureTicketSubtabs(currentTicketDomain);
-        populateDomainCategoryFilter(currentTicketDomain);
-        loadTicketsList(1);
-    } else if (viewName === 'settings') {
+        // Restore active or default mail folder
+        selectMailFolder(currentFolder || 'inbox');
+    } else if (tabName === 'it') {
+        if (mailSection) mailSection.style.display = 'none';
+        if (settingsPanel) settingsPanel.classList.remove('active');
+        openComplaintSection('IT');
+    } else if (tabName === 'maint') {
+        if (mailSection) mailSection.style.display = 'none';
+        if (settingsPanel) settingsPanel.classList.remove('active');
+        openComplaintSection('Maintenance');
+    } else if (tabName === 'settings') {
         const isAdmin = currentUser?.isAdmin || currentUser?.perms?.isHelpdeskAdmin;
         if (!isAdmin) {
             alert("Access Denied: Only Helpdesk Administrators have access to Settings.");
             return;
         }
-        const p = document.getElementById('view-settings');
-        if (p) p.classList.add('active');
+        if (mailSection) mailSection.style.display = 'none';
+        if (ticketsPanel) ticketsPanel.classList.remove('active');
+        if (settingsPanel) settingsPanel.classList.add('active');
         loadSettings();
+    }
+}
+
+// Dedicated Mail Folder Selection (Gmail Sidebar)
+function selectMailFolder(folderName) {
+    if (currentUser?.perms && currentUser.perms.canMail === false) {
+        alert("Access Denied: Internal Mail is disabled for your account.");
+        return;
+    }
+
+    currentFolder = folderName || 'inbox';
+    currentView = currentFolder;
+
+    // Ensure dashboard is hidden
+    const dashPanel = document.getElementById('view-dashboard');
+    if (dashPanel) {
+        dashPanel.style.display = 'none';
+        dashPanel.classList.remove('active');
+    }
+
+    // Ensure mail section is displayed
+    const mailSection = document.getElementById('section-mail');
+    if (mailSection) mailSection.style.display = 'flex';
+
+    // Ensure view-mail-list is active and view-mail-detail is hidden
+    const mailList = document.getElementById('view-mail-list');
+    const mailDetail = document.getElementById('view-mail-detail');
+    if (mailList) mailList.classList.add('active');
+    if (mailDetail) mailDetail.classList.remove('active');
+
+    // Update active folder item in Gmail sidebar
+    document.querySelectorAll('.gmail-folder-item').forEach(el => {
+        if (el.getAttribute('data-folder') === currentFolder) {
+            el.classList.add('active');
+        } else {
+            el.classList.remove('active');
+        }
+    });
+
+    const titles = {
+        inbox: 'Inbox',
+        sent: 'Sent Mail',
+        drafts: 'Drafts',
+        starred: 'Starred Messages',
+        archive: 'Archived Mail',
+        trash: 'Trash'
+    };
+    const titleEl = document.getElementById('mailFolderTitle');
+    if (titleEl) titleEl.innerText = titles[currentFolder] || 'Mail';
+
+    const senderRecipientCol = document.getElementById('colSenderRecipient');
+    if (senderRecipientCol) {
+        senderRecipientCol.innerText = currentFolder === 'sent' ? 'Recipient & Department' : 'Participant & Department';
+    }
+
+    loadMailList(1);
+    loadFolderCounts();
+}
+
+// Backwards-compatible view router
+function switchView(viewName) {
+    if (!viewName) return;
+
+    if (viewName === 'dashboard') {
+        switchMainTab('dashboard');
+    } else if (viewName === 'mail') {
+        switchMainTab('mail');
+    } else if (['inbox', 'sent', 'drafts', 'starred', 'archive', 'trash'].includes(viewName)) {
+        switchMainTab('mail');
+        selectMailFolder(viewName);
+    } else if (viewName === 'complaints-it' || viewName === 'it') {
+        switchMainTab('it');
+    } else if (viewName === 'complaints-maint' || viewName === 'maint') {
+        switchMainTab('maint');
+    } else if (viewName === 'settings') {
+        switchMainTab('settings');
+    } else if (['my-tickets', 'assigned-tickets', 'all-tickets'].includes(viewName)) {
+        const mailSection = document.getElementById('section-mail');
+        if (mailSection) mailSection.style.display = 'none';
+
+        const dashPanel = document.getElementById('view-dashboard');
+        if (dashPanel) {
+            dashPanel.style.display = 'none';
+            dashPanel.classList.remove('active');
+        }
+
+        const domain = currentTicketDomain || 'IT';
+        document.querySelectorAll('#appNavbar .top-nav-item').forEach(el => {
+            const expected = domain === 'IT' ? 'it' : 'maint';
+            if (el.getAttribute('data-main') === expected) el.classList.add('active');
+            else el.classList.remove('active');
+        });
+
+        const p = document.getElementById('view-tickets-list');
+        if (p) p.classList.add('active');
+
+        switchTicketSubTab(viewName);
     }
 }
 
@@ -442,10 +490,25 @@ function openComplaintSection(domain) {
         return;
     }
 
+    // Hide Gmail Mail section and Dashboard so helpdesk takes full width
+    const mailSection = document.getElementById('section-mail');
+    if (mailSection) mailSection.style.display = 'none';
+
+    const dashPanel = document.getElementById('view-dashboard');
+    if (dashPanel) {
+        dashPanel.style.display = 'none';
+        dashPanel.classList.remove('active');
+    }
+
     // Update active state in top navigation
-    document.querySelectorAll('.top-nav-item, .nav-item').forEach(el => el.classList.remove('active'));
-    const navEl = document.getElementById(domain === 'IT' ? 'navComplaintsIT' : 'navComplaintsMaint');
-    if (navEl) navEl.classList.add('active');
+    document.querySelectorAll('#appNavbar .top-nav-item').forEach(el => {
+        const expected = domain === 'IT' ? 'it' : 'maint';
+        if (el.getAttribute('data-main') === expected) {
+            el.classList.add('active');
+        } else {
+            el.classList.remove('active');
+        }
+    });
 
     // Switch view panel to tickets-list
     document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
@@ -455,7 +518,7 @@ function openComplaintSection(domain) {
     // Update Header Titles and Button Labels
     const titleEl = document.getElementById('ticketsViewTitle');
     if (titleEl) {
-        titleEl.innerText = domain === 'IT' ? 'IT Complaints & Helpdesk' : 'Maintenance Complaints & Helpdesk';
+        titleEl.innerText = domain === 'IT' ? 'IT Helpdesk' : 'Maintenance Helpdesk';
     }
 
     const btnCreateText = document.getElementById('btnCreateComplaintText');
@@ -568,6 +631,7 @@ async function loadFolderCounts() {
         const data = await res.json();
         if (data.success && data.counts) {
             const c = data.counts;
+            setBadge('badgeMailTotal', c.inboxUnread);
             setBadge('badgeInbox', c.inboxUnread);
             setBadge('badgeSent', c.sentTotal);
             setBadge('badgeDrafts', c.draftsTotal);
@@ -999,6 +1063,8 @@ async function openConversation(threadId, fallbackMsgId) {
         currentOpenMessageId = data.message?.id || fallbackMsgId;
 
         // Switch to conversation view panel
+        const mailSection = document.getElementById('section-mail');
+        if (mailSection) mailSection.style.display = 'flex';
         document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
         const detailPanel = document.getElementById('view-mail-detail');
         if (detailPanel) detailPanel.classList.add('active');
@@ -1218,7 +1284,7 @@ async function submitConversationReply() {
 }
 
 function backToMailList() {
-    switchView(currentFolder);
+    selectMailFolder(currentFolder || 'inbox');
 }
 
 function replyCurrentMail(replyAll = false) {

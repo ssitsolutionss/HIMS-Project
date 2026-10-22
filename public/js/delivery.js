@@ -400,7 +400,7 @@ function printDeliveryReport() {
         <head>
             <title>Delivery Report</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin-bottom: 5px; color: #004080; }
                 p.sub { text-align: center; margin-top: 0; color: #555; font-size: 11px; }
                 table { width: 100%; border-collapse: collapse; margin-top: 15px; }

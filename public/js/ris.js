@@ -598,7 +598,7 @@ function printCurrentXRayReport() {
             <title>X-Ray Report - ${r_no}</title>
             <style>
                 body {
-                    font-family: Arial, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                     padding: 24px;
                     color: #111;
                     font-size: 13px;
@@ -641,7 +641,7 @@ function printCurrentXRayReport() {
                     white-space: pre-wrap;
                     line-height: 1.5;
                     font-size: 13px;
-                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                 }
                 .signature-area {
                     margin-top: 40px;
@@ -1408,7 +1408,7 @@ function printCurrentUSGReport() {
             <title>USG Report - ${r_no}</title>
             <style>
                 body {
-                    font-family: Arial, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                     padding: 24px;
                     color: #111;
                     font-size: 13px;
@@ -1462,7 +1462,7 @@ function printCurrentUSGReport() {
                     white-space: pre-wrap;
                     line-height: 1.55;
                     font-size: 13px;
-                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                 }
                 .signature-area {
                     margin-top: 40px;
@@ -2016,7 +2016,7 @@ function printPatientReportsTable() {
         <head>
             <title>${modality} Patient Reports List</title>
             <style>
-                body { font-family: Arial, sans-serif; padding: 25px; color: #111; font-size: 12px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
                 .hospital-header { text-align: center; border-bottom: 2px solid #1565c0; padding-bottom: 8px; margin-bottom: 12px; }
                 .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
                 .dept-title { font-size: 14px; font-weight: bold; color: #1565c0; margin-top: 2px; }
@@ -2225,7 +2225,7 @@ async function printReportByNo(reportNo) {
                 <title>${reportTitle} Report - ${r.report_no}</title>
                 <style>
                     body {
-                        font-family: Arial, sans-serif;
+                        font-family: Cambria, Georgia, "Times New Roman", serif;
                         padding: 24px;
                         color: #111;
                         font-size: 13px;
@@ -2278,7 +2278,7 @@ async function printReportByNo(reportNo) {
                         white-space: pre-wrap;
                         line-height: 1.55;
                         font-size: 13px;
-                        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                        font-family: Cambria, Georgia, "Times New Roman", serif;
                     }
                     .signature-area {
                         margin-top: 40px;
@@ -2558,7 +2558,7 @@ function printDateWiseSummary() {
         <head>
             <title>Radiology Date Wise Summary Report</title>
             <style>
-                body { font-family: Arial, sans-serif; padding: 25px; color: #111; font-size: 12px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
                 .hospital-header { text-align: center; border-bottom: 2px solid #0288d1; padding-bottom: 8px; margin-bottom: 12px; }
                 .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
                 .dept-title { font-size: 14px; font-weight: bold; color: #0288d1; margin-top: 2px; }
@@ -2865,7 +2865,7 @@ function printPatientCensus() {
         <head>
             <title>Radiology Patient Census Report</title>
             <style>
-                body { font-family: Arial, sans-serif; padding: 25px; color: #111; font-size: 12px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
                 .hospital-header { text-align: center; border-bottom: 2px solid #512da8; padding-bottom: 8px; margin-bottom: 12px; }
                 .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
                 .dept-title { font-size: 14px; font-weight: bold; color: #512da8; margin-top: 2px; }
@@ -3066,7 +3066,7 @@ function printTestReportStatusList() {
         <head>
             <title>Radiology Test Report Status Tracker</title>
             <style>
-                body { font-family: Arial, sans-serif; padding: 25px; color: #111; font-size: 12px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
                 .hospital-header { text-align: center; border-bottom: 2px solid #2e7d32; padding-bottom: 8px; margin-bottom: 12px; }
                 .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
                 .dept-title { font-size: 14px; font-weight: bold; color: #2e7d32; margin-top: 2px; }
@@ -3808,7 +3808,7 @@ function printCurrentCTReport() {
             <title>CT Report - ${r_no}</title>
             <style>
                 body {
-                    font-family: Arial, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                     padding: 24px;
                     color: #111;
                     font-size: 13px;
@@ -3862,7 +3862,7 @@ function printCurrentCTReport() {
                     white-space: pre-wrap;
                     line-height: 1.55;
                     font-size: 13px;
-                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                 }
                 .signature-area {
                     margin-top: 40px;
@@ -4684,7 +4684,7 @@ function printCurrentMRIReport() {
             <title>MRI Report - ${r_no}</title>
             <style>
                 body {
-                    font-family: Arial, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                     padding: 24px;
                     color: #111;
                     font-size: 13px;
@@ -4738,7 +4738,7 @@ function printCurrentMRIReport() {
                     white-space: pre-wrap;
                     line-height: 1.55;
                     font-size: 13px;
-                    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    font-family: Cambria, Georgia, "Times New Roman", serif;
                 }
                 .signature-area {
                     margin-top: 40px;

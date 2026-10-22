@@ -392,7 +392,7 @@ function printPatientDetailReport() {
     <head>
         <title>Patient Detail Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -646,7 +646,7 @@ function printDepartmentWiseReport() {
     <head>
         <title>Department Wise Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -755,7 +755,7 @@ function printNewOldWiseReport() {
     <head>
         <title>New/Old Wise Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -862,7 +862,7 @@ function printMaleFemaleWiseReport() {
     <head>
         <title>Male/Female Wise Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1021,7 +1021,7 @@ function printTimeWiseReport() {
     <head>
         <title>Time Wise Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1172,7 +1172,7 @@ function printMLCReport() {
     <head>
         <title>MLC Reports</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -1340,7 +1340,7 @@ function printStatisticsReport() {
     <head>
         <title>Outdoor Statistics Report</title>
         <style>
-            body { font-family: Arial, sans-serif; padding: 20px; }
+            body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
             h2 { text-align: center; margin-bottom: 5px; }
             .meta { text-align: center; margin-bottom: 20px; font-size: 14px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }

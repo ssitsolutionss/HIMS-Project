@@ -1,0 +1,162 @@
+/* ==========================================================================
+   HIMS GLOBAL TYPOGRAPHY CONFIGURATION — CAMBRIA
+   Font Stack: Cambria, Georgia, "Times New Roman", serif
+   ========================================================================== */
+
+:root {
+    --hims-font-family: Cambria, Georgia, "Times New Roman", serif;
+    --font-main: Cambria, Georgia, "Times New Roman", serif;
+    --font-doc: Cambria, Georgia, "Times New Roman", serif;
+    --font-family-base: Cambria, Georgia, "Times New Roman", serif;
+    --bs-body-font-family: Cambria, Georgia, "Times New Roman", serif;
+}
+
+/* Apply Cambria globally to root, html, and body */
+html, body {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Ensure all generic elements inherit the global font */
+body * {
+    font-family: inherit;
+}
+
+/* Form controls, inputs, textareas, selects, and buttons */
+input,
+select,
+textarea,
+button,
+optgroup,
+option,
+label,
+legend,
+fieldset,
+.form-control,
+.form-select,
+.proc-btn,
+.proc-search-btn,
+.win-btn,
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-success,
+.btn-danger,
+.btn-info,
+.badge,
+.tab-btn,
+.dropdown-menu,
+.dropdown-item {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Tables, headers, cells, and rows */
+table,
+thead,
+tbody,
+tfoot,
+tr,
+th,
+td,
+caption {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Headings and typographical containers */
+h1, h2, h3, h4, h5, h6,
+p, span, strong, em, b,
+a, small, blockquote, q, cite {
+    font-family: Cambria, Georgia, "Times New Roman", serif;
+}
+
+/* Navigation bars, menus, toolbars, and status bars */
+.top-menu,
+.menu-item,
+.sub-menu,
+.sub-menu-item,
+.status-bar,
+.navbar,
+.nav,
+.nav-link,
+.nav-item,
+.nav-tabs,
+.sidebar,
+.toolbar,
+.proc-banner,
+.proc-title-bar,
+.proc-sub-bar {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Desktop windows, modals, popups, and cards */
+.billing-window,
+.billing-window-content,
+.proc-window,
+.window,
+.modal,
+.modal-dialog,
+.modal-content,
+.modal-header,
+.modal-title,
+.modal-body,
+.modal-footer,
+.card,
+.card-header,
+.card-title,
+.card-body,
+.toast,
+.toast-body,
+.tooltip,
+.popover {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Flatpickr date pickers */
+.flatpickr-calendar,
+.flatpickr-month,
+.flatpickr-weekdays,
+.flatpickr-weekday,
+.flatpickr-days,
+.flatpickr-day,
+.flatpickr-time,
+.flatpickr-am-pm {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Preserve FontAwesome icons without glyph corruption */
+.fa,
+.fas,
+.far,
+.fab,
+.fa-solid,
+.fa-regular,
+.fa-brands,
+[class*="fa-"],
+[class*=" fa-"],
+.fa::before,
+.fas::before,
+.far::before,
+.fab::before,
+.fa-solid::before,
+.fa-regular::before,
+.fa-brands::before,
+[class*="fa-"]::before,
+[class*=" fa-"]::before {
+    font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands", "FontAwesome" !important;
+}
+
+/* Global Print Styles: ensure receipts, reports, vouchers use Cambria */
+@media print {
+    *, *::before, *::after,
+    html, body,
+    table, th, td,
+    input, select, textarea, button,
+    h1, h2, h3, h4, h5, h6,
+    p, span, div, strong, label {
+        font-family: Cambria, Georgia, "Times New Roman", serif !important;
+    }
+
+    .fa, .fas, .far, .fab, .fa-solid, .fa-regular, .fa-brands, [class*="fa-"],
+    .fa::before, .fas::before, .far::before, .fab::before, .fa-solid::before, .fa-regular::before, .fa-brands::before, [class*="fa-"]::before {
+        font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands", "FontAwesome" !important;
+    }
+}

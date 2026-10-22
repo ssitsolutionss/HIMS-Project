@@ -1255,7 +1255,7 @@ function printDoctorDischargedPatientsReport() {
             <title>Patient Discharge Report - Doctor Desk</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 10px; margin: 0; color: #1e293b; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 10px; margin: 0; color: #1e293b; }
                 .report-header { text-align: center; margin-bottom: 12px; }
                 .report-header h2 { margin: 0 0 4px 0; font-size: 16px; color: #0f172a; }
                 .report-header h3 { margin: 0 0 8px 0; font-size: 13px; color: #475569; }
@@ -5308,7 +5308,7 @@ async function viewAdmissionAdviceSlip(adviceNumber) {
             const dateDisp = a.created_at ? formatDisplayDateTime(a.created_at.split(' ')[0], a.created_at.split(' ')[1]) : '--';
 
             slipBody.innerHTML = `
-                <div id="printAdviceSlipArea" style="font-family:'Segoe UI', Tahoma, Arial, sans-serif; color:#0f172a; line-height:1.5;">
+                <div id="printAdviceSlipArea" style="font-family:Cambria, Georgia, 'Times New Roman', serif; color:#0f172a; line-height:1.5;">
                     <!-- Slip Header -->
                     <div style="text-align:center; border-bottom:2px solid #0f172a; padding-bottom:10px; margin-bottom:14px;">
                         <h2 style="margin:0; font-size:20px; color:#0f172a; text-transform:uppercase; letter-spacing:0.5px;">MGU Hospital & Research Centre</h2>
@@ -5386,7 +5386,7 @@ function printAdmissionAdviceSlip() {
             <title>Doctor Admission Advice Slip</title>
             <style>
                 @page { size: portrait; margin: 15mm; }
-                body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; font-size: 12px; margin: 0; color: #0f172a; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 0; color: #0f172a; }
             </style>
         </head>
         <body onload="window.print(); window.close();">

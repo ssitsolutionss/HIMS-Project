@@ -396,9 +396,10 @@ function renderAccessDeniedHtml(username, moduleName) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Access Denied - MGU Hospital HIMS</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/css/global.css">
     <style>
         :root { --primary-blue: #0284c7; --navy-dark: #0f172a; --slate-card: #1e293b; --text-muted: #94a3b8; }
-        body { margin: 0; padding: 0; height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--navy-dark); color: #f8fafc; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { margin: 0; padding: 0; height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--navy-dark); color: #f8fafc; font-family: Cambria, Georgia, "Times New Roman", serif; }
         .denied-card { background: var(--slate-card); border: 1px solid #334155; border-radius: 12px; padding: 40px 32px; text-align: center; max-width: 480px; width: 90%; box-shadow: 0 12px 30px rgba(0,0,0,0.4); animation: fadeIn 0.2s ease-out; }
         @keyframes fadeIn { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
         .denied-icon { width: 72px; height: 72px; border-radius: 50%; background: rgba(239, 68, 68, 0.15); color: #ef4444; font-size: 32px; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px auto; }

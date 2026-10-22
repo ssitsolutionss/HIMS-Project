@@ -131,7 +131,7 @@ function printReport(areaId) {
         <head>
             <title>\${title}</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 table { width: 100%; border-collapse: collapse; }
                 th, td { border: 1px solid #000; padding: 5px; text-align: left; }
                 th { background-color: #f2f2f2; }

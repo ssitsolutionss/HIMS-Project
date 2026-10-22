@@ -86,7 +86,7 @@ function showAdminNotification({ title, message, type = 'success', duration = 30
         display: flex;
         align-items: flex-start;
         gap: 12px;
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        font-family: Cambria, Georgia, "Times New Roman", serif;
         color: #1e293b;
         transform: translateY(-20px);
         opacity: 0;

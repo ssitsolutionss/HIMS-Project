@@ -608,7 +608,7 @@ function printTransferCasePaper() {
         <head>
             <title>Patient Transfer Case Paper</title>
             <style>
-                body { font-family: Arial, sans-serif; padding: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; }
                 h1 { text-align: center; }
                 table { width: 100%; border-collapse: collapse; margin-top: 20px; }
                 th, td { border: 1px solid #000; padding: 8px; text-align: left; }
@@ -1417,7 +1417,7 @@ function printDateWiseAdmissions() {
         <head>
             <title>Date Wise Admission</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin-bottom: 5px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -1617,7 +1617,7 @@ function printDepartmentWiseAdmissions() {
         <head>
             <title>Department Wise Admission</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin-bottom: 5px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -1830,7 +1830,7 @@ function printMaleFemaleAdmissions() {
         <head>
             <title>Male/Female Admission</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin-bottom: 5px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -2062,7 +2062,7 @@ function printPatientAdmitReport(mode) {
         <head>
             <title>${title}</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; margin: 20px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; margin: 20px; }
                 h2 { text-align: center; margin-bottom: 5px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 20px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -2278,7 +2278,7 @@ function printPatientTransferReport() {
             <title>Patient Transfer Report</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -2501,7 +2501,7 @@ function printPatientDischargeReport() {
             <title>Patient Discharge Report</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 10px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 10px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -2724,7 +2724,7 @@ function printDepartmentOccupancyReport() {
             <title>Department Occupancy Rate</title>
             <style>
                 @page { size: portrait; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -2902,7 +2902,7 @@ function printWardOccupancyReport() {
             <title>Ward/Bed Occupancy Rate</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -3093,7 +3093,7 @@ function printPatientAvgRateReport() {
             <title>Patient Avg. Rate</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -3287,7 +3287,7 @@ function printPatientAvgRateWardReport() {
             <title>Patient Avg Rate-Ward</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 11px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; }
@@ -3488,7 +3488,7 @@ function printPatientDeathReport() {
             <title>Patient Death Report</title>
             <style>
                 @page { size: landscape; margin: 10mm; }
-                body { font-family: Arial, sans-serif; font-size: 10px; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 10px; margin: 0; }
                 h2 { text-align: center; margin-bottom: 5px; font-size: 16px; }
                 h3 { text-align: center; margin-top: 0; margin-bottom: 15px; font-size: 14px; }
                 .meta { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: bold; font-size: 12px; }
@@ -3842,7 +3842,7 @@ function printReport(elementId) {
         <head>
             <title>Report Print</title>
             <style>
-                body { font-family: Arial, sans-serif; font-size: 12px; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 12px; }
                 table { width: 100%; border-collapse: collapse; margin-top: 20px; }
                 th, td { border: 1px solid #000; padding: 5px; text-align: left; }
                 th { background-color: #f2f2f2; }
@@ -4639,7 +4639,7 @@ function printDischargeAdviceSlipDirect() {
         <head>
             <title>Discharge Advice Slip - MGU Hospital</title>
             <style>
-                body { font-family: Cambria, Georgia, serif; padding: 20px; color: #000; line-height: 1.3; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 20px; color: #000; line-height: 1.3; }
                 table { border-collapse: collapse; width: 100%; margin-bottom: 12px; }
                 td, th { padding: 4px 8px; font-size: 13px; }
                 @media print {
@@ -4937,7 +4937,7 @@ function printAdmissionAdviceOrderSlip() {
             <title>Doctor Admission Advice Order - MGU Hospital</title>
             <style>
                 * { box-sizing: border-box; }
-                body { font-family: Cambria, Georgia, serif; padding: 25px; color: #000; line-height: 1.35; margin: 0; }
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #000; line-height: 1.35; margin: 0; }
                 table { border-collapse: collapse; width: 100%; margin-bottom: 14px; table-layout: fixed; }
                 td, th { padding: 6px 10px; font-size: 13px; border: 1px solid #333; word-break: break-word; }
                 .advice-label { font-weight: bold; background-color: #f1f5f9; }
