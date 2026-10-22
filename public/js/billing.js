@@ -1,6 +1,11 @@
 /**
  * MGU Hospital HIMS — Billing Management System Frontend Logic
+ * Multi-Window Desktop-Style Movable & Resizable Window Manager Architecture
  */
+
+// =========================================================================
+// 1. GLOBAL UTILITIES, CLOCK, AUTH & TOASTS
+// =========================================================================
 
 function formatGlobalDate(dateInput) {
     if (!dateInput) return '';
@@ -81,18 +86,15 @@ function initProcedureDropdown() {
     const menu = document.getElementById('procedureDropdownMenu');
     if (!container || !menu) return;
 
-    // Hover mouse onto Procedure Receipt opens menu smoothly
     container.addEventListener('mouseenter', () => {
         menu.classList.remove('force-hide');
     });
 
-    // Hover mouse away closes menu
     container.addEventListener('mouseleave', () => {
         menu.classList.remove('force-hide');
         menu.classList.remove('show');
     });
 
-    // Window click outside closes
     window.addEventListener('click', (e) => {
         if (!e.target.closest('#menuProcedureReceipt')) {
             closeProcedureDropdown();
@@ -128,7 +130,6 @@ async function authorizeAccess() {
     } catch(e) {}
 }
 
-// Helper to provide authoritative authentication headers from stored user session
 function getBillingAuthHeaders(extraHeaders = {}) {
     const headers = { ...extraHeaders };
     try {
@@ -142,17 +143,6 @@ function getBillingAuthHeaders(extraHeaders = {}) {
     return headers;
 }
 
-// Global State for Procedure Billing
-let procMasterLoaded = false;
-let allProcedures = [];
-let allDepartments = [];
-let allDoctors = [];
-let currentProcedureItems = [];
-let currentPatientProfile = null;
-let currentAdviceOrder = null;
-let cachedProcedureAdvices = {};
-
-// Helper: Get hospital current date in YYYY-MM-DD for HTML date inputs
 function getHospitalTodayIsoDate() {
     const now = new Date();
     const yyyy = now.getFullYear();
@@ -161,13 +151,685 @@ function getHospitalTodayIsoDate() {
     return `${yyyy}-${mm}-${dd}`;
 }
 
-// Submodule Selection handler
+// Global Master Catalogs (Shared Across Windows)
+let procMasterLoaded = false;
+let allProcedures = [];
+let allDepartments = [];
+let allDoctors = [];
+let cachedProcedureAdvices = {};
+let currentRefundLookupTargetInstanceId = null;
+
+// =========================================================================
+// 2. MULTI-WINDOW STATE & WINDOW MANAGER CORE
+// =========================================================================
+
+const billingInstances = new Map(); // instanceId -> ctx
+let windowInstanceCounter = 0;
+let highestBillingZIndex = 1100;
+let activeBillingWindow = null;
+let cascadeOffset = 0;
+const typeCounters = { new: 0, update: 0, refund: 0, advice: 0 };
+
+/**
+ * Resolves window instance context `ctx` from target element, string id, event, or active window.
+ */
+function resolveContext(target = null) {
+    if (target && target.instanceId && billingInstances.has(target.instanceId)) {
+        return target;
+    }
+    if (typeof target === 'string' && billingInstances.has(target)) {
+        return billingInstances.get(target);
+    }
+    let el = null;
+    if (target && target instanceof Element) {
+        el = target;
+    } else if (window.event && window.event.target && window.event.target instanceof Element) {
+        el = window.event.target;
+    } else if (document.activeElement && document.activeElement instanceof Element) {
+        el = document.activeElement;
+    }
+
+    if (el) {
+        const winEl = el.closest('.billing-window');
+        if (winEl && winEl.dataset.instanceId && billingInstances.has(winEl.dataset.instanceId)) {
+            return billingInstances.get(winEl.dataset.instanceId);
+        }
+    }
+
+    if (activeBillingWindow && billingInstances.has(activeBillingWindow)) {
+        return billingInstances.get(activeBillingWindow);
+    }
+
+    if (billingInstances.size > 0) {
+        const all = Array.from(billingInstances.values());
+        return all[all.length - 1];
+    }
+
+    return null;
+}
+
+/**
+ * Creates and mounts a new independent desktop-style movable & resizable window instance.
+ */
+async function createBillingWindow(type, options = {}) {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) {
+        console.error('billingWindowsContainer not found in DOM.');
+        return null;
+    }
+
+    let templateId = '';
+    let defaultTitle = '';
+    let iconClass = 'fa-file-invoice';
+    if (type === 'new') {
+        templateId = 'tplProcedureNewReceipt';
+        typeCounters.new++;
+        defaultTitle = `Procedure Billing — New Receipt${typeCounters.new > 1 ? ' #' + typeCounters.new : ''}`;
+        iconClass = 'fa-file-invoice-dollar';
+    } else if (type === 'update') {
+        templateId = 'tplProcedureUpdateReceipt';
+        typeCounters.update++;
+        defaultTitle = `Procedure Billing — Update Receipt${typeCounters.update > 1 ? ' #' + typeCounters.update : ''}`;
+        iconClass = 'fa-pen-to-square';
+    } else if (type === 'refund') {
+        templateId = 'tplProcedureRefundReceipt';
+        typeCounters.refund++;
+        defaultTitle = `Procedure-Refund Receipt${typeCounters.refund > 1 ? ' #' + typeCounters.refund : ''}`;
+        iconClass = 'fa-hand-holding-dollar';
+    } else if (type === 'advice') {
+        templateId = 'tplProcedureAdvice';
+        typeCounters.advice++;
+        defaultTitle = `Procedure Advice — Orders${typeCounters.advice > 1 ? ' #' + typeCounters.advice : ''}`;
+        iconClass = 'fa-clipboard-list';
+    } else {
+        console.error('Unknown billing window type:', type);
+        return null;
+    }
+
+    const template = document.getElementById(templateId);
+    if (!template) {
+        console.error(`Template ${templateId} not found.`);
+        return null;
+    }
+
+    const instanceId = `bwin_${++windowInstanceCounter}`;
+    const winEl = document.createElement('div');
+    winEl.className = 'billing-window';
+    winEl.id = instanceId;
+    winEl.dataset.instanceId = instanceId;
+    winEl.dataset.windowType = type;
+
+    // Clone template content and scope all IDs
+    const clone = template.content.cloneNode(true);
+    const elementsWithId = clone.querySelectorAll('[id]');
+    elementsWithId.forEach(el => {
+        const origId = el.id;
+        el.setAttribute('data-field', origId);
+        el.id = `${instanceId}_${origId}`;
+    });
+
+    const labelsWithFor = clone.querySelectorAll('label[for]');
+    labelsWithFor.forEach(lbl => {
+        const origFor = lbl.getAttribute('for');
+        lbl.setAttribute('for', `${instanceId}_${origFor}`);
+    });
+
+    const radiosWithName = clone.querySelectorAll('input[type="radio"][name]');
+    radiosWithName.forEach(r => {
+        r.name = `${instanceId}_${r.name}`;
+    });
+
+    winEl.appendChild(clone);
+
+    // Ensure title text is updated
+    const titleTextEl = winEl.querySelector('.proc-win-title-text');
+    if (titleTextEl) {
+        titleTextEl.innerText = defaultTitle;
+    }
+
+    // Append 8-direction resizers (matches IPD implementation)
+    const resizerDirections = [
+        { dir: 'top', cls: 'billing-resizer-t' },
+        { dir: 'right', cls: 'billing-resizer-r' },
+        { dir: 'bottom', cls: 'billing-resizer-b' },
+        { dir: 'left', cls: 'billing-resizer-l' },
+        { dir: 'top-left', cls: 'billing-resizer-tl' },
+        { dir: 'top-right', cls: 'billing-resizer-tr' },
+        { dir: 'bottom-left', cls: 'billing-resizer-bl' },
+        { dir: 'bottom-right', cls: 'billing-resizer-br' }
+    ];
+    resizerDirections.forEach(rd => {
+        const rDiv = document.createElement('div');
+        rDiv.className = `billing-resizer ${rd.cls}`;
+        rDiv.setAttribute('data-direction', rd.dir);
+        winEl.appendChild(rDiv);
+    });
+
+    // Compute cascaded initial position & geometry
+    const defaultWidth = options.width || (type === 'refund' ? 1080 : 1180);
+    const defaultHeight = options.height || (type === 'refund' ? 590 : 640);
+    const initialWidth = Math.min(defaultWidth, Math.floor(window.innerWidth * 0.95));
+    const initialHeight = Math.min(defaultHeight, Math.floor(window.innerHeight * 0.86));
+
+    const baseLeft = Math.max(10, Math.floor((window.innerWidth - initialWidth) / 2));
+    const baseTop = Math.max(38, Math.floor((window.innerHeight - initialHeight) / 2));
+    const offset = (cascadeOffset % 9) * 26;
+    cascadeOffset++;
+
+    const clampedLeft = Math.max(5, Math.min(baseLeft + offset, window.innerWidth - initialWidth - 10));
+    const clampedTop = Math.max(34, Math.min(baseTop + offset, window.innerHeight - initialHeight - 34));
+
+    winEl.style.width = initialWidth + 'px';
+    winEl.style.height = initialHeight + 'px';
+    winEl.style.left = clampedLeft + 'px';
+    winEl.style.top = clampedTop + 'px';
+    winEl.style.right = 'auto';
+    winEl.style.bottom = 'auto';
+    winEl.style.transform = 'none';
+
+    // Instance Context
+    const ctx = {
+        instanceId: instanceId,
+        type: type,
+        title: defaultTitle,
+        icon: iconClass,
+        winEl: winEl,
+        isMinimized: false,
+        isMaximized: false,
+        savedGeometry: null,
+        isSubmitting: false,
+
+        // Scoped Data State
+        currentProcedureItems: [],
+        currentPatientProfile: null,
+        currentAdviceOrder: null,
+
+        currentUpdLoadedReceipt: null,
+        currentUpdProcedureItems: [],
+
+        currentRefundLoadedReceipt: null,
+
+        cachedProcedureAdvices: {},
+
+        // Scoped DOM Query Helper
+        get: function(fieldId) {
+            if (!this.winEl) return null;
+            return this.winEl.querySelector(`[data-field="${fieldId}"]`)
+                || this.winEl.querySelector('#' + this.instanceId + '_' + fieldId)
+                || this.winEl.querySelector('#' + fieldId)
+                || document.getElementById(fieldId);
+        }
+    };
+
+    billingInstances.set(instanceId, ctx);
+    container.appendChild(winEl);
+
+    // Hide background watermark
+    const wm = document.getElementById('billingWatermark');
+    if (wm) wm.style.display = 'none';
+
+    // Wire up movable & resizable behavior
+    setupMovableResizableBillingWindow(ctx);
+
+    // Bring to front
+    bringBillingWindowToFront(instanceId);
+    updateBillingDock();
+
+    // Ensure Master Catalogs are loaded
+    await loadProcedureMasters();
+
+    // Initialize content based on window type
+    if (type === 'new') {
+        populateInstanceMasters(ctx);
+        updateBillDate(ctx);
+        const sq = ctx.get('procSearchQuery');
+        if (sq) sq.focus();
+    } else if (type === 'update') {
+        populateInstanceMasters(ctx);
+        searchUpdateReceipts(ctx);
+        const sq = ctx.get('procUpdSearchReceiptNo');
+        if (sq) sq.focus();
+    } else if (type === 'refund') {
+        const sq = ctx.get('procRefSearchReceiptNo');
+        if (sq) sq.focus();
+    } else if (type === 'advice') {
+        const now = new Date();
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        const fromStr = sevenDaysAgo.toISOString().split('T')[0];
+        const today = getHospitalTodayIsoDate();
+        const fromEl = ctx.get('adviceFromDate');
+        const toEl = ctx.get('adviceToDate');
+        if (fromEl && !fromEl.value) fromEl.value = fromStr;
+        if (toEl && !toEl.value) toEl.value = today;
+        loadProcedureAdvices(ctx);
+    }
+
+    return ctx;
+}
+
+/**
+ * Wires dragging, 8-direction resizing, window controls, and viewport clamping to the window.
+ */
+function setupMovableResizableBillingWindow(ctx) {
+    const win = ctx.winEl;
+    if (!win) return;
+
+    // 1. Bring active window to front on mousedown
+    win.addEventListener('mousedown', () => {
+        bringBillingWindowToFront(ctx.instanceId);
+    });
+
+    // 2. Title bar dragging logic
+    const header = win.querySelector('.proc-title-bar');
+    if (header) {
+        header.style.cursor = 'move';
+        header.style.userSelect = 'none';
+
+        // Double click title bar to toggle maximize / restore
+        header.addEventListener('dblclick', (e) => {
+            if (e.target.closest('button, input, select, textarea, a, .win-btn, .proc-btn')) return;
+            toggleMaximizeBillingWindow(ctx.instanceId);
+        });
+
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let winStartLeft = 0;
+        let winStartTop = 0;
+
+        header.addEventListener('mousedown', (e) => {
+            if (e.target.closest('button, input, select, textarea, a, .win-btn, .proc-btn, .f-btn, .btn')) return;
+            if (ctx.isMaximized) return; // do not drag when maximized
+
+            isDragging = true;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+
+            bringBillingWindowToFront(ctx.instanceId);
+
+            const rect = win.getBoundingClientRect();
+            winStartLeft = rect.left;
+            winStartTop = rect.top;
+
+            win.style.left = winStartLeft + 'px';
+            win.style.top = winStartTop + 'px';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+            win.style.transform = 'none';
+            win.style.transition = 'none';
+
+            e.preventDefault();
+        });
+
+        const onMouseMoveDrag = (e) => {
+            if (!isDragging) return;
+
+            const dx = e.clientX - dragStartX;
+            const dy = e.clientY - dragStartY;
+
+            let newLeft = winStartLeft + dx;
+            let newTop = winStartTop + dy;
+
+            // Keep strictly bounded inside browser workspace (below top menu, above status bar)
+            const minTop = 34; // top menu height offset
+            const maxLeft = Math.max(0, window.innerWidth - win.offsetWidth);
+            const maxTop = Math.max(minTop, window.innerHeight - 28 - win.offsetHeight);
+
+            newLeft = Math.max(0, Math.min(newLeft, maxLeft));
+            newTop = Math.max(minTop, Math.min(newTop, maxTop));
+
+            win.style.left = Math.round(newLeft) + 'px';
+            win.style.top = Math.round(newTop) + 'px';
+        };
+
+        const onMouseUpDrag = () => {
+            isDragging = false;
+        };
+
+        document.addEventListener('mousemove', onMouseMoveDrag);
+        document.addEventListener('mouseup', onMouseUpDrag);
+    }
+
+    // 3. 8-direction resizing logic
+    const resizers = win.querySelectorAll('.billing-resizer');
+    resizers.forEach((resizer) => {
+        resizer.addEventListener('mousedown', (e) => {
+            if (ctx.isMaximized) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            const direction = resizer.getAttribute('data-direction');
+            const startMouseX = e.clientX;
+            const startMouseY = e.clientY;
+
+            bringBillingWindowToFront(ctx.instanceId);
+
+            const rect = win.getBoundingClientRect();
+            const startWidth = rect.width;
+            const startHeight = rect.height;
+            const startLeft = rect.left;
+            const startTop = rect.top;
+
+            const minWidth = Math.min(500, window.innerWidth * 0.95);
+            const minHeight = Math.min(260, window.innerHeight * 0.85);
+            const maxViewportWidth = window.innerWidth;
+            const maxViewportHeight = window.innerHeight - 26; // leave room for status bar
+
+            win.style.left = startLeft + 'px';
+            win.style.top = startTop + 'px';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+            win.style.transform = 'none';
+            win.style.transition = 'none';
+
+            function onMouseMoveResize(e) {
+                const dx = e.clientX - startMouseX;
+                const dy = e.clientY - startMouseY;
+
+                let newWidth = startWidth;
+                let newHeight = startHeight;
+                let newLeft = startLeft;
+                let newTop = startTop;
+
+                if (direction.includes('right')) {
+                    newWidth = Math.max(minWidth, Math.min(startWidth + dx, maxViewportWidth - startLeft));
+                }
+                if (direction.includes('bottom')) {
+                    newHeight = Math.max(minHeight, Math.min(startHeight + dy, maxViewportHeight - startTop));
+                }
+                if (direction.includes('left')) {
+                    const maxDx = startWidth - minWidth;
+                    const minDx = -startLeft;
+                    const clampedDx = Math.max(minDx, Math.min(dx, maxDx));
+                    newLeft = startLeft + clampedDx;
+                    newWidth = startWidth - clampedDx;
+                }
+                if (direction.includes('top')) {
+                    const maxDy = startHeight - minHeight;
+                    const minDy = 34 - startTop; // do not resize above top menu
+                    const clampedDy = Math.max(minDy, Math.min(dy, maxDy));
+                    newTop = startTop + clampedDy;
+                    newHeight = startHeight - clampedDy;
+                }
+
+                win.style.width = Math.round(newWidth) + 'px';
+                win.style.height = Math.round(newHeight) + 'px';
+                win.style.left = Math.round(newLeft) + 'px';
+                win.style.top = Math.round(newTop) + 'px';
+            }
+
+            function onMouseUpResize() {
+                document.removeEventListener('mousemove', onMouseMoveResize);
+                document.removeEventListener('mouseup', onMouseUpResize);
+            }
+
+            document.addEventListener('mousemove', onMouseMoveResize);
+            document.addEventListener('mouseup', onMouseUpResize);
+        });
+    });
+
+    // 4. Window Header Button Controls
+    const btnMin = win.querySelector('.win-btn-min');
+    if (btnMin) {
+        btnMin.onclick = (e) => {
+            e.stopPropagation();
+            minimizeBillingWindow(ctx.instanceId);
+        };
+    }
+
+    const btnMax = win.querySelector('.win-btn-max');
+    if (btnMax) {
+        btnMax.onclick = (e) => {
+            e.stopPropagation();
+            toggleMaximizeBillingWindow(ctx.instanceId);
+        };
+    }
+
+    const btnClose = win.querySelector('.win-btn-close');
+    if (btnClose) {
+        btnClose.onclick = (e) => {
+            e.stopPropagation();
+            closeBillingWindow(ctx.instanceId);
+        };
+    }
+}
+
+/**
+ * Brings a billing window instance to the front, increments z-index, and updates active state.
+ */
+function bringBillingWindowToFront(instanceId) {
+    const ctx = billingInstances.get(instanceId);
+    if (!ctx || !ctx.winEl) return;
+
+    highestBillingZIndex++;
+    ctx.winEl.style.zIndex = highestBillingZIndex;
+    activeBillingWindow = instanceId;
+
+    // Update status bar title
+    const sb = document.getElementById('billingStatusBarTitle');
+    if (sb) {
+        sb.innerHTML = `<i class="fa-solid ${ctx.icon}"></i> ${ctx.title}`;
+    }
+
+    updateBillingDock();
+}
+
+/**
+ * Minimizes a window instance to the dock.
+ */
+function minimizeBillingWindow(instanceId) {
+    const ctx = billingInstances.get(instanceId);
+    if (!ctx || !ctx.winEl) return;
+
+    ctx.isMinimized = true;
+    ctx.winEl.style.display = 'none';
+
+    if (activeBillingWindow === instanceId) {
+        // Activate another visible window if available
+        activeBillingWindow = null;
+        for (const [otherId, otherCtx] of billingInstances.entries()) {
+            if (otherId !== instanceId && !otherCtx.isMinimized) {
+                bringBillingWindowToFront(otherId);
+                break;
+            }
+        }
+    }
+
+    updateBillingDock();
+}
+
+/**
+ * Restores a minimized window instance from the dock.
+ */
+function restoreBillingWindow(instanceId) {
+    const ctx = billingInstances.get(instanceId);
+    if (!ctx || !ctx.winEl) return;
+
+    ctx.isMinimized = false;
+    ctx.winEl.style.display = 'flex';
+    bringBillingWindowToFront(instanceId);
+    updateBillingDock();
+}
+
+/**
+ * Toggles maximize / restore for a window instance.
+ */
+function toggleMaximizeBillingWindow(instanceId) {
+    const ctx = billingInstances.get(instanceId);
+    if (!ctx || !ctx.winEl) return;
+
+    const win = ctx.winEl;
+    const btnMax = win.querySelector('.win-btn-max');
+
+    if (ctx.isMaximized) {
+        // Restore to saved normal geometry
+        ctx.isMaximized = false;
+        win.classList.remove('is-maximized');
+
+        if (ctx.savedGeometry) {
+            win.style.left = ctx.savedGeometry.left + 'px';
+            win.style.top = ctx.savedGeometry.top + 'px';
+            win.style.width = ctx.savedGeometry.width + 'px';
+            win.style.height = ctx.savedGeometry.height + 'px';
+        }
+
+        if (btnMax) {
+            btnMax.innerHTML = '□';
+            btnMax.title = 'Maximize';
+        }
+    } else {
+        // Save current geometry and expand to full viewport
+        const rect = win.getBoundingClientRect();
+        ctx.savedGeometry = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height
+        };
+
+        ctx.isMaximized = true;
+        win.classList.add('is-maximized');
+
+        win.style.left = '0px';
+        win.style.top = '34px'; // below top menu
+        win.style.width = window.innerWidth + 'px';
+        win.style.height = (window.innerHeight - 34 - 26) + 'px'; // above status bar
+
+        if (btnMax) {
+            btnMax.innerHTML = '❐';
+            btnMax.title = 'Restore';
+        }
+    }
+
+    bringBillingWindowToFront(instanceId);
+}
+
+/**
+ * Closes an independent billing window instance.
+ */
+function closeBillingWindow(instanceId) {
+    const ctx = billingInstances.get(instanceId);
+    if (!ctx) return;
+
+    if (ctx.winEl) {
+        ctx.winEl.remove();
+    }
+    billingInstances.delete(instanceId);
+
+    if (activeBillingWindow === instanceId) {
+        activeBillingWindow = null;
+        for (const [otherId, otherCtx] of billingInstances.entries()) {
+            if (!otherCtx.isMinimized) {
+                bringBillingWindowToFront(otherId);
+                break;
+            }
+        }
+    }
+
+    updateBillingDock();
+
+    // If zero windows remain, show watermark and reset status bar
+    if (billingInstances.size === 0) {
+        const wm = document.getElementById('billingWatermark');
+        if (wm) wm.style.display = 'flex';
+
+        const sb = document.getElementById('billingStatusBarTitle');
+        if (sb) {
+            sb.innerHTML = '<i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter';
+        }
+    }
+}
+
+/**
+ * Updates the desktop dock at the bottom with all active and minimized windows.
+ */
+function updateBillingDock() {
+    const dock = document.getElementById('billingWindowDock');
+    if (!dock) return;
+
+    if (billingInstances.size === 0) {
+        dock.innerHTML = '';
+        return;
+    }
+
+    dock.innerHTML = Array.from(billingInstances.values()).map(ctx => {
+        const isMin = ctx.isMinimized;
+        const isActive = (activeBillingWindow === ctx.instanceId && !isMin);
+        const classes = `billing-dock-item ${isMin ? 'minimized' : ''} ${isActive ? 'active' : ''}`;
+        return `
+            <div class="${classes}" onclick="onDockItemClick('${ctx.instanceId}')" title="${sanitizeHtml(ctx.title)}">
+                <i class="fa-solid ${ctx.icon}"></i>
+                <span>${sanitizeHtml(ctx.title)}</span>
+                <span class="dock-close" onclick="event.stopPropagation(); closeBillingWindow('${ctx.instanceId}')" title="Close Window">✕</span>
+            </div>
+        `;
+    }).join('');
+}
+
+/**
+ * Dock item click handler: toggles minimize / restore / front.
+ */
+function onDockItemClick(instanceId) {
+    const ctx = billingInstances.get(instanceId);
+    if (!ctx) return;
+
+    if (ctx.isMinimized) {
+        restoreBillingWindow(instanceId);
+    } else if (activeBillingWindow === instanceId) {
+        minimizeBillingWindow(instanceId);
+    } else {
+        bringBillingWindowToFront(instanceId);
+    }
+}
+
+// Global browser window resize listener to keep open windows within viewport
+window.addEventListener('resize', () => {
+    billingInstances.forEach(ctx => {
+        if (!ctx.winEl || ctx.isMinimized) return;
+        const win = ctx.winEl;
+
+        if (ctx.isMaximized) {
+            win.style.left = '0px';
+            win.style.top = '34px';
+            win.style.width = window.innerWidth + 'px';
+            win.style.height = (window.innerHeight - 34 - 26) + 'px';
+            return;
+        }
+
+        const rect = win.getBoundingClientRect();
+        let width = rect.width;
+        let height = rect.height;
+
+        if (width > window.innerWidth * 0.96) {
+            width = Math.max(Math.min(500, window.innerWidth), window.innerWidth * 0.96);
+            win.style.width = Math.round(width) + 'px';
+        }
+        if (height > window.innerHeight * 0.86) {
+            height = Math.max(Math.min(260, window.innerHeight), window.innerHeight * 0.86);
+            win.style.height = Math.round(height) + 'px';
+        }
+
+        const minTop = 34;
+        const maxLeft = Math.max(0, window.innerWidth - width);
+        const maxTop = Math.max(minTop, window.innerHeight - 28 - height);
+
+        let left = Math.max(0, Math.min(rect.left, maxLeft));
+        let top = Math.max(minTop, Math.min(rect.top, maxTop));
+
+        win.style.left = Math.round(left) + 'px';
+        win.style.top = Math.round(top) + 'px';
+    });
+});
+
+// =========================================================================
+// 3. MENU ENTRY POINTS (EVERY CLICK SPAWNS A CONCURRENT WINDOW INSTANCE)
+// =========================================================================
+
 function selectProcedureSubmodule(submodule, e) {
     if (e) {
         e.stopPropagation();
         e.preventDefault();
     }
-    // Dismiss dropdown immediately upon selection
     closeProcedureDropdown();
 
     if (submodule === 'new') {
@@ -185,53 +847,204 @@ function selectInvestigationModule() {
     showToast('Investigation Receipt Module selected.', 'info');
 }
 
-// Open Procedure - New Receipt View
+// Window Opening Wrappers
 async function openProcedureNewReceipt() {
-    const wm = document.getElementById('billingWatermark');
-    if (wm) wm.style.display = 'none';
-
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    if (updWs) updWs.style.display = 'none';
-
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    if (refWs) refWs.style.display = 'none';
-
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if (advWs) advWs.style.display = 'none';
-
-    const ws = document.getElementById('procedureNewReceiptWorkspace');
-    if (ws) ws.style.display = 'flex';
-
-    const sb = document.getElementById('billingStatusBarTitle');
-    if (sb) sb.innerHTML = '<i class="fa-solid fa-file-pen"></i> Billing Module — Outdoor/Indoor Procedure Patient Billing (New Receipt)';
-
-    updateBillDate();
-    await loadProcedureMasters();
-
-    const sq = document.getElementById('procSearchQuery');
-    if (sq) sq.focus();
+    return await createBillingWindow('new');
 }
 
-// Close Procedure - New Receipt View
-function closeProcedureReceipt() {
-    const ws = document.getElementById('procedureNewReceiptWorkspace');
-    if (ws) ws.style.display = 'none';
+async function openProcedureUpdateReceipt() {
+    return await createBillingWindow('update');
+}
 
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if ((!updWs || updWs.style.display === 'none') && (!refWs || refWs.style.display === 'none') && (!advWs || advWs.style.display === 'none')) {
-        const wm = document.getElementById('billingWatermark');
-        if (wm) wm.style.display = 'flex';
+async function openProcedureRefundReceipt() {
+    return await createBillingWindow('refund');
+}
 
-        const sb = document.getElementById('billingStatusBarTitle');
-        if (sb) sb.innerHTML = '<i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter';
+async function openProcedureAdvice() {
+    return await createBillingWindow('advice');
+}
+
+// Window Close Wrappers
+function closeProcedureReceipt(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) closeBillingWindow(ctx.instanceId);
+}
+
+function closeProcedureUpdateReceipt(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) closeBillingWindow(ctx.instanceId);
+}
+
+function closeProcedureRefundReceipt(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) closeBillingWindow(ctx.instanceId);
+}
+
+function closeProcedureAdvice(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) closeBillingWindow(ctx.instanceId);
+}
+
+// =========================================================================
+// 4. MASTER CATALOGS & INSTANCE DROPDOWNS
+// =========================================================================
+
+async function loadProcedureMasters() {
+    if (procMasterLoaded) return;
+    try {
+        const authHeaders = getBillingAuthHeaders();
+        const [procRes, deptRes, docRes] = await Promise.all([
+            fetch('/api/billing/procedure-master', { credentials: 'include', headers: authHeaders }).then(r => r.json()),
+            fetch('/api/billing/departments', { credentials: 'include', headers: authHeaders }).then(r => r.json()),
+            fetch('/api/billing/doctors', { credentials: 'include', headers: authHeaders }).then(r => r.json())
+        ]);
+
+        if (procRes.success) allProcedures = procRes.procedures || [];
+        if (deptRes.success) allDepartments = deptRes.departments || [];
+        if (docRes.success) allDoctors = docRes.doctors || [];
+
+        procMasterLoaded = true;
+    } catch (e) {
+        console.error("Failed to load procedure billing masters:", e);
+        showToast('Error loading procedure catalog data.', 'error');
     }
 }
 
-// Update Bill Date to current formatted string
-function updateBillDate() {
-    const el = document.getElementById('procBillDate');
+function populateInstanceMasters(ctx) {
+    if (!ctx) return;
+    if (ctx.type === 'new') {
+        populateProcedureDropdown(ctx);
+        populateDepartmentDropdown(ctx);
+        populateDoctorDropdown(ctx);
+    } else if (ctx.type === 'update') {
+        populateUpdProcedureDropdown(ctx);
+        populateUpdDepartmentDropdown(ctx);
+        populateUpdDoctorDropdown(ctx);
+    }
+}
+
+function populateProcedureDropdown(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procSelectProcedure');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Select Procedure --</option>';
+    allProcedures.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.innerText = `${p.procedure_name} (₹${parseFloat(p.rate).toFixed(2)})`;
+        opt.dataset.rate = p.rate;
+        opt.dataset.name = p.procedure_name;
+        opt.dataset.code = p.procedure_code || '';
+        sel.appendChild(opt);
+    });
+}
+
+function populateDepartmentDropdown(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procDepartment');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Select Department --</option>';
+    allDepartments.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.innerText = d.name;
+        sel.appendChild(opt);
+    });
+}
+
+function populateDoctorDropdown(ctxArg = null, filterDeptId = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procConsultant');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Select Consultant --</option>';
+    allDoctors.forEach(doc => {
+        if (!filterDeptId || String(doc.department_id) === String(filterDeptId)) {
+            const opt = document.createElement('option');
+            opt.value = doc.id;
+            opt.innerText = doc.name;
+            opt.dataset.deptId = doc.department_id || '';
+            sel.appendChild(opt);
+        }
+    });
+}
+
+function populateUpdProcedureDropdown(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procUpdSelectProcedure');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Select Procedure --</option>';
+    allProcedures.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.innerText = `${p.procedure_name} (₹${parseFloat(p.rate).toFixed(2)})`;
+        opt.dataset.rate = p.rate;
+        opt.dataset.name = p.procedure_name;
+        opt.dataset.code = p.procedure_code || '';
+        sel.appendChild(opt);
+    });
+}
+
+function populateUpdDepartmentDropdown(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procUpdDepartment');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Select Department --</option>';
+    allDepartments.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.id;
+        opt.innerText = d.name;
+        sel.appendChild(opt);
+    });
+}
+
+function populateUpdDoctorDropdown(ctxArg = null, filterDeptId = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procUpdConsultant');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Select Consultant --</option>';
+    allDoctors.forEach(doc => {
+        if (!filterDeptId || String(doc.department_id) === String(filterDeptId)) {
+            const opt = document.createElement('option');
+            opt.value = doc.id;
+            opt.innerText = doc.name;
+            opt.dataset.deptId = doc.department_id || '';
+            sel.appendChild(opt);
+        }
+    });
+}
+
+function onDepartmentSelectChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const deptId = ctx.get('procDepartment')?.value;
+    populateDoctorDropdown(ctx, deptId);
+}
+
+function onUpdDepartmentSelectChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const deptId = ctx.get('procUpdDepartment')?.value;
+    populateUpdDoctorDropdown(ctx, deptId);
+}
+
+function onPatientFromChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const pf = ctx.get('procPatientFrom')?.value || 'Select';
+    const piSource = ctx.get('piSource');
+    if (piSource) piSource.innerText = pf !== 'Select' ? pf : 'OPD';
+}
+
+function updateBillDate(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const el = ctx.get('procBillDate');
     if (!el) return;
     const now = new Date();
     const dd = String(now.getDate()).padStart(2, '0');
@@ -245,130 +1058,30 @@ function updateBillDate() {
     el.value = `${dd}-${mm}-${yyyy}  ${hours}:${mins} ${ampm}`;
 }
 
-// Load Master Catalogs (Procedures, Departments, Doctors)
-async function loadProcedureMasters() {
-    if (procMasterLoaded) return;
-    try {
-        const authHeaders = getBillingAuthHeaders();
-        const [procRes, deptRes, docRes] = await Promise.all([
-            fetch('/api/billing/procedure-master', { credentials: 'include', headers: authHeaders }).then(r => r.json()),
-            fetch('/api/billing/departments', { credentials: 'include', headers: authHeaders }).then(r => r.json()),
-            fetch('/api/billing/doctors', { credentials: 'include', headers: authHeaders }).then(r => r.json())
-        ]);
-
-        if (procRes.success) {
-            allProcedures = procRes.procedures || [];
-            populateProcedureDropdown();
-        }
-        if (deptRes.success) {
-            allDepartments = deptRes.departments || [];
-            populateDepartmentDropdown();
-        }
-        if (docRes.success) {
-            allDoctors = docRes.doctors || [];
-            populateDoctorDropdown();
-        }
-
-        procMasterLoaded = true;
-    } catch (e) {
-        console.error("Failed to load procedure billing masters:", e);
-        showToast('Error loading procedure catalog data.', 'error');
-    }
-}
-
-function populateProcedureDropdown() {
-    ['procSelectProcedure', 'procUpdSelectProcedure'].forEach(id => {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        sel.innerHTML = '<option value="">-- Select Procedure --</option>';
-        allProcedures.forEach(p => {
-            const opt = document.createElement('option');
-            opt.value = p.id;
-            opt.innerText = `${p.procedure_name} (₹${parseFloat(p.rate).toFixed(2)})`;
-            opt.dataset.rate = p.rate;
-            opt.dataset.name = p.procedure_name;
-            opt.dataset.code = p.procedure_code || '';
-            sel.appendChild(opt);
-        });
-    });
-}
-
-function populateDepartmentDropdown() {
-    ['procDepartment', 'procUpdDepartment'].forEach(id => {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        sel.innerHTML = '<option value="">-- Select Department --</option>';
-        allDepartments.forEach(d => {
-            const opt = document.createElement('option');
-            opt.value = d.id;
-            opt.innerText = d.name;
-            sel.appendChild(opt);
-        });
-    });
-}
-
-function populateDoctorDropdown(filterDeptId = null) {
-    const sel = document.getElementById('procConsultant');
-    if (sel) {
-        sel.innerHTML = '<option value="">-- Select Consultant --</option>';
-        allDoctors.forEach(doc => {
-            if (!filterDeptId || String(doc.department_id) === String(filterDeptId)) {
-                const opt = document.createElement('option');
-                opt.value = doc.id;
-                opt.innerText = doc.name;
-                opt.dataset.deptId = doc.department_id || '';
-                sel.appendChild(opt);
-            }
-        });
-    }
-}
-
-function populateUpdDoctorDropdown(filterDeptId = null) {
-    const sel = document.getElementById('procUpdConsultant');
-    if (sel) {
-        sel.innerHTML = '<option value="">-- Select Consultant --</option>';
-        allDoctors.forEach(doc => {
-            if (!filterDeptId || String(doc.department_id) === String(filterDeptId)) {
-                const opt = document.createElement('option');
-                opt.value = doc.id;
-                opt.innerText = doc.name;
-                opt.dataset.deptId = doc.department_id || '';
-                sel.appendChild(opt);
-            }
-        });
-    }
-}
-
-function onDepartmentSelectChange() {
-    const deptId = document.getElementById('procDepartment').value;
-    populateDoctorDropdown(deptId);
-}
-
-function onUpdDepartmentSelectChange() {
-    const deptId = document.getElementById('procUpdDepartment').value;
-    populateUpdDoctorDropdown(deptId);
-}
-
-function onPatientFromChange() {
-    const pf = document.getElementById('procPatientFrom').value;
-    const piSource = document.getElementById('piSource');
-    if (piSource) piSource.innerText = pf !== 'Select' ? pf : 'OPD';
-}
+// =========================================================================
+// 5. PROCEDURE BILLING — NEW RECEIPT INSTANCE LOGIC
+// =========================================================================
 
 // Search Patient by UHID / CR No / Phone / Name
-async function searchProcedurePatient() {
-    const qEl = document.getElementById('procSearchQuery');
+async function searchProcedurePatient(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const qEl = ctx.get('procSearchQuery');
     const q = (qEl ? qEl.value : '').trim();
     if (!q) {
         showToast('Please enter UHID or C.R. No. to search.', 'warning');
         return;
     }
 
-    const patientFrom = document.getElementById('procPatientFrom').value;
+    const patientFrom = ctx.get('procPatientFrom')?.value || 'Select';
 
     try {
         const url = `/api/billing/procedure-patient-profile?query=${encodeURIComponent(q)}&patient_from=${encodeURIComponent(patientFrom)}`;
-        const res = await fetch(url).then(r => r.json());
+        const res = await fetch(url, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
 
         if (!res.success || !res.patient) {
             showToast(res.message || 'No patient record found.', 'warning');
@@ -376,47 +1089,47 @@ async function searchProcedurePatient() {
         }
 
         const p = res.patient;
-        currentPatientProfile = p;
+        ctx.currentPatientProfile = p;
 
         // Fill Cyan Patient Table Row
         const visitDateStr = formatGlobalDate(p.created_at || new Date().toISOString());
-        document.getElementById('piDate').innerText = visitDateStr || '-';
-        document.getElementById('piCrNo').innerText = p.uhid || p.opd_number || '-';
-        document.getElementById('piName').innerText = p.patient_name || '-';
-        document.getElementById('piType').innerText = p.patient_type || 'General';
-        document.getElementById('piSource').innerText = p.source || (patientFrom !== 'Select' ? patientFrom : 'OPD');
-        document.getElementById('piAge').innerText = p.age || '-';
-        document.getElementById('piSex').innerText = p.gender || p.sex || '-';
-        document.getElementById('piCo').innerText = p.guardian_name || '-';
-        document.getElementById('piAddress').innerText = p.address || '-';
-        document.getElementById('piDept').innerText = p.department_name || '-';
-        document.getElementById('piUnit').innerText = 'Unit-1';
-        document.getElementById('piConsultant').innerText = p.doctor_name || '-';
+        if (ctx.get('piDate')) ctx.get('piDate').innerText = visitDateStr || '-';
+        if (ctx.get('piCrNo')) ctx.get('piCrNo').innerText = p.uhid || p.opd_number || '-';
+        if (ctx.get('piName')) ctx.get('piName').innerText = p.patient_name || '-';
+        if (ctx.get('piType')) ctx.get('piType').innerText = p.patient_type || 'General';
+        if (ctx.get('piSource')) ctx.get('piSource').innerText = p.source || (patientFrom !== 'Select' ? patientFrom : 'OPD');
+        if (ctx.get('piAge')) ctx.get('piAge').innerText = p.age || '-';
+        if (ctx.get('piSex')) ctx.get('piSex').innerText = p.gender || p.sex || '-';
+        if (ctx.get('piCo')) ctx.get('piCo').innerText = p.guardian_name || '-';
+        if (ctx.get('piAddress')) ctx.get('piAddress').innerText = p.address || '-';
+        if (ctx.get('piDept')) ctx.get('piDept').innerText = p.department_name || '-';
+        if (ctx.get('piUnit')) ctx.get('piUnit').innerText = 'Unit-1';
+        if (ctx.get('piConsultant')) ctx.get('piConsultant').innerText = p.doctor_name || '-';
 
         // Fill Middle Column - Previous Visit Information
-        document.getElementById('procPtName').value = p.patient_name || '';
-        document.getElementById('procGuardian').value = p.guardian_name || '';
-        document.getElementById('procAge').value = p.age || '';
+        if (ctx.get('procPtName')) ctx.get('procPtName').value = p.patient_name || '';
+        if (ctx.get('procGuardian')) ctx.get('procGuardian').value = p.guardian_name || '';
+        if (ctx.get('procAge')) ctx.get('procAge').value = p.age || '';
         if (p.gender || p.sex) {
             const g = (p.gender || p.sex).toLowerCase();
-            document.getElementById('procSex').value = g.startsWith('f') ? 'Female' : 'Male';
+            if (ctx.get('procSex')) ctx.get('procSex').value = g.startsWith('f') ? 'Female' : 'Male';
         }
-        document.getElementById('procVisitDate').value = visitDateStr;
-        document.getElementById('procMobileNo').value = p.phone || p.contact || '';
+        if (ctx.get('procVisitDate')) ctx.get('procVisitDate').value = visitDateStr;
+        if (ctx.get('procMobileNo')) ctx.get('procMobileNo').value = p.phone || p.contact || '';
 
         // Select Department & Doctor if present
         if (p.department_id) {
-            document.getElementById('procDepartment').value = p.department_id;
-            populateDoctorDropdown(p.department_id);
+            if (ctx.get('procDepartment')) ctx.get('procDepartment').value = p.department_id;
+            populateDoctorDropdown(ctx, p.department_id);
         }
         if (p.doctor_id) {
-            document.getElementById('procConsultant').value = p.doctor_id;
+            if (ctx.get('procConsultant')) ctx.get('procConsultant').value = p.doctor_id;
         }
 
         // Fill Left Column 3 Stacked Tables
-        renderPrevReceipts(res.previous_receipts || []);
-        renderOpdIndents(res.opd_indents || []);
-        renderIpdIndents(res.ipd_indents || []);
+        renderPrevReceipts(ctx, res.previous_receipts || []);
+        renderOpdIndents(ctx, res.opd_indents || []);
+        renderIpdIndents(ctx, res.ipd_indents || []);
 
         showToast(`Loaded details for ${p.patient_name} (${p.uhid || 'Walk-in'})`, 'success');
     } catch (e) {
@@ -426,10 +1139,12 @@ async function searchProcedurePatient() {
 }
 
 // Render Left Column 1: Previous Receipts
-function renderPrevReceipts(list) {
-    const tbody = document.getElementById('procPrevReceiptsBody');
+function renderPrevReceipts(ctxArg, list) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procPrevReceiptsBody');
     if (!tbody) return;
-    if (list.length === 0) {
+    if (!list || list.length === 0) {
         tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:8px;">No previous receipts</td></tr>';
         return;
     }
@@ -445,10 +1160,12 @@ function renderPrevReceipts(list) {
 }
 
 // Render Left Column 2: OPD Indents
-function renderOpdIndents(list) {
-    const tbody = document.getElementById('procOpdIndentsBody');
+function renderOpdIndents(ctxArg, list) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procOpdIndentsBody');
     if (!tbody) return;
-    if (list.length === 0) {
+    if (!list || list.length === 0) {
         tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:8px;">No OPD indents</td></tr>';
         return;
     }
@@ -462,10 +1179,12 @@ function renderOpdIndents(list) {
 }
 
 // Render Left Column 3: IPD Indents
-function renderIpdIndents(list) {
-    const tbody = document.getElementById('procIpdIndentsBody');
+function renderIpdIndents(ctxArg, list) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procIpdIndentsBody');
     if (!tbody) return;
-    if (list.length === 0) {
+    if (!list || list.length === 0) {
         tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#94a3b8; padding:8px;">No IPD indents</td></tr>';
         return;
     }
@@ -480,38 +1199,47 @@ function renderIpdIndents(list) {
 }
 
 // Procedure Item Selection change
-function onProcedureSelectChange() {
-    const sel = document.getElementById('procSelectProcedure');
+function onProcedureSelectChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procSelectProcedure');
+    if (!sel) return;
     const selectedOpt = sel.options[sel.selectedIndex];
     if (selectedOpt && selectedOpt.dataset.rate) {
-        document.getElementById('procItemRate').value = parseFloat(selectedOpt.dataset.rate).toFixed(2);
-        document.getElementById('procItemQty').value = 1;
-        document.getElementById('procItemDisPct').value = '0.0';
-        recalcItemLine();
+        if (ctx.get('procItemRate')) ctx.get('procItemRate').value = parseFloat(selectedOpt.dataset.rate).toFixed(2);
+        if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
+        if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
+        recalcItemLine(ctx);
     } else {
-        document.getElementById('procItemRate').value = '0.0';
-        document.getElementById('procItemQty').value = 1;
-        document.getElementById('procItemDisPct').value = '0.0';
-        document.getElementById('procItemPayable').value = '0.0';
+        if (ctx.get('procItemRate')) ctx.get('procItemRate').value = '0.0';
+        if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
+        if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
+        if (ctx.get('procItemPayable')) ctx.get('procItemPayable').value = '0.0';
     }
 }
 
 // Recalculate single item line payable
-function recalcItemLine() {
-    const rate = parseFloat(document.getElementById('procItemRate').value) || 0;
-    const qty = parseInt(document.getElementById('procItemQty').value, 10) || 1;
-    const disPct = parseFloat(document.getElementById('procItemDisPct').value) || 0;
+function recalcItemLine(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const rate = parseFloat(ctx.get('procItemRate')?.value) || 0;
+    const qty = parseInt(ctx.get('procItemQty')?.value, 10) || 1;
+    const disPct = parseFloat(ctx.get('procItemDisPct')?.value) || 0;
 
     const gross = rate * qty;
     const disRs = gross * (disPct / 100);
     const payable = Math.max(0, gross - disRs);
 
-    document.getElementById('procItemPayable').value = payable.toFixed(2);
+    if (ctx.get('procItemPayable')) ctx.get('procItemPayable').value = payable.toFixed(2);
 }
 
 // Add Procedure Item to Table List
-function addProcedureItemToList() {
-    const sel = document.getElementById('procSelectProcedure');
+function addProcedureItemToList(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const sel = ctx.get('procSelectProcedure');
+    if (!sel) return;
     const procId = sel.value;
     if (!procId) {
         showToast('Please select a procedure first.', 'warning');
@@ -522,16 +1250,16 @@ function addProcedureItemToList() {
     const procName = selectedOpt.dataset.name || selectedOpt.innerText;
     const procCode = selectedOpt.dataset.code || '';
 
-    const rate = parseFloat(document.getElementById('procItemRate').value) || 0;
-    const qty = parseInt(document.getElementById('procItemQty').value, 10) || 1;
-    const disPct = parseFloat(document.getElementById('procItemDisPct').value) || 0;
+    const rate = parseFloat(ctx.get('procItemRate')?.value) || 0;
+    const qty = parseInt(ctx.get('procItemQty')?.value, 10) || 1;
+    const disPct = parseFloat(ctx.get('procItemDisPct')?.value) || 0;
 
     const gross = rate * qty;
     const disRs = gross * (disPct / 100);
     const net = Math.max(0, gross - disRs);
 
-    // Push item
-    currentProcedureItems.push({
+    // Push item to this instance's procedure items list
+    ctx.currentProcedureItems.push({
         procedure_id: procId,
         procedure_code: procCode,
         procedure_name: procName,
@@ -543,36 +1271,40 @@ function addProcedureItemToList() {
         net_amount: net
     });
 
-    renderProcedureItemsTable();
-    recalcReceiptTotals();
+    renderProcedureItemsTable(ctx);
+    recalcReceiptTotals(ctx);
 
     // Reset item input
     sel.value = '';
-    document.getElementById('procItemQty').value = 1;
-    document.getElementById('procItemRate').value = '0.0';
-    document.getElementById('procItemDisPct').value = '0.0';
-    document.getElementById('procItemPayable').value = '0.0';
+    if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
+    if (ctx.get('procItemRate')) ctx.get('procItemRate').value = '0.0';
+    if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
+    if (ctx.get('procItemPayable')) ctx.get('procItemPayable').value = '0.0';
     sel.focus();
 }
 
 // Remove Procedure Item
-function removeProcedureItem(index) {
-    currentProcedureItems.splice(index, 1);
-    renderProcedureItemsTable();
-    recalcReceiptTotals();
+function removeProcedureItem(index, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    ctx.currentProcedureItems.splice(index, 1);
+    renderProcedureItemsTable(ctx);
+    recalcReceiptTotals(ctx);
 }
 
 // Render Items in the Table Grid
-function renderProcedureItemsTable() {
-    const tbody = document.getElementById('procItemsTableBody');
+function renderProcedureItemsTable(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procItemsTableBody');
     if (!tbody) return;
 
-    if (currentProcedureItems.length === 0) {
+    if (!ctx.currentProcedureItems || ctx.currentProcedureItems.length === 0) {
         tbody.innerHTML = '';
         return;
     }
 
-    tbody.innerHTML = currentProcedureItems.map((it, idx) => `
+    tbody.innerHTML = ctx.currentProcedureItems.map((it, idx) => `
         <tr>
             <td style="font-weight:500;">${sanitizeHtml(it.procedure_name)}</td>
             <td style="width:40px; text-align:center;">${it.quantity}</td>
@@ -580,64 +1312,75 @@ function renderProcedureItemsTable() {
             <td style="width:52px; text-align:right;">${it.discount_percent > 0 ? it.discount_percent + '%' : '0.0'}</td>
             <td style="width:68px; text-align:right; font-weight:600;">₹${it.net_amount.toFixed(2)}</td>
             <td style="width:30px; text-align:center;">
-                <button type="button" onclick="removeProcedureItem(${idx})" style="background:none; border:none; color:#dc2626; cursor:pointer; font-weight:bold; font-size:13px;" title="Remove">✕</button>
+                <button type="button" onclick="removeProcedureItem(${idx}, '${ctx.instanceId}')" style="background:none; border:none; color:#dc2626; cursor:pointer; font-weight:bold; font-size:13px;" title="Remove">✕</button>
             </td>
         </tr>
     `).join('');
 }
 
 // Recalculate Totals (Total Charge, Discount, Payable, Balance)
-function recalcReceiptTotals() {
-    const grossTotal = currentProcedureItems.reduce((sum, it) => sum + (it.rate * it.quantity), 0);
-    const itemDiscounts = currentProcedureItems.reduce((sum, it) => sum + it.discount_amount, 0);
+function recalcReceiptTotals(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const items = ctx.currentProcedureItems || [];
+    const grossTotal = items.reduce((sum, it) => sum + (it.rate * it.quantity), 0);
+    const itemDiscounts = items.reduce((sum, it) => sum + it.discount_amount, 0);
 
-    document.getElementById('procTotalCharge').value = grossTotal.toFixed(2);
+    if (ctx.get('procTotalCharge')) ctx.get('procTotalCharge').value = grossTotal.toFixed(2);
 
-    let discVal = parseFloat(document.getElementById('procDiscountRs').value) || 0;
+    let discVal = parseFloat(ctx.get('procDiscountRs')?.value) || 0;
     if (discVal === 0 && itemDiscounts > 0) {
         discVal = itemDiscounts;
-        document.getElementById('procDiscountRs').value = discVal.toFixed(2);
+        if (ctx.get('procDiscountRs')) ctx.get('procDiscountRs').value = discVal.toFixed(2);
     }
 
     const netPayable = Math.max(0, grossTotal - discVal);
-    document.getElementById('procNetPayable').value = netPayable.toFixed(2);
+    if (ctx.get('procNetPayable')) ctx.get('procNetPayable').value = netPayable.toFixed(2);
 
     // Default pay amount to net payable
-    const payInput = document.getElementById('procPayAmount');
-    if (parseFloat(payInput.value) === 0 || payInput.dataset.manual !== 'true') {
-        payInput.value = netPayable.toFixed(2);
+    const payInput = ctx.get('procPayAmount');
+    if (payInput) {
+        if (parseFloat(payInput.value) === 0 || payInput.dataset.manual !== 'true') {
+            payInput.value = netPayable.toFixed(2);
+        }
     }
 
-    recalcBalance();
+    recalcBalance(ctx);
 }
 
-function onTotalDiscountChange() {
-    const gross = parseFloat(document.getElementById('procTotalCharge').value) || 0;
-    const disc = parseFloat(document.getElementById('procDiscountRs').value) || 0;
+function onTotalDiscountChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const gross = parseFloat(ctx.get('procTotalCharge')?.value) || 0;
+    const disc = parseFloat(ctx.get('procDiscountRs')?.value) || 0;
     const net = Math.max(0, gross - disc);
-    document.getElementById('procNetPayable').value = net.toFixed(2);
+    if (ctx.get('procNetPayable')) ctx.get('procNetPayable').value = net.toFixed(2);
 
-    const payInput = document.getElementById('procPayAmount');
-    if (payInput.dataset.manual !== 'true') {
+    const payInput = ctx.get('procPayAmount');
+    if (payInput && payInput.dataset.manual !== 'true') {
         payInput.value = net.toFixed(2);
     }
-    recalcBalance();
+    recalcBalance(ctx);
 }
 
-function onPayAmountChange() {
-    const payInput = document.getElementById('procPayAmount');
-    payInput.dataset.manual = 'true';
-    recalcBalance();
+function onPayAmountChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const payInput = ctx.get('procPayAmount');
+    if (payInput) payInput.dataset.manual = 'true';
+    recalcBalance(ctx);
 }
 
-function recalcBalance() {
-    const net = parseFloat(document.getElementById('procNetPayable').value) || 0;
-    const pay = parseFloat(document.getElementById('procPayAmount').value) || 0;
+function recalcBalance(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const net = parseFloat(ctx.get('procNetPayable')?.value) || 0;
+    const pay = parseFloat(ctx.get('procPayAmount')?.value) || 0;
     const bal = Math.max(0, net - pay);
 
-    document.getElementById('procBalanceAmount').value = bal.toFixed(2);
+    if (ctx.get('procBalanceAmount')) ctx.get('procBalanceAmount').value = bal.toFixed(2);
 
-    const statusSel = document.getElementById('procPaymentStatus');
+    const statusSel = ctx.get('procPaymentStatus');
     if (statusSel) {
         if (bal === 0 && (net > 0 || pay > 0)) {
             statusSel.value = 'Paid';
@@ -649,9 +1392,11 @@ function recalcBalance() {
     }
 }
 
-function onPaymentModeChange() {
-    const mode = document.getElementById('procPaymentMode').value;
-    const ref = document.getElementById('procTransactionRef');
+function onPaymentModeChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const mode = ctx.get('procPaymentMode')?.value;
+    const ref = ctx.get('procTransactionRef');
     if (ref) {
         if (mode !== 'Cash') {
             ref.style.display = 'block';
@@ -663,115 +1408,130 @@ function onPaymentModeChange() {
 }
 
 // Clear Form to initial clean state
-function clearProcedureForm() {
-    document.getElementById('procPatientFrom').value = 'Select';
-    document.getElementById('procSearchQuery').value = '';
-    document.getElementById('procMlc').checked = false;
+function clearProcedureForm(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    if (ctx.get('procPatientFrom')) ctx.get('procPatientFrom').value = 'Select';
+    if (ctx.get('procSearchQuery')) ctx.get('procSearchQuery').value = '';
+    if (ctx.get('procMlc')) ctx.get('procMlc').checked = false;
 
     // Clear Cyan strip
     ['piDate', 'piCrNo', 'piName', 'piAge', 'piSex', 'piCo', 'piAddress', 'piDept', 'piConsultant'].forEach(id => {
-        const el = document.getElementById(id);
+        const el = ctx.get(id);
         if (el) el.innerText = '-';
     });
-    document.getElementById('piType').innerText = 'General';
-    document.getElementById('piSource').innerText = 'OPD';
-    document.getElementById('piUnit').innerText = 'Unit-1';
+    if (ctx.get('piType')) ctx.get('piType').innerText = 'General';
+    if (ctx.get('piSource')) ctx.get('piSource').innerText = 'OPD';
+    if (ctx.get('piUnit')) ctx.get('piUnit').innerText = 'Unit-1';
 
     // Clear Middle form
-    document.getElementById('procPtName').value = '';
-    document.getElementById('procGuardian').value = '';
-    document.getElementById('procAge').value = '';
-    document.getElementById('procSex').value = 'Male';
-    document.getElementById('procVisitDate').value = '';
-    document.getElementById('procMobileNo').value = '';
-    document.getElementById('procDepartment').value = '';
-    document.getElementById('procUnit').value = 'Unit-1';
-    document.getElementById('procConsultant').value = '';
+    if (ctx.get('procPtName')) ctx.get('procPtName').value = '';
+    if (ctx.get('procGuardian')) ctx.get('procGuardian').value = '';
+    if (ctx.get('procAge')) ctx.get('procAge').value = '';
+    if (ctx.get('procSex')) ctx.get('procSex').value = 'Male';
+    if (ctx.get('procVisitDate')) ctx.get('procVisitDate').value = '';
+    if (ctx.get('procMobileNo')) ctx.get('procMobileNo').value = '';
+    if (ctx.get('procDepartment')) ctx.get('procDepartment').value = '';
+    if (ctx.get('procUnit')) ctx.get('procUnit').value = 'Unit-1';
+    if (ctx.get('procConsultant')) ctx.get('procConsultant').value = '';
 
     // Clear Left Tables
-    renderPrevReceipts([]);
-    renderOpdIndents([]);
-    renderIpdIndents([]);
+    renderPrevReceipts(ctx, []);
+    renderOpdIndents(ctx, []);
+    renderIpdIndents(ctx, []);
 
     // Clear Items and Totals
-    currentProcedureItems = [];
-    currentPatientProfile = null;
-    currentAdviceOrder = null;
-    renderProcedureItemsTable();
+    ctx.currentProcedureItems = [];
+    ctx.currentPatientProfile = null;
+    ctx.currentAdviceOrder = null;
+    renderProcedureItemsTable(ctx);
 
-    document.getElementById('procDiscountBy').value = '';
-    document.getElementById('procDiscountRemarks').value = '';
-    document.getElementById('procPaymentMode').value = 'Cash';
-    document.getElementById('procTransactionRef').style.display = 'none';
-    document.getElementById('procTransactionRef').value = '';
+    if (ctx.get('procDiscountBy')) ctx.get('procDiscountBy').value = '';
+    if (ctx.get('procDiscountRemarks')) ctx.get('procDiscountRemarks').value = '';
+    if (ctx.get('procPaymentMode')) ctx.get('procPaymentMode').value = 'Cash';
+    if (ctx.get('procTransactionRef')) {
+        ctx.get('procTransactionRef').style.display = 'none';
+        ctx.get('procTransactionRef').value = '';
+    }
 
-    document.getElementById('procTotalCharge').value = '0.0';
-    document.getElementById('procDiscountRs').value = '0.0';
-    document.getElementById('procNetPayable').value = '0.0';
+    if (ctx.get('procTotalCharge')) ctx.get('procTotalCharge').value = '0.0';
+    if (ctx.get('procDiscountRs')) ctx.get('procDiscountRs').value = '0.0';
+    if (ctx.get('procNetPayable')) ctx.get('procNetPayable').value = '0.0';
 
-    const payInput = document.getElementById('procPayAmount');
-    payInput.value = '0.0';
-    payInput.dataset.manual = 'false';
+    const payInput = ctx.get('procPayAmount');
+    if (payInput) {
+        payInput.value = '0.0';
+        payInput.dataset.manual = 'false';
+    }
 
-    document.getElementById('procBalanceAmount').value = '0.0';
-    document.getElementById('procPaymentStatus').value = 'Paid';
+    if (ctx.get('procBalanceAmount')) ctx.get('procBalanceAmount').value = '0.0';
+    if (ctx.get('procPaymentStatus')) ctx.get('procPaymentStatus').value = 'Paid';
 
-    updateBillDate();
+    updateBillDate(ctx);
     showToast('Form cleared.', 'info');
 }
 
 // Save Procedure Receipt
-async function saveProcedureReceipt() {
-    const ptName = document.getElementById('procPtName').value.trim();
+async function saveProcedureReceipt(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    if (ctx.isSubmitting) return;
+
+    const ptName = (ctx.get('procPtName')?.value || '').trim();
     if (!ptName) {
         showToast('Please enter Patient Name.', 'warning');
-        document.getElementById('procPtName').focus();
+        ctx.get('procPtName')?.focus();
         return;
     }
 
-    if (currentProcedureItems.length === 0) {
+    if (!ctx.currentProcedureItems || ctx.currentProcedureItems.length === 0) {
         showToast('Please add at least one procedure item.', 'warning');
-        document.getElementById('procSelectProcedure').focus();
+        ctx.get('procSelectProcedure')?.focus();
         return;
     }
 
-    const payload = {
-        patient_from: document.getElementById('procPatientFrom').value,
-        uhid: currentPatientProfile ? currentPatientProfile.uhid : (document.getElementById('procSearchQuery').value.trim() || null),
-        registration_no: currentPatientProfile ? currentPatientProfile.opd_number : null,
-        patient_name: ptName,
-        guardian_name: document.getElementById('procGuardian').value.trim(),
-        age: document.getElementById('procAge').value.trim(),
-        gender: document.getElementById('procSex').value,
-        mobile_no: document.getElementById('procMobileNo').value.trim(),
-        patient_type: document.getElementById('piType').innerText || 'General',
-        address: document.getElementById('piAddress').innerText !== '-' ? document.getElementById('piAddress').innerText : null,
-        department_id: document.getElementById('procDepartment').value || null,
-        department_name: document.getElementById('procDepartment').options[document.getElementById('procDepartment').selectedIndex]?.text || null,
-        unit_name: document.getElementById('procUnit').value || 'Unit-1',
-        doctor_id: document.getElementById('procConsultant').value || null,
-        doctor_name: document.getElementById('procConsultant').options[document.getElementById('procConsultant').selectedIndex]?.text || null,
-        billing_category: document.getElementById('procBillingCategory').value || 'Normal',
-        panel_name: document.getElementById('procPanelName').value || 'MGU Hospital',
-        mlc: document.getElementById('procMlc').checked ? 1 : 0,
-        discount_by: document.getElementById('procDiscountBy').value || null,
-        subtotal_amount: parseFloat(document.getElementById('procTotalCharge').value) || 0,
-        discount_amount: parseFloat(document.getElementById('procDiscountRs').value) || 0,
-        net_amount: parseFloat(document.getElementById('procNetPayable').value) || 0,
-        paid_amount: parseFloat(document.getElementById('procPayAmount').value) || 0,
-        payment_mode: document.getElementById('procPaymentMode').value || 'Cash',
-        transaction_ref_no: document.getElementById('procTransactionRef').value.trim() || null,
-        items: currentProcedureItems
-    };
-
-    // Attach linked Procedure Advice Order if applicable
-    if (currentAdviceOrder && currentAdviceOrder.order_id) {
-        payload.advice_order_id = currentAdviceOrder.order_id;
-        payload.advice_order_number = currentAdviceOrder.order_number;
-        payload.advice_item_ids = currentAdviceOrder.item_ids;
-    }
-
+    ctx.isSubmitting = true;
     try {
+        const deptSel = ctx.get('procDepartment');
+        const docSel = ctx.get('procConsultant');
+
+        const payload = {
+            patient_from: ctx.get('procPatientFrom')?.value || 'OPD',
+            uhid: ctx.currentPatientProfile ? ctx.currentPatientProfile.uhid : (ctx.get('procSearchQuery')?.value.trim() || null),
+            registration_no: ctx.currentPatientProfile ? ctx.currentPatientProfile.opd_number : null,
+            patient_name: ptName,
+            guardian_name: ctx.get('procGuardian')?.value.trim() || '',
+            age: ctx.get('procAge')?.value.trim() || '',
+            gender: ctx.get('procSex')?.value || 'Male',
+            mobile_no: ctx.get('procMobileNo')?.value.trim() || '',
+            patient_type: ctx.get('piType')?.innerText || 'General',
+            address: ctx.get('piAddress')?.innerText !== '-' ? ctx.get('piAddress')?.innerText : null,
+            department_id: deptSel?.value || null,
+            department_name: deptSel?.selectedIndex > 0 ? deptSel.options[deptSel.selectedIndex]?.text : null,
+            unit_name: ctx.get('procUnit')?.value || 'Unit-1',
+            doctor_id: docSel?.value || null,
+            doctor_name: docSel?.selectedIndex > 0 ? docSel.options[docSel.selectedIndex]?.text : null,
+            billing_category: ctx.get('procBillingCategory')?.value || 'Normal',
+            panel_name: ctx.get('procPanelName')?.value || 'MGU Hospital',
+            mlc: ctx.get('procMlc')?.checked ? 1 : 0,
+            discount_by: ctx.get('procDiscountBy')?.value || null,
+            subtotal_amount: parseFloat(ctx.get('procTotalCharge')?.value) || 0,
+            discount_amount: parseFloat(ctx.get('procDiscountRs')?.value) || 0,
+            net_amount: parseFloat(ctx.get('procNetPayable')?.value) || 0,
+            paid_amount: parseFloat(ctx.get('procPayAmount')?.value) || 0,
+            payment_mode: ctx.get('procPaymentMode')?.value || 'Cash',
+            transaction_ref_no: ctx.get('procTransactionRef')?.value.trim() || null,
+            items: ctx.currentProcedureItems
+        };
+
+        // Attach linked Procedure Advice Order if applicable
+        if (ctx.currentAdviceOrder && ctx.currentAdviceOrder.order_id) {
+            payload.advice_order_id = ctx.currentAdviceOrder.order_id;
+            payload.advice_order_number = ctx.currentAdviceOrder.order_number;
+            payload.advice_item_ids = ctx.currentAdviceOrder.item_ids;
+        }
+
         const res = await fetch('/api/billing/procedure-receipts', {
             method: 'POST',
             credentials: 'include',
@@ -784,20 +1544,22 @@ async function saveProcedureReceipt() {
             return;
         }
 
-        currentAdviceOrder = null;
+        ctx.currentAdviceOrder = null;
         showToast(`Receipt ${res.receipt_no} generated successfully!`, 'success');
         openProcPrintModal(res.receipt_id, res.receipt_no, payload);
 
-        // Refresh left previous receipts table
+        // Refresh left previous receipts table for this window
         if (payload.uhid) {
             const profileRes = await fetch(`/api/billing/procedure-patient-profile?query=${encodeURIComponent(payload.uhid)}`).then(r => r.json());
             if (profileRes.success && profileRes.previous_receipts) {
-                renderPrevReceipts(profileRes.previous_receipts);
+                renderPrevReceipts(ctx, profileRes.previous_receipts);
             }
         }
     } catch (e) {
         console.error("Save Procedure Receipt Error:", e);
         showToast('Server error while saving procedure receipt.', 'error');
+    } finally {
+        ctx.isSubmitting = false;
     }
 }
 
@@ -820,80 +1582,74 @@ function openProcPrintModal(receiptId, receiptNo, data) {
                 </div>
             </div>
 
-            <!-- Receipt Meta -->
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:11px; margin-bottom:12px;">
+            <!-- Receipt Info Grid -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:11.5px; border-bottom:1px solid #cbd5e1; padding-bottom:10px; margin-bottom:10px;">
                 <div>
-                    <div><strong>Receipt No:</strong> <span style="font-weight:bold; color:#1d4ed8;">${sanitizeHtml(receiptNo)}</span></div>
-                    <div><strong>Date & Time:</strong> ${nowStr}</div>
-                    <div><strong>Patient Name:</strong> ${sanitizeHtml(data.patient_name)}</div>
-                    <div><strong>Age / Gender:</strong> ${sanitizeHtml(data.age || '-')} Yrs / ${sanitizeHtml(data.gender || '-')}</div>
-                    <div><strong>UHID / CR No:</strong> ${sanitizeHtml(data.uhid || 'Walk-in')}</div>
+                    <div><strong>Receipt No:</strong> <span style="font-family:monospace; color:#1e3a8a; font-weight:700;">${sanitizeHtml(receiptNo)}</span></div>
+                    <div><strong>UHID / CR:</strong> ${sanitizeHtml(data.uhid || 'Walk-in')}</div>
+                    <div><strong>Patient Name:</strong> <span style="font-weight:600;">${sanitizeHtml(data.patient_name || '-')}</span></div>
+                    <div><strong>Age / Gender:</strong> ${data.age || '-'} Y / ${data.gender || '-'}</div>
                 </div>
-                <div>
+                <div style="text-align:right;">
+                    <div><strong>Date & Time:</strong> ${nowStr}</div>
                     <div><strong>Department:</strong> ${sanitizeHtml(data.department_name || '-')}</div>
                     <div><strong>Consultant:</strong> ${sanitizeHtml(data.doctor_name || '-')}</div>
-                    <div><strong>Panel / Category:</strong> ${sanitizeHtml(data.panel_name)} / ${sanitizeHtml(data.billing_category)}</div>
-                    <div><strong>Payment Mode:</strong> ${sanitizeHtml(data.payment_mode)}</div>
-                    <div><strong>MLC Case:</strong> ${data.mlc ? 'YES' : 'NO'}</div>
+                    <div><strong>Payment Mode:</strong> <span style="font-weight:600; color:#15803d;">${sanitizeHtml(data.payment_mode || 'Cash')}</span></div>
                 </div>
             </div>
 
             <!-- Items Table -->
-            <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:12px;">
+            <table style="width:100%; border-collapse:collapse; font-size:11.5px; margin-bottom:12px;">
                 <thead>
-                    <tr style="background:#f1f5f9; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1;">
-                        <th style="padding:4px 6px; text-align:left;">#</th>
-                        <th style="padding:4px 6px; text-align:left;">Procedure Name</th>
-                        <th style="padding:4px 6px; text-align:center;">Qty</th>
-                        <th style="padding:4px 6px; text-align:right;">Rate</th>
-                        <th style="padding:4px 6px; text-align:right;">Dis.</th>
-                        <th style="padding:4px 6px; text-align:right;">Net Amount</th>
+                    <tr style="background:#f1f5f9; border-bottom:2px solid #94a3b8;">
+                        <th style="padding:6px; text-align:left;">#</th>
+                        <th style="padding:6px; text-align:left;">Procedure Description</th>
+                        <th style="padding:6px; text-align:center;">Qty</th>
+                        <th style="padding:6px; text-align:right;">Rate (₹)</th>
+                        <th style="padding:6px; text-align:right;">Disc (₹)</th>
+                        <th style="padding:6px; text-align:right;">Net Amount (₹)</th>
                     </tr>
                 </thead>
                 <tbody>
-                    ${data.items.map((it, i) => `
-                        <tr style="border-bottom:1px solid #f1f5f9;">
-                            <td style="padding:4px 6px;">${i + 1}</td>
-                            <td style="padding:4px 6px; font-weight:500;">${sanitizeHtml(it.procedure_name)}</td>
-                            <td style="padding:4px 6px; text-align:center;">${it.quantity}</td>
-                            <td style="padding:4px 6px; text-align:right;">₹${it.rate.toFixed(2)}</td>
-                            <td style="padding:4px 6px; text-align:right;">₹${it.discount_amount.toFixed(2)}</td>
-                            <td style="padding:4px 6px; text-align:right; font-weight:600;">₹${it.net_amount.toFixed(2)}</td>
+                    ${(data.items || []).map((it, idx) => `
+                        <tr style="border-bottom:1px solid #e2e8f0;">
+                            <td style="padding:5px 6px;">${idx + 1}</td>
+                            <td style="padding:5px 6px; font-weight:500;">${sanitizeHtml(it.procedure_name)}</td>
+                            <td style="padding:5px 6px; text-align:center;">${it.quantity}</td>
+                            <td style="padding:5px 6px; text-align:right;">${parseFloat(it.rate).toFixed(2)}</td>
+                            <td style="padding:5px 6px; text-align:right;">${parseFloat(it.discount_amount || 0).toFixed(2)}</td>
+                            <td style="padding:5px 6px; text-align:right; font-weight:600;">${parseFloat(it.net_amount).toFixed(2)}</td>
                         </tr>
                     `).join('')}
                 </tbody>
             </table>
 
-            <!-- Summary Totals -->
-            <div style="display:flex; justify-content:flex-end; font-size:12px; margin-bottom:14px;">
-                <div style="width:230px; border-top:1px dashed #cbd5e1; padding-top:6px;">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-                        <span>Gross Amount:</span>
-                        <span>₹${data.subtotal_amount.toFixed(2)}</span>
+            <!-- Financial Summary Box -->
+            <div style="display:flex; justify-content:flex-end; font-size:12px; margin-bottom:16px;">
+                <div style="min-width:220px; border:1px solid #cbd5e1; border-radius:4px; padding:8px; background:#f8fafc;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                        <span>Gross Total:</span>
+                        <span>₹${parseFloat(data.subtotal_amount || 0).toFixed(2)}</span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; margin-bottom:2px; color:#c2410c;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px; color:#b91c1c;">
                         <span>Total Discount:</span>
-                        <span>₹${data.discount_amount.toFixed(2)}</span>
+                        <span>- ₹${parseFloat(data.discount_amount || 0).toFixed(2)}</span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-weight:bold; font-size:13px; color:#1e3a8a;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-weight:bold; border-top:1px solid #cbd5e1; padding-top:4px;">
                         <span>Net Payable:</span>
-                        <span>₹${data.net_amount.toFixed(2)}</span>
+                        <span>₹${parseFloat(data.net_amount || 0).toFixed(2)}</span>
                     </div>
-                    <div style="display:flex; justify-content:space-between; margin-bottom:2px; color:#15803d; font-weight:bold;">
+                    <div style="display:flex; justify-content:space-between; font-weight:bold; color:#15803d; border-top:1px dashed #cbd5e1; padding-top:4px;">
                         <span>Amount Paid:</span>
-                        <span>₹${data.paid_amount.toFixed(2)}</span>
-                    </div>
-                    <div style="display:flex; justify-content:space-between; color:#b91c1c; font-weight:bold;">
-                        <span>Balance Due:</span>
-                        <span>₹${Math.max(0, data.net_amount - data.paid_amount).toFixed(2)}</span>
+                        <span>₹${parseFloat(data.paid_amount || 0).toFixed(2)}</span>
                     </div>
                 </div>
             </div>
 
             <!-- Footer Signatures -->
-            <div style="display:flex; justify-content:space-between; align-items:flex-end; font-size:11px; margin-top:20px; border-top:1px solid #e2e8f0; padding-top:10px;">
-                <div>Cashier: <strong>ADMIN</strong></div>
-                <div style="border-top:1px solid #475569; width:140px; text-align:center;">Authorized Signature</div>
+            <div style="display:flex; justify-content:space-between; margin-top:30px; font-size:11px; color:#475569; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div>Computer Generated Receipt • No Signature Required</div>
+                <div style="border-top:1px solid #94a3b8; width:150px; text-align:center; padding-top:3px;">Authorized Signatory</div>
             </div>
         </div>
     `;
@@ -909,99 +1665,60 @@ function closeProcPrintModal() {
 function printProcReceipt() {
     const printArea = document.getElementById('procReceiptPrintArea');
     if (!printArea) return;
-    const printWin = window.open('', '_blank', 'width=750,height=600');
+    const printWin = window.open('', '_blank', 'width=800,height=600');
     printWin.document.write(`
+        <!DOCTYPE html>
         <html>
-            <head>
-                <title>Print Procedure Receipt</title>
-                <style>
-                    body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 20px; font-size: 12px; }
-                    table { border-collapse: collapse; width: 100%; }
-                    th, td { padding: 4px 6px; }
-                </style>
-            </head>
-            <body>
-                ${printArea.innerHTML}
-                <script>
-                    window.onload = function() { window.print(); window.close(); }
-                </script>
-            </body>
+        <head>
+            <title>Procedure Billing Receipt</title>
+            <style>
+                body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 20px; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { padding: 5px; font-size: 11.5px; }
+            </style>
+        </head>
+        <body>
+            ${printArea.innerHTML}
+        </body>
         </html>
     `);
     printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+        printWin.print();
+        printWin.close();
+    }, 400);
 }
 
 // =========================================================================
-// PROCEDURE - UPDATE RECEIPT LOGIC
+// 6. PROCEDURE BILLING — UPDATE RECEIPT INSTANCE LOGIC
 // =========================================================================
-let currentUpdProcedureItems = [];
-let currentUpdLoadedReceipt = null;
-
-// Open Procedure - Update Receipt View
-async function openProcedureUpdateReceipt() {
-    const wm = document.getElementById('billingWatermark');
-    if (wm) wm.style.display = 'none';
-
-    const newWs = document.getElementById('procedureNewReceiptWorkspace');
-    if (newWs) newWs.style.display = 'none';
-
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    if (refWs) refWs.style.display = 'none';
-
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if (advWs) advWs.style.display = 'none';
-
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    if (updWs) updWs.style.display = 'flex';
-
-    const sb = document.getElementById('billingStatusBarTitle');
-    if (sb) sb.innerHTML = '<i class="fa-solid fa-pen-to-square"></i> Billing Module — Outdoor/Indoor Procedure Patient Billing (Update Receipt)';
-
-    await loadProcedureMasters();
-    populateUpdDoctorDropdown();
-
-    // Auto-search latest receipts so user has immediate choices
-    searchUpdateReceipts();
-
-    const sq = document.getElementById('procUpdSearchReceiptNo');
-    if (sq) sq.focus();
-}
-
-// Close Procedure - Update Receipt View
-function closeProcedureUpdateReceipt() {
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    if (updWs) updWs.style.display = 'none';
-
-    const newWs = document.getElementById('procedureNewReceiptWorkspace');
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if ((!newWs || newWs.style.display === 'none') && (!refWs || refWs.style.display === 'none') && (!advWs || advWs.style.display === 'none')) {
-        const wm = document.getElementById('billingWatermark');
-        if (wm) wm.style.display = 'flex';
-
-        const sb = document.getElementById('billingStatusBarTitle');
-        if (sb) sb.innerHTML = '<i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter';
-    }
-}
 
 // Search Procedure Receipts for Update
-async function searchUpdateReceipts() {
-    const rNo = (document.getElementById('procUpdSearchReceiptNo')?.value || '').trim();
-    const uhid = (document.getElementById('procUpdSearchUhid')?.value || '').trim();
-    const patientFrom = document.getElementById('procUpdPatientFrom')?.value || 'Select';
+async function searchUpdateReceipts(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const rNo = (ctx.get('procUpdSearchReceiptNo')?.value || '').trim();
+    const uhid = (ctx.get('procUpdSearchUhid')?.value || '').trim();
+    const patientFrom = ctx.get('procUpdPatientFrom')?.value || 'Select';
 
     let url = `/api/billing/procedure-receipts?limit=30`;
     if (rNo) url += `&receipt_no=${encodeURIComponent(rNo)}`;
     if (uhid) url += `&query=${encodeURIComponent(uhid)}`;
     if (patientFrom && patientFrom !== 'Select') url += `&patient_from=${encodeURIComponent(patientFrom)}`;
 
-    const tbody = document.getElementById('procUpdReceiptsTableBody');
+    const tbody = ctx.get('procUpdReceiptsTableBody');
     if (!tbody) return;
 
     tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:10px; color:#1e40af;"><i class="fa-solid fa-spinner fa-spin"></i> Searching procedure receipts...</td></tr>`;
 
     try {
-        const res = await fetch(url).then(r => r.json());
+        const res = await fetch(url, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+
         if (!res.success || !res.receipts || res.receipts.length === 0) {
             tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; color:#64748b; padding:12px; font-style:italic;">No matching procedure receipts found</td></tr>`;
             return;
@@ -1023,7 +1740,7 @@ async function searchUpdateReceipts() {
             const dateStr = sanitizeHtml(rcp.receipt_date || '-');
 
             return `
-                <tr style="cursor:pointer;" onclick="loadReceiptForUpdate(${rcpId})" title="Click to edit receipt ${rcpNo}">
+                <tr style="cursor:pointer;" onclick="loadReceiptForUpdate(${rcpId}, '${ctx.instanceId}')" title="Click to edit receipt ${rcpNo}">
                     <td>${dateStr}</td>
                     <td style="font-weight:600; color:#1e3a8a;">${rcpNo}</td>
                     <td>${uhidCr}</td>
@@ -1036,7 +1753,7 @@ async function searchUpdateReceipts() {
                     <td>${addr}</td>
                     <td>${doc}</td>
                     <td>${unit}</td>
-                    <td style="text-align:center;" onclick="event.stopPropagation(); loadReceiptForUpdate(${rcpId})">
+                    <td style="text-align:center;" onclick="event.stopPropagation(); loadReceiptForUpdate(${rcpId}, '${ctx.instanceId}')">
                         <button type="button" class="proc-search-btn" style="padding:2px 8px; font-size:10.5px;" title="Load Receipt">
                             <i class="fa-solid fa-hand-pointer"></i> Select
                         </button>
@@ -1051,67 +1768,74 @@ async function searchUpdateReceipts() {
 }
 
 // Load a specific receipt into Update Form
-async function loadReceiptForUpdate(receiptId) {
+async function loadReceiptForUpdate(receiptId, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
     try {
-        const res = await fetch(`/api/billing/procedure-receipts/${receiptId}`).then(r => r.json());
+        const res = await fetch(`/api/billing/procedure-receipts/${receiptId}`, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+
         if (!res.success || !res.receipt) {
             showToast('Failed to load receipt details.', 'error');
             return;
         }
 
         const rcp = res.receipt;
-        currentUpdLoadedReceipt = rcp;
-        document.getElementById('procUpdCurrentReceiptId').value = rcp.id;
+        ctx.currentUpdLoadedReceipt = rcp;
+        if (ctx.get('procUpdCurrentReceiptId')) ctx.get('procUpdCurrentReceiptId').value = rcp.id;
 
         // Header / Search filters
-        if (rcp.patient_from) document.getElementById('procUpdPatientFrom').value = rcp.patient_from;
-        document.getElementById('procUpdSearchReceiptNo').value = rcp.receipt_no;
-        document.getElementById('procUpdSearchUhid').value = rcp.uhid || rcp.registration_no || '';
-        document.getElementById('procUpdMlc').checked = (rcp.mlc == 1);
+        if (rcp.patient_from && ctx.get('procUpdPatientFrom')) ctx.get('procUpdPatientFrom').value = rcp.patient_from;
+        if (ctx.get('procUpdSearchReceiptNo')) ctx.get('procUpdSearchReceiptNo').value = rcp.receipt_no;
+        if (ctx.get('procUpdSearchUhid')) ctx.get('procUpdSearchUhid').value = rcp.uhid || rcp.registration_no || '';
+        if (ctx.get('procUpdMlc')) ctx.get('procUpdMlc').checked = (rcp.mlc == 1);
 
         // Patient info form
-        document.getElementById('procUpdPtName').value = rcp.patient_name || '';
-        document.getElementById('procUpdGuardian').value = rcp.guardian_name || '';
-        document.getElementById('procUpdAge').value = rcp.age || '';
-        document.getElementById('procUpdSex').value = rcp.gender || 'Male';
-        document.getElementById('procUpdVisitDate').value = rcp.receipt_date || '';
+        if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = rcp.patient_name || '';
+        if (ctx.get('procUpdGuardian')) ctx.get('procUpdGuardian').value = rcp.guardian_name || '';
+        if (ctx.get('procUpdAge')) ctx.get('procUpdAge').value = rcp.age || '';
+        if (ctx.get('procUpdSex')) ctx.get('procUpdSex').value = rcp.gender || 'Male';
+        if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = rcp.receipt_date || '';
 
         // Department & Consultant
         if (rcp.department_id) {
-            document.getElementById('procUpdDepartment').value = rcp.department_id;
-            populateUpdDoctorDropdown(rcp.department_id);
+            if (ctx.get('procUpdDepartment')) ctx.get('procUpdDepartment').value = rcp.department_id;
+            populateUpdDoctorDropdown(ctx, rcp.department_id);
         } else if (rcp.department_name) {
             const matchedDept = allDepartments.find(d => d.name === rcp.department_name);
-            if (matchedDept) {
-                document.getElementById('procUpdDepartment').value = matchedDept.id;
-                populateUpdDoctorDropdown(matchedDept.id);
+            if (matchedDept && ctx.get('procUpdDepartment')) {
+                ctx.get('procUpdDepartment').value = matchedDept.id;
+                populateUpdDoctorDropdown(ctx, matchedDept.id);
             }
         }
 
         if (rcp.doctor_id) {
-            document.getElementById('procUpdConsultant').value = rcp.doctor_id;
+            if (ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = rcp.doctor_id;
         } else if (rcp.doctor_name) {
             const matchedDoc = allDoctors.find(doc => doc.name === rcp.doctor_name);
-            if (matchedDoc) document.getElementById('procUpdConsultant').value = matchedDoc.id;
+            if (matchedDoc && ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = matchedDoc.id;
         }
 
-        document.getElementById('procUpdUnit').value = rcp.unit_name || 'Unit-1';
-        document.getElementById('procUpdBillDate').value = rcp.receipt_date || '';
-        document.getElementById('procUpdBillTime').value = rcp.receipt_time || '';
-        document.getElementById('procUpdDiscountBy').value = rcp.discount_by || '';
+        if (ctx.get('procUpdUnit')) ctx.get('procUpdUnit').value = rcp.unit_name || 'Unit-1';
+        if (ctx.get('procUpdBillDate')) ctx.get('procUpdBillDate').value = rcp.receipt_date || '';
+        if (ctx.get('procUpdBillTime')) ctx.get('procUpdBillTime').value = rcp.receipt_time || '';
+        if (ctx.get('procUpdDiscountBy')) ctx.get('procUpdDiscountBy').value = rcp.discount_by || '';
 
         // Panel
-        document.getElementById('procUpdBillingCategory').value = rcp.billing_category || 'Normal';
-        document.getElementById('procUpdPanelName').value = rcp.panel_name || 'MGU Hospital';
+        if (ctx.get('procUpdBillingCategory')) ctx.get('procUpdBillingCategory').value = rcp.billing_category || 'Normal';
+        if (ctx.get('procUpdPanelName')) ctx.get('procUpdPanelName').value = rcp.panel_name || 'MGU Hospital';
 
         // Payment details
-        document.getElementById('procUpdPaymentMode').value = rcp.payment_mode || 'Cash';
-        onUpdPaymentModeChange();
-        document.getElementById('procUpdTransactionRef').value = rcp.transaction_ref_no || '';
-        document.getElementById('procUpdRemarks').value = rcp.remarks || '';
+        if (ctx.get('procUpdPaymentMode')) ctx.get('procUpdPaymentMode').value = rcp.payment_mode || 'Cash';
+        onUpdPaymentModeChange(ctx);
+        if (ctx.get('procUpdTransactionRef')) ctx.get('procUpdTransactionRef').value = rcp.transaction_ref_no || '';
+        if (ctx.get('procUpdRemarks')) ctx.get('procUpdRemarks').value = rcp.remarks || '';
 
         // Procedure items
-        currentUpdProcedureItems = (res.items || []).map(it => ({
+        ctx.currentUpdProcedureItems = (res.items || []).map(it => ({
             procedure_id: it.procedure_id,
             procedure_code: it.procedure_code,
             procedure_name: it.procedure_name,
@@ -1121,26 +1845,29 @@ async function loadReceiptForUpdate(receiptId) {
             discount_amount: parseFloat(it.discount_amount || 0),
             net_amount: parseFloat(it.net_amount || 0)
         }));
-        renderUpdProcedureItemsTable();
+        renderUpdProcedureItemsTable(ctx);
 
         // Totals
-        document.getElementById('procUpdTotalCharge').value = parseFloat(rcp.subtotal_amount || 0).toFixed(2);
-        document.getElementById('procUpdDiscountRs').value = parseFloat(rcp.discount_amount || 0).toFixed(2);
-        document.getElementById('procUpdNetPayable').value = parseFloat(rcp.net_amount || 0).toFixed(2);
-        document.getElementById('procUpdPayAmount').value = parseFloat(rcp.paid_amount || 0).toFixed(2);
-        document.getElementById('procUpdBalanceAmount').value = parseFloat(rcp.balance_amount || 0).toFixed(2);
-        document.getElementById('procUpdPaymentStatus').value = rcp.status || 'Paid';
+        if (ctx.get('procUpdTotalCharge')) ctx.get('procUpdTotalCharge').value = parseFloat(rcp.subtotal_amount || 0).toFixed(2);
+        if (ctx.get('procUpdDiscountRs')) ctx.get('procUpdDiscountRs').value = parseFloat(rcp.discount_amount || 0).toFixed(2);
+        if (ctx.get('procUpdNetPayable')) ctx.get('procUpdNetPayable').value = parseFloat(rcp.net_amount || 0).toFixed(2);
+        if (ctx.get('procUpdPayAmount')) ctx.get('procUpdPayAmount').value = parseFloat(rcp.paid_amount || 0).toFixed(2);
+        if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = parseFloat(rcp.balance_amount || 0).toFixed(2);
+        if (ctx.get('procUpdPaymentStatus')) ctx.get('procUpdPaymentStatus').value = rcp.status || 'Paid';
 
         // Fetch patient's other receipts for left column history
         if (rcp.uhid) {
-            fetch(`/api/billing/procedure-receipts?uhid=${encodeURIComponent(rcp.uhid)}&limit=15`)
+            fetch(`/api/billing/procedure-receipts?uhid=${encodeURIComponent(rcp.uhid)}&limit=15`, {
+                credentials: 'include',
+                headers: getBillingAuthHeaders()
+            })
                 .then(r => r.json())
                 .then(data => {
-                    if (data.success) renderUpdPrevReceipts(data.receipts || [], rcp.receipt_no);
+                    if (data.success) renderUpdPrevReceipts(ctx, data.receipts || [], rcp.receipt_no);
                 })
                 .catch(() => {});
         } else {
-            renderUpdPrevReceipts([rcp], rcp.receipt_no);
+            renderUpdPrevReceipts(ctx, [rcp], rcp.receipt_no);
         }
 
         showToast(`Receipt ${rcp.receipt_no} loaded for editing.`, 'info');
@@ -1151,8 +1878,10 @@ async function loadReceiptForUpdate(receiptId) {
 }
 
 // Render Left Column History Table in Update view
-function renderUpdPrevReceipts(receipts, activeReceiptNo = '') {
-    const tbody = document.getElementById('procUpdPrevReceiptsBody');
+function renderUpdPrevReceipts(ctxArg, receipts, activeReceiptNo = '') {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procUpdPrevReceiptsBody');
     if (!tbody) return;
 
     if (!receipts || receipts.length === 0) {
@@ -1167,7 +1896,7 @@ function renderUpdPrevReceipts(receipts, activeReceiptNo = '') {
         const balColor = bal > 0 ? 'color:#dc2626; font-weight:bold;' : 'color:#16a34a;';
 
         return `
-            <tr style="cursor:pointer; ${bg}" onclick="loadReceiptForUpdate(${r.id})" title="Click to view/edit this receipt">
+            <tr style="cursor:pointer; ${bg}" onclick="loadReceiptForUpdate(${r.id}, '${ctx.instanceId}')" title="Click to view/edit this receipt">
                 <td>${sanitizeHtml(r.receipt_date || '-')}</td>
                 <td style="color:#1e3a8a; font-weight:600;">${sanitizeHtml(r.receipt_no || '-')}</td>
                 <td style="max-width:90px; overflow:hidden; text-overflow:ellipsis;" title="${sanitizeHtml(r.procedure_names || 'Procedure')}">
@@ -1181,49 +1910,60 @@ function renderUpdPrevReceipts(receipts, activeReceiptNo = '') {
 }
 
 // Procedure Item Select in Update View
-function onUpdProcedureSelectChange() {
-    const sel = document.getElementById('procUpdSelectProcedure');
+function onUpdProcedureSelectChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procUpdSelectProcedure');
+    if (!sel) return;
     const opt = sel.options[sel.selectedIndex];
-    const rateInput = document.getElementById('procUpdItemRate');
-    if (opt && opt.dataset.rate) {
+    const rateInput = ctx.get('procUpdItemRate');
+    if (opt && opt.dataset.rate && rateInput) {
         rateInput.value = parseFloat(opt.dataset.rate).toFixed(2);
-    } else {
+    } else if (rateInput) {
         rateInput.value = '0.0';
     }
-    recalcUpdItemLine();
+    recalcUpdItemLine(ctx);
 }
 
-function recalcUpdItemLine() {
-    const qty = parseInt(document.getElementById('procUpdItemQty').value, 10) || 1;
-    const rate = parseFloat(document.getElementById('procUpdItemRate').value) || 0;
-    const disPct = parseFloat(document.getElementById('procUpdItemDisPct').value) || 0;
+function recalcUpdItemLine(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const qty = parseInt(ctx.get('procUpdItemQty')?.value, 10) || 1;
+    const rate = parseFloat(ctx.get('procUpdItemRate')?.value) || 0;
+    const disPct = parseFloat(ctx.get('procUpdItemDisPct')?.value) || 0;
 
-    const gross = rate * qty;
+    const gross = qty * rate;
     const disRs = gross * (disPct / 100);
     const payable = Math.max(0, gross - disRs);
 
-    document.getElementById('procUpdItemPayable').value = payable.toFixed(2);
+    if (ctx.get('procUpdItemPayable')) ctx.get('procUpdItemPayable').value = payable.toFixed(2);
 }
 
-function addUpdProcedureItemToList() {
-    const sel = document.getElementById('procUpdSelectProcedure');
-    const opt = sel.options[sel.selectedIndex];
-    if (!sel.value || !opt) {
+function addUpdProcedureItemToList(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('procUpdSelectProcedure');
+    if (!sel) return;
+    const procId = sel.value;
+    if (!procId) {
         showToast('Please select a procedure to add.', 'warning');
         return;
     }
 
-    const qty = parseInt(document.getElementById('procUpdItemQty').value, 10) || 1;
-    const rate = parseFloat(document.getElementById('procUpdItemRate').value) || 0;
-    const disPct = parseFloat(document.getElementById('procUpdItemDisPct').value) || 0;
+    const opt = sel.options[sel.selectedIndex];
+    const procName = opt.dataset.name || opt.innerText;
+    const procCode = opt.dataset.code || '';
+    const rate = parseFloat(ctx.get('procUpdItemRate')?.value) || 0;
+    const qty = parseInt(ctx.get('procUpdItemQty')?.value, 10) || 1;
+    const disPct = parseFloat(ctx.get('procUpdItemDisPct')?.value) || 0;
     const gross = rate * qty;
     const disRs = gross * (disPct / 100);
     const net = Math.max(0, gross - disRs);
 
-    currentUpdProcedureItems.push({
-        procedure_id: sel.value,
-        procedure_code: opt.dataset.code || '',
-        procedure_name: opt.dataset.name || opt.innerText.split('(')[0].trim(),
+    ctx.currentUpdProcedureItems.push({
+        procedure_id: procId,
+        procedure_code: procCode,
+        procedure_name: procName,
         rate: rate,
         quantity: qty,
         discount_percent: disPct,
@@ -1231,84 +1971,95 @@ function addUpdProcedureItemToList() {
         net_amount: net
     });
 
-    renderUpdProcedureItemsTable();
-    recalcUpdReceiptTotals();
+    renderUpdProcedureItemsTable(ctx);
+    recalcUpdReceiptTotals(ctx);
 
-    // Reset input row
+    // Reset input line
     sel.value = '';
-    document.getElementById('procUpdItemQty').value = '1';
-    document.getElementById('procUpdItemRate').value = '0.0';
-    document.getElementById('procUpdItemDisPct').value = '0.0';
-    document.getElementById('procUpdItemPayable').value = '0.0';
+    if (ctx.get('procUpdItemQty')) ctx.get('procUpdItemQty').value = '1';
+    if (ctx.get('procUpdItemRate')) ctx.get('procUpdItemRate').value = '0.0';
+    if (ctx.get('procUpdItemDisPct')) ctx.get('procUpdItemDisPct').value = '0.0';
+    if (ctx.get('procUpdItemPayable')) ctx.get('procUpdItemPayable').value = '0.0';
 }
 
-function removeUpdProcedureItem(idx) {
-    currentUpdProcedureItems.splice(idx, 1);
-    renderUpdProcedureItemsTable();
-    recalcUpdReceiptTotals();
+function removeUpdProcedureItem(idx, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    ctx.currentUpdProcedureItems.splice(idx, 1);
+    renderUpdProcedureItemsTable(ctx);
+    recalcUpdReceiptTotals(ctx);
 }
 
-function renderUpdProcedureItemsTable() {
-    const tbody = document.getElementById('procUpdItemsTableBody');
+function renderUpdProcedureItemsTable(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procUpdItemsTableBody');
     if (!tbody) return;
 
-    if (currentUpdProcedureItems.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#94a3b8; padding:8px;">No procedure items added</td></tr>';
+    if (!ctx.currentUpdProcedureItems || ctx.currentUpdProcedureItems.length === 0) {
+        tbody.innerHTML = '';
         return;
     }
 
-    tbody.innerHTML = currentUpdProcedureItems.map((it, idx) => `
+    tbody.innerHTML = ctx.currentUpdProcedureItems.map((it, idx) => `
         <tr>
             <td style="font-weight:500;">${sanitizeHtml(it.procedure_name)}</td>
             <td style="width:40px; text-align:center;">${it.quantity}</td>
-            <td style="width:60px; text-align:right;">₹${it.rate.toFixed(2)}</td>
-            <td style="width:52px; text-align:right;">${it.discount_percent > 0 ? it.discount_percent + '%' : '0.0'}</td>
-            <td style="width:68px; text-align:right; font-weight:600;">₹${it.net_amount.toFixed(2)}</td>
+            <td style="width:60px; text-align:right;">₹${parseFloat(it.rate).toFixed(2)}</td>
+            <td style="width:52px; text-align:right;">${parseFloat(it.discount_percent || 0).toFixed(1)}%</td>
+            <td style="width:68px; text-align:right; font-weight:600;">₹${parseFloat(it.net_amount).toFixed(2)}</td>
             <td style="width:30px; text-align:center;">
-                <button type="button" onclick="removeUpdProcedureItem(${idx})" style="background:none; border:none; color:#dc2626; cursor:pointer; font-weight:bold; font-size:13px;" title="Remove">✕</button>
+                <button type="button" onclick="removeUpdProcedureItem(${idx}, '${ctx.instanceId}')" style="background:none; border:none; color:#dc2626; cursor:pointer; font-weight:bold; font-size:13px;" title="Remove">✕</button>
             </td>
         </tr>
     `).join('');
 }
 
-function recalcUpdReceiptTotals() {
-    const grossTotal = currentUpdProcedureItems.reduce((sum, it) => sum + (it.rate * it.quantity), 0);
-    const itemDiscounts = currentUpdProcedureItems.reduce((sum, it) => sum + it.discount_amount, 0);
+function recalcUpdReceiptTotals(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const items = ctx.currentUpdProcedureItems || [];
+    const gross = items.reduce((s, it) => s + (parseFloat(it.rate) * parseInt(it.quantity, 10)), 0);
+    const itemDiscs = items.reduce((s, it) => s + parseFloat(it.discount_amount || 0), 0);
 
-    document.getElementById('procUpdTotalCharge').value = grossTotal.toFixed(2);
+    if (ctx.get('procUpdTotalCharge')) ctx.get('procUpdTotalCharge').value = gross.toFixed(2);
 
-    let discVal = parseFloat(document.getElementById('procUpdDiscountRs').value) || 0;
-    if (discVal === 0 && itemDiscounts > 0) {
-        discVal = itemDiscounts;
-        document.getElementById('procUpdDiscountRs').value = discVal.toFixed(2);
+    let discVal = parseFloat(ctx.get('procUpdDiscountRs')?.value) || 0;
+    if (discVal === 0 && itemDiscs > 0) {
+        discVal = itemDiscs;
+        if (ctx.get('procUpdDiscountRs')) ctx.get('procUpdDiscountRs').value = discVal.toFixed(2);
     }
 
-    const netPayable = Math.max(0, grossTotal - discVal);
-    document.getElementById('procUpdNetPayable').value = netPayable.toFixed(2);
+    const net = Math.max(0, gross - discVal);
+    if (ctx.get('procUpdNetPayable')) ctx.get('procUpdNetPayable').value = net.toFixed(2);
 
-    recalcUpdBalance();
+    recalcUpdBalance(ctx);
 }
 
-function onUpdTotalDiscountChange() {
-    const gross = parseFloat(document.getElementById('procUpdTotalCharge').value) || 0;
-    const disc = parseFloat(document.getElementById('procUpdDiscountRs').value) || 0;
+function onUpdTotalDiscountChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const gross = parseFloat(ctx.get('procUpdTotalCharge')?.value) || 0;
+    const disc = parseFloat(ctx.get('procUpdDiscountRs')?.value) || 0;
     const net = Math.max(0, gross - disc);
-    document.getElementById('procUpdNetPayable').value = net.toFixed(2);
-    recalcUpdBalance();
+    if (ctx.get('procUpdNetPayable')) ctx.get('procUpdNetPayable').value = net.toFixed(2);
+    recalcUpdBalance(ctx);
 }
 
-function onUpdPayAmountChange() {
-    recalcUpdBalance();
+function onUpdPayAmountChange(ctxArg = null) {
+    recalcUpdBalance(ctxArg);
 }
 
-function recalcUpdBalance() {
-    const net = parseFloat(document.getElementById('procUpdNetPayable').value) || 0;
-    const pay = parseFloat(document.getElementById('procUpdPayAmount').value) || 0;
+function recalcUpdBalance(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const net = parseFloat(ctx.get('procUpdNetPayable')?.value) || 0;
+    const pay = parseFloat(ctx.get('procUpdPayAmount')?.value) || 0;
     const bal = Math.max(0, net - pay);
 
-    document.getElementById('procUpdBalanceAmount').value = bal.toFixed(2);
+    if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = bal.toFixed(2);
 
-    const statusSel = document.getElementById('procUpdPaymentStatus');
+    const statusSel = ctx.get('procUpdPaymentStatus');
     if (statusSel) {
         if (bal === 0 && (net > 0 || pay > 0)) {
             statusSel.value = 'Paid';
@@ -1320,9 +2071,11 @@ function recalcUpdBalance() {
     }
 }
 
-function onUpdPaymentModeChange() {
-    const mode = document.getElementById('procUpdPaymentMode').value;
-    const ref = document.getElementById('procUpdTransactionRef');
+function onUpdPaymentModeChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const mode = ctx.get('procUpdPaymentMode')?.value;
+    const ref = ctx.get('procUpdTransactionRef');
     if (ref) {
         if (mode !== 'Cash') {
             ref.style.display = 'block';
@@ -1334,69 +2087,74 @@ function onUpdPaymentModeChange() {
 }
 
 // Submit Update Procedure Receipt
-async function submitUpdateProcedureReceipt() {
-    const receiptId = document.getElementById('procUpdCurrentReceiptId').value;
+async function submitUpdateProcedureReceipt(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    if (ctx.isSubmitting) return;
+
+    const receiptId = ctx.get('procUpdCurrentReceiptId')?.value;
     if (!receiptId) {
         showToast('Please search and select a receipt to update.', 'warning');
         return;
     }
 
-    const patientName = document.getElementById('procUpdPtName').value.trim();
+    const patientName = (ctx.get('procUpdPtName')?.value || '').trim();
     if (!patientName) {
         showToast('Patient Name is required.', 'warning');
-        document.getElementById('procUpdPtName').focus();
+        ctx.get('procUpdPtName')?.focus();
         return;
     }
 
-    if (currentUpdProcedureItems.length === 0) {
+    if (!ctx.currentUpdProcedureItems || ctx.currentUpdProcedureItems.length === 0) {
         showToast('At least one procedure item is required.', 'warning');
         return;
     }
 
-    // Resolve Department & Doctor
-    const deptSel = document.getElementById('procUpdDepartment');
-    const deptId = deptSel.value || null;
-    const deptName = deptSel.selectedIndex > 0 ? deptSel.options[deptSel.selectedIndex].text : null;
-
-    const docSel = document.getElementById('procUpdConsultant');
-    const docId = docSel.value || null;
-    const docName = docSel.selectedIndex > 0 ? docSel.options[docSel.selectedIndex].text : null;
-
-    const gross = parseFloat(document.getElementById('procUpdTotalCharge').value) || 0;
-    const disc = parseFloat(document.getElementById('procUpdDiscountRs').value) || 0;
-    const net = parseFloat(document.getElementById('procUpdNetPayable').value) || 0;
-    const paid = parseFloat(document.getElementById('procUpdPayAmount').value) || 0;
-
-    const payload = {
-        patient_name: patientName,
-        guardian_name: document.getElementById('procUpdGuardian').value.trim(),
-        age: parseInt(document.getElementById('procUpdAge').value, 10) || null,
-        gender: document.getElementById('procUpdSex').value,
-        patient_from: document.getElementById('procUpdPatientFrom').value,
-        department_id: deptId,
-        department_name: deptName,
-        doctor_id: docId,
-        doctor_name: docName,
-        unit_name: document.getElementById('procUpdUnit').value,
-        billing_category: document.getElementById('procUpdBillingCategory').value,
-        panel_name: document.getElementById('procUpdPanelName').value,
-        mlc: document.getElementById('procUpdMlc').checked ? 1 : 0,
-        discount_by: document.getElementById('procUpdDiscountBy').value,
-        discount_remarks: document.getElementById('procUpdRemarks').value.trim(),
-        payment_mode: document.getElementById('procUpdPaymentMode').value,
-        transaction_ref_no: document.getElementById('procUpdTransactionRef').value.trim(),
-        subtotal_amount: gross,
-        discount_amount: disc,
-        discount_percent: 0,
-        net_amount: net,
-        paid_amount: paid,
-        items: currentUpdProcedureItems
-    };
-
+    ctx.isSubmitting = true;
     try {
+        const deptSel = ctx.get('procUpdDepartment');
+        const deptId = deptSel?.value || null;
+        const deptName = deptSel?.selectedIndex > 0 ? deptSel.options[deptSel.selectedIndex].text : null;
+
+        const docSel = ctx.get('procUpdConsultant');
+        const docId = docSel?.value || null;
+        const docName = docSel?.selectedIndex > 0 ? docSel.options[docSel.selectedIndex].text : null;
+
+        const gross = parseFloat(ctx.get('procUpdTotalCharge')?.value) || 0;
+        const disc = parseFloat(ctx.get('procUpdDiscountRs')?.value) || 0;
+        const net = parseFloat(ctx.get('procUpdNetPayable')?.value) || 0;
+        const paid = parseFloat(ctx.get('procUpdPayAmount')?.value) || 0;
+
+        const payload = {
+            patient_name: patientName,
+            guardian_name: ctx.get('procUpdGuardian')?.value.trim() || '',
+            age: parseInt(ctx.get('procUpdAge')?.value, 10) || null,
+            gender: ctx.get('procUpdSex')?.value || 'Male',
+            patient_from: ctx.get('procUpdPatientFrom')?.value || 'OPD',
+            department_id: deptId,
+            department_name: deptName,
+            doctor_id: docId,
+            doctor_name: docName,
+            unit_name: ctx.get('procUpdUnit')?.value || 'Unit-1',
+            billing_category: ctx.get('procUpdBillingCategory')?.value || 'Normal',
+            panel_name: ctx.get('procUpdPanelName')?.value || 'MGU Hospital',
+            mlc: ctx.get('procUpdMlc')?.checked ? 1 : 0,
+            discount_by: ctx.get('procUpdDiscountBy')?.value || '',
+            discount_remarks: ctx.get('procUpdRemarks')?.value.trim() || '',
+            payment_mode: ctx.get('procUpdPaymentMode')?.value || 'Cash',
+            transaction_ref_no: ctx.get('procUpdTransactionRef')?.value.trim() || '',
+            subtotal_amount: gross,
+            discount_amount: disc,
+            discount_percent: 0,
+            net_amount: net,
+            paid_amount: paid,
+            items: ctx.currentUpdProcedureItems
+        };
+
         const res = await fetch(`/api/billing/procedure-receipts/${receiptId}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            headers: getBillingAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify(payload)
         }).then(r => r.json());
 
@@ -1407,132 +2165,99 @@ async function submitUpdateProcedureReceipt() {
 
         showToast(res.message || 'Receipt updated successfully!', 'success');
 
-        // Refresh search table and reload updated details
-        searchUpdateReceipts();
-        loadReceiptForUpdate(receiptId);
+        searchUpdateReceipts(ctx);
+        loadReceiptForUpdate(receiptId, ctx);
     } catch (e) {
         console.error("Submit Update Procedure Receipt Error:", e);
         showToast('Network error while updating receipt.', 'error');
+    } finally {
+        ctx.isSubmitting = false;
     }
 }
 
 // Clear Update Procedure Form
-function clearUpdateProcedureForm() {
-    document.getElementById('procUpdCurrentReceiptId').value = '';
-    document.getElementById('procUpdPatientFrom').value = 'Select';
-    document.getElementById('procUpdSearchReceiptNo').value = '';
-    document.getElementById('procUpdSearchUhid').value = '';
-    document.getElementById('procUpdMlc').checked = false;
+function clearUpdateProcedureForm(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
 
-    document.getElementById('procUpdPtName').value = '';
-    document.getElementById('procUpdGuardian').value = '';
-    document.getElementById('procUpdAge').value = '';
-    document.getElementById('procUpdSex').value = 'Male';
-    document.getElementById('procUpdVisitDate').value = '';
-    document.getElementById('procUpdDepartment').value = '';
-    document.getElementById('procUpdUnit').value = 'Unit-1';
-    document.getElementById('procUpdConsultant').value = '';
-    document.getElementById('procUpdBillDate').value = '';
-    document.getElementById('procUpdBillTime').value = '';
-    document.getElementById('procUpdDiscountBy').value = '';
+    if (ctx.get('procUpdCurrentReceiptId')) ctx.get('procUpdCurrentReceiptId').value = '';
+    if (ctx.get('procUpdPatientFrom')) ctx.get('procUpdPatientFrom').value = 'Select';
+    if (ctx.get('procUpdSearchReceiptNo')) ctx.get('procUpdSearchReceiptNo').value = '';
+    if (ctx.get('procUpdSearchUhid')) ctx.get('procUpdSearchUhid').value = '';
+    if (ctx.get('procUpdMlc')) ctx.get('procUpdMlc').checked = false;
 
-    document.getElementById('procUpdPaymentMode').value = 'Cash';
-    document.getElementById('procUpdTransactionRef').style.display = 'none';
-    document.getElementById('procUpdTransactionRef').value = '';
-    document.getElementById('procUpdRemarks').value = '';
+    if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = '';
+    if (ctx.get('procUpdGuardian')) ctx.get('procUpdGuardian').value = '';
+    if (ctx.get('procUpdAge')) ctx.get('procUpdAge').value = '';
+    if (ctx.get('procUpdSex')) ctx.get('procUpdSex').value = 'Male';
+    if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = '';
+    if (ctx.get('procUpdDepartment')) ctx.get('procUpdDepartment').value = '';
+    if (ctx.get('procUpdUnit')) ctx.get('procUpdUnit').value = 'Unit-1';
+    if (ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = '';
+    if (ctx.get('procUpdBillDate')) ctx.get('procUpdBillDate').value = '';
+    if (ctx.get('procUpdBillTime')) ctx.get('procUpdBillTime').value = '';
+    if (ctx.get('procUpdDiscountBy')) ctx.get('procUpdDiscountBy').value = '';
+    if (ctx.get('procUpdRemarks')) ctx.get('procUpdRemarks').value = '';
 
-    currentUpdProcedureItems = [];
-    currentUpdLoadedReceipt = null;
-    renderUpdProcedureItemsTable();
+    renderUpdPrevReceipts(ctx, []);
+    ctx.currentUpdProcedureItems = [];
+    ctx.currentUpdLoadedReceipt = null;
+    renderUpdProcedureItemsTable(ctx);
 
-    document.getElementById('procUpdTotalCharge').value = '0.0';
-    document.getElementById('procUpdDiscountRs').value = '0.0';
-    document.getElementById('procUpdNetPayable').value = '0.0';
-    document.getElementById('procUpdPayAmount').value = '0.0';
-    document.getElementById('procUpdBalanceAmount').value = '0.0';
-    document.getElementById('procUpdPaymentStatus').value = 'Paid';
+    if (ctx.get('procUpdPaymentMode')) ctx.get('procUpdPaymentMode').value = 'Cash';
+    if (ctx.get('procUpdTransactionRef')) {
+        ctx.get('procUpdTransactionRef').style.display = 'none';
+        ctx.get('procUpdTransactionRef').value = '';
+    }
 
-    renderUpdPrevReceipts([]);
-    searchUpdateReceipts();
+    if (ctx.get('procUpdTotalCharge')) ctx.get('procUpdTotalCharge').value = '0.0';
+    if (ctx.get('procUpdDiscountRs')) ctx.get('procUpdDiscountRs').value = '0.0';
+    if (ctx.get('procUpdNetPayable')) ctx.get('procUpdNetPayable').value = '0.0';
+    if (ctx.get('procUpdPayAmount')) ctx.get('procUpdPayAmount').value = '0.0';
+    if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = '0.0';
+    if (ctx.get('procUpdPaymentStatus')) ctx.get('procUpdPaymentStatus').value = 'Paid';
+
+    showToast('Update form cleared.', 'info');
 }
 
 // =========================================================================
-// PROCEDURE - REFUND RECEIPT LOGIC
+// 7. PROCEDURE-REFUND RECEIPT INSTANCE LOGIC
 // =========================================================================
-let currentRefundLoadedReceipt = null;
-let currentRefundLookupReceipts = [];
-
-// Open Procedure - Refund Receipt View
-async function openProcedureRefundReceipt() {
-    const wm = document.getElementById('billingWatermark');
-    if (wm) wm.style.display = 'none';
-
-    const newWs = document.getElementById('procedureNewReceiptWorkspace');
-    if (newWs) newWs.style.display = 'none';
-
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    if (updWs) updWs.style.display = 'none';
-
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if (advWs) advWs.style.display = 'none';
-
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    if (refWs) refWs.style.display = 'flex';
-
-    const sb = document.getElementById('billingStatusBarTitle');
-    if (sb) sb.innerHTML = '<i class="fa-solid fa-hand-holding-dollar"></i> Billing Module — Outdoor/Indoor Procedure Patient Billing (Refund Receipt)';
-
-    const sq = document.getElementById('procRefSearchReceiptNo');
-    if (sq) {
-        sq.focus();
-        // If nothing loaded yet, try to auto-fetch latest receipt
-        if (!currentRefundLoadedReceipt && !sq.value) {
-            try {
-                const res = await fetch('/api/billing/procedure-receipts?limit=1').then(r => r.json());
-                if (res.success && res.receipts && res.receipts.length > 0) {
-                    sq.value = res.receipts[0].receipt_no;
-                    searchAndLoadRefundReceipt(res.receipts[0].receipt_no);
-                }
-            } catch (e) {}
-        }
-    }
-}
-
-// Close Procedure - Refund Receipt View
-function closeProcedureRefundReceipt() {
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    if (refWs) refWs.style.display = 'none';
-
-    const newWs = document.getElementById('procedureNewReceiptWorkspace');
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if ((!newWs || newWs.style.display === 'none') && (!updWs || updWs.style.display === 'none') && (!advWs || advWs.style.display === 'none')) {
-        const wm = document.getElementById('billingWatermark');
-        if (wm) wm.style.display = 'flex';
-
-        const sb = document.getElementById('billingStatusBarTitle');
-        if (sb) sb.innerHTML = '<i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter';
-    }
-}
 
 // Search & Load Receipt for Refund
-async function searchAndLoadRefundReceipt(receiptNoToLoad) {
-    const rNo = (receiptNoToLoad || document.getElementById('procRefSearchReceiptNo')?.value || '').trim();
+async function searchAndLoadRefundReceipt(receiptNoToLoad = null, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const rNo = (receiptNoToLoad || ctx.get('procRefSearchReceiptNo')?.value || '').trim();
     if (!rNo) {
         showToast('Please enter a Receipt Number to search', 'warning');
         return;
     }
 
     try {
-        const res = await fetch(`/api/billing/procedure-receipts/${encodeURIComponent(rNo)}`).then(r => r.json());
+        const authHeaders = getBillingAuthHeaders();
+        const res = await fetch(`/api/billing/procedure-receipts/${encodeURIComponent(rNo)}`, {
+            credentials: 'include',
+            headers: authHeaders
+        }).then(r => r.json());
+
         if (!res.success || !res.receipt) {
             // Try searching partial match
-            const searchRes = await fetch(`/api/billing/procedure-receipts?receipt_no=${encodeURIComponent(rNo)}&limit=1`).then(r => r.json());
+            const searchRes = await fetch(`/api/billing/procedure-receipts?receipt_no=${encodeURIComponent(rNo)}&limit=1`, {
+                credentials: 'include',
+                headers: authHeaders
+            }).then(r => r.json());
+
             if (searchRes.success && searchRes.receipts && searchRes.receipts.length > 0) {
                 const matched = searchRes.receipts[0];
-                const detailRes = await fetch(`/api/billing/procedure-receipts/${matched.id}`).then(r => r.json());
+                const detailRes = await fetch(`/api/billing/procedure-receipts/${matched.id}`, {
+                    credentials: 'include',
+                    headers: authHeaders
+                }).then(r => r.json());
+
                 if (detailRes.success && detailRes.receipt) {
-                    populateRefundForm(detailRes.receipt, detailRes.items || []);
+                    populateRefundForm(ctx, detailRes.receipt, detailRes.items || []);
                     return;
                 }
             }
@@ -1540,7 +2265,7 @@ async function searchAndLoadRefundReceipt(receiptNoToLoad) {
             return;
         }
 
-        populateRefundForm(res.receipt, res.items || []);
+        populateRefundForm(ctx, res.receipt, res.items || []);
     } catch (e) {
         console.error("Search Refund Receipt Error:", e);
         showToast('Error searching receipt: ' + e.message, 'error');
@@ -1548,21 +2273,24 @@ async function searchAndLoadRefundReceipt(receiptNoToLoad) {
 }
 
 // Populate Refund Form with Loaded Receipt Details
-function populateRefundForm(receipt, items) {
-    currentRefundLoadedReceipt = { receipt, items };
+function populateRefundForm(ctxArg, receipt, items) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    ctx.currentRefundLoadedReceipt = { receipt, items };
 
     // Header info
-    const sq = document.getElementById('procRefSearchReceiptNo');
+    const sq = ctx.get('procRefSearchReceiptNo');
     if (sq) sq.value = receipt.receipt_no || '';
 
-    const mlc = document.getElementById('procRefMlc');
+    const mlc = ctx.get('procRefMlc');
     if (mlc) mlc.checked = !!receipt.mlc;
 
-    const pf = document.getElementById('procRefPatientFrom');
+    const pf = ctx.get('procRefPatientFrom');
     if (pf) pf.value = receipt.patient_from || 'Select';
 
     // Status Badge
-    const badge = document.getElementById('procRefReceiptStatusBadge');
+    const badge = ctx.get('procRefReceiptStatusBadge');
     if (badge) {
         badge.style.display = 'inline-block';
         badge.textContent = receipt.status || 'Active';
@@ -1586,31 +2314,31 @@ function populateRefundForm(receipt, items) {
     }
 
     // Patient Information Form
-    document.getElementById('procRefPtName').value = receipt.patient_name || '';
-    document.getElementById('procRefGuardian').value = receipt.guardian_name || '--';
-    document.getElementById('procRefAge').value = receipt.age || '--';
-    document.getElementById('procRefSex').value = receipt.gender || '--';
-    document.getElementById('procRefVisitDate').value = receipt.receipt_date || '--';
-    document.getElementById('procRefDepartment').value = receipt.department_name || '--';
-    document.getElementById('procRefUnit').value = receipt.unit_name || '--';
-    document.getElementById('procRefConsultant').value = receipt.doctor_name || '--';
-    document.getElementById('procRefBillDate').value = receipt.receipt_date || '--';
-    document.getElementById('procRefBillTime').value = receipt.receipt_time || '--';
-    document.getElementById('procRefDiscountBy').value = receipt.discount_by || '--';
+    if (ctx.get('procRefPtName')) ctx.get('procRefPtName').value = receipt.patient_name || '';
+    if (ctx.get('procRefGuardian')) ctx.get('procRefGuardian').value = receipt.guardian_name || '--';
+    if (ctx.get('procRefAge')) ctx.get('procRefAge').value = receipt.age || '--';
+    if (ctx.get('procRefSex')) ctx.get('procRefSex').value = receipt.gender || '--';
+    if (ctx.get('procRefVisitDate')) ctx.get('procRefVisitDate').value = receipt.receipt_date || '--';
+    if (ctx.get('procRefDepartment')) ctx.get('procRefDepartment').value = receipt.department_name || '--';
+    if (ctx.get('procRefUnit')) ctx.get('procRefUnit').value = receipt.unit_name || '--';
+    if (ctx.get('procRefConsultant')) ctx.get('procRefConsultant').value = receipt.doctor_name || '--';
+    if (ctx.get('procRefBillDate')) ctx.get('procRefBillDate').value = receipt.receipt_date || '--';
+    if (ctx.get('procRefBillTime')) ctx.get('procRefBillTime').value = receipt.receipt_time || '--';
+    if (ctx.get('procRefDiscountBy')) ctx.get('procRefDiscountBy').value = receipt.discount_by || '--';
 
     // Panel
-    document.getElementById('procRefPanelName').value = receipt.panel_name || 'MGU Hospital';
-    document.getElementById('procRefBillingCategory').value = receipt.billing_category || 'Normal';
+    if (ctx.get('procRefPanelName')) ctx.get('procRefPanelName').value = receipt.panel_name || 'MGU Hospital';
+    if (ctx.get('procRefBillingCategory')) ctx.get('procRefBillingCategory').value = receipt.billing_category || 'Normal';
 
     // Billed Items Table
-    const tbody = document.getElementById('procRefItemsTableBody');
+    const tbody = ctx.get('procRefItemsTableBody');
     if (tbody) {
         if (!items || items.length === 0) {
             tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:15px; color:#64748b; font-style:italic;">No procedure items on record</td></tr>`;
         } else {
             tbody.innerHTML = items.map(it => `
                 <tr style="border-bottom: 1px solid #e2e8f0;">
-                    <td style="padding:5px 8px; border:1px solid #e2e8f0; font-weight:600; color:#0f172a;">${it.procedure_name || 'Hospital Procedure'}</td>
+                    <td style="padding:5px 8px; border:1px solid #e2e8f0; font-weight:600; color:#0f172a;">${sanitizeHtml(it.procedure_name || 'Hospital Procedure')}</td>
                     <td style="padding:5px 8px; border:1px solid #e2e8f0; text-align:center;">${it.quantity || 1}</td>
                     <td style="padding:5px 8px; border:1px solid #e2e8f0; text-align:right;">₹${parseFloat(it.rate || 0).toFixed(2)}</td>
                     <td style="padding:5px 8px; border:1px solid #e2e8f0; text-align:right;">${parseFloat(it.discount_percent || 0).toFixed(1)}%</td>
@@ -1626,13 +2354,13 @@ function populateRefundForm(receipt, items) {
     const refunded = parseFloat(receipt.refund_amount || 0);
     const maxRefundable = Math.max(0, paid - refunded);
 
-    document.getElementById('procRefTotalCharge').value = `₹${net.toFixed(2)}`;
-    document.getElementById('procRefPaidAmount').value = `₹${paid.toFixed(2)}`;
-    document.getElementById('procRefPrevRefunded').value = `₹${refunded.toFixed(2)}`;
-    document.getElementById('procRefMaxRefundable').value = `₹${maxRefundable.toFixed(2)}`;
-    document.getElementById('procRefRefundAmount').value = maxRefundable.toFixed(2);
-    document.getElementById('procRefRefundMode').value = receipt.payment_mode || 'Cash';
-    document.getElementById('procRefRemark').value = '';
+    if (ctx.get('procRefTotalCharge')) ctx.get('procRefTotalCharge').value = `₹${net.toFixed(2)}`;
+    if (ctx.get('procRefPaidAmount')) ctx.get('procRefPaidAmount').value = `₹${paid.toFixed(2)}`;
+    if (ctx.get('procRefPrevRefunded')) ctx.get('procRefPrevRefunded').value = `₹${refunded.toFixed(2)}`;
+    if (ctx.get('procRefMaxRefundable')) ctx.get('procRefMaxRefundable').value = `₹${maxRefundable.toFixed(2)}`;
+    if (ctx.get('procRefRefundAmount')) ctx.get('procRefRefundAmount').value = maxRefundable.toFixed(2);
+    if (ctx.get('procRefRefundMode')) ctx.get('procRefRefundMode').value = receipt.payment_mode || 'Cash';
+    if (ctx.get('procRefRemark')) ctx.get('procRefRemark').value = '';
 
     if (maxRefundable <= 0) {
         showToast(`Notice: Receipt is already fully refunded (Paid ₹${paid.toFixed(2)}, Refunded ₹${refunded.toFixed(2)}).`, 'warning');
@@ -1640,13 +2368,14 @@ function populateRefundForm(receipt, items) {
 }
 
 // Validate Refund Amount on Input
-function validateRefundAmountInput() {
-    if (!currentRefundLoadedReceipt || !currentRefundLoadedReceipt.receipt) return;
-    const paid = parseFloat(currentRefundLoadedReceipt.receipt.paid_amount || 0);
-    const refunded = parseFloat(currentRefundLoadedReceipt.receipt.refund_amount || 0);
+function validateRefundAmountInput(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx || !ctx.currentRefundLoadedReceipt || !ctx.currentRefundLoadedReceipt.receipt) return;
+    const paid = parseFloat(ctx.currentRefundLoadedReceipt.receipt.paid_amount || 0);
+    const refunded = parseFloat(ctx.currentRefundLoadedReceipt.receipt.refund_amount || 0);
     const maxRefundable = Math.max(0, paid - refunded);
 
-    const input = document.getElementById('procRefRefundAmount');
+    const input = ctx.get('procRefRefundAmount');
     if (!input) return;
     const val = parseFloat(input.value || 0);
     if (val > maxRefundable) {
@@ -1659,13 +2388,17 @@ function validateRefundAmountInput() {
 }
 
 // Submit Procedure Refund
-async function submitProcedureRefund() {
-    if (!currentRefundLoadedReceipt || !currentRefundLoadedReceipt.receipt) {
+async function submitProcedureRefund(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    if (ctx.isSubmitting) return;
+
+    if (!ctx.currentRefundLoadedReceipt || !ctx.currentRefundLoadedReceipt.receipt) {
         showToast('Please search and load a receipt first before requesting a refund.', 'warning');
         return;
     }
 
-    const receipt = currentRefundLoadedReceipt.receipt;
+    const receipt = ctx.currentRefundLoadedReceipt.receipt;
     const paid = parseFloat(receipt.paid_amount || 0);
     const refunded = parseFloat(receipt.refund_amount || 0);
     const maxRefundable = Math.max(0, paid - refunded);
@@ -1675,10 +2408,10 @@ async function submitProcedureRefund() {
         return;
     }
 
-    const refundAmt = parseFloat(document.getElementById('procRefRefundAmount')?.value || 0);
+    const refundAmt = parseFloat(ctx.get('procRefRefundAmount')?.value || 0);
     if (isNaN(refundAmt) || refundAmt <= 0) {
         showToast('Please enter a valid refund amount greater than ₹0.00', 'warning');
-        document.getElementById('procRefRefundAmount')?.focus();
+        ctx.get('procRefRefundAmount')?.focus();
         return;
     }
 
@@ -1687,19 +2420,21 @@ async function submitProcedureRefund() {
         return;
     }
 
-    const remark = (document.getElementById('procRefRemark')?.value || '').trim();
+    const remark = (ctx.get('procRefRemark')?.value || '').trim();
     if (!remark) {
         showToast('Please enter a Remark / Justification for the refund.', 'warning');
-        document.getElementById('procRefRemark')?.focus();
+        ctx.get('procRefRemark')?.focus();
         return;
     }
 
-    const refundMode = document.getElementById('procRefRefundMode')?.value || 'Cash';
+    const refundMode = ctx.get('procRefRefundMode')?.value || 'Cash';
 
+    ctx.isSubmitting = true;
     try {
         const res = await fetch(`/api/billing/procedure-receipts/${receipt.id}/refund`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            headers: getBillingAuthHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({
                 refund_amount: refundAmt,
                 refund_mode: refundMode,
@@ -1723,59 +2458,66 @@ async function submitProcedureRefund() {
             refund_reason: remark,
             refund_date: res.refund_date || new Date().toISOString(),
             receipt: res.receipt || receipt,
-            items: currentRefundLoadedReceipt.items || []
+            items: ctx.currentRefundLoadedReceipt.items || []
         });
 
         // Refresh receipt in the form
-        await searchAndLoadRefundReceipt(receipt.receipt_no);
+        await searchAndLoadRefundReceipt(receipt.receipt_no, ctx);
     } catch (e) {
         console.error("Refund submission error:", e);
         showToast('Server error processing refund: ' + e.message, 'error');
+    } finally {
+        ctx.isSubmitting = false;
     }
 }
 
 // Clear Refund Form
-function clearProcedureRefundForm() {
-    currentRefundLoadedReceipt = null;
+function clearProcedureRefundForm(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
 
-    document.getElementById('procRefSearchReceiptNo').value = '';
-    document.getElementById('procRefMlc').checked = false;
-    document.getElementById('procRefPatientFrom').value = 'Select';
+    ctx.currentRefundLoadedReceipt = null;
 
-    const badge = document.getElementById('procRefReceiptStatusBadge');
+    if (ctx.get('procRefSearchReceiptNo')) ctx.get('procRefSearchReceiptNo').value = '';
+    if (ctx.get('procRefMlc')) ctx.get('procRefMlc').checked = false;
+    if (ctx.get('procRefPatientFrom')) ctx.get('procRefPatientFrom').value = 'Select';
+
+    const badge = ctx.get('procRefReceiptStatusBadge');
     if (badge) badge.style.display = 'none';
 
-    document.getElementById('procRefPtName').value = '';
-    document.getElementById('procRefGuardian').value = '';
-    document.getElementById('procRefAge').value = '';
-    document.getElementById('procRefSex').value = '';
-    document.getElementById('procRefVisitDate').value = '';
-    document.getElementById('procRefDepartment').value = '';
-    document.getElementById('procRefUnit').value = '';
-    document.getElementById('procRefConsultant').value = '';
-    document.getElementById('procRefBillDate').value = '';
-    document.getElementById('procRefBillTime').value = '';
-    document.getElementById('procRefDiscountBy').value = '';
+    if (ctx.get('procRefPtName')) ctx.get('procRefPtName').value = '';
+    if (ctx.get('procRefGuardian')) ctx.get('procRefGuardian').value = '';
+    if (ctx.get('procRefAge')) ctx.get('procRefAge').value = '';
+    if (ctx.get('procRefSex')) ctx.get('procRefSex').value = '';
+    if (ctx.get('procRefVisitDate')) ctx.get('procRefVisitDate').value = '';
+    if (ctx.get('procRefDepartment')) ctx.get('procRefDepartment').value = '';
+    if (ctx.get('procRefUnit')) ctx.get('procRefUnit').value = '';
+    if (ctx.get('procRefConsultant')) ctx.get('procRefConsultant').value = '';
+    if (ctx.get('procRefBillDate')) ctx.get('procRefBillDate').value = '';
+    if (ctx.get('procRefBillTime')) ctx.get('procRefBillTime').value = '';
+    if (ctx.get('procRefDiscountBy')) ctx.get('procRefDiscountBy').value = '';
 
-    document.getElementById('procRefItemsTableBody').innerHTML = `
-        <tr><td colspan="5" style="text-align:center; padding:20px; color:#94a3b8; font-style:italic;">Please search and load a receipt to view billed procedure items</td></tr>
-    `;
+    const tbody = ctx.get('procRefItemsTableBody');
+    if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:15px; color:#64748b; font-style:italic;">No receipt loaded</td></tr>`;
+    }
 
-    document.getElementById('procRefTotalCharge').value = '₹0.00';
-    document.getElementById('procRefPaidAmount').value = '₹0.00';
-    document.getElementById('procRefPrevRefunded').value = '₹0.00';
-    document.getElementById('procRefMaxRefundable').value = '₹0.00';
-    document.getElementById('procRefRefundAmount').value = '0.0';
-    document.getElementById('procRefRefundAmount').style.borderColor = '#ef4444';
-    document.getElementById('procRefRefundAmount').style.backgroundColor = '#ffffff';
-    document.getElementById('procRefRemark').value = '';
+    if (ctx.get('procRefTotalCharge')) ctx.get('procRefTotalCharge').value = '₹0.00';
+    if (ctx.get('procRefPaidAmount')) ctx.get('procRefPaidAmount').value = '₹0.00';
+    if (ctx.get('procRefPrevRefunded')) ctx.get('procRefPrevRefunded').value = '₹0.00';
+    if (ctx.get('procRefMaxRefundable')) ctx.get('procRefMaxRefundable').value = '₹0.00';
+    if (ctx.get('procRefRefundAmount')) ctx.get('procRefRefundAmount').value = '0.00';
+    if (ctx.get('procRefRefundMode')) ctx.get('procRefRefundMode').value = 'Cash';
+    if (ctx.get('procRefRemark')) ctx.get('procRefRemark').value = '';
 
-    document.getElementById('procRefSearchReceiptNo').focus();
     showToast('Refund form cleared.', 'info');
 }
 
-// Open Refund Lookup Modal to browse and select receipt
-async function openRefundLookupModal() {
+// Refund Lookup Modal Handlers
+async function openRefundLookupModal(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) currentRefundLookupTargetInstanceId = ctx.instanceId;
+
     const modal = document.getElementById('procRefundLookupModal');
     if (!modal) return;
     modal.style.display = 'flex';
@@ -1802,13 +2544,16 @@ async function fetchAndRenderRefundLookupReceipts(query) {
         if (query && query.trim()) {
             url += `&query=${encodeURIComponent(query.trim())}`;
         }
-        const res = await fetch(url).then(r => r.json());
+        const res = await fetch(url, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+
         if (!res.success || !res.receipts || res.receipts.length === 0) {
             tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:15px; color:#64748b;">No procedure receipts found</td></tr>`;
             return;
         }
 
-        currentRefundLookupReceipts = res.receipts;
         tbody.innerHTML = res.receipts.map(rcp => {
             const net = parseFloat(rcp.net_amount || 0).toFixed(2);
             const paid = parseFloat(rcp.paid_amount || 0).toFixed(2);
@@ -1848,9 +2593,12 @@ function filterRefundLookupTable() {
 
 function selectReceiptFromRefundLookup(receiptNo) {
     closeRefundLookupModal();
-    const sq = document.getElementById('procRefSearchReceiptNo');
-    if (sq) sq.value = receiptNo;
-    searchAndLoadRefundReceipt(receiptNo);
+    const ctx = currentRefundLookupTargetInstanceId ? resolveContext(currentRefundLookupTargetInstanceId) : resolveContext();
+    if (ctx) {
+        const sq = ctx.get('procRefSearchReceiptNo');
+        if (sq) sq.value = receiptNo;
+        searchAndLoadRefundReceipt(receiptNo, ctx);
+    }
 }
 
 // Refund Voucher Print Preview Modal
@@ -1859,86 +2607,86 @@ function showProcRefundPrintModal(data) {
     const printArea = document.getElementById('procRefundPrintArea');
     if (!modal || !printArea) return;
 
-    const r = data.receipt;
-    const now = new Date(data.refund_date);
-    const dateFormatted = `${String(now.getDate()).padStart(2,'0')}-${String(now.getMonth()+1).padStart(2,'0')}-${now.getFullYear()} ${now.toLocaleTimeString()}`;
+    const receipt = data.receipt || {};
+    const refundDateStr = formatGlobalDate(data.refund_date || new Date().toISOString());
 
     printArea.innerHTML = `
-        <div style="text-align:center; border-bottom: 2px solid #b91c1c; padding-bottom: 8px; margin-bottom: 12px;">
-            <h2 style="margin:0; font-size:18px; color:#1e3a8a; text-transform:uppercase; letter-spacing:0.5px;">MGU Hospital & Research Institute</h2>
-            <div style="font-size:11px; color:#475569;">NH-11, Byepass Road, Jaipur, Rajasthan | Phone: 0141-2771777</div>
-            <div style="display:inline-block; margin-top:6px; background:#b91c1c; color:#ffffff; font-weight:bold; font-size:12px; padding:3px 14px; border-radius:3px;">
-                PROCEDURE REFUND VOUCHER
+        <div style="border: 2px dashed #b91c1c; padding: 16px; border-radius: 6px; background: #fff;">
+            <!-- Hospital Header -->
+            <div style="text-align:center; border-bottom: 2px solid #b91c1c; padding-bottom: 8px; margin-bottom: 12px;">
+                <h2 style="margin:0; font-size:18px; color:#1e3a8a; text-transform:uppercase;">Mahatma Gandhi University Hospital</h2>
+                <div style="font-size:11px; color:#475569;">RIICO Institutional Area, Sitapura, Jaipur - 302022 | Phone: 0141-2771777</div>
+                <div style="margin-top:6px; font-size:13px; font-weight:bold; background:#fee2e2; display:inline-block; padding:3px 16px; border-radius:12px; color:#b91c1c;">
+                    PROCEDURE REFUND VOUCHER
+                </div>
             </div>
-        </div>
 
-        <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:12px; line-height:1.6;">
-            <div>
-                <div><strong>Voucher No:</strong> <span style="font-size:13px; font-weight:bold; color:#b91c1c;">${data.refund_no}</span></div>
-                <div><strong>Original Receipt No:</strong> <strong>${r.receipt_no}</strong></div>
-                <div><strong>Patient Name:</strong> ${r.patient_name}</div>
-                <div><strong>Age / Sex:</strong> ${r.age || '--'} / ${r.gender || '--'}</div>
-                <div><strong>UHID / Reg No:</strong> ${r.uhid || '--'}</div>
+            <!-- Voucher Details Grid -->
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11.5px; border-bottom: 1px solid #cbd5e1; padding-bottom: 10px; margin-bottom: 10px;">
+                <div>
+                    <div><strong>Voucher No:</strong> <span style="font-family:monospace; color:#b91c1c; font-weight:700;">${data.refund_no}</span></div>
+                    <div><strong>Original Receipt No:</strong> <span style="font-family:monospace; color:#1e3a8a; font-weight:700;">${receipt.receipt_no || '-'}</span></div>
+                    <div><strong>UHID:</strong> ${receipt.uhid || '--'}</div>
+                    <div><strong>Patient Name:</strong> <span style="font-weight:600;">${receipt.patient_name || '--'}</span></div>
+                    <div><strong>Age / Gender:</strong> ${receipt.age || '--'} / ${receipt.gender || '--'}</div>
+                </div>
+                <div style="text-align:right;">
+                    <div><strong>Refund Date:</strong> ${refundDateStr}</div>
+                    <div><strong>Refund Mode:</strong> <span style="font-weight:600; color:#1e3a8a;">${data.refund_mode || 'Cash'}</span></div>
+                    <div><strong>Department:</strong> ${receipt.department_name || '--'}</div>
+                    <div><strong>Consultant:</strong> ${receipt.doctor_name || '--'}</div>
+                    <div><strong>Processed By:</strong> ADMIN</div>
+                </div>
             </div>
-            <div style="text-align:right;">
-                <div><strong>Refund Date & Time:</strong> ${dateFormatted}</div>
-                <div><strong>Doctor:</strong> ${r.doctor_name || '--'}</div>
-                <div><strong>Department:</strong> ${r.department_name || '--'} (${r.unit_name || 'Unit-1'})</div>
-                <div><strong>Patient From:</strong> ${r.patient_from || 'OPD'}</div>
-            </div>
-        </div>
 
-        <table style="width:100%; border-collapse:collapse; margin-bottom:12px; font-size:11.5px;">
-            <thead>
-                <tr style="background:#f1f5f9; border-top:1px solid #cbd5e1; border-bottom:1px solid #cbd5e1;">
-                    <th style="padding:6px; text-align:left;">Billed Procedure</th>
-                    <th style="padding:6px; text-align:center; width:45px;">Qty</th>
-                    <th style="padding:6px; text-align:right; width:75px;">Rate</th>
-                    <th style="padding:6px; text-align:right; width:65px;">Dis.</th>
-                    <th style="padding:6px; text-align:right; width:85px;">Net Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                ${(data.items || []).map(it => `
-                    <tr style="border-bottom:1px solid #f1f5f9;">
-                        <td style="padding:5px 6px;">${it.procedure_name}</td>
-                        <td style="padding:5px 6px; text-align:center;">${it.quantity}</td>
-                        <td style="padding:5px 6px; text-align:right;">₹${parseFloat(it.rate || 0).toFixed(2)}</td>
-                        <td style="padding:5px 6px; text-align:right;">${parseFloat(it.discount_percent || 0).toFixed(1)}%</td>
-                        <td style="padding:5px 6px; text-align:right;">₹${parseFloat(it.net_amount || 0).toFixed(2)}</td>
+            <!-- Billed Procedure Summary Table -->
+            <div style="font-size:11px; font-weight:bold; color:#1e3a8a; margin-bottom:4px;">Original Billed Procedures:</div>
+            <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:12px;">
+                <thead>
+                    <tr style="background:#f1f5f9; border-bottom:1px solid #cbd5e1;">
+                        <th style="padding:4px 6px; text-align:left;">Procedure</th>
+                        <th style="padding:4px 6px; text-align:center;">Qty</th>
+                        <th style="padding:4px 6px; text-align:right;">Rate</th>
+                        <th style="padding:4px 6px; text-align:right;">Net (₹)</th>
                     </tr>
-                `).join('')}
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    ${(data.items || []).map(it => `
+                        <tr style="border-bottom:1px solid #f1f5f9;">
+                            <td style="padding:4px 6px;">${it.procedure_name || 'Hospital Procedure'}</td>
+                            <td style="padding:4px 6px; text-align:center;">${it.quantity || 1}</td>
+                            <td style="padding:4px 6px; text-align:right;">₹${parseFloat(it.rate || 0).toFixed(2)}</td>
+                            <td style="padding:4px 6px; text-align:right;">₹${parseFloat(it.net_amount || 0).toFixed(2)}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
 
-        <!-- Refund Summary Box -->
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-top:10px; border:1px solid #cbd5e1; border-radius:4px; padding:10px; background:#fff8f8;">
-            <div style="font-size:11.5px; flex:1; padding-right:15px;">
-                <div><strong>Refund Reason / Remark:</strong></div>
-                <div style="color:#b91c1c; font-style:italic; margin-top:2px;">"${data.refund_reason || 'Patient Refund'}"</div>
-                <div style="margin-top:6px;"><strong>Payment Mode:</strong> ${data.refund_mode}</div>
-            </div>
-            <div style="width:230px; font-size:12px; line-height:1.7;">
-                <div style="display:flex; justify-content:space-between;">
-                    <span>Total Bill:</span>
-                    <span>₹${parseFloat(r.net_amount || 0).toFixed(2)}</span>
+            <!-- Refund Breakdown Box -->
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-top:10px; font-size:12px;">
+                <div style="flex:1; padding-right:16px;">
+                    <div style="font-size:11px; color:#475569;"><strong>Reason for Refund:</strong></div>
+                    <div style="font-size:11.5px; color:#0f172a; background:#f8fafc; border:1px solid #e2e8f0; padding:6px 10px; border-radius:4px; margin-top:3px;">
+                        ${sanitizeHtml(data.refund_reason || 'Patient Request / Procedure Cancelled')}
+                    </div>
                 </div>
-                <div style="display:flex; justify-content:space-between;">
-                    <span>Original Paid:</span>
-                    <span>₹${parseFloat(r.paid_amount || 0).toFixed(2)}</span>
-                </div>
-                <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:13px; color:#b91c1c; border-top:1px dashed #cbd5e1; padding-top:4px; margin-top:4px;">
-                    <span>Refunded Amount:</span>
-                    <span>₹${parseFloat(data.refund_amount || 0).toFixed(2)}</span>
+                <div style="width:230px; border:1px solid #fca5a5; border-radius:4px; padding:8px; background:#fff1f2;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:4px; font-size:11px;">
+                        <span>Original Paid Amount:</span>
+                        <span>₹${parseFloat(receipt.paid_amount || 0).toFixed(2)}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:bold; color:#b91c1c; border-top:1px solid #fca5a5; padding-top:4px;">
+                        <span>Refund Amount:</span>
+                        <span>₹${parseFloat(data.refund_amount || 0).toFixed(2)}</span>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Signatures -->
-        <div style="display:flex; justify-content:space-between; align-items:flex-end; font-size:11px; margin-top:28px; border-top:1px solid #e2e8f0; padding-top:12px;">
-            <div>Cashier / Refunded By: <strong>ADMIN</strong></div>
-            <div style="text-align:center; border-top:1px solid #475569; width:140px;">Patient / Receiver</div>
-            <div style="text-align:center; border-top:1px solid #475569; width:140px;">Authorized Signature</div>
+            <!-- Signatures -->
+            <div style="display:flex; justify-content:space-between; margin-top:32px; font-size:11px; color:#475569; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div style="border-top:1px solid #94a3b8; width:150px; text-align:center; padding-top:3px;">Patient / Receiver Signature</div>
+                <div style="border-top:1px solid #94a3b8; width:150px; text-align:center; padding-top:3px;">Authorized Cashier Signature</div>
+            </div>
         </div>
     `;
 
@@ -1953,113 +2701,70 @@ function closeProcRefundPrintModal() {
 function printProcRefundVoucher() {
     const printArea = document.getElementById('procRefundPrintArea');
     if (!printArea) return;
-    const printWin = window.open('', '_blank', 'width=750,height=600');
+    const printWin = window.open('', '_blank', 'width=800,height=600');
     printWin.document.write(`
+        <!DOCTYPE html>
         <html>
-            <head>
-                <title>Print Procedure Refund Voucher</title>
-                <style>
-                    body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 20px; font-size: 12px; }
-                    table { border-collapse: collapse; width: 100%; }
-                    th, td { padding: 4px 6px; }
-                </style>
-            </head>
-            <body>
-                ${printArea.innerHTML}
-                <script>
-                    window.onload = function() { window.print(); window.close(); }
-                </script>
-            </body>
+        <head>
+            <title>Procedure Refund Voucher</title>
+            <style>
+                body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 20px; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { padding: 4px; font-size: 11px; }
+            </style>
+        </head>
+        <body>
+            ${printArea.innerHTML}
+        </body>
         </html>
     `);
     printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+        printWin.print();
+        printWin.close();
+    }, 400);
 }
 
 // =========================================================================
-// PROCEDURE - PROCEDURE ADVICE LOGIC (DOCTOR & NURSING INTEGRATION)
+// 8. PROCEDURE ADVICE — ORDERS INSTANCE LOGIC
 // =========================================================================
-
-// Open Procedure Advice Workspace
-async function openProcedureAdvice() {
-    const wm = document.getElementById('billingWatermark');
-    if (wm) wm.style.display = 'none';
-
-    const newWs = document.getElementById('procedureNewReceiptWorkspace');
-    if (newWs) newWs.style.display = 'none';
-
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    if (updWs) updWs.style.display = 'none';
-
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-    if (refWs) refWs.style.display = 'none';
-
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if (advWs) advWs.style.display = 'flex';
-
-    const sb = document.getElementById('billingStatusBarTitle');
-    if (sb) sb.innerHTML = '<i class="fa-solid fa-clipboard-list"></i> Billing Module — Procedure Advice Orders (Doctor & Nursing)';
-
-    // Set default filter dates: last 7 days through today
-    const now = new Date();
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const fromStr = sevenDaysAgo.toISOString().split('T')[0];
-    const today = getHospitalTodayIsoDate();
-    const fromEl = document.getElementById('adviceFromDate');
-    const toEl = document.getElementById('adviceToDate');
-    if (fromEl && !fromEl.value) fromEl.value = fromStr;
-    if (toEl && !toEl.value) toEl.value = today;
-
-    await loadProcedureMasters();
-    loadProcedureAdvices();
-}
-
-// Close Procedure Advice Workspace
-function closeProcedureAdvice() {
-    const advWs = document.getElementById('procedureAdviceWorkspace');
-    if (advWs) advWs.style.display = 'none';
-
-    const newWs = document.getElementById('procedureNewReceiptWorkspace');
-    const updWs = document.getElementById('procedureUpdateReceiptWorkspace');
-    const refWs = document.getElementById('procedureRefundReceiptWorkspace');
-
-    if ((!newWs || newWs.style.display === 'none') && (!updWs || updWs.style.display === 'none') && (!refWs || refWs.style.display === 'none')) {
-        const wm = document.getElementById('billingWatermark');
-        if (wm) wm.style.display = 'flex';
-
-        const sb = document.getElementById('billingStatusBarTitle');
-        if (sb) sb.innerHTML = '<i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter';
-    }
-}
 
 // Reset Procedure Advice Filters
-function resetProcedureAdviceFilters() {
-    const searchInput = document.getElementById('adviceSearchQuery');
+function resetProcedureAdviceFilters(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const searchInput = ctx.get('adviceSearchQuery');
     if (searchInput) searchInput.value = '';
 
     const now = new Date();
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const fromStr = sevenDaysAgo.toISOString().split('T')[0];
     const today = getHospitalTodayIsoDate();
-    const fromEl = document.getElementById('adviceFromDate');
-    const toEl = document.getElementById('adviceToDate');
+    const fromEl = ctx.get('adviceFromDate');
+    const toEl = ctx.get('adviceToDate');
     if (fromEl) fromEl.value = fromStr;
     if (toEl) toEl.value = today;
 
-    const ptType = document.getElementById('advicePatientType');
+    const ptType = ctx.get('advicePatientType');
     if (ptType) ptType.value = 'All';
 
-    const ordSrc = document.getElementById('adviceOrderSource');
-    if (ordSrc) ordSrc.value = 'All';
+    const ordSource = ctx.get('adviceOrderSource');
+    if (ordSource) ordSource.value = 'All';
 
-    const billStat = document.getElementById('adviceBillingStatus');
-    if (billStat) billStat.value = 'Pending Billing';
+    const billStatus = ctx.get('adviceBillingStatus');
+    if (billStatus) billStatus.value = 'Pending Billing';
 
-    loadProcedureAdvices();
+    loadProcedureAdvices(ctx);
 }
 
 // Load Procedure Advice Orders from API
-async function loadProcedureAdvices() {
-    const tbody = document.getElementById('adviceTableBody');
+async function loadProcedureAdvices(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const tbody = ctx.get('adviceTableBody');
     if (!tbody) return;
 
     tbody.innerHTML = `
@@ -2071,12 +2776,12 @@ async function loadProcedureAdvices() {
         </tr>
     `;
 
-    const search = (document.getElementById('adviceSearchQuery')?.value || '').trim();
-    const startDate = document.getElementById('adviceFromDate')?.value || '';
-    const endDate = document.getElementById('adviceToDate')?.value || '';
-    const patientType = document.getElementById('advicePatientType')?.value || 'All';
-    const orderSource = document.getElementById('adviceOrderSource')?.value || 'All';
-    const billingStatus = document.getElementById('adviceBillingStatus')?.value || 'Pending Billing';
+    const search = (ctx.get('adviceSearchQuery')?.value || '').trim();
+    const startDate = ctx.get('adviceFromDate')?.value || '';
+    const endDate = ctx.get('adviceToDate')?.value || '';
+    const patientType = ctx.get('advicePatientType')?.value || 'All';
+    const orderSource = ctx.get('adviceOrderSource')?.value || 'All';
+    const billingStatus = ctx.get('adviceBillingStatus')?.value || 'Pending Billing';
 
     let url = `/api/billing/procedure-advices?1=1`;
     if (search) url += `&search=${encodeURIComponent(search)}`;
@@ -2108,11 +2813,11 @@ async function loadProcedureAdvices() {
         }
 
         const stats = data.stats || {};
-        const totalStat = document.getElementById('statAdviceTotal');
-        const docStat = document.getElementById('statAdviceDoctor');
-        const nurseStat = document.getElementById('statAdviceNursing');
-        const pendStat = document.getElementById('statAdvicePending');
-        const billedStat = document.getElementById('statAdviceBilled');
+        const totalStat = ctx.get('statAdviceTotal');
+        const docStat = ctx.get('statAdviceDoctor');
+        const nurseStat = ctx.get('statAdviceNursing');
+        const pendStat = ctx.get('statAdvicePending');
+        const billedStat = ctx.get('statAdviceBilled');
 
         if (totalStat) totalStat.innerText = stats.total !== undefined ? stats.total : (data.total || 0);
         if (docStat) docStat.innerText = stats.doctor || 0;
@@ -2121,7 +2826,7 @@ async function loadProcedureAdvices() {
         if (billedStat) billedStat.innerText = stats.billed || 0;
 
         const advices = data.advices || [];
-        cachedProcedureAdvices = {};
+        ctx.cachedProcedureAdvices = {};
 
         if (advices.length === 0) {
             tbody.innerHTML = `
@@ -2136,6 +2841,7 @@ async function loadProcedureAdvices() {
         }
 
         tbody.innerHTML = advices.map((ord, idx) => {
+            ctx.cachedProcedureAdvices[ord.id] = ord;
             cachedProcedureAdvices[ord.id] = ord;
 
             const orderDateStr = formatGlobalDate(ord.order_date || '');
@@ -2257,7 +2963,7 @@ async function loadProcedureAdvices() {
     }
 }
 
-// Open Procedure Receipt and populate patient & advised procedures from order
+// Open Procedure Receipt and populate patient & advised procedures from order into a NEW Receipt window
 async function billProcedureAdvice(orderId) {
     const ord = cachedProcedureAdvices[orderId];
     if (!ord) {
@@ -2270,13 +2976,14 @@ async function billProcedureAdvice(orderId) {
         return;
     }
 
-    // 1. Open Procedure - New Receipt View
-    await openProcedureNewReceipt();
+    // 1. Open a brand-new independent New Receipt window
+    const newCtx = await createBillingWindow('new');
+    if (!newCtx) return;
 
     // 2. Clear existing entries on the form
-    currentProcedureItems = [];
-    currentPatientProfile = null;
-    currentAdviceOrder = {
+    newCtx.currentProcedureItems = [];
+    newCtx.currentPatientProfile = null;
+    newCtx.currentAdviceOrder = {
         order_id: ord.id,
         order_number: ord.order_number,
         item_ids: []
@@ -2284,19 +2991,19 @@ async function billProcedureAdvice(orderId) {
 
     // 3. Set Patient From & Encounter details
     const encType = (ord.encounter_type || (ord.ipd_number ? 'IPD' : 'OPD')).toUpperCase();
-    const patientFromEl = document.getElementById('procPatientFrom');
+    const patientFromEl = newCtx.get('procPatientFrom');
     if (patientFromEl) {
         if (encType.includes('IPD')) patientFromEl.value = 'IPD';
         else if (encType.includes('EMERG')) patientFromEl.value = 'Emergency';
         else patientFromEl.value = 'OPD';
     }
 
-    const searchBox = document.getElementById('procSearchQuery');
+    const searchBox = newCtx.get('procSearchQuery');
     if (searchBox) searchBox.value = ord.uhid || ord.opd_number || ord.ipd_number || '';
 
     // 4. Fill Cyan Patient Table Row
     const visitDateStr = formatGlobalDate(ord.order_date || new Date().toISOString());
-    const setInner = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val || '-'; };
+    const setInner = (id, val) => { const el = newCtx.get(id); if (el) el.innerText = val || '-'; };
     setInner('piDate', visitDateStr);
     setInner('piCrNo', ord.uhid || ord.opd_number || ord.ipd_number || '-');
     setInner('piName', ord.patient_name || '-');
@@ -2311,7 +3018,7 @@ async function billProcedureAdvice(orderId) {
     setInner('piConsultant', ord.doctor_name || '-');
 
     // 5. Fill Middle Column - Previous Visit Information Form
-    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val !== null && val !== undefined ? val : ''; };
+    const setVal = (id, val) => { const el = newCtx.get(id); if (el) el.value = val !== null && val !== undefined ? val : ''; };
     setVal('procPtName', ord.patient_name || '');
     setVal('procGuardian', ord.guardian_name || '');
     setVal('procAge', ord.age || '');
@@ -2325,14 +3032,14 @@ async function billProcedureAdvice(orderId) {
     // Select Department
     if (ord.department_id) {
         setVal('procDepartment', ord.department_id);
-        populateDoctorDropdown(ord.department_id);
+        populateDoctorDropdown(newCtx, ord.department_id);
     } else if (ord.department_name) {
-        const deptSel = document.getElementById('procDepartment');
+        const deptSel = newCtx.get('procDepartment');
         if (deptSel) {
             for (let i = 0; i < deptSel.options.length; i++) {
                 if (deptSel.options[i].text.toLowerCase() === ord.department_name.toLowerCase()) {
                     deptSel.selectedIndex = i;
-                    populateDoctorDropdown(deptSel.value);
+                    populateDoctorDropdown(newCtx, deptSel.value);
                     break;
                 }
             }
@@ -2343,7 +3050,7 @@ async function billProcedureAdvice(orderId) {
     if (ord.doctor_id) {
         setVal('procConsultant', ord.doctor_id);
     } else if (ord.doctor_name) {
-        const docSel = document.getElementById('procConsultant');
+        const docSel = newCtx.get('procConsultant');
         if (docSel) {
             for (let i = 0; i < docSel.options.length; i++) {
                 if (docSel.options[i].text.toLowerCase().includes(ord.doctor_name.toLowerCase())) {
@@ -2354,7 +3061,7 @@ async function billProcedureAdvice(orderId) {
         }
     }
 
-    currentPatientProfile = {
+    newCtx.currentPatientProfile = {
         uhid: ord.uhid,
         opd_number: ord.opd_number,
         ipd_number: ord.ipd_number,
@@ -2368,17 +3075,15 @@ async function billProcedureAdvice(orderId) {
         doctor_name: ord.doctor_name
     };
 
-    // 6. Populate Advised Procedures into currentProcedureItems
+    // 6. Populate Advised Procedures into newCtx.currentProcedureItems
     await loadProcedureMasters();
 
     const procs = ord.procedures || [];
     for (const item of procs) {
-        // Only load unbilled items
         if (item.billing_status === 'Billed') continue;
 
-        currentAdviceOrder.item_ids.push(item.id);
+        newCtx.currentAdviceOrder.item_ids.push(item.id);
 
-        // Find exact tariff rate and code from allProcedures master catalog
         let masterMatch = null;
         if (item.test_id) {
             masterMatch = allProcedures.find(p => String(p.id) === String(item.test_id));
@@ -2397,7 +3102,7 @@ async function billProcedureAdvice(orderId) {
         const qty = 1;
         const gross = rate * qty;
 
-        currentProcedureItems.push({
+        newCtx.currentProcedureItems.push({
             procedure_id: procId,
             procedure_code: procCode,
             procedure_name: procName,
@@ -2410,8 +3115,8 @@ async function billProcedureAdvice(orderId) {
         });
     }
 
-    renderProcedureItemsTable();
-    recalcReceiptTotals();
+    renderProcedureItemsTable(newCtx);
+    recalcReceiptTotals(newCtx);
 
     // 7. Load Left Column Patient Previous History & Indents if UHID available
     if (ord.uhid) {
@@ -2422,9 +3127,9 @@ async function billProcedureAdvice(orderId) {
                 headers: getBillingAuthHeaders()
             }).then(r => r.json());
             if (profileRes.success) {
-                renderPrevReceipts(profileRes.previous_receipts || []);
-                renderOpdIndents(profileRes.opd_indents || []);
-                renderIpdIndents(profileRes.ipd_indents || []);
+                renderPrevReceipts(newCtx, profileRes.previous_receipts || []);
+                renderOpdIndents(newCtx, profileRes.opd_indents || []);
+                renderIpdIndents(newCtx, profileRes.ipd_indents || []);
             }
         } catch(e) {}
     }
@@ -2567,8 +3272,11 @@ async function viewBilledReceipt(receiptNo) {
     }
 }
 
+// =========================================================================
+// 9. INITIALIZATION
+// =========================================================================
+
 document.addEventListener('DOMContentLoaded', () => {
     authorizeAccess();
     initProcedureDropdown();
 });
-

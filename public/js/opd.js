@@ -134,8 +134,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Window Management
 function openWindow(id, title) {
-    document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
-    document.getElementById(id).style.display = 'block'; // Changed to block from flex
+    // Multi-Window Architecture: Do not close existing open windows!
+    const targetEl = document.getElementById(id);
+    if (!targetEl) return;
+    
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open(id, {
+            title: title || (targetEl.querySelector('.title span, .window-title') ? targetEl.querySelector('.title span, .window-title').innerText.trim() : id),
+            defaultWidth: (id === 'registrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 1120 : 960,
+            defaultHeight: (id === 'registrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 600 : 540
+        });
+    } else {
+        targetEl.style.display = 'block';
+    } // Changed to block from flex
     
     if (title && document.getElementById('regWindowTitle')) {
         document.getElementById('regWindowTitle').innerText = title;
@@ -216,9 +227,11 @@ function openWindow(id, title) {
     // Reset window position
     const win = document.querySelector(`#${id} .modern-window`);
     if (win) {
+        win.style.position = 'fixed';
         win.style.top = '50px';
         win.style.left = '50%';
         win.style.transform = 'translateX(-50%)';
+        win.style.zIndex = '1050';
     }
 }
 
@@ -347,35 +360,80 @@ if (uhidInput) {
     }
 }
 
-// Dragging Logic for Windows
-document.querySelectorAll('.window-header-modern').forEach(header => {
-    let isDragging = false;
-    let offsetX, offsetY;
-    let windowEl = header.closest('.modern-window');
+// Robust Desktop Window Dragging Logic for Modern Windows (OPD Registration, Death Registration)
+let highestModernWinZIndex = 1050;
+
+document.querySelectorAll('.modern-window').forEach(windowEl => {
+    // Bring to front on any click inside the window
+    windowEl.addEventListener('mousedown', () => {
+        highestModernWinZIndex++;
+        windowEl.style.zIndex = highestModernWinZIndex;
+    });
+
+    const header = windowEl.querySelector('.window-header-modern');
+    if (!header) return;
+
+    header.style.cursor = 'move';
+    header.style.userSelect = 'none';
 
     header.addEventListener('mousedown', (e) => {
-        isDragging = true;
-        header.style.cursor = 'grabbing';
-        
+        // Prevent unwanted dragging when interacting with form controls, buttons, links, etc.
+        if (e.target.closest('button, input, select, textarea, a, .win-btn, .btn, .btn-small, [role="button"], label, input[type="checkbox"]')) {
+            return;
+        }
+        if (e.button !== 0) return; // Only drag on primary left click
+        e.preventDefault();
+
+        highestModernWinZIndex++;
+        windowEl.style.zIndex = highestModernWinZIndex;
+
+        // Obtain exact current bounding rect relative to viewport
         const rect = windowEl.getBoundingClientRect();
-        offsetX = e.clientX - rect.left;
-        offsetY = e.clientY - rect.top;
-        
-        // Remove centering transform to allow absolute drag
+        windowEl.style.position = 'fixed';
         windowEl.style.transform = 'none';
         windowEl.style.left = rect.left + 'px';
         windowEl.style.top = rect.top + 'px';
-    });
+        windowEl.style.right = 'auto';
+        windowEl.style.bottom = 'auto';
 
-    document.addEventListener('mousemove', (e) => {
-        if (!isDragging) return;
-        windowEl.style.left = (e.clientX - offsetX) + 'px';
-        windowEl.style.top = (e.clientY - offsetY) + 'px';
-    });
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startLeft = rect.left;
+        const startTop = rect.top;
 
-    document.addEventListener('mouseup', () => {
-        isDragging = false;
-        header.style.cursor = 'grab';
+        header.style.cursor = 'grabbing';
+
+        function onMouseMove(moveEvent) {
+            const dx = moveEvent.clientX - startX;
+            const dy = moveEvent.clientY - startY;
+
+            let newLeft = startLeft + dx;
+            let newTop = startTop + dy;
+
+            // Clamping within visible workspace bounds so window is never lost
+            const topMenu = document.querySelector('.top-menu');
+            const minTop = topMenu ? topMenu.offsetHeight : 0;
+            const statusBar = document.querySelector('.status-bar');
+            const maxTop = window.innerHeight - (statusBar ? statusBar.offsetHeight : 0) - 40;
+
+            const minLeft = -(windowEl.offsetWidth - 100);
+            const maxLeft = window.innerWidth - 100;
+
+            newTop = Math.max(minTop, Math.min(newTop, maxTop));
+            newLeft = Math.max(minLeft, Math.min(newLeft, maxLeft));
+
+            windowEl.style.left = newLeft + 'px';
+            windowEl.style.top = newTop + 'px';
+        }
+
+        function onMouseUp() {
+            header.style.cursor = 'move';
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        }
+
+        document.addEventListener('mousemove', onMouseMove);
+        document.addEventListener('mouseup', onMouseUp);
     });
 });
 

@@ -204,44 +204,137 @@
         }
 
         /* ========================================================= */
-        /* PROCEDURE - NEW RECEIPT STYLING (MGU HOSPITAL SUITE THEME)*/
+        /* PROCEDURE BILLING - MOVABLE & RESIZABLE WINDOW SYSTEM    */
         /* ========================================================= */
-        #procedureNewReceiptWorkspace,
-        #procedureUpdateReceiptWorkspace,
-        #procedureRefundReceiptWorkspace {
-            display: none;
+        .billing-window {
+            position: fixed !important;
+            display: flex;
             flex-direction: column;
-            width: 1060px;
-            max-width: calc(100vw - 24px);
             background: #ffffff;
             color: #0f172a;
-            border: 1px solid #cbd5e1;
+            border: 1px solid #7ba7d7;
             border-radius: 8px;
-            box-shadow: 0 16px 40px -10px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.08);
-            margin: 6px auto;
-            flex-shrink: 0;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            overflow: hidden;
-        }
-
-        #procedureAdviceWorkspace {
-            display: none;
-            flex-direction: column;
-            width: 1400px;
-            max-width: calc(100vw - 20px);
-            height: calc(100vh - 120px);
-            max-height: calc(100vh - 120px);
-            min-height: 420px;
-            background: #ffffff;
-            color: #0f172a;
-            border: 1px solid #cbd5e1;
-            border-radius: 8px;
-            box-shadow: 0 16px 40px -10px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.08);
-            margin: 0 auto;
+            box-shadow: 0 16px 40px -10px rgba(15, 23, 42, 0.35), 0 4px 14px rgba(15, 23, 42, 0.15);
+            margin: 0 !important;
             flex-shrink: 0;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             overflow: hidden;
             box-sizing: border-box;
+            z-index: 1000;
+        }
+
+        .billing-window.is-maximized {
+            border-radius: 0 !important;
+            box-shadow: none !important;
+        }
+
+        .billing-window-content {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: auto;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+        }
+
+        /* 8-Direction Resizers (Matches IPD Implementation) */
+        .billing-resizer {
+            position: absolute;
+            z-index: 120;
+        }
+        .billing-resizer-t {
+            top: 0; left: 8px; right: 8px; height: 6px; cursor: n-resize;
+        }
+        .billing-resizer-b {
+            bottom: 0; left: 8px; right: 8px; height: 6px; cursor: s-resize;
+        }
+        .billing-resizer-l {
+            top: 8px; bottom: 8px; left: 0; width: 6px; cursor: w-resize;
+        }
+        .billing-resizer-r {
+            top: 8px; bottom: 8px; right: 0; width: 6px; cursor: e-resize;
+        }
+        .billing-resizer-tl {
+            top: 0; left: 0; width: 12px; height: 12px; cursor: nw-resize; z-index: 121;
+        }
+        .billing-resizer-tr {
+            top: 0; right: 0; width: 12px; height: 12px; cursor: ne-resize; z-index: 121;
+        }
+        .billing-resizer-bl {
+            bottom: 0; left: 0; width: 12px; height: 12px; cursor: sw-resize; z-index: 121;
+        }
+        .billing-resizer-br {
+            bottom: 0; right: 0; width: 12px; height: 12px; cursor: se-resize; z-index: 121;
+        }
+        .billing-resizer-br::after {
+            content: '';
+            position: absolute;
+            right: 3px;
+            bottom: 3px;
+            width: 6px;
+            height: 6px;
+            border-right: 2px solid #5b87b7;
+            border-bottom: 2px solid #5b87b7;
+        }
+
+        /* Minimized Windows Desktop Taskbar Dock */
+        #billingWindowDock {
+            position: fixed;
+            bottom: 27px;
+            left: 10px;
+            z-index: 8500;
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            pointer-events: none;
+            max-width: calc(100vw - 260px);
+        }
+        .billing-dock-item {
+            pointer-events: auto;
+            background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+            color: #ffffff;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border: 1px solid #3b82f6;
+            transition: all 0.15s ease;
+            user-select: none;
+        }
+        .billing-dock-item:hover {
+            background: #1d4ed8;
+            transform: translateY(-1px);
+        }
+        .billing-dock-item.active {
+            background: #0284c7;
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.4);
+        }
+        .billing-dock-item.minimized {
+            background: #334155;
+            border-color: #64748b;
+            opacity: 0.85;
+        }
+        .billing-dock-item.minimized:hover {
+            background: #475569;
+            opacity: 1;
+        }
+        .billing-dock-item .dock-close {
+            margin-left: 4px;
+            opacity: 0.7;
+            padding: 0 2px;
+            border-radius: 2px;
+        }
+        .billing-dock-item .dock-close:hover {
+            opacity: 1;
+            color: #ffffff;
+            background: #dc2626;
         }
 
         .proc-advice-table-wrap {
@@ -983,22 +1076,27 @@
             <span>Billing Management System</span>
         </div>
 
-        <!-- ======================================================== -->
-        <!-- PROCEDURE - NEW RECEIPT VIEW CONTAINER                   -->
-        <!-- ======================================================== -->
-        <div id="procedureNewReceiptWorkspace">
-            <!-- Window Title Bar with Controls -->
-            <div class="proc-title-bar">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <i class="fa-solid fa-file-invoice-dollar" style="color:#93c5fd; font-size:12px;"></i>
-                    <span>Procedure Billing — New Receipt</span>
-                </div>
-                <div class="window-controls">
-                    <button type="button" class="win-btn" title="Minimize">−</button>
-                    <button type="button" class="win-btn" title="Maximize">□</button>
-                    <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureReceipt()">✕</button>
-                </div>
+        <!-- Dynamic Container for Active Window Instances -->
+        <div id="billingWindowsContainer"></div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TEMPLATE: PROCEDURE - NEW RECEIPT                        -->
+    <!-- ======================================================== -->
+    <template id="tplProcedureNewReceipt">
+        <!-- Window Title Bar with Controls -->
+        <div class="proc-title-bar">
+            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
+                <i class="fa-solid fa-file-invoice-dollar" style="color:#93c5fd; font-size:12px;"></i>
+                <span class="proc-win-title-text">Procedure Billing — New Receipt</span>
             </div>
+            <div class="window-controls">
+                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
+                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
+                <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureReceipt()">✕</button>
+            </div>
+        </div>
+        <div class="billing-window-content">
 
             <!-- Modern MGU Hospital Header Banner -->
             <div class="proc-banner">
@@ -1362,25 +1460,26 @@
                 </div>
             </div>
         </div>
+    </template>
 
-        <!-- ======================================================== -->
-        <!-- PROCEDURE - UPDATE RECEIPT VIEW CONTAINER                 -->
-        <!-- ======================================================== -->
-        <div id="procedureUpdateReceiptWorkspace">
-            <input type="hidden" id="procUpdCurrentReceiptId" value="">
-            
-            <!-- Window Title Bar with Controls -->
-            <div class="proc-title-bar">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <i class="fa-solid fa-pen-to-square" style="color:#93c5fd; font-size:12px;"></i>
-                    <span>Procedure Billing — Update Receipt</span>
-                </div>
-                <div class="window-controls">
-                    <button type="button" class="win-btn" title="Minimize">−</button>
-                    <button type="button" class="win-btn" title="Maximize">□</button>
-                    <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureUpdateReceipt()">✕</button>
-                </div>
+    <!-- ======================================================== -->
+    <!-- TEMPLATE: PROCEDURE - UPDATE RECEIPT                     -->
+    <!-- ======================================================== -->
+    <template id="tplProcedureUpdateReceipt">
+        <input type="hidden" id="procUpdCurrentReceiptId" value="">
+        <!-- Window Title Bar with Controls -->
+        <div class="proc-title-bar">
+            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
+                <i class="fa-solid fa-pen-to-square" style="color:#93c5fd; font-size:12px;"></i>
+                <span class="proc-win-title-text">Procedure Billing — Update Receipt</span>
             </div>
+            <div class="window-controls">
+                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
+                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
+                <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureUpdateReceipt()">✕</button>
+            </div>
+        </div>
+        <div class="billing-window-content">
 
             <!-- Modern MGU Hospital Header Banner -->
             <div class="proc-banner">
@@ -1693,21 +1792,25 @@
                 </div>
             </div>
         </div>
-    </div>
+    </template>
 
     <!-- ========================================================= -->
-    <!-- PROCEDURE - REFUND RECEIPT WORKSPACE -->
+    <!-- TEMPLATE: PROCEDURE - REFUND RECEIPT                     -->
     <!-- ========================================================= -->
-    <div id="procedureRefundReceiptWorkspace">
+    <template id="tplProcedureRefundReceipt">
         <!-- Window Title Bar -->
         <div class="proc-title-bar">
-            <span><i class="fa-solid fa-hand-holding-dollar"></i> Procedure-Refund Receipt</span>
+            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
+                <i class="fa-solid fa-hand-holding-dollar" style="color:#93c5fd; font-size:12px;"></i>
+                <span class="proc-win-title-text">Procedure-Refund Receipt</span>
+            </div>
             <div class="window-controls">
-                <button class="win-btn" title="Minimize">_</button>
-                <button class="win-btn" title="Maximize">□</button>
-                <button class="win-btn win-btn-close" onclick="closeProcedureRefundReceipt()" title="Close">✕</button>
+                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
+                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
+                <button type="button" class="win-btn win-btn-close" onclick="closeProcedureRefundReceipt()" title="Close">✕</button>
             </div>
         </div>
+        <div class="billing-window-content">
 
         <!-- Header Banner -->
         <div class="proc-banner" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0369a1 100%);">
@@ -1919,24 +2022,26 @@
                 <i class="fa-solid fa-xmark"></i> Close
             </button>
         </div>
-    </div>
+        </div>
+    </template>
 
     <!-- ========================================================= -->
-    <!-- PROCEDURE - PROCEDURE ADVICE WORKSPACE                    -->
+    <!-- TEMPLATE: PROCEDURE - PROCEDURE ADVICE                    -->
     <!-- ========================================================= -->
-    <div id="procedureAdviceWorkspace">
+    <template id="tplProcedureAdvice">
         <!-- Window Title Bar -->
         <div class="proc-title-bar" style="flex-shrink: 0;">
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div class="proc-win-title-left" style="display:flex; align-items:center; gap:8px;">
                 <i class="fa-solid fa-clipboard-list" style="color:#93c5fd; font-size:12px;"></i>
-                <span>Procedure Advice — Orders from Doctor & Nursing</span>
+                <span class="proc-win-title-text">Procedure Advice — Orders from Doctor & Nursing</span>
             </div>
             <div class="window-controls">
-                <button type="button" class="win-btn" title="Minimize">−</button>
-                <button type="button" class="win-btn" title="Maximize">□</button>
+                <button type="button" class="win-btn win-btn-min" title="Minimize">−</button>
+                <button type="button" class="win-btn win-btn-max" title="Maximize">□</button>
                 <button type="button" class="win-btn win-btn-close" title="Close" onclick="closeProcedureAdvice()">✕</button>
             </div>
         </div>
+        <div class="billing-window-content">
 
         <!-- Header Banner -->
         <div class="proc-banner" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0369a1 100%); flex-shrink: 0;">
@@ -2058,7 +2163,11 @@
                 <i class="fa-solid fa-xmark"></i> Close
             </button>
         </div>
-    </div>
+        </div>
+    </template>
+
+    <!-- Desktop Minimized Windows Dock -->
+    <div id="billingWindowDock"></div>
 
     <!-- Procedure Advice Item Breakdown Modal -->
     <div id="procedureAdviceDetailModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10002; align-items:center; justify-content:center;">

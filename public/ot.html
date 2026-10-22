@@ -189,7 +189,7 @@
         <div class="window-header-modern" id="otUpdateWindowHeader" style="cursor: move; flex-shrink: 0; user-select: none;">
             <div class="title"><i class="fa-solid fa-pen-to-square"></i> <span id="otUpdateWindowTitle">OT Edit Registration</span></div>
             <div class="controls">
-                <button onclick="closeWindow('otUpdateWindow')"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otUpdateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otUpdateWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto;">
@@ -315,7 +315,7 @@
         <div class="window-header-modern" id="otMultiSearchWindowHeader" style="cursor: move;">
             <div class="title"><i class="fa-solid fa-list"></i> Select OT Registration</div>
             <div class="controls">
-                <button onclick="closeWindow('otMultiSearchWindow')"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otMultiSearchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otMultiSearchWindow')" title="Maximize">□</button><button type="button" onclick="closeWindow('otMultiSearchWindow')" style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; font-size:11px; font-weight:bold; background:#dc3545; color:#fff; border:1px solid #b91c1c; border-radius:3px; cursor:pointer; margin-left:4px;"><i class="fa-solid fa-times"></i> Close</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: white; padding: 10px; overflow-y: auto;">
@@ -343,7 +343,7 @@
         <div class="window-header-modern" id="otRegistrationWindowHeader" style="cursor: move; flex-shrink: 0; user-select: none;">
             <div class="title"><i class="fa-solid fa-bed-pulse"></i> <span id="otRegWindowTitle">OT Registration</span></div>
             <div class="controls">
-                <button onclick="closeWindow('otRegistrationWindow')"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otRegistrationWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otRegistrationWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto;">
@@ -505,7 +505,7 @@
         <div class="window-header-modern" id="deliveryEntryWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-baby"></i> <span id="deliveryWindowTitle">Delivery Entry</span></div>
             <div class="controls">
-                <button onclick="closeWindow('deliveryEntryWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('deliveryEntryWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('deliveryEntryWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" id="deliveryModalBody" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; max-height: calc(88vh - 85px);">
@@ -677,7 +677,7 @@
         <div class="window-header-modern" id="deliveryReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-file-invoice"></i> <span id="deliveryReportWindowTitle">Delivery Report</span></div>
             <div class="controls">
-                <button onclick="closeWindow('deliveryReportWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('deliveryReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('deliveryReportWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column;">
@@ -685,11 +685,11 @@
             <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
                 <div class="form-group" style="width: 140px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
-                    <input type="date" id="del_rep_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="del_rep_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 140px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
-                    <input type="date" id="del_rep_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="del_rep_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 150px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Delivery Type</label>
@@ -750,7 +750,7 @@
         <div class="window-header-modern" id="operationDetailReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-file-invoice"></i> <span>Operation Detail Report</span></div>
             <div class="controls">
-                <button onclick="closeWindow('operationDetailReportWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('operationDetailReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('operationDetailReportWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 8px 12px; flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column;">
@@ -855,7 +855,7 @@
         <div class="window-header-modern" id="operationCensusReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-chart-pie"></i> <span>Operation Census Report</span></div>
             <div class="controls">
-                <button onclick="closeWindow('operationCensusReportWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('operationCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('operationCensusReportWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 8px 12px; flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column;">
@@ -899,18 +899,18 @@
         <div class="window-header-modern" id="birthSummaryReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-chart-column"></i> <span>Birth Summary Report</span></div>
             <div class="controls">
-                <button onclick="closeWindow('birthSummaryReportWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('birthSummaryReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('birthSummaryReportWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column;">
             <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
                 <div class="form-group" style="width: 140px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
-                    <input type="date" id="birth_sum_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="birth_sum_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 140px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
-                    <input type="date" id="birth_sum_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="birth_sum_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div style="display: flex; gap: 6px;">
                     <button class="btn-primary" onclick="loadBirthSummaryReport()" style="height: 28px; padding: 4px 14px; font-size: 12px;"><i class="fa-solid fa-chart-pie"></i> Generate Summary</button>
@@ -984,18 +984,18 @@
         <div class="window-header-modern" id="deliveryCensusReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-calendar-check"></i> <span>Delivery Census Report</span></div>
             <div class="controls">
-                <button onclick="closeWindow('deliveryCensusReportWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('deliveryCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('deliveryCensusReportWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column;">
             <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
                 <div class="form-group" style="width: 140px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
-                    <input type="date" id="del_cen_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="del_cen_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 140px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
-                    <input type="date" id="del_cen_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="del_cen_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 160px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Delivery Type</label>
@@ -1047,7 +1047,7 @@
         <div class="window-header-modern" id="otSearchWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
             <div class="title"><i class="fa-solid fa-magnifying-glass"></i> <span id="otSearchWindowTitle">OT Patient Search</span></div>
             <div class="controls">
-                <button onclick="closeWindow('otSearchWindow')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otSearchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otSearchWindow')" title="Maximize">□</button></div>
             </div>
         </div>
         <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden;">
@@ -1056,11 +1056,11 @@
             <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
                 <div class="form-group" style="width: 120px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
-                    <input type="date" id="search_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="search_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 120px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
-                    <input type="date" id="search_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                    <input type="date" id="search_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
                 </div>
                 <div class="form-group" style="width: 130px;">
                     <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Patient OPD/IPD No.</label>
@@ -1138,7 +1138,8 @@
                 <div id="otSearchSummary" style="font-size: 13px; color: #333; font-weight: bold;">Total Patients: 0</div>
                 <div style="display: flex; gap: 10px;">
                     <button class="btn-secondary" onclick="printOTSearch()" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #28a745; border-color: #28a745; color: white;"><i class="fa-solid fa-print"></i> Print</button>
-                    <button class="btn-secondary" onclick="exportOTSearch()" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #17a2b8; border-color: #17a2b8; color: white;"><i class="fa-solid fa-file-excel"></i> Export</button>
+                    <button type="button" class="btn-secondary" onclick="exportOTSearch()" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #17a2b8; border-color: #17a2b8; color: white;"><i class="fa-solid fa-file-excel"></i> Export</button>
+                    <button type="button" class="btn-secondary" onclick="closeWindow('otSearchWindow')" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #6c757d; border-color: #6c757d; color: white; cursor: pointer;"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
         </div>
@@ -1156,6 +1157,7 @@
     <script src="js/reports.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/hims_window_manager.js"></script>
 <script src="js/global_date.js"></script>
 
 </body>

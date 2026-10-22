@@ -2104,7 +2104,7 @@
         <div class="modal-window" style="max-width: 1200px; height: 90vh;">
             <div class="modal-header">
                 <div><i class="fas fa-cash-register"></i> Pharmacy Point of Sale (POS) Billing</div>
-                <button class="close-btn" onclick="closeModal('billingModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding: 10px;">
                 <div class="pos-container">
@@ -2270,7 +2270,8 @@
                         </div>
 
                         <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px;">
-                            <button class="btn btn-secondary" onclick="clearPOSForm()" tabindex="-1"><i class="fas fa-trash"></i> Clear</button>
+                            <button type="button" class="btn btn-secondary" onclick="clearPOSForm()" tabindex="-1"><i class="fas fa-trash"></i> Clear</button>
+                            <button type="button" class="btn btn-secondary" onclick="closeModal('billingModal')"><i class="fas fa-times"></i> Close</button>
                             <button class="btn btn-success" style="font-size: 14px; padding: 8px 18px;" id="btnSaveInvoice" onclick="saveAndPrintInvoice()" onkeydown="onPOSSaveBtnKeyDown(event)"><i class="fas fa-check-circle"></i> Save & Print Invoice</button>
                         </div>
                     </div>
@@ -2285,7 +2286,7 @@
         <div class="modal-window">
             <div class="modal-header">
                 <div><i class="fas fa-pills"></i> Medicine Master List</div>
-                <button class="close-btn" onclick="closeModal('medicineListModal')">&times;</button>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('medicineListModal')"><i class="fas fa-times"></i> Close</button>
             </div>
             <div class="modal-body">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px; flex-wrap: wrap;">
@@ -2339,7 +2340,7 @@
         <div class="modal-window" style="max-width: 800px;">
             <div class="modal-header">
                 <div id="addMedModalTitle"><i class="fas fa-plus-circle"></i> Add New Medicine</div>
-                <button class="close-btn" onclick="closeModal('addMedicineModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <form id="medicineForm" onsubmit="submitMedicineForm(event)">
@@ -2460,7 +2461,7 @@
         <div class="modal-window" style="max-width: 1200px; height: 92vh;">
             <div class="modal-header">
                 <div><i class="fas fa-truck-loading"></i> Enter Supplier Purchase Receipt</div>
-                <button class="close-btn" onclick="closeModal('newPurchaseModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding: 10px;">
                 <div class="pos-card" style="margin-bottom: 10px;">
@@ -2593,7 +2594,8 @@
                             <input type="text" id="purchBalAmt" value="0.00" readonly style="background: #f1f5f9;">
                         </div>
                         <div class="form-group" style="align-self: flex-end;">
-                            <button class="btn btn-success" style="padding: 8px 18px;" onclick="submitPurchaseInvoice()"><i class="fas fa-check"></i> Post Purchase Invoice</button>
+                            <button type="button" class="btn btn-success" style="padding: 8px 18px;" onclick="submitPurchaseInvoice()"><i class="fas fa-check"></i> Post Purchase Invoice</button>
+                            <button type="button" class="btn btn-secondary" style="padding: 8px 18px; margin-left: 8px;" onclick="closeModal('newPurchaseModal')"><i class="fas fa-times"></i> Close</button>
                         </div>
                     </div>
                 </div>
@@ -2609,7 +2611,7 @@
                 <div><i class="fas fa-print"></i> Pharmacy Tax Invoice / Cash Receipt</div>
                 <div>
                     <button type="button" class="btn btn-primary" id="btnPrintInvoiceReceipt" onclick="printCurrentLoadedInvoice()"><i class="fas fa-print"></i> Print Receipt</button>
-                    <button class="close-btn" onclick="closeModal('printInvoiceModal')">&times;</button>
+                    <button type="button" class="btn btn-secondary" style="padding: 4px 12px; font-size: 12px; margin-left: 6px;" onclick="closeModal('printInvoiceModal')"><i class="fas fa-times"></i> Close</button>
                 </div>
             </div>
             <div class="modal-body" style="background: white; padding: 20px;">
@@ -2687,7 +2689,7 @@
         <div class="modal-window">
             <div class="modal-header">
                 <div><i class="fas fa-history"></i> Pharmacy Sales Register & Invoice History</div>
-                <button class="close-btn" onclick="closeModal('salesRegisterModal')">&times;</button>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('salesRegisterModal')"><i class="fas fa-times"></i> Close</button>
             </div>
             <div class="modal-body">
                 <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap;">
@@ -2734,7 +2736,7 @@
         <div class="modal-window">
             <div class="modal-header">
                 <div><i class="fas fa-chart-line"></i> Pharmacy Management Reports</div>
-                <button class="close-btn" onclick="closeModal('reportsModal')">&times;</button>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('reportsModal')"><i class="fas fa-times"></i> Close</button>
             </div>
             <div class="modal-body">
                 <div style="display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; align-items: center;">
@@ -2795,7 +2797,7 @@
         <div class="modal-window">
             <div class="modal-header">
                 <div><i class="fas fa-truck"></i> Suppliers Directory & Balances</div>
-                <button class="close-btn" onclick="closeModal('supplierListModal')">&times;</button>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('supplierListModal')"><i class="fas fa-times"></i> Close</button>
             </div>
             <div class="modal-body">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
@@ -2829,7 +2831,7 @@
         <div class="modal-window">
             <div class="modal-header">
                 <div id="stockModalTitle"><i class="fas fa-boxes"></i> Hospital Inventory & Batches</div>
-                <button class="close-btn" onclick="closeModal('stockModal')">&times;</button>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('stockModal')"><i class="fas fa-times"></i> Close</button>
             </div>
             <div class="modal-body">
                 <div style="display: flex; gap: 8px; margin-bottom: 10px;">
@@ -2865,7 +2867,7 @@
         <div class="modal-window" style="max-width: 600px;">
             <div class="modal-header">
                 <div><i class="fas fa-sliders-h"></i> Inventory Stock Adjustment</div>
-                <button class="close-btn" onclick="closeModal('stockAdjustmentModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <form id="stockAdjForm" onsubmit="submitStockAdjustment(event)">
@@ -2906,7 +2908,7 @@
         <div class="modal-window" style="max-width: 750px;">
             <div class="modal-header">
                 <div><i class="fas fa-cog"></i> Pharmacy Settings & Configuration</div>
-                <button class="close-btn" onclick="closeModal('settingsModal')">&times;</button>
+                
             </div>
             <div class="modal-body">
                 <form id="settingsForm" onsubmit="savePharmacySettings(event)">
@@ -2965,7 +2967,7 @@
         <div class="modal-window" style="max-width: 1050px; max-height: 92vh; display: flex; flex-direction: column;">
             <div class="modal-header">
                 <div><i class="fas fa-file-invoice-medical"></i> Medicine Order & Prescribing Receipt Details</div>
-                <button class="close-btn" id="btnCloseOrderReceiptModal" onclick="closeModal('orderReceiptModal')" title="Close" aria-label="Close">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1;">
                 <div class="receipt-container" id="orderReceiptContentArea">
@@ -2995,7 +2997,7 @@
         <div class="modal-window" style="max-width: 1100px; max-height: 92vh; display: flex; flex-direction: column;">
             <div class="modal-header" style="background: #104c7e;">
                 <div><i class="fas fa-pills"></i> Pharmacy Medicine Dispensing & Invoicing</div>
-                <button class="close-btn" onclick="closeModal('orderDispenseModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1;">
                 <form id="orderDispenseForm" onsubmit="submitOrderDispensing(event)">
@@ -3117,7 +3119,7 @@
         <div class="modal-window" style="max-width: 850px; max-height: 90vh;">
             <div class="modal-header" style="background: var(--header-bg); color: white;">
                 <div><i class="fas fa-user-injured"></i> Inpatient Admission Details & Medicine History</div>
-                <button class="close-btn" onclick="closeModal('admissionDetailsModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding: 16px; overflow-y: auto;">
                 <!-- Header Badge summary -->
@@ -3202,7 +3204,7 @@
         <div class="modal-window" style="max-width: 960px; max-height: 92vh;">
             <div class="modal-header" style="background: var(--header-bg); color: white;">
                 <div><i class="fas fa-file-prescription"></i> Doctor Prescription & Medicine Dispensing Details</div>
-                <button class="close-btn" onclick="closeModal('prescriptionDetailsModal')">&times;</button>
+                
             </div>
             <div class="modal-body" style="padding: 16px; overflow-y: auto;">
                 <!-- Header Banner -->
@@ -3326,6 +3328,7 @@
 
     <!-- Core Pharmacy Logic Script -->
     <script src="js/pharmacy.js"></script>
+    <script src="js/hims_window_manager.js"></script>
     <script src="js/global_date.js"></script>
 </body>
 </html>

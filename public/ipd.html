@@ -1471,7 +1471,7 @@
         <div id="ipdDischargeSuccessModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:10000; justify-content:center; align-items:center;" onclick="if(event.target === this) closeDischargeSuccessModal();">
             <div style="background:#ffffff; border-radius:10px; width:440px; max-width:92%; padding:26px 28px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.3); font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; text-align:center; position:relative;">
                 
-                <button type="button" onclick="closeDischargeSuccessModal()" style="position:absolute; top:14px; right:16px; background:none; border:none; font-size:20px; color:#94a3b8; cursor:pointer; line-height:1;" title="Close">&times;</button>
+                
 
                 <div style="width:58px; height:58px; margin:0 auto 16px auto; background:#dcfce7; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#16a34a; font-size:30px;">
                     <i class="fa-solid fa-circle-check"></i>
@@ -1497,7 +1497,7 @@
         <div id="ipdDischargeErrorModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:10001; justify-content:center; align-items:center;" onclick="if(event.target === this) closeDischargeErrorModal();">
             <div style="background:#ffffff; border-radius:10px; width:440px; max-width:92%; padding:26px 28px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.3); font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; text-align:center; position:relative;">
                 
-                <button type="button" onclick="closeDischargeErrorModal()" style="position:absolute; top:14px; right:16px; background:none; border:none; font-size:20px; color:#94a3b8; cursor:pointer; line-height:1;" title="Close">&times;</button>
+                
 
                 <div style="width:58px; height:58px; margin:0 auto 16px auto; background:#fee2e2; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#dc2626; font-size:30px;">
                     <i class="fa-solid fa-circle-exclamation"></i>
@@ -1524,7 +1524,7 @@
             <div id="cancelRegModal" class="reg-modal">
                 <div id="cancelRegHeader" class="reg-header">
                     <span><i class="fa-solid fa-ban" style="margin-right:6px;"></i> Cancel Discharge</span>
-                    <button type="button" class="win-btn" onclick="closeWindow('cancelDischargeWindow'); openWindow('dischargeWindow');" style="color:white; font-size:16px; cursor:pointer;" title="Close">&times;</button>
+                    
                 </div>
                 <form id="ipdCancelDischargeForm">
                     <div class="cancel-discharge-body">
@@ -2047,7 +2047,7 @@
         <div id="patientListWindow" class="modal-overlay" style="display:none; width: 90%;">
             <div class="window-header">
                 <div class="window-title"><i class="fa-solid fa-list-ul"></i> Admitted Patients</div>
-                <button class="win-btn" onclick="closeWindow('patientListWindow')"><i class="fa-solid fa-xmark"></i></button>
+                <div class="window-controls"><button type="button" class="f-btn light" style="padding: 2px 10px; font-size: 11px; font-weight: bold;" onclick="closeWindow('patientListWindow')"><i class="fa-solid fa-times"></i> Close</button></div>
             </div>
             <div class="window-content" style="padding: 0;">
                 <table id="ipdTable">
@@ -2074,7 +2074,7 @@
     <div id="dateWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-calendar-days"></i> Date Wise Admission</div>
-            <button class="win-btn" onclick="closeWindow('dateWiseAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('dateWiseAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('dateWiseAdmissionReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2155,7 +2155,7 @@
     <div id="departmentWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-building-user"></i> Department Wise Admission</div>
-            <button class="win-btn" onclick="closeWindow('departmentWiseAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentWiseAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentWiseAdmissionReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2224,7 +2224,7 @@
     <div id="maleFemaleAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-venus-mars"></i> Male/Female Admission</div>
-            <button class="win-btn" onclick="closeWindow('maleFemaleAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('maleFemaleAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('maleFemaleAdmissionReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2286,7 +2286,7 @@
     <div id="patientAdmitReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Patient Admit Report</div>
-            <button class="win-btn" onclick="closeWindow('patientAdmitReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAdmitReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAdmitReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2364,7 +2364,7 @@
     <div id="patientTransferReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-truck-medical"></i> Patient Transfer Report</div>
-            <button class="win-btn" onclick="closeWindow('patientTransferReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientTransferReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientTransferReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2425,7 +2425,7 @@
     <div id="patientDischargeReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-file-medical"></i> Patient Discharge Report</div>
-            <button class="win-btn" onclick="closeWindow('patientDischargeReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDischargeReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDischargeReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2504,7 +2504,7 @@
 
         <div class="window-header" id="dorWindowHeader">
             <div class="window-title"><i class="fa-solid fa-bed"></i> Department Occupancy Rate</div>
-            <button class="win-btn" onclick="closeWindow('departmentOccupancyReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentOccupancyReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentOccupancyReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; max-height: none;">
             
@@ -2557,7 +2557,7 @@
     <div id="wardOccupancyReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Ward/Bed Occupancy Rate</div>
-            <button class="win-btn" onclick="closeWindow('wardOccupancyReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('wardOccupancyReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('wardOccupancyReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2607,7 +2607,7 @@
     <div id="patientAvgRateReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Avg. Rate</div>
-            <button class="win-btn" onclick="closeWindow('patientAvgRateReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAvgRateReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAvgRateReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2658,7 +2658,7 @@
     <div id="patientAvgRateWardReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Avg Rate-Ward</div>
-            <button class="win-btn" onclick="closeWindow('patientAvgRateWardReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAvgRateWardReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAvgRateWardReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2710,7 +2710,7 @@
     <div id="patientDeathReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Patient Death Report</div>
-            <button class="win-btn" onclick="closeWindow('patientDeathReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDeathReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDeathReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             
@@ -2769,7 +2769,7 @@
     <div id="timeWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-clock"></i> Time Wise Admission</div>
-            <button class="win-btn" onclick="closeWindow('timeWiseAdmissionReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('timeWiseAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('timeWiseAdmissionReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -2817,7 +2817,7 @@
     <div id="patientMonthRateWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Month Rate</div>
-            <button class="win-btn" onclick="closeWindow('patientMonthRateWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientMonthRateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientMonthRateWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -2858,7 +2858,7 @@
     <div id="departmentCensusReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-users-viewfinder"></i> Department Census Report</div>
-            <button class="win-btn" onclick="closeWindow('departmentCensusReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentCensusReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -2900,7 +2900,7 @@
     <div id="icdReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-stethoscope"></i> ICD Report</div>
-            <button class="win-btn" onclick="closeWindow('icdReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -2948,7 +2948,7 @@
     <div id="icdCensusReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-chart-pie"></i> ICD Census Report</div>
-            <button class="win-btn" onclick="closeWindow('icdCensusReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdCensusReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -2992,7 +2992,7 @@
     <div id="diagnosisWiseReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
         <div class="window-header">
             <div class="window-title"><i class="fa-solid fa-notes-medical"></i> Diagnosis Wise Report</div>
-            <button class="win-btn" onclick="closeWindow('diagnosisWiseReportWindow')"><i class="fa-solid fa-xmark"></i></button>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('diagnosisWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('diagnosisWiseReportWindow')" title="Maximize">□</button></div>
         </div>
         <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
             <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -3042,7 +3042,7 @@
             <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #e0e0e0; border-bottom: 1px solid #ccc;">
                 <div class="title"><span style="font-weight: bold; color: #333;"><i class="fa-solid fa-users-viewfinder"></i> IPD BULK ENTRY</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeIPDBulkEntryWindow()" style="background: transparent; border: none; cursor: pointer; color: #dc2626; font-size: 16px; padding: 0 5px;"><i class="fa-solid fa-xmark"></i></button>
+                    <button type="button" onclick="closeIPDBulkEntryWindow()" style="padding: 3px 10px; background: #dc2626; color: white; border: 1px solid #b91c1c; border-radius: 3px; font-size: 11px; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
             
@@ -3155,6 +3155,7 @@
     <script src="js/ipd.js?v=4"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/hims_window_manager.js"></script>
 <script src="js/global_date.js"></script>
 
 </body>

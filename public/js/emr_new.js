@@ -18,10 +18,17 @@ function formatGlobalDate(dateInput) {
 // EMR Frontend Logic for 4 Sub-modules
 
 function openEMRWindow(id) {
-    document.querySelectorAll('.emr-modal').forEach(el => el.style.display = 'none');
-    
     const target = document.getElementById(id);
-    if (target) {
+    if (!target) return;
+    
+    // Multi-Window Architecture: Do not close other open windows!
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open(id, {
+            title: target.querySelector('.window-title, .emr-modal-header h3, h3, span') ? target.querySelector('.window-title, .emr-modal-header h3, h3, span').innerText.trim() : id,
+            defaultWidth: 960,
+            defaultHeight: 550
+        });
+    } else {
         target.style.display = 'block';
     }
 }
