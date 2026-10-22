@@ -5049,14 +5049,6 @@ function selectReceiptFromInvLookup(receiptNo) {
 // 8B. INVESTIGATION REFUND RECEIPT FUNCTIONS
 // =========================================================================
 
-function openInvRefundLookupModal(ctxArg = null) {
-    const ctx = resolveContext(ctxArg);
-    if (ctx) {
-        _activeInvLookupTarget = ctx.instanceId;
-    }
-    openInvReceiptLookupModal(ctx);
-}
-
 async function searchAndLoadInvRefundReceipt(receiptNoToSearch = null, ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
@@ -5121,7 +5113,6 @@ function populateInvRefundReceiptData(ctx, rcp, items) {
 
     // Top Bar
     if (ctx.get('invRefSearchReceiptNo')) ctx.get('invRefSearchReceiptNo').value = rcp.receipt_no || '';
-    if (ctx.get('invRefPanel')) ctx.get('invRefPanel').value = rcp.panel_name || 'MGU Hospital';
     if (ctx.get('invRefPatientFrom')) ctx.get('invRefPatientFrom').value = rcp.patient_from || rcp.source || 'OPD';
     if (ctx.get('invRefSearchUhid')) ctx.get('invRefSearchUhid').value = rcp.uhid || '';
     if (ctx.get('invRefRegNo')) ctx.get('invRefRegNo').value = rcp.uhid || rcp.id || '';
@@ -5475,7 +5466,6 @@ function clearInvestigationRefundForm(ctxArg = null, silent = false) {
 
     if (ctx.get('invRefCurrentReceiptId')) ctx.get('invRefCurrentReceiptId').value = '';
     if (ctx.get('invRefSearchReceiptNo')) ctx.get('invRefSearchReceiptNo').value = '';
-    if (ctx.get('invRefPanel')) ctx.get('invRefPanel').value = '';
     if (ctx.get('invRefPatientFrom')) ctx.get('invRefPatientFrom').value = 'Select';
     if (ctx.get('invRefSearchUhid')) ctx.get('invRefSearchUhid').value = '';
     if (ctx.get('invRefRegNo')) ctx.get('invRefRegNo').value = '';
