@@ -1145,6 +1145,8 @@ function initBillingRoutes(app, getDb) {
             await safeAddCol('billing_investigation_receipts', 'balance_amount REAL DEFAULT 0.0');
             await safeAddCol('billing_investigation_receipts', 'order_id INTEGER');
             await safeAddCol('billing_investigation_receipts', 'order_number TEXT');
+            await safeAddCol('billing_investigation_receipts', 'ref_by TEXT');
+            await safeAddCol('billing_investigation_receipts', 'state TEXT');
             await safeAddCol('billing_investigation_receipt_details', 'sub_category TEXT');
 
             const now = new Date();
@@ -1179,7 +1181,8 @@ function initBillingRoutes(app, getDb) {
                     created_by, created_at, updated_at,
                     panel_name, patient_from, guardian_name, room_number, unit_name,
                     city, address, source, provisional_diagnosis, discount_by,
-                    discount_remarks, balance_amount, order_id, order_number
+                    discount_remarks, balance_amount, order_id, order_number,
+                    ref_by, state
                 ) VALUES (
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
@@ -1188,7 +1191,8 @@ function initBillingRoutes(app, getDb) {
                     ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?
+                    ?, ?, ?, ?,
+                    ?, ?
                 )
             `, [
                 receiptNo, dateStr, timeStr, uhid || null, registration_no || null,
@@ -1198,7 +1202,8 @@ function initBillingRoutes(app, getDb) {
                 (req.user && req.user.username) || 'ADMIN',
                 panel_name || 'MGU Hospital', patient_from || 'OPD', guardian_name || null, room_number || null, unit_name || 'Unit-1',
                 city || null, address || null, source || 'OPD', provisional_diagnosis || null, discount_by || null,
-                discount_remarks || null, parsedBalance, advice_order_id || null, advice_order_number || null
+                discount_remarks || null, parsedBalance, advice_order_id || null, advice_order_number || null,
+                req.body.ref_by || null, req.body.state || null
             ]);
 
             const receiptId = rcpInsert.lastID;

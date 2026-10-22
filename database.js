@@ -713,6 +713,8 @@ async function initDB() {
     await safeAddColumn('billing_investigation_receipts', 'balance_amount REAL DEFAULT 0.0');
     await safeAddColumn('billing_investigation_receipts', 'order_id INTEGER');
     await safeAddColumn('billing_investigation_receipts', 'order_number TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'ref_by TEXT');
+    await safeAddColumn('billing_investigation_receipts', 'state TEXT');
     await safeAddColumn('billing_investigation_receipt_details', 'sub_category TEXT');
 
     // Seed Demo Data

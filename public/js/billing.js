@@ -211,7 +211,7 @@ let windowInstanceCounter = 0;
 let highestBillingZIndex = 1100;
 let activeBillingWindow = null;
 let cascadeOffset = 0;
-const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0 };
+const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0, investigation_duplicate: 0 };
 
 /**
  * Calculates current usable workspace bounds and offsets accounting for top menu
@@ -302,6 +302,11 @@ async function createBillingWindow(type, options = {}) {
         typeCounters.investigation_new++;
         defaultTitle = `Investigation — New Receipt${typeCounters.investigation_new > 1 ? ' #' + typeCounters.investigation_new : ''}`;
         iconClass = 'fa-microscope';
+    } else if (type === 'investigation_duplicate') {
+        templateId = 'tplInvestigationDuplicateReceipt';
+        typeCounters.investigation_duplicate++;
+        defaultTitle = `Investigation — Duplicate Receipt${typeCounters.investigation_duplicate > 1 ? ' #' + typeCounters.investigation_duplicate : ''}`;
+        iconClass = 'fa-copy';
     } else if (type === 'update') {
         templateId = 'tplProcedureUpdateReceipt';
         typeCounters.update++;
@@ -395,8 +400,8 @@ async function createBillingWindow(type, options = {}) {
 
     // Compute initial position & geometry: Center precisely inside the usable application workspace
     const ws = getBillingWorkspaceBounds();
-    const defaultWidth = options.width || (type === 'refund' ? 1080 : (type === 'investigation_new' ? 1200 : 1180));
-    const defaultHeight = options.height || (type === 'refund' ? 580 : (type === 'investigation_new' ? 640 : 620));
+    const defaultWidth = options.width || (type === 'refund' ? 1080 : (type.startsWith('investigation_') ? 1200 : 1180));
+    const defaultHeight = options.height || (type === 'refund' ? 580 : (type.startsWith('investigation_') ? 640 : 620));
     const initialWidth = Math.min(defaultWidth, Math.max(320, Math.floor(ws.width * 0.96)));
     const initialHeight = Math.min(defaultHeight, Math.max(260, Math.floor(ws.height * 0.95)));
 
@@ -477,7 +482,13 @@ async function createBillingWindow(type, options = {}) {
         populateInvestigationMasters(ctx);
         const sq = ctx.get('invSearchQuery');
         if (sq) sq.focus();
+    } else if (type === 'investigation_duplicate') {
+        ctx.currentDuplicateReceipt = null;
+        ctx.currentDuplicateItems = [];
+        const sq = ctx.get('invDupSearchReceiptNo');
+        if (sq) sq.focus();
     } else if (type === 'update') {
+        clearUpdateProcedureForm(ctx, true);
         populateInstanceMasters(ctx);
         searchUpdateReceipts(ctx);
         const sq = ctx.get('procUpdSearchReceiptNo');
@@ -946,8 +957,8 @@ async function openInvestigationNewReceipt() {
     return await createBillingWindow('investigation_new');
 }
 
-function openInvestigationDuplicateReceipt() {
-    showToast('Duplicate Investigation Receipt module is currently under construction.', 'info');
+async function openInvestigationDuplicateReceipt() {
+    return await createBillingWindow('investigation_duplicate');
 }
 
 function openInvestigationUpdateReceipt() {
@@ -1237,76 +1248,11 @@ async function searchProcedurePatient(ctxArg = null) {
             if (ctx.get('procConsultant')) ctx.get('procConsultant').value = p.doctor_id;
         }
 
-        // Fill Left Column 3 Stacked Tables
-        renderPrevReceipts(ctx, res.previous_receipts || []);
-        renderOpdIndents(ctx, res.opd_indents || []);
-        renderIpdIndents(ctx, res.ipd_indents || []);
-
         showToast(`Loaded details for ${p.patient_name} (${p.uhid || 'Walk-in'})`, 'success');
     } catch (e) {
         console.error("Error searching patient:", e);
         showToast('Error searching patient profile.', 'error');
     }
-}
-
-// Render Left Column 1: Previous Receipts
-function renderPrevReceipts(ctxArg, list) {
-    const ctx = resolveContext(ctxArg);
-    if (!ctx) return;
-    const tbody = ctx.get('procPrevReceiptsBody');
-    if (!tbody) return;
-    if (!list || list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:8px;">No previous receipts</td></tr>';
-        return;
-    }
-    tbody.innerHTML = list.map(r => `
-        <tr>
-            <td style="width: 65px;">${formatGlobalDate(r.receipt_date)}</td>
-            <td style="width: 75px; font-weight:600; color:#1d4ed8;">${sanitizeHtml(r.receipt_no)}</td>
-            <td title="${sanitizeHtml(r.procedure_names || '')}">${sanitizeHtml(r.procedure_names || 'Hospital Procedure')}</td>
-            <td style="width: 50px; text-align:right;">₹${parseFloat(r.net_amount || 0).toFixed(0)}</td>
-            <td style="width: 45px; text-align:right; color:#15803d; font-weight:600;">₹${parseFloat(r.paid_amount || 0).toFixed(0)}</td>
-        </tr>
-    `).join('');
-}
-
-// Render Left Column 2: OPD Indents
-function renderOpdIndents(ctxArg, list) {
-    const ctx = resolveContext(ctxArg);
-    if (!ctx) return;
-    const tbody = ctx.get('procOpdIndentsBody');
-    if (!tbody) return;
-    if (!list || list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#94a3b8; padding:8px;">No OPD indents</td></tr>';
-        return;
-    }
-    tbody.innerHTML = list.map(d => `
-        <tr>
-            <td style="width: 65px;">${formatGlobalDate(d.order_date)}</td>
-            <td style="width: 55px;">${sanitizeHtml(d.order_time || '')}</td>
-            <td title="${sanitizeHtml(d.test_names || '')}">${sanitizeHtml(d.test_names || 'General Procedure')}</td>
-        </tr>
-    `).join('');
-}
-
-// Render Left Column 3: IPD Indents
-function renderIpdIndents(ctxArg, list) {
-    const ctx = resolveContext(ctxArg);
-    if (!ctx) return;
-    const tbody = ctx.get('procIpdIndentsBody');
-    if (!tbody) return;
-    if (!list || list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#94a3b8; padding:8px;">No IPD indents</td></tr>';
-        return;
-    }
-    tbody.innerHTML = list.map(d => `
-        <tr>
-            <td style="width: 65px;">${formatGlobalDate(d.order_date)}</td>
-            <td style="width: 55px;">${sanitizeHtml(d.order_time || '')}</td>
-            <td style="width: 65px; font-weight:600;">${sanitizeHtml(d.ipd_number || '')}</td>
-            <td title="${sanitizeHtml(d.test_names || '')}">${sanitizeHtml(d.test_names || 'Ward Procedure')}</td>
-        </tr>
-    `).join('');
 }
 
 // Procedure Item Selection change
@@ -1547,11 +1493,6 @@ function clearProcedureForm(ctxArg = null) {
     if (ctx.get('procUnit')) ctx.get('procUnit').value = 'Unit-1';
     if (ctx.get('procConsultant')) ctx.get('procConsultant').value = '';
 
-    // Clear Left Tables
-    renderPrevReceipts(ctx, []);
-    renderOpdIndents(ctx, []);
-    renderIpdIndents(ctx, []);
-
     // Clear Items and Totals
     ctx.currentProcedureItems = [];
     ctx.currentPatientProfile = null;
@@ -1658,14 +1599,6 @@ async function saveProcedureReceipt(ctxArg = null) {
         ctx.currentAdviceOrder = null;
         showToast(`Receipt ${res.receipt_no} generated successfully!`, 'success');
         openProcPrintModal(res.receipt_id, res.receipt_no, payload);
-
-        // Refresh left previous receipts table for this window
-        if (payload.uhid) {
-            const profileRes = await fetch(`/api/billing/procedure-patient-profile?query=${encodeURIComponent(payload.uhid)}`).then(r => r.json());
-            if (profileRes.success && profileRes.previous_receipts) {
-                renderPrevReceipts(ctx, profileRes.previous_receipts);
-            }
-        }
     } catch (e) {
         console.error("Save Procedure Receipt Error:", e);
         showToast('Server error while saving procedure receipt.', 'error');
@@ -1908,7 +1841,11 @@ async function loadReceiptForUpdate(receiptId, ctxArg = null) {
         if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = rcp.patient_name || '';
         if (ctx.get('procUpdGuardian')) ctx.get('procUpdGuardian').value = rcp.guardian_name || '';
         if (ctx.get('procUpdAge')) ctx.get('procUpdAge').value = rcp.age || '';
-        if (ctx.get('procUpdSex')) ctx.get('procUpdSex').value = rcp.gender || 'Male';
+        if (ctx.get('procUpdSex')) {
+            const g = (rcp.gender || '').trim();
+            const matchOpt = Array.from(ctx.get('procUpdSex').options).find(o => o.value.toLowerCase() === g.toLowerCase());
+            ctx.get('procUpdSex').value = matchOpt ? matchOpt.value : (g || '');
+        }
         if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = rcp.receipt_date || '';
 
         // Department & Consultant
@@ -1996,7 +1933,7 @@ function renderUpdPrevReceipts(ctxArg, receipts, activeReceiptNo = '') {
     if (!tbody) return;
 
     if (!receipts || receipts.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:8px;">No receipts found</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:8px;">No patient receipt selected</td></tr>';
         return;
     }
 
@@ -2287,7 +2224,7 @@ async function submitUpdateProcedureReceipt(ctxArg = null) {
 }
 
 // Clear Update Procedure Form
-function clearUpdateProcedureForm(ctxArg = null) {
+function clearUpdateProcedureForm(ctxArg = null, silent = false) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
 
@@ -2300,15 +2237,21 @@ function clearUpdateProcedureForm(ctxArg = null) {
     if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = '';
     if (ctx.get('procUpdGuardian')) ctx.get('procUpdGuardian').value = '';
     if (ctx.get('procUpdAge')) ctx.get('procUpdAge').value = '';
-    if (ctx.get('procUpdSex')) ctx.get('procUpdSex').value = 'Male';
+    if (ctx.get('procUpdSex')) ctx.get('procUpdSex').value = '';
     if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = '';
     if (ctx.get('procUpdDepartment')) ctx.get('procUpdDepartment').value = '';
-    if (ctx.get('procUpdUnit')) ctx.get('procUpdUnit').value = 'Unit-1';
+    if (ctx.get('procUpdUnit')) ctx.get('procUpdUnit').value = '';
     if (ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = '';
     if (ctx.get('procUpdBillDate')) ctx.get('procUpdBillDate').value = '';
     if (ctx.get('procUpdBillTime')) ctx.get('procUpdBillTime').value = '';
     if (ctx.get('procUpdDiscountBy')) ctx.get('procUpdDiscountBy').value = '';
     if (ctx.get('procUpdRemarks')) ctx.get('procUpdRemarks').value = '';
+
+    if (ctx.get('procUpdSelectProcedure')) ctx.get('procUpdSelectProcedure').value = '';
+    if (ctx.get('procUpdItemQty')) ctx.get('procUpdItemQty').value = '1';
+    if (ctx.get('procUpdItemRate')) ctx.get('procUpdItemRate').value = '0.0';
+    if (ctx.get('procUpdItemDisPct')) ctx.get('procUpdItemDisPct').value = '0.0';
+    if (ctx.get('procUpdItemPayable')) ctx.get('procUpdItemPayable').value = '0.0';
 
     renderUpdPrevReceipts(ctx, []);
     ctx.currentUpdProcedureItems = [];
@@ -2328,7 +2271,9 @@ function clearUpdateProcedureForm(ctxArg = null) {
     if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = '0.0';
     if (ctx.get('procUpdPaymentStatus')) ctx.get('procUpdPaymentStatus').value = 'Paid';
 
-    showToast('Update form cleared.', 'info');
+    if (!silent) {
+        showToast('Update form cleared.', 'info');
+    }
 }
 
 // =========================================================================
@@ -3225,22 +3170,6 @@ async function billProcedureAdvice(orderId) {
     renderProcedureItemsTable(newCtx);
     recalcReceiptTotals(newCtx);
 
-    // 7. Load Left Column Patient Previous History & Indents if UHID available
-    if (ord.uhid) {
-        try {
-            const pf = ord.encounter_type === 'IPD' ? 'IPD' : 'OPD';
-            const profileRes = await fetch(`/api/billing/procedure-patient-profile?query=${encodeURIComponent(ord.uhid)}&patient_from=${pf}`, {
-                credentials: 'include',
-                headers: getBillingAuthHeaders()
-            }).then(r => r.json());
-            if (profileRes.success) {
-                renderPrevReceipts(newCtx, profileRes.previous_receipts || []);
-                renderOpdIndents(newCtx, profileRes.opd_indents || []);
-                renderIpdIndents(newCtx, profileRes.ipd_indents || []);
-            }
-        } catch(e) {}
-    }
-
     showToast(`Loaded Procedure Advice #${ord.order_number} for ${ord.patient_name || 'Patient'}.`, 'success');
 }
 
@@ -3376,6 +3305,1127 @@ async function viewBilledReceipt(receiptNo) {
     } catch(e) {
         console.error("View billed receipt error:", e);
         showToast('Error loading receipt details.', 'error');
+    }
+}
+
+// =========================================================================
+// 8. INVESTIGATION BILLING — NEW RECEIPT INSTANCE LOGIC
+// =========================================================================
+
+async function loadInvestigationMasters() {
+    if (invMasterLoaded && allInvestigations.length > 0) return;
+    try {
+        const authHeaders = getBillingAuthHeaders();
+        const [invRes, deptRes, docRes] = await Promise.all([
+            fetch('/api/billing/investigation-master', { credentials: 'include', headers: authHeaders }).then(r => r.json()),
+            fetch('/api/billing/departments', { credentials: 'include', headers: authHeaders }).then(r => r.json()),
+            fetch('/api/billing/doctors', { credentials: 'include', headers: authHeaders }).then(r => r.json())
+        ]);
+        if (invRes.success) allInvestigations = invRes.investigations || [];
+        if (deptRes.success) allDepartments = deptRes.departments || [];
+        if (docRes.success) allDoctors = docRes.doctors || [];
+        invMasterLoaded = true;
+    } catch (e) {
+        console.error("Failed to load investigation masters:", e);
+        showToast('Error loading investigation catalog.', 'error');
+    }
+}
+
+function populateInvestigationMasters(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    // Test dropdown
+    const sel = ctx.get('invSelectTest');
+    if (sel) {
+        sel.innerHTML = '<option value="">-- Select Test --</option>';
+        allInvestigations.forEach(t => {
+            const opt = document.createElement('option');
+            opt.value = t.id;
+            const sub = t.sub_category ? ` - ${t.sub_category}` : '';
+            opt.innerText = `${t.test_name} [${t.category}${sub}] (₹${parseFloat(t.standard_rate || 0).toFixed(2)})`;
+            opt.dataset.rate = t.standard_rate || 0;
+            opt.dataset.name = t.test_name;
+            opt.dataset.code = t.test_code || '';
+            opt.dataset.category = t.category || 'Laboratory';
+            opt.dataset.subCategory = t.sub_category || '';
+            sel.appendChild(opt);
+        });
+    }
+
+    // Department dropdown
+    const deptSel = ctx.get('invDepartment');
+    if (deptSel) {
+        deptSel.innerHTML = '<option value="">-- Select Department --</option>';
+        allDepartments.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d.id;
+            opt.innerText = d.name;
+            deptSel.appendChild(opt);
+        });
+    }
+
+    // Consultant dropdown
+    const docSel = ctx.get('invConsultant');
+    if (docSel) {
+        docSel.innerHTML = '<option value="">-- Select Consultant --</option>';
+        allDoctors.forEach(doc => {
+            const opt = document.createElement('option');
+            opt.value = doc.id;
+            opt.innerText = doc.name;
+            opt.dataset.deptId = doc.department_id || '';
+            docSel.appendChild(opt);
+        });
+    }
+}
+
+function onInvDepartmentChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const deptId = ctx.get('invDepartment')?.value;
+    const docSel = ctx.get('invConsultant');
+    if (!docSel) return;
+    docSel.innerHTML = '<option value="">-- Select Consultant --</option>';
+    allDoctors.forEach(doc => {
+        if (!deptId || String(doc.department_id) === String(deptId)) {
+            const opt = document.createElement('option');
+            opt.value = doc.id;
+            opt.innerText = doc.name;
+            opt.dataset.deptId = doc.department_id || '';
+            docSel.appendChild(opt);
+        }
+    });
+}
+
+function onInvPatientFromChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const pFrom = ctx.get('invPatientFrom')?.value;
+    if (pFrom && pFrom !== 'Select') {
+        const src = ctx.get('invSource');
+        if (src) src.value = pFrom;
+    }
+}
+
+function toggleInvPatientEdit(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const fields = ['invPtName', 'invGuardian', 'invRoomNo', 'invAge', 'invCity', 'invContact', 'invAddress', 'invDiagnosis'];
+    fields.forEach(f => {
+        const el = ctx.get(f);
+        if (el) {
+            el.readOnly = !el.readOnly;
+            if (!el.readOnly) el.style.background = '#ffffff';
+        }
+    });
+    const pt = ctx.get('invPtName');
+    if (pt) pt.focus();
+}
+
+async function searchInvestigationPatient(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const qEl = ctx.get('invSearchQuery');
+    const q = (qEl ? qEl.value : '').trim();
+    if (!q) {
+        showToast('Please enter UHID or C.R. No. to search.', 'warning');
+        return;
+    }
+
+    const patientFrom = ctx.get('invPatientFrom')?.value || 'Select';
+
+    try {
+        const url = `/api/billing/investigation-patient-profile?query=${encodeURIComponent(q)}&patient_from=${encodeURIComponent(patientFrom)}`;
+        const res = await fetch(url, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+
+        if (!res.success || !res.patient) {
+            showToast(res.message || 'No patient record found.', 'warning');
+            return;
+        }
+
+        const p = res.patient;
+        ctx.currentPatientProfile = p;
+
+        if (ctx.get('invRegNoDisplay')) ctx.get('invRegNoDisplay').value = p.registration_no || p.uhid || '';
+        if (ctx.get('invPtName')) ctx.get('invPtName').value = p.patient_name || '';
+        if (ctx.get('invGuardian')) ctx.get('invGuardian').value = p.guardian_name || '';
+        if (ctx.get('invRoomNo')) ctx.get('invRoomNo').value = p.room_number || '-';
+        if (ctx.get('invAge')) ctx.get('invAge').value = p.age || '';
+        if (p.gender || p.sex) {
+            const g = (p.gender || p.sex).toLowerCase();
+            if (ctx.get('invSex')) ctx.get('invSex').value = g.startsWith('f') ? 'Female' : 'Male';
+        }
+        if (ctx.get('invCity')) ctx.get('invCity').value = p.city || '';
+        if (ctx.get('invContact')) ctx.get('invContact').value = p.phone || p.contact || '';
+        if (ctx.get('invAddress')) ctx.get('invAddress').value = p.address || p.area_village || '';
+        if (ctx.get('invDiagnosis')) ctx.get('invDiagnosis').value = p.provisional_diagnosis || '';
+        if (ctx.get('invSource') && p.source) ctx.get('invSource').value = p.source;
+        if (ctx.get('invUnit') && p.unit_name) ctx.get('invUnit').value = p.unit_name;
+        if (ctx.get('invPanelName') && p.panel) ctx.get('invPanelName').value = p.panel;
+
+        // Select Department & Doctor if present
+        if (p.department_id) {
+            if (ctx.get('invDepartment')) ctx.get('invDepartment').value = p.department_id;
+            onInvDepartmentChange(ctx);
+        }
+        if (p.doctor_id) {
+            if (ctx.get('invConsultant')) ctx.get('invConsultant').value = p.doctor_id;
+        }
+
+        showToast(`Loaded patient: ${p.patient_name} (${p.uhid})`, 'success');
+    } catch (e) {
+        console.error("Investigation Patient search error:", e);
+        showToast('Error searching patient profile.', 'error');
+    }
+}
+
+function onInvestigationTestSelectChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('invSelectTest');
+    if (!sel || !sel.selectedOptions || sel.selectedOptions.length === 0) return;
+    const opt = sel.selectedOptions[0];
+    if (!opt.value) {
+        clearInvestigationEntryFields(ctx);
+        return;
+    }
+    const rate = parseFloat(opt.dataset.rate || 0);
+    if (ctx.get('invTestGroup')) ctx.get('invTestGroup').value = opt.dataset.category || 'Laboratory';
+    if (ctx.get('invTestSubGroup')) ctx.get('invTestSubGroup').value = opt.dataset.subCategory || '';
+    if (ctx.get('invTestCost')) ctx.get('invTestCost').value = rate.toFixed(2);
+    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0.00';
+    if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = rate.toFixed(2);
+}
+
+function recalcInvEntryLine(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const cost = parseFloat(ctx.get('invTestCost')?.value || 0);
+    const disc = parseFloat(ctx.get('invTestDiscount')?.value || 0);
+    const paid = Math.max(0, cost - disc);
+    if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = paid.toFixed(2);
+}
+
+function addInvestigationItemToList(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const sel = ctx.get('invSelectTest');
+    if (!sel || !sel.value) {
+        showToast('Please select a test from the dropdown.', 'warning');
+        return;
+    }
+    const opt = sel.selectedOptions[0];
+    const testId = opt.value;
+    const testName = opt.dataset.name || opt.innerText;
+    const testCode = opt.dataset.code || '';
+    const group = ctx.get('invTestGroup')?.value || opt.dataset.category || 'Laboratory';
+    const subGroup = ctx.get('invTestSubGroup')?.value || opt.dataset.subCategory || '';
+    const cost = parseFloat(ctx.get('invTestCost')?.value || 0);
+    const discount = parseFloat(ctx.get('invTestDiscount')?.value || 0);
+    const paid = Math.max(0, cost - discount);
+
+    ctx.currentInvestigationItems.push({
+        id: testId,
+        test_code: testCode,
+        test_name: testName,
+        group: group,
+        sub_group: subGroup,
+        cost: cost,
+        discount: discount,
+        paid: paid
+    });
+
+    renderInvSelectedItems(ctx);
+    recalcInvTotals(ctx);
+    clearInvestigationEntryFields(ctx);
+    if (sel) sel.focus();
+}
+
+function removeInvestigationItem(idx, target) {
+    const ctx = resolveContext(target);
+    if (!ctx || !Array.isArray(ctx.currentInvestigationItems)) return;
+    ctx.currentInvestigationItems.splice(idx, 1);
+    renderInvSelectedItems(ctx);
+    recalcInvTotals(ctx);
+}
+
+function clearInvestigationEntryFields(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    if (ctx.get('invSelectTest')) ctx.get('invSelectTest').value = '';
+    if (ctx.get('invTestGroup')) ctx.get('invTestGroup').value = '';
+    if (ctx.get('invTestSubGroup')) ctx.get('invTestSubGroup').value = '';
+    if (ctx.get('invTestCost')) ctx.get('invTestCost').value = '0.00';
+    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0.00';
+    if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = '0.00';
+}
+
+function renderInvSelectedItems(ctx) {
+    const tbody = ctx.get('invItemsTableBody');
+    if (!tbody) return;
+    const items = ctx.currentInvestigationItems || [];
+    if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#94a3b8; padding:12px;">No tests added. Please select test and click Add.</td></tr>';
+        return;
+    }
+    let html = '';
+    items.forEach((it, idx) => {
+        html += `
+            <tr>
+                <td style="text-align:center; font-weight:600; color:#64748b;">${idx + 1}</td>
+                <td style="font-weight:600; color:#0f172a;">${escapeHtml(it.test_name)}</td>
+                <td style="color:#1e3a8a; font-size:10.5px;">${escapeHtml(it.group || '')}</td>
+                <td style="color:#475569; font-size:10.5px;">${escapeHtml(it.sub_group || '')}</td>
+                <td style="text-align:right; font-weight:600;">₹${parseFloat(it.cost || 0).toFixed(2)}</td>
+                <td style="text-align:right; color:#b91c1c;">₹${parseFloat(it.discount || 0).toFixed(2)}</td>
+                <td style="text-align:right; font-weight:700; color:#15803d;">₹${parseFloat(it.paid || 0).toFixed(2)}</td>
+                <td style="text-align:center;">
+                    <button type="button" onclick="removeInvestigationItem(${idx}, this)" title="Remove item" style="border:none; background:transparent; color:#dc2626; cursor:pointer; font-size:12px; padding:2px 4px;">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+}
+
+function recalcInvTotals(ctx) {
+    if (!ctx) return;
+    const items = ctx.currentInvestigationItems || [];
+    let gross = 0;
+    let disc = 0;
+    items.forEach(it => {
+        gross += parseFloat(it.cost || 0);
+        disc += parseFloat(it.discount || 0);
+    });
+
+    const totalChargeEl = ctx.get('invTotalCharge');
+    const discountRsEl = ctx.get('invDiscountRs');
+    const netPayableEl = ctx.get('invNetPayable');
+    const paidAmountEl = ctx.get('invPaidAmount');
+    const balanceAmountEl = ctx.get('invBalanceAmount');
+    const statusEl = ctx.get('invPaymentStatus');
+
+    if (totalChargeEl) totalChargeEl.value = gross.toFixed(2);
+    if (discountRsEl) discountRsEl.value = disc.toFixed(2);
+
+    const net = Math.max(0, gross - disc);
+    if (netPayableEl) netPayableEl.value = net.toFixed(2);
+
+    // Default paid amount to net payable if paid was 0 or untouched
+    let currentPaid = parseFloat(paidAmountEl?.value || 0);
+    if (paidAmountEl && (currentPaid === 0 || currentPaid > net || items.length === 1)) {
+        paidAmountEl.value = net.toFixed(2);
+        currentPaid = net;
+    }
+
+    const bal = Math.max(0, net - currentPaid);
+    if (balanceAmountEl) balanceAmountEl.value = bal.toFixed(2);
+
+    if (statusEl) {
+        if (net === 0 || currentPaid >= net) {
+            statusEl.value = 'Paid';
+        } else if (currentPaid > 0) {
+            statusEl.value = 'Partial';
+        } else {
+            statusEl.value = 'Due';
+        }
+    }
+}
+
+function onInvTotalDiscountChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const gross = parseFloat(ctx.get('invTotalCharge')?.value || 0);
+    const disc = parseFloat(ctx.get('invDiscountRs')?.value || 0);
+    const net = Math.max(0, gross - disc);
+    if (ctx.get('invNetPayable')) ctx.get('invNetPayable').value = net.toFixed(2);
+    if (ctx.get('invPaidAmount')) ctx.get('invPaidAmount').value = net.toFixed(2);
+    if (ctx.get('invBalanceAmount')) ctx.get('invBalanceAmount').value = '0.00';
+    if (ctx.get('invPaymentStatus')) ctx.get('invPaymentStatus').value = 'Paid';
+}
+
+function onInvPaidAmountChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const net = parseFloat(ctx.get('invNetPayable')?.value || 0);
+    const paid = parseFloat(ctx.get('invPaidAmount')?.value || 0);
+    const bal = Math.max(0, net - paid);
+    if (ctx.get('invBalanceAmount')) ctx.get('invBalanceAmount').value = bal.toFixed(2);
+    if (ctx.get('invPaymentStatus')) {
+        ctx.get('invPaymentStatus').value = (bal === 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Due'));
+    }
+}
+
+function onInvPaymentModeChange(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const mode = ctx.get('invPaymentMode')?.value || 'Cash';
+    const refEl = ctx.get('invTransactionRef');
+    if (refEl) {
+        refEl.style.display = (mode !== 'Cash') ? 'block' : 'none';
+        if (mode !== 'Cash') refEl.placeholder = `${mode} Ref / Txn No.`;
+    }
+}
+
+const INVESTIGATION_PACKAGES = [
+    {
+        key: 'hemogram',
+        title: 'Complete Hemogram Profile',
+        badge: 'Haematology',
+        price: '₹550.00',
+        tests: ['Complete Blood Count (CBC)', 'Hemoglobin (Hb)', 'Erythrocyte Sedimentation Rate (ESR)', 'Bleeding Time & Clotting Time (BT/CT)']
+    },
+    {
+        key: 'lft',
+        title: 'Liver Function Test (LFT) Profile',
+        badge: 'Biochemistry',
+        price: '₹600.00',
+        tests: ['Liver Function Test (LFT)']
+    },
+    {
+        key: 'kft',
+        title: 'Kidney Function Test (KFT/RFT)',
+        badge: 'Biochemistry',
+        price: '₹500.00',
+        tests: ['Kidney Function Test (KFT)']
+    },
+    {
+        key: 'lipid',
+        title: 'Complete Lipid Profile',
+        badge: 'Biochemistry',
+        price: '₹600.00',
+        tests: ['Lipid Profile']
+    },
+    {
+        key: 'diabetes',
+        title: 'Diabetic Screen Profile',
+        badge: 'Biochemistry',
+        price: '₹450.00',
+        tests: ['HbA1c & Fasting Glucose', 'Urine Routine & Microscopy']
+    },
+    {
+        key: 'fever',
+        title: 'Fever & Dengue Profile',
+        badge: 'Serology / Lab',
+        price: '₹750.00',
+        tests: ['Complete Blood Count (CBC)', 'Malaria Antigen (Card Test)', 'Widal Test', 'Dengue NS1 Antigen']
+    },
+    {
+        key: 'radiology_chest',
+        title: 'Chest & Cardio Screen',
+        badge: 'Radiology / Card',
+        price: '₹700.00',
+        tests: ['Chest X-Ray PA View', '12-Lead Electrocardiogram (ECG)']
+    },
+    {
+        key: 'executive',
+        title: 'Executive Master Health Package',
+        badge: 'Comprehensive',
+        price: '₹1800.00',
+        tests: ['Complete Blood Count (CBC)', 'Liver Function Test (LFT)', 'Kidney Function Test (KFT)', 'Lipid Profile', 'Chest X-Ray PA View', '12-Lead Electrocardiogram (ECG)']
+    }
+];
+
+let activePackageTargetInstanceId = null;
+
+function openInvestigationPackageModal(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    activePackageTargetInstanceId = ctx.instanceId;
+
+    const list = document.getElementById('invPackageCardsList');
+    if (!list) return;
+
+    let html = '';
+    INVESTIGATION_PACKAGES.forEach(pkg => {
+        html += `
+            <div style="background:#fff; border:1px solid #cbd5e1; border-radius:5px; padding:10px; display:flex; flex-direction:column; justify-content:space-between; box-shadow:0 1px 3px rgba(0,0,0,0.05); transition:border-color 0.15s;">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                        <span style="font-weight:700; color:#1e3a8a; font-size:12px;">${escapeHtml(pkg.title)}</span>
+                        <span style="font-size:10px; background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:10px; font-weight:600;">${pkg.badge}</span>
+                    </div>
+                    <div style="font-size:11px; color:#475569; margin-bottom:8px;">
+                        Includes: ${pkg.tests.join(', ')}
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px dashed #e2e8f0; padding-top:6px; margin-top:4px;">
+                    <span style="font-weight:700; color:#15803d; font-size:12px;">${pkg.price}</span>
+                    <button type="button" class="proc-btn proc-btn-save" style="padding:2px 10px; font-size:11px;" onclick="selectInvestigationPackage('${pkg.key}')">
+                        <i class="fa-solid fa-plus"></i> Select Package
+                    </button>
+                </div>
+            </div>
+        `;
+    });
+    list.innerHTML = html;
+
+    const modal = document.getElementById('invPackageModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closeInvPackageModal() {
+    const modal = document.getElementById('invPackageModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function selectInvestigationPackage(pkgKey) {
+    const ctx = billingInstances.get(activePackageTargetInstanceId) || resolveContext();
+    if (!ctx) return;
+
+    const pkg = INVESTIGATION_PACKAGES.find(p => p.key === pkgKey);
+    if (!pkg) return;
+
+    let addedCount = 0;
+    pkg.tests.forEach(testName => {
+        let matched = allInvestigations.find(t => t.test_name.toLowerCase().includes(testName.toLowerCase()) || testName.toLowerCase().includes(t.test_name.toLowerCase()));
+        if (matched) {
+            ctx.currentInvestigationItems.push({
+                id: matched.id,
+                test_code: matched.test_code || '',
+                test_name: matched.test_name,
+                group: matched.category || 'Laboratory',
+                sub_group: matched.sub_category || '',
+                cost: parseFloat(matched.standard_rate || 0),
+                discount: 0.0,
+                paid: parseFloat(matched.standard_rate || 0)
+            });
+            addedCount++;
+        } else {
+            ctx.currentInvestigationItems.push({
+                id: null,
+                test_code: '',
+                test_name: testName,
+                group: 'Laboratory',
+                sub_group: 'Package Item',
+                cost: 250.0,
+                discount: 0.0,
+                paid: 250.0
+            });
+            addedCount++;
+        }
+    });
+
+    renderInvSelectedItems(ctx);
+    recalcInvTotals(ctx);
+    closeInvPackageModal();
+    showToast(`Added package: ${pkg.title} (${addedCount} tests)`, 'success');
+}
+
+async function saveInvestigationReceipt(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    if (ctx.isSubmitting) return;
+
+    const ptName = (ctx.get('invPtName')?.value || '').trim();
+    if (!ptName) {
+        showToast('Please enter Patient Name or search patient.', 'warning');
+        if (ctx.get('invPtName')) ctx.get('invPtName').focus();
+        return;
+    }
+
+    const items = ctx.currentInvestigationItems || [];
+    if (!Array.isArray(items) || items.length === 0) {
+        showToast('Please add at least one investigation test to bill.', 'warning');
+        return;
+    }
+
+    ctx.isSubmitting = true;
+    const saveBtn = ctx.winEl.querySelector('.proc-btn-save');
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    }
+
+    try {
+        const payload = {
+            panel_name: ctx.get('invPanelName')?.value || 'MGU Hospital',
+            patient_from: ctx.get('invPatientFrom')?.value || 'OPD',
+            uhid: ctx.currentPatientProfile?.uhid || ctx.get('invSearchQuery')?.value || null,
+            registration_no: ctx.get('invRegNoDisplay')?.value || ctx.currentPatientProfile?.uhid || null,
+            patient_name: ptName,
+            guardian_name: ctx.get('invGuardian')?.value || null,
+            room_number: ctx.get('invRoomNo')?.value || null,
+            age: ctx.get('invAge')?.value || null,
+            gender: ctx.get('invSex')?.value || 'Male',
+            department_id: ctx.get('invDepartment')?.value || null,
+            department_name: ctx.get('invDepartment')?.selectedOptions?.[0]?.innerText || null,
+            unit_name: ctx.get('invUnit')?.value || 'Unit-1',
+            doctor_id: ctx.get('invConsultant')?.value || null,
+            doctor_name: ctx.get('invConsultant')?.selectedOptions?.[0]?.innerText || null,
+            city: ctx.get('invCity')?.value || null,
+            mobile_no: ctx.get('invContact')?.value || null,
+            address: ctx.get('invAddress')?.value || null,
+            source: ctx.get('invSource')?.value || 'OPD',
+            provisional_diagnosis: ctx.get('invDiagnosis')?.value || null,
+            discount_by: ctx.get('invDiscountBy')?.value || null,
+            discount_remarks: ctx.get('invDiscountRemarks')?.value || null,
+            payment_mode: ctx.get('invPaymentMode')?.value || 'Cash',
+            transaction_ref_no: ctx.get('invTransactionRef')?.value || null,
+            subtotal_amount: parseFloat(ctx.get('invTotalCharge')?.value || 0),
+            discount_amount: parseFloat(ctx.get('invDiscountRs')?.value || 0),
+            net_amount: parseFloat(ctx.get('invNetPayable')?.value || 0),
+            paid_amount: parseFloat(ctx.get('invPaidAmount')?.value || 0),
+            balance_amount: parseFloat(ctx.get('invBalanceAmount')?.value || 0),
+            items: items.map(it => ({
+                id: it.id,
+                test_code: it.test_code,
+                test_name: it.test_name,
+                group: it.group,
+                sub_group: it.sub_group,
+                cost: it.cost,
+                discount: it.discount,
+                paid: it.paid,
+                quantity: 1
+            })),
+            advice_order_id: ctx.currentAdviceOrder?.order_id || null,
+            advice_order_number: ctx.currentAdviceOrder?.order_number || null
+        };
+
+        const res = await fetch('/api/billing/investigation-receipts', {
+            method: 'POST',
+            credentials: 'include',
+            headers: getBillingAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify(payload)
+        }).then(r => r.json());
+
+        if (!res.success) {
+            showToast(res.message || 'Failed to save investigation receipt.', 'error');
+            return;
+        }
+
+        showToast(`Investigation Receipt ${res.receipt_no} generated successfully!`, 'success');
+
+        // Show receipt in print preview modal
+        showInvReceiptPrintModal(res.receipt, res.items);
+
+        // Reset form for next receipt
+        clearInvestigationForm(ctx);
+
+    } catch (e) {
+        console.error("Save investigation receipt error:", e);
+        showToast('Server error while saving receipt.', 'error');
+    } finally {
+        ctx.isSubmitting = false;
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Receipt';
+        }
+    }
+}
+
+function clearInvestigationForm(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    ctx.currentInvestigationItems = [];
+    ctx.currentPatientProfile = null;
+    ctx.currentAdviceOrder = null;
+
+    if (ctx.get('invSearchQuery')) ctx.get('invSearchQuery').value = '';
+    if (ctx.get('invRegNoDisplay')) ctx.get('invRegNoDisplay').value = '';
+    if (ctx.get('invPtName')) ctx.get('invPtName').value = '';
+    if (ctx.get('invGuardian')) ctx.get('invGuardian').value = '';
+    if (ctx.get('invRoomNo')) ctx.get('invRoomNo').value = '';
+    if (ctx.get('invAge')) ctx.get('invAge').value = '';
+    if (ctx.get('invCity')) ctx.get('invCity').value = '';
+    if (ctx.get('invContact')) ctx.get('invContact').value = '';
+    if (ctx.get('invAddress')) ctx.get('invAddress').value = '';
+    if (ctx.get('invDiagnosis')) ctx.get('invDiagnosis').value = '';
+
+    clearInvestigationEntryFields(ctx);
+    renderInvSelectedItems(ctx);
+
+    if (ctx.get('invTotalCharge')) ctx.get('invTotalCharge').value = '0.00';
+    if (ctx.get('invDiscountRs')) ctx.get('invDiscountRs').value = '0.00';
+    if (ctx.get('invNetPayable')) ctx.get('invNetPayable').value = '0.00';
+    if (ctx.get('invPaidAmount')) ctx.get('invPaidAmount').value = '0.00';
+    if (ctx.get('invBalanceAmount')) ctx.get('invBalanceAmount').value = '0.00';
+    if (ctx.get('invPaymentStatus')) ctx.get('invPaymentStatus').value = 'Paid';
+    if (ctx.get('invDiscountRemarks')) ctx.get('invDiscountRemarks').value = '';
+}
+
+function closeInvestigationReceipt(target) {
+    const ctx = resolveContext(target);
+    if (ctx) closeBillingWindow(ctx.instanceId);
+}
+
+function showInvReceiptPrintModal(receipt, items, isDuplicate = false) {
+    const modal = document.getElementById('invReceiptModal');
+    const printArea = document.getElementById('invReceiptPrintArea');
+    if (!modal || !printArea) return;
+
+    const r = receipt || {};
+    const itList = Array.isArray(items) ? items : [];
+
+    let rowsHtml = '';
+    itList.forEach((it, idx) => {
+        rowsHtml += `
+            <tr>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px; text-align:center;">${idx + 1}</td>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px; font-weight:600;">${escapeHtml(it.investigation_name || it.test_name)}</td>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px;">${escapeHtml(it.category || '')}</td>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px;">${escapeHtml(it.sub_category || '')}</td>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px; text-align:right;">₹${parseFloat(it.rate || it.cost || 0).toFixed(2)}</td>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px; text-align:right;">₹${parseFloat(it.discount_amount || it.discount || 0).toFixed(2)}</td>
+                <td style="border:1px solid #cbd5e1; padding:4px 8px; text-align:right; font-weight:600;">₹${parseFloat(it.net_amount || it.paid || 0).toFixed(2)}</td>
+            </tr>
+        `;
+    });
+
+    const duplicateBanner = isDuplicate ? `
+        <div style="background:#fee2e2; border:1.5px dashed #dc2626; color:#991b1b; padding:6px 12px; margin-bottom:10px; border-radius:4px; font-weight:bold; font-size:12px; display:flex; justify-content:space-between; align-items:center;">
+            <span><i class="fa-solid fa-copy"></i> *** DUPLICATE RECEIPT COPY ***</span>
+            <span style="font-size:11px; font-weight:normal; color:#7f1d1d;">Re-issued On: ${new Date().toLocaleString('en-IN')}</span>
+        </div>
+    ` : '';
+
+    printArea.innerHTML = `
+        <div style="border:2px solid #1e3a8a; border-radius:6px; padding:15px; background:#fff; position:relative;">
+            ${duplicateBanner}
+            <!-- Hospital Header -->
+            <div style="text-align:center; border-bottom:2px solid #1e3a8a; padding-bottom:8px; margin-bottom:12px;">
+                <div style="font-size:18px; font-weight:bold; color:#1e3a8a; text-transform:uppercase;">Mahatma Gandhi University Hospital</div>
+                <div style="font-size:11px; color:#475569;">Diagnostic & Investigation Billing Services</div>
+                <div style="font-size:14px; font-weight:700; color:#0f172a; margin-top:4px; text-decoration:underline;">INVESTIGATION BILLING RECEIPT ${isDuplicate ? '(DUPLICATE COPY)' : ''}</div>
+            </div>
+
+            <!-- Receipt Meta -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11.5px; margin-bottom:12px; background:#f8fafc; padding:8px; border-radius:4px; border:1px solid #e2e8f0;">
+                <div><strong>Receipt No:</strong> <span style="font-family:monospace; font-weight:bold; color:#1e3a8a;">${r.receipt_no || '-'}</span></div>
+                <div><strong>Date & Time:</strong> ${formatGlobalDate(r.receipt_date || '')} ${r.receipt_time || ''}</div>
+                <div><strong>UHID / C.R. No:</strong> ${r.uhid || '-'}</div>
+                <div><strong>Registration No:</strong> ${r.registration_no || '-'}</div>
+                <div><strong>Patient Name:</strong> <span style="font-weight:bold; text-transform:uppercase;">${escapeHtml(r.patient_name || '-')}</span></div>
+                <div><strong>Age / Sex:</strong> ${r.age || '-'} Yrs / ${r.gender || '-'}</div>
+                <div><strong>Guardian:</strong> ${escapeHtml(r.guardian_name || '-')}</div>
+                <div><strong>Room / Bed:</strong> ${escapeHtml(r.room_number || '-')}</div>
+                <div><strong>Department:</strong> ${escapeHtml(r.department_name || '-')} (${r.unit_name || 'Unit-1'})</div>
+                <div><strong>Consultant:</strong> ${escapeHtml(r.doctor_name || '-')}</div>
+                <div><strong>Ref. By:</strong> ${escapeHtml(r.ref_by || 'Self / Hospital')}</div>
+                <div><strong>Panel / Source:</strong> ${escapeHtml(r.panel_name || 'Normal')} / ${escapeHtml(r.source || 'OPD')}</div>
+                <div><strong>City / State:</strong> ${escapeHtml(r.city || '-')}${r.state ? ', ' + escapeHtml(r.state) : ''}</div>
+                <div><strong>Payment Mode:</strong> ${r.payment_mode || 'Cash'} ${r.transaction_ref_no ? `(${r.transaction_ref_no})` : ''}</div>
+            </div>
+
+            <!-- Items Table -->
+            <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:12px;">
+                <thead>
+                    <tr style="background:#1e3a8a; color:#fff;">
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; width:30px;">#</th>
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; text-align:left;">Investigation Test Name</th>
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; text-align:left; width:90px;">Group</th>
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; text-align:left; width:95px;">Sub Group</th>
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; text-align:right; width:65px;">Cost</th>
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; text-align:right; width:65px;">Discount</th>
+                        <th style="border:1px solid #1e3a8a; padding:5px 8px; text-align:right; width:70px;">Net (₹)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${rowsHtml}
+                </tbody>
+            </table>
+
+            <!-- Financial Summary -->
+            <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+                <div style="width:240px; font-size:11.5px; background:#f8fafc; padding:8px; border:1px solid #cbd5e1; border-radius:4px;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:3px;">
+                        <span>Total Charge:</span>
+                        <span>₹${parseFloat(r.subtotal_amount || 0).toFixed(2)}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; margin-bottom:3px; color:#b91c1c;">
+                        <span>Total Discount:</span>
+                        <span>₹${parseFloat(r.discount_amount || 0).toFixed(2)}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-weight:bold; border-top:1px solid #cbd5e1; padding-top:3px; margin-bottom:3px; color:#1e3a8a;">
+                        <span>Net Payable:</span>
+                        <span>₹${parseFloat(r.net_amount || 0).toFixed(2)}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-weight:bold; color:#15803d; margin-bottom:3px;">
+                        <span>Amount Paid:</span>
+                        <span>₹${parseFloat(r.paid_amount || 0).toFixed(2)}</span>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; font-weight:bold; color:#b91c1c; border-top:1px dashed #cbd5e1; padding-top:3px;">
+                        <span>Balance Due:</span>
+                        <span>₹${parseFloat(r.balance_amount || 0).toFixed(2)}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer Signatures -->
+            <div style="display:flex; justify-content:space-between; margin-top:25px; font-size:10.5px; color:#475569; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div>Cashier: <strong>${r.created_by || 'ADMIN'}</strong> • Computer Generated Receipt ${isDuplicate ? '(Duplicate Copy)' : ''}</div>
+                <div style="border-top:1px solid #94a3b8; width:150px; text-align:center; padding-top:2px;">Authorized Signatory</div>
+            </div>
+        </div>
+    `;
+
+    modal.style.display = 'flex';
+}
+
+function closeInvPrintModal() {
+    const modal = document.getElementById('invReceiptModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function printInvReceipt() {
+    const printArea = document.getElementById('invReceiptPrintArea');
+    if (!printArea) return;
+    const printWin = window.open('', '_blank', 'width=800,height=600');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Investigation Billing Receipt</title>
+            <style>
+                body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 20px; }
+                table { width: 100%; border-collapse: collapse; }
+                th, td { padding: 5px; font-size: 11.5px; }
+            </style>
+        </head>
+        <body>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    setTimeout(() => {
+        printWin.print();
+        printWin.close();
+    }, 250);
+}
+
+async function viewBilledInvReceipt(receiptNo) {
+    if (!receiptNo) return;
+    try {
+        const res = await fetch(`/api/billing/investigation-receipts/${encodeURIComponent(receiptNo)}`, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+        if (res.success && res.receipt) {
+            showInvReceiptPrintModal(res.receipt, res.items);
+        } else {
+            showToast(`Could not load receipt ${receiptNo}`, 'warning');
+        }
+    } catch(e) {
+        console.error("View billed investigation receipt error:", e);
+    }
+}
+
+// =========================================================================
+// 8.B INVESTIGATION BILLING — DUPLICATE RECEIPT INSTANCE LOGIC
+// =========================================================================
+
+async function searchInvestigationDuplicateReceipt(receiptNoToSearch = null, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    if (receiptNoToSearch && typeof receiptNoToSearch === 'string') {
+        const rEl = ctx.get('invDupSearchReceiptNo');
+        if (rEl) rEl.value = receiptNoToSearch.trim();
+    }
+
+    const rNoInput = (ctx.get('invDupSearchReceiptNo')?.value || '').trim();
+    const uhidInput = (ctx.get('invDupSearchUhid')?.value || '').trim();
+
+    if (!rNoInput && !uhidInput) {
+        showToast('Please enter Lab R. No. or UHID / CR No. to search.', 'warning');
+        return;
+    }
+
+    try {
+        const authHeaders = getBillingAuthHeaders();
+        let targetReceiptNo = rNoInput;
+
+        // If user searched by UHID instead of Lab Receipt No
+        if (!targetReceiptNo && uhidInput) {
+            const listRes = await fetch(`/api/billing/investigation-receipts?uhid=${encodeURIComponent(uhidInput)}&limit=1`, {
+                credentials: 'include',
+                headers: authHeaders
+            }).then(r => r.json());
+
+            if (!listRes.success || !listRes.receipts || listRes.receipts.length === 0) {
+                showToast(`No investigation receipt found for UHID: ${uhidInput}`, 'warning');
+                return;
+            }
+            targetReceiptNo = listRes.receipts[0].receipt_no;
+        }
+
+        const res = await fetch(`/api/billing/investigation-receipts/${encodeURIComponent(targetReceiptNo)}`, {
+            credentials: 'include',
+            headers: authHeaders
+        }).then(r => r.json());
+
+        if (res.success && res.receipt) {
+            populateInvDuplicateReceiptData(ctx, res.receipt, res.items || []);
+            showToast(`Loaded Investigation Receipt: ${res.receipt.receipt_no}`, 'success');
+        } else {
+            showToast(res.message || `Investigation receipt ${targetReceiptNo} not found.`, 'warning');
+        }
+    } catch (e) {
+        console.error("Search investigation duplicate receipt error:", e);
+        showToast('Error searching investigation receipt.', 'error');
+    }
+}
+
+function populateInvDuplicateReceiptData(ctx, rcp, items) {
+    ctx.currentDuplicateReceipt = rcp;
+    ctx.currentDuplicateItems = Array.isArray(items) ? items : [];
+
+    // Top Bar
+    if (ctx.get('invDupSearchReceiptNo')) ctx.get('invDupSearchReceiptNo').value = rcp.receipt_no || '';
+    if (ctx.get('invDupSearchUhid')) ctx.get('invDupSearchUhid').value = rcp.uhid || '';
+    if (ctx.get('invDupPatientFrom')) ctx.get('invDupPatientFrom').value = rcp.patient_from || rcp.source || 'OPD';
+    if (ctx.get('invDupReceiptDate')) ctx.get('invDupReceiptDate').value = formatGlobalDate(rcp.receipt_date || rcp.created_at || '');
+    if (ctx.get('invDupReceiptTime')) ctx.get('invDupReceiptTime').value = rcp.receipt_time || '';
+
+    // Status Badge
+    const badge = ctx.get('invDupReceiptStatusBadge');
+    if (badge) {
+        badge.style.display = 'inline-block';
+        badge.innerText = (rcp.status || 'Paid').toUpperCase();
+        if (rcp.status === 'Paid') {
+            badge.style.background = '#dcfce7';
+            badge.style.color = '#15803d';
+            badge.style.border = '1px solid #86efac';
+        } else if (rcp.status === 'Partial') {
+            badge.style.background = '#fef3c7';
+            badge.style.color = '#b45309';
+            badge.style.border = '1px solid #fde68a';
+        } else {
+            badge.style.background = '#fee2e2';
+            badge.style.color = '#b91c1c';
+            badge.style.border = '1px solid #fca5a5';
+        }
+    }
+
+    // Patient Details (13 Fields)
+    if (ctx.get('invDupPtName')) ctx.get('invDupPtName').value = rcp.patient_name || '';
+    if (ctx.get('invDupGuardian')) ctx.get('invDupGuardian').value = rcp.guardian_name || '';
+    if (ctx.get('invDupCity')) ctx.get('invDupCity').value = rcp.city || '';
+    if (ctx.get('invDupAddress')) ctx.get('invDupAddress').value = rcp.address || '';
+    if (ctx.get('invDupState')) ctx.get('invDupState').value = rcp.state || 'Rajasthan';
+    if (ctx.get('invDupRoomNo')) ctx.get('invDupRoomNo').value = rcp.room_number || '';
+    if (ctx.get('invDupAge')) ctx.get('invDupAge').value = rcp.age || '';
+    if (ctx.get('invDupSex')) ctx.get('invDupSex').value = rcp.gender || '';
+    if (ctx.get('invDupContact')) ctx.get('invDupContact').value = rcp.mobile_no || '';
+    if (ctx.get('invDupSource')) ctx.get('invDupSource').value = rcp.source || rcp.patient_from || 'OPD';
+    if (ctx.get('invDupRefBy')) ctx.get('invDupRefBy').value = rcp.ref_by || 'Self / Hospital';
+    if (ctx.get('invDupDepartment')) ctx.get('invDupDepartment').value = rcp.department_name || '';
+    if (ctx.get('invDupConsultant')) ctx.get('invDupConsultant').value = rcp.doctor_name || '';
+
+    // Build Group and Subgroup Filter Dropdowns
+    const groupFilter = ctx.get('invDupTestGroupFilter');
+    const subGroupFilter = ctx.get('invDupTestSubGroupFilter');
+    const groups = new Set();
+    const subGroups = new Set();
+    ctx.currentDuplicateItems.forEach(it => {
+        if (it.category) groups.add(it.category);
+        if (it.sub_category) subGroups.add(it.sub_category);
+    });
+
+    if (groupFilter) {
+        groupFilter.innerHTML = '<option value="All">All Groups</option>';
+        groups.forEach(g => {
+            const opt = document.createElement('option');
+            opt.value = g;
+            opt.innerText = g;
+            groupFilter.appendChild(opt);
+        });
+    }
+
+    if (subGroupFilter) {
+        subGroupFilter.innerHTML = '<option value="All">All Sub Groups</option>';
+        subGroups.forEach(sg => {
+            const opt = document.createElement('option');
+            opt.value = sg;
+            opt.innerText = sg;
+            subGroupFilter.appendChild(opt);
+        });
+    }
+
+    // Render items table
+    renderInvDupItemsTable(ctx);
+
+    // Payment Section
+    if (ctx.get('invDupPaymentModeDisplay')) ctx.get('invDupPaymentModeDisplay').innerText = rcp.payment_mode || 'Cash';
+    if (ctx.get('invDupDiscountBy')) ctx.get('invDupDiscountBy').value = rcp.discount_by || '';
+    if (ctx.get('invDupDiscountRemarks')) ctx.get('invDupDiscountRemarks').value = rcp.discount_remarks || '';
+    if (ctx.get('invDupTotalCharge')) ctx.get('invDupTotalCharge').value = parseFloat(rcp.subtotal_amount || 0).toFixed(2);
+    if (ctx.get('invDupDiscountRs')) ctx.get('invDupDiscountRs').value = parseFloat(rcp.discount_amount || 0).toFixed(2);
+    if (ctx.get('invDupNetPayable')) ctx.get('invDupNetPayable').value = parseFloat(rcp.net_amount || 0).toFixed(2);
+    if (ctx.get('invDupPaidAmount')) ctx.get('invDupPaidAmount').value = parseFloat(rcp.paid_amount || 0).toFixed(2);
+    if (ctx.get('invDupBalanceAmount')) ctx.get('invDupBalanceAmount').value = parseFloat(rcp.balance_amount || 0).toFixed(2);
+    if (ctx.get('invDupPaymentStatus')) ctx.get('invDupPaymentStatus').value = rcp.status || 'Paid';
+}
+
+function renderInvDupItemsTable(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const tbody = ctx.get('invDupItemsTableBody');
+    const badge = ctx.get('invDupTestCountBadge');
+    if (!tbody) return;
+
+    const items = ctx.currentDuplicateItems || [];
+    const grpFilter = ctx.get('invDupTestGroupFilter')?.value || 'All';
+    const subFilter = ctx.get('invDupTestSubGroupFilter')?.value || 'All';
+
+    const filtered = items.filter(it => {
+        if (grpFilter !== 'All' && it.category !== grpFilter) return false;
+        if (subFilter !== 'All' && it.sub_category !== subFilter) return false;
+        return true;
+    });
+
+    if (badge) badge.innerText = String(filtered.length);
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#94a3b8; padding:15px;">${items.length === 0 ? 'Please search Lab R. No. or UHID / CR No. to load receipt tests.' : 'No tests match selected group/subgroup filter.'}</td></tr>`;
+        return;
+    }
+
+    let html = '';
+    filtered.forEach((it, idx) => {
+        html += `
+            <tr style="border-bottom:1px solid #e2e8f0;">
+                <td style="text-align:center; color:#64748b; font-weight:600;">${idx + 1}</td>
+                <td style="font-weight:600; color:#0f172a;">${escapeHtml(it.investigation_name || it.test_name)}</td>
+                <td style="color:#475569;">${escapeHtml(it.category || '-')}</td>
+                <td style="color:#475569;">${escapeHtml(it.sub_category || '-')}</td>
+                <td style="text-align:right; font-weight:600; color:#1e3a8a;">₹${parseFloat(it.rate || it.cost || 0).toFixed(2)}</td>
+                <td style="text-align:right; color:#b91c1c;">₹${parseFloat(it.discount_amount || it.discount || 0).toFixed(2)}</td>
+                <td style="text-align:right; font-weight:700; color:#15803d;">₹${parseFloat(it.net_amount || it.paid || 0).toFixed(2)}</td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+}
+
+function filterInvDupTestItems(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) renderInvDupItemsTable(ctx);
+}
+
+function printInvestigationDuplicateReceipt(target) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+
+    if (!ctx.currentDuplicateReceipt) {
+        showToast('Please search and load an investigation receipt first before printing duplicate.', 'warning');
+        return;
+    }
+
+    showInvReceiptPrintModal(ctx.currentDuplicateReceipt, ctx.currentDuplicateItems, true);
+}
+
+function closeInvestigationDuplicateReceipt(target) {
+    const ctx = resolveContext(target);
+    if (ctx) closeBillingWindow(ctx.instanceId);
+}
+
+// -------------------------------------------------------------
+// INVESTIGATION RECEIPT LOOKUP / BROWSE MODAL HANDLERS
+// -------------------------------------------------------------
+
+let _activeInvLookupTarget = null;
+let _invLookupDebounceTimer = null;
+
+function openInvReceiptLookupModal(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (ctx) {
+        _activeInvLookupTarget = ctx.instanceId;
+    }
+    const modal = document.getElementById('invReceiptLookupModal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    const qEl = document.getElementById('invReceiptLookupQuery');
+    if (qEl) {
+        qEl.value = '';
+        qEl.focus();
+    }
+    fetchAndRenderInvReceiptLookupTable('');
+}
+
+function closeInvReceiptLookupModal() {
+    const modal = document.getElementById('invReceiptLookupModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function filterInvReceiptLookupTable() {
+    clearTimeout(_invLookupDebounceTimer);
+    _invLookupDebounceTimer = setTimeout(() => {
+        const query = document.getElementById('invReceiptLookupQuery')?.value || '';
+        fetchAndRenderInvReceiptLookupTable(query);
+    }, 250);
+}
+
+async function fetchAndRenderInvReceiptLookupTable(query = '') {
+    const tbody = document.getElementById('invReceiptLookupTableBody');
+    if (!tbody) return;
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:15px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Loading investigation receipts...</td></tr>';
+
+    try {
+        const res = await fetch(`/api/billing/investigation-receipts?query=${encodeURIComponent(query)}&limit=50`, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+
+        if (!res.success || !res.receipts || res.receipts.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:15px; color:#94a3b8;">No investigation receipts found.</td></tr>';
+            return;
+        }
+
+        let html = '';
+        res.receipts.forEach(rcp => {
+            const dStr = formatGlobalDate(rcp.receipt_date || rcp.created_at || '');
+            const tStr = rcp.receipt_time || '';
+            const statusClass = rcp.status === 'Paid' ? 'background:#dcfce7; color:#15803d;' : (rcp.status === 'Partial' ? 'background:#fef3c7; color:#b45309;' : 'background:#fee2e2; color:#b91c1c;');
+            html += `
+                <tr style="border-bottom:1px solid #e2e8f0; font-size:11.5px;">
+                    <td style="text-align:center;">
+                        <button type="button" class="proc-btn" style="padding:2px 8px; font-size:11px;" onclick="selectReceiptFromInvLookup('${rcp.receipt_no}')">
+                            <i class="fa-solid fa-check"></i> Select
+                        </button>
+                    </td>
+                    <td style="font-family:monospace; font-weight:700; color:#1e3a8a;">${rcp.receipt_no}</td>
+                    <td style="color:#475569;">${dStr} ${tStr}</td>
+                    <td style="font-weight:600; color:#0f172a;">${rcp.uhid || '-'}</td>
+                    <td style="font-weight:600; color:#0f172a;">${escapeHtml(rcp.patient_name || '-')}</td>
+                    <td style="color:#475569;">${escapeHtml(rcp.department_name || '-')}</td>
+                    <td style="text-align:right; font-weight:600;">₹${parseFloat(rcp.net_amount || 0).toFixed(2)}</td>
+                    <td style="text-align:right; font-weight:600; color:#15803d;">₹${parseFloat(rcp.paid_amount || 0).toFixed(2)}</td>
+                    <td style="text-align:right; font-weight:600; color:#b91c1c;">₹${parseFloat(rcp.balance_amount || 0).toFixed(2)}</td>
+                    <td style="text-align:center;">
+                        <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:10px; ${statusClass}">
+                            ${rcp.status || 'Paid'}
+                        </span>
+                    </td>
+                </tr>
+            `;
+        });
+        tbody.innerHTML = html;
+    } catch (e) {
+        console.error("Fetch investigation lookup receipts error:", e);
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:15px; color:#b91c1c;">Error loading receipts.</td></tr>';
+    }
+}
+
+function selectReceiptFromInvLookup(receiptNo) {
+    closeInvReceiptLookupModal();
+    const ctx = _activeInvLookupTarget ? billingInstances.get(_activeInvLookupTarget) : resolveContext();
+    if (ctx) {
+        searchInvestigationDuplicateReceipt(receiptNo, ctx);
+    } else {
+        openInvestigationDuplicateReceipt();
+        setTimeout(() => {
+            searchInvestigationDuplicateReceipt(receiptNo);
+        }, 300);
     }
 }
 
