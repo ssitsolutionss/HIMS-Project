@@ -200,6 +200,7 @@ let allInvestigations = [];
 let allDepartments = [];
 let allDoctors = [];
 let cachedProcedureAdvices = {};
+let cachedInvestigationAdvices = {};
 let currentRefundLookupTargetInstanceId = null;
 
 // =========================================================================
@@ -211,7 +212,7 @@ let windowInstanceCounter = 0;
 let highestBillingZIndex = 1100;
 let activeBillingWindow = null;
 let cascadeOffset = 0;
-const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0, investigation_duplicate: 0, investigation_update: 0, investigation_refund: 0 };
+const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0, investigation_duplicate: 0, investigation_update: 0, investigation_refund: 0, investigation_advice: 0 };
 
 /**
  * Calculates current usable workspace bounds and offsets accounting for top menu
@@ -332,6 +333,11 @@ async function createBillingWindow(type, options = {}) {
         typeCounters.advice++;
         defaultTitle = `Procedure Advice — Orders from Doctor & Nursing${typeCounters.advice > 1 ? ' #' + typeCounters.advice : ''}`;
         iconClass = 'fa-clipboard-list';
+    } else if (type === 'investigation_advice') {
+        templateId = 'tplInvestigationAdvice';
+        typeCounters.investigation_advice++;
+        defaultTitle = `Investigation Advice — Orders from Doctor & Nursing${typeCounters.investigation_advice > 1 ? ' #' + typeCounters.investigation_advice : ''}`;
+        iconClass = 'fa-vial-virus';
     } else {
         console.error('Unknown billing window type:', type);
         return null;
@@ -533,6 +539,17 @@ async function createBillingWindow(type, options = {}) {
         if (fromEl && !fromEl.value) fromEl.value = fromStr;
         if (toEl && !toEl.value) toEl.value = today;
         loadProcedureAdvices(ctx);
+    } else if (type === 'investigation_advice') {
+        const now = new Date();
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        const fromStr = sevenDaysAgo.toISOString().split('T')[0];
+        const today = getHospitalTodayIsoDate();
+        const fromEl = ctx.get('invAdviceFromDate');
+        const toEl = ctx.get('invAdviceToDate');
+        if (fromEl && !fromEl.value) fromEl.value = fromStr;
+        if (toEl && !toEl.value) toEl.value = today;
+        populateInvAdviceDepartments(ctx);
+        loadInvestigationAdvices(ctx);
     }
 
     return ctx;
@@ -973,6 +990,8 @@ function selectInvestigationSubmodule(submodule, e) {
         openInvestigationUpdateReceipt();
     } else if (submodule === 'refund') {
         openInvestigationRefundReceipt();
+    } else if (submodule === 'advice') {
+        openInvestigationAdvice();
     }
 }
 
@@ -982,6 +1001,17 @@ function selectInvestigationModule() {
 
 async function openInvestigationNewReceipt() {
     return await createBillingWindow('investigation_new');
+}
+
+async function openInvestigationAdvice() {
+    return await createBillingWindow('investigation_advice');
+}
+
+function closeInvestigationAdvice(target = null) {
+    const ctx = resolveContext(target);
+    if (ctx) {
+        closeBillingWindow(ctx.instanceId);
+    }
 }
 
 async function openInvestigationDuplicateReceipt() {
@@ -3359,6 +3389,558 @@ async function viewBilledReceipt(receiptNo) {
 }
 
 // =========================================================================
+// 7.B INVESTIGATION ADVICE — INTEGRATION WITH DOCTOR & NURSING ORDERS
+// =========================================================================
+
+async function populateInvAdviceDepartments(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const deptSel = ctx.get('invAdviceDepartment');
+    if (!deptSel) return;
+
+    if (!Array.isArray(allDepartments) || allDepartments.length === 0) {
+        try {
+            const res = await fetch('/api/billing/departments', { credentials: 'include', headers: getBillingAuthHeaders() });
+            const data = await res.json();
+            if (data.success && Array.isArray(data.departments)) {
+                allDepartments = data.departments;
+            }
+        } catch(e) {}
+    }
+    
+    // Preserve current selection
+    const currVal = deptSel.value || 'All';
+    deptSel.innerHTML = '<option value="All">All Departments</option>';
+    
+    if (Array.isArray(allDepartments) && allDepartments.length > 0) {
+        allDepartments.forEach(dept => {
+            const opt = document.createElement('option');
+            opt.value = dept.id || dept.name;
+            opt.textContent = dept.name;
+            deptSel.appendChild(opt);
+        });
+        deptSel.value = currVal;
+    }
+}
+
+async function loadInvestigationAdvices(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const tbody = ctx.get('invAdviceTableBody');
+    if (!tbody) return;
+
+    tbody.innerHTML = `
+        <tr>
+            <td colspan="14" style="text-align:center; padding:30px; color:#64748b;">
+                <i class="fa-solid fa-spinner fa-spin" style="font-size:20px; color:#1e3a8a; display:block; margin-bottom:8px;"></i>
+                Loading investigation advice orders from Doctor and Nursing modules...
+            </td>
+        </tr>
+    `;
+
+    const search = (ctx.get('invAdviceSearchQuery')?.value || '').trim();
+    const startDate = ctx.get('invAdviceFromDate')?.value || '';
+    const endDate = ctx.get('invAdviceToDate')?.value || '';
+    const patientType = ctx.get('invAdvicePatientType')?.value || 'All';
+    const deptId = ctx.get('invAdviceDepartment')?.value || 'All';
+    const orderSource = ctx.get('invAdviceOrderSource')?.value || 'All';
+    const billingStatus = ctx.get('invAdviceBillingStatus')?.value || 'Pending Billing';
+
+    let url = `/api/billing/investigation-advices?1=1`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (startDate) url += `&startDate=${encodeURIComponent(startDate)}`;
+    if (endDate) url += `&endDate=${encodeURIComponent(endDate)}`;
+    if (patientType && patientType !== 'All') url += `&patient_type=${encodeURIComponent(patientType)}`;
+    if (deptId && deptId !== 'All') url += `&department_id=${encodeURIComponent(deptId)}`;
+    if (orderSource && orderSource !== 'All') url += `&order_source=${encodeURIComponent(orderSource)}`;
+    if (billingStatus && billingStatus !== 'All') url += `&billing_status=${encodeURIComponent(billingStatus)}`;
+
+    try {
+        let res = await fetch(url, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        });
+
+        // Endpoint resilience: if /investigation-advices returns 404, fall back to /investigation-orders?action=advices
+        if (res.status === 404) {
+            const fallbackUrl = url.replace('/investigation-advices', '/investigation-orders') + '&action=advices';
+            const fallbackRes = await fetch(fallbackUrl, {
+                credentials: 'include',
+                headers: getBillingAuthHeaders()
+            });
+            if (fallbackRes.ok) {
+                res = fallbackRes;
+            }
+        }
+
+        let data;
+        try {
+            data = await res.json();
+        } catch (jsonErr) {
+            console.error("Failed to parse JSON response:", jsonErr);
+            tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; color:#dc2626; padding:25px;"><i class="fa-solid fa-triangle-exclamation" style="margin-right:6px;"></i> Server returned an invalid response (HTTP ${res.status}).</td></tr>`;
+            return;
+        }
+
+        if (!res.ok || !data.success) {
+            const errMsg = data?.message || `HTTP ${res.status}: Failed to load investigation advices.`;
+            tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; color:#dc2626; padding:25px;"><i class="fa-solid fa-circle-exclamation" style="margin-right:6px;"></i> ${sanitizeHtml(errMsg)}</td></tr>`;
+            return;
+        }
+
+        const stats = data.stats || {};
+        const totalStat = ctx.get('statInvAdviceTotal');
+        const docStat = ctx.get('statInvAdviceDoctor');
+        const nurseStat = ctx.get('statInvAdviceNursing');
+        const pendStat = ctx.get('statInvAdvicePending');
+        const billedStat = ctx.get('statInvAdviceBilled');
+
+        if (totalStat) totalStat.innerText = stats.total !== undefined ? stats.total : (data.total || 0);
+        if (docStat) docStat.innerText = stats.doctor || 0;
+        if (nurseStat) nurseStat.innerText = stats.nursing || 0;
+        if (pendStat) pendStat.innerText = stats.pending || 0;
+        if (billedStat) billedStat.innerText = stats.billed || 0;
+
+        const advices = data.advices || [];
+        ctx.cachedInvestigationAdvices = {};
+
+        if (advices.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="14" style="text-align:center; padding:40px 20px; color:#64748b;">
+                        <i class="fa-solid fa-clipboard-check" style="font-size:28px; color:#94a3b8; display:block; margin-bottom:8px;"></i>
+                        No investigation orders found for the selected criteria.
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        tbody.innerHTML = advices.map((ord, idx) => {
+            ctx.cachedInvestigationAdvices[ord.id] = ord;
+            cachedInvestigationAdvices[ord.id] = ord;
+
+            const orderDateStr = formatGlobalDate(ord.order_date || '');
+            const orderTimeStr = ord.order_time ? `<div style="font-size:10px; color:#64748b;">${sanitizeHtml(ord.order_time)}</div>` : '';
+            const encounterType = ord.encounter_type || (ord.ipd_number ? 'IPD' : 'OPD');
+            const typeBadge = encounterType === 'IPD'
+                ? `<span style="background:#f3e8ff; color:#7e22ce; padding:2px 6px; border-radius:3px; font-weight:700; font-size:10.5px;">IPD</span>`
+                : `<span style="background:#e0f2fe; color:#0369a1; padding:2px 6px; border-radius:3px; font-weight:700; font-size:10.5px;">OPD</span>`;
+
+            const sourceBadge = ord.order_source === 'Nursing'
+                ? `<span style="background:#e0f2fe; color:#0284c7; padding:2px 7px; border-radius:4px; font-weight:600; font-size:10.5px; display:inline-flex; align-items:center; gap:3px;"><i class="fa-solid fa-user-nurse"></i> Nursing</span>`
+                : `<span style="background:#ede9fe; color:#7c3aed; padding:2px 7px; border-radius:4px; font-weight:600; font-size:10.5px; display:inline-flex; align-items:center; gap:3px;"><i class="fa-solid fa-user-doctor"></i> Doctor</span>`;
+
+            let orderStatusBadge = '';
+            if (ord.status === 'Cancelled') {
+                orderStatusBadge = `<span style="background:#fee2e2; color:#b91c1c; padding:2px 6px; border-radius:3px; font-weight:600; font-size:10.5px;">Cancelled</span>`;
+            } else if (ord.status === 'Billed') {
+                orderStatusBadge = `<span style="background:#dcfce7; color:#15803d; padding:2px 6px; border-radius:3px; font-weight:600; font-size:10.5px;">Completed</span>`;
+            } else {
+                orderStatusBadge = `<span style="background:#f1f5f9; color:#475569; padding:2px 6px; border-radius:3px; font-weight:600; font-size:10.5px;">${sanitizeHtml(ord.status || 'Ordered')}</span>`;
+            }
+
+            let billingStatusBadge = '';
+            if (ord.billing_status === 'Billed') {
+                billingStatusBadge = `<span style="background:#dcfce7; color:#15803d; padding:2px 7px; border-radius:4px; font-weight:600; font-size:10.5px; display:inline-flex; align-items:center; gap:3px;"><i class="fa-solid fa-circle-check"></i> Billed</span>`;
+            } else if (ord.billing_status === 'Partially Billed') {
+                billingStatusBadge = `<span style="background:#fed7aa; color:#9a3412; padding:2px 7px; border-radius:4px; font-weight:600; font-size:10.5px; display:inline-flex; align-items:center; gap:3px;"><i class="fa-solid fa-hourglass-half"></i> Partial</span>`;
+            } else {
+                billingStatusBadge = `<span style="background:#fef3c7; color:#b45309; padding:2px 7px; border-radius:4px; font-weight:600; font-size:10.5px; display:inline-flex; align-items:center; gap:3px;"><i class="fa-solid fa-clock"></i> Pending</span>`;
+            }
+
+            const wardBed = (ord.ward || ord.bed_number)
+                ? `${sanitizeHtml(ord.ward || '')} / ${sanitizeHtml(ord.bed_number || '')}`
+                : `<span style="color:#94a3b8;">-</span>`;
+
+            // Investigation display
+            const invs = ord.investigations || [];
+            let invDisplay = '';
+            if (invs.length === 1) {
+                invDisplay = `<div style="font-weight:600; color:#0f172a;" title="${sanitizeHtml(invs[0].test_name)}">${sanitizeHtml(invs[0].test_name)}</div>`;
+            } else if (invs.length > 1) {
+                invDisplay = `
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <span style="font-weight:600; color:#0f172a;" title="${sanitizeHtml(ord.investigation_names)}">${sanitizeHtml(invs[0].test_name)}</span>
+                        <button type="button" onclick="viewInvestigationAdviceDetails(${ord.id})" title="View all ${invs.length} investigations" style="background:#dbeafe; color:#1e40af; border:1px solid #bfdbfe; border-radius:10px; padding:1px 6px; font-size:10px; font-weight:700; cursor:pointer;">
+                            +${invs.length - 1} more
+                        </button>
+                    </div>
+                `;
+            } else {
+                invDisplay = `<div style="color:#94a3b8;">No investigations</div>`;
+            }
+
+            // Action button
+            let actionBtn = '';
+            if (ord.billing_status === 'Billed') {
+                actionBtn = `
+                    <div style="display:flex; align-items:center; justify-content:center; gap:4px;">
+                        <button type="button" class="proc-btn" style="background:#f1f5f9; color:#1e293b; border:1px solid #cbd5e1; padding:3px 8px; font-size:10.5px; cursor:pointer; border-radius:3px; display:inline-flex; align-items:center; gap:4px;" onclick="viewBilledInvestigationReceipt('${sanitizeHtml(ord.linked_bill_number || '')}')" title="View Generated Bill / Receipt">
+                            <i class="fa-solid fa-receipt" style="color:#1e3a8a;"></i> ${sanitizeHtml(ord.linked_bill_number || 'View Receipt')}
+                        </button>
+                        <button type="button" onclick="viewInvestigationAdviceDetails(${ord.id})" title="View Advice Details" style="background:none; border:none; color:#1e3a8a; cursor:pointer; font-size:13px; padding:0 2px;"><i class="fa-solid fa-circle-info"></i></button>
+                    </div>
+                `;
+            } else {
+                actionBtn = `
+                    <div style="display:flex; align-items:center; justify-content:center; gap:4px;">
+                        <button type="button" class="proc-btn" style="background:linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); color:#ffffff; border:none; padding:3px 8px; font-size:11px; font-weight:600; cursor:pointer; border-radius:3px; box-shadow:0 1px 2px rgba(0,0,0,0.1); display:inline-flex; align-items:center; gap:4px;" onclick="billInvestigationAdvice(${ord.id})" title="Bill this investigation order">
+                            <i class="fa-solid fa-file-invoice-dollar"></i> Bill Advice
+                        </button>
+                        <button type="button" onclick="viewInvestigationAdviceDetails(${ord.id})" title="View order item details" style="background:none; border:none; color:#1e3a8a; cursor:pointer; font-size:13px; padding:0 2px;"><i class="fa-solid fa-circle-info"></i></button>
+                    </div>
+                `;
+            }
+
+            return `
+                <tr style="border-bottom:1px solid #e2e8f0;">
+                    <td style="padding:5px 6px; text-align:center; color:#64748b;">${idx + 1}</td>
+                    <td style="padding:5px 6px; font-size:11px; white-space:nowrap;">
+                        <div style="font-weight:600; color:#1e293b;">${orderDateStr}</div>
+                        ${orderTimeStr}
+                    </td>
+                    <td style="padding:5px 6px; font-weight:600; color:#1e3a8a; white-space:nowrap;">
+                        ${sanitizeHtml(ord.order_number)}
+                    </td>
+                    <td style="padding:5px 6px; font-weight:600; color:#0f172a; white-space:nowrap;">
+                        ${sanitizeHtml(ord.patient_name || '-')}
+                    </td>
+                    <td style="padding:5px 6px; color:#475569; font-weight:500; white-space:nowrap;">
+                        ${sanitizeHtml(ord.uhid || '-')}
+                    </td>
+                    <td style="padding:5px 6px; font-weight:500; color:#475569; white-space:nowrap;">
+                        ${sanitizeHtml(ord.ipd_number || ord.opd_number || '-')}
+                    </td>
+                    <td style="padding:5px 6px; text-align:center;">
+                        ${typeBadge}
+                    </td>
+                    <td style="padding:5px 6px; color:#334155; white-space:nowrap;">
+                        ${sanitizeHtml(ord.department_name || '-')}
+                    </td>
+                    <td style="padding:5px 6px; font-size:11px; color:#475569; white-space:nowrap;">
+                        ${wardBed}
+                    </td>
+                    <td style="padding:5px 6px; color:#1e293b; white-space:nowrap;" title="${sanitizeHtml(ord.doctor_name || ord.created_by || '')}">
+                        ${sanitizeHtml(ord.doctor_name || ord.created_by || '-')}
+                    </td>
+                    <td style="padding:5px 6px; min-width:130px;">
+                        ${invDisplay}
+                    </td>
+                    <td style="padding:5px 6px; text-align:center; white-space:nowrap;">
+                        ${orderStatusBadge}
+                    </td>
+                    <td style="padding:5px 6px; text-align:center; white-space:nowrap;">
+                        ${billingStatusBadge}
+                    </td>
+                    <td style="padding:5px 6px; text-align:center; white-space:nowrap;">
+                        ${actionBtn}
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (e) {
+        console.error("Error loading investigation advices:", e);
+        tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; color:#dc2626; padding:25px;"><i class="fa-solid fa-triangle-exclamation" style="margin-right:6px;"></i> Failed to reach server (${sanitizeHtml(e.message || 'Network error')}). Please check connection.</td></tr>`;
+    }
+}
+
+function resetInvestigationAdviceFilters(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const fromStr = sevenDaysAgo.toISOString().split('T')[0];
+    const today = getHospitalTodayIsoDate();
+    if (ctx.get('invAdviceSearchQuery')) ctx.get('invAdviceSearchQuery').value = '';
+    if (ctx.get('invAdviceFromDate')) ctx.get('invAdviceFromDate').value = fromStr;
+    if (ctx.get('invAdviceToDate')) ctx.get('invAdviceToDate').value = today;
+    if (ctx.get('invAdvicePatientType')) ctx.get('invAdvicePatientType').value = 'All';
+    if (ctx.get('invAdviceDepartment')) ctx.get('invAdviceDepartment').value = 'All';
+    if (ctx.get('invAdviceOrderSource')) ctx.get('invAdviceOrderSource').value = 'All';
+    if (ctx.get('invAdviceBillingStatus')) ctx.get('invAdviceBillingStatus').value = 'Pending Billing';
+    loadInvestigationAdvices(ctx);
+}
+
+// Open Investigation Receipt and populate patient & advised investigations into a NEW Receipt window
+async function billInvestigationAdvice(orderId) {
+    const ord = cachedInvestigationAdvices[orderId];
+    if (!ord) {
+        showToast('Investigation order record not found. Please refresh.', 'warning');
+        return;
+    }
+
+    if (ord.billing_status === 'Billed') {
+        showToast(`Order ${ord.order_number} has already been billed under ${ord.linked_bill_number || 'receipt'}.`, 'warning');
+        return;
+    }
+
+    // Ensure Investigation Masters are loaded
+    await loadInvestigationMasters();
+
+    // 1. Open a brand-new independent New Receipt window
+    const newCtx = await createBillingWindow('investigation_new');
+    if (!newCtx) return;
+
+    // 2. Clear existing entries on the form
+    newCtx.currentInvestigationItems = [];
+    newCtx.currentPatientProfile = null;
+    newCtx.currentAdviceOrder = {
+        order_id: ord.id,
+        order_number: ord.order_number,
+        item_ids: []
+    };
+
+    // 3. Set Patient From & Encounter details
+    const encType = (ord.encounter_type || (ord.ipd_number ? 'IPD' : 'OPD')).toUpperCase();
+    const patientFromEl = newCtx.get('invPatientFrom');
+    if (patientFromEl) {
+        if (encType.includes('IPD')) patientFromEl.value = 'IPD';
+        else if (encType.includes('EMERG')) patientFromEl.value = 'Emergency';
+        else patientFromEl.value = 'OPD';
+    }
+
+    const searchBox = newCtx.get('invSearchQuery');
+    if (searchBox) searchBox.value = ord.uhid || ord.opd_number || ord.ipd_number || '';
+
+    const regNoBox = newCtx.get('invRegNoDisplay');
+    if (regNoBox) regNoBox.value = ord.uhid || ord.opd_number || ord.ipd_number || '';
+
+    // 4. Fill Patient Details Form
+    const setVal = (id, val) => { const el = newCtx.get(id); if (el) el.value = val !== null && val !== undefined ? val : ''; };
+    setVal('invPtName', ord.patient_name || '');
+    setVal('invGuardian', ord.guardian_name || '');
+    setVal('invAge', ord.age || '');
+    if (ord.gender) {
+        const g = ord.gender.toLowerCase();
+        setVal('invSex', g.startsWith('f') ? 'Female' : 'Male');
+    }
+    
+    const wardBedStr = (ord.ward || ord.bed_number) ? `${ord.ward || ''} / ${ord.bed_number || ''}`.trim() : '';
+    setVal('invRoomNo', wardBedStr);
+    setVal('invCity', ord.city || '');
+    setVal('invContact', ord.mobile_no || ord.phone || '');
+    setVal('invAddress', ord.address || '');
+    setVal('invDiagnosis', ord.clinical_notes || '');
+
+    // Select Department
+    if (ord.department_id) {
+        setVal('invDepartment', ord.department_id);
+        onInvDepartmentChange(newCtx);
+    } else if (ord.department_name) {
+        const deptSel = newCtx.get('invDepartment');
+        if (deptSel) {
+            for (let i = 0; i < deptSel.options.length; i++) {
+                if (deptSel.options[i].text.toLowerCase() === ord.department_name.toLowerCase()) {
+                    deptSel.selectedIndex = i;
+                    onInvDepartmentChange(newCtx);
+                    break;
+                }
+            }
+        }
+    }
+
+    // Select Doctor / Consultant
+    if (ord.doctor_id) {
+        setVal('invConsultant', ord.doctor_id);
+    } else if (ord.doctor_name) {
+        const docSel = newCtx.get('invConsultant');
+        if (docSel) {
+            for (let i = 0; i < docSel.options.length; i++) {
+                if (docSel.options[i].text.toLowerCase().includes(ord.doctor_name.toLowerCase())) {
+                    docSel.selectedIndex = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    newCtx.currentPatientProfile = {
+        uhid: ord.uhid,
+        opd_number: ord.opd_number,
+        ipd_number: ord.ipd_number,
+        patient_name: ord.patient_name,
+        guardian_name: ord.guardian_name,
+        age: ord.age,
+        gender: ord.gender,
+        department_id: ord.department_id,
+        department_name: ord.department_name,
+        doctor_id: ord.doctor_id,
+        doctor_name: ord.doctor_name
+    };
+
+    // 5. Populate Advised Investigations into newCtx.currentInvestigationItems
+    const invs = ord.investigations || [];
+    for (const item of invs) {
+        if (item.billing_status === 'Billed') continue;
+
+        newCtx.currentAdviceOrder.item_ids.push(item.id);
+
+        let masterMatch = null;
+        if (item.test_id) {
+            masterMatch = allInvestigations.find(inv => String(inv.id) === String(item.test_id));
+        }
+        if (!masterMatch && item.test_code) {
+            masterMatch = allInvestigations.find(inv => inv.test_code && inv.test_code.toLowerCase() === item.test_code.toLowerCase());
+        }
+        if (!masterMatch && item.test_name) {
+            masterMatch = allInvestigations.find(inv => inv.test_name && inv.test_name.toLowerCase() === item.test_name.toLowerCase());
+        }
+
+        const invId = masterMatch ? masterMatch.id : (item.test_id || null);
+        const invCode = masterMatch ? (masterMatch.test_code || '') : (item.test_code || '');
+        const invName = masterMatch ? masterMatch.test_name : (item.test_name || 'Investigation Test');
+        const invGroup = masterMatch ? (masterMatch.category || 'Laboratory') : (item.category || 'Laboratory');
+        const invSubGroup = masterMatch ? (masterMatch.sub_category || '') : (item.sub_category || '');
+        const rate = masterMatch ? parseFloat(masterMatch.standard_rate || masterMatch.rate || 0) : parseFloat(item.rate || 0);
+
+        newCtx.currentInvestigationItems.push({
+            id: invId,
+            test_code: invCode,
+            test_name: invName,
+            group: invGroup,
+            sub_group: invSubGroup,
+            cost: rate,
+            discount: 0,
+            paid: rate
+        });
+    }
+
+    renderInvSelectedItems(newCtx);
+    recalcInvTotals(newCtx);
+
+    showToast(`Loaded Investigation Advice #${ord.order_number} for ${ord.patient_name || 'Patient'}.`, 'success');
+}
+
+// View Investigation Advice Item Details Modal
+function viewInvestigationAdviceDetails(orderId) {
+    const ord = cachedInvestigationAdvices[orderId];
+    if (!ord) return;
+
+    const modal = document.getElementById('investigationAdviceDetailModal');
+    const modalBody = document.getElementById('invAdviceDetailModalBody');
+    if (!modal || !modalBody) return;
+
+    const invs = ord.investigations || [];
+    modalBody.innerHTML = `
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 12px; margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span style="font-size:13px; font-weight:700; color:#1e3a8a;">
+                    <i class="fa-solid fa-file-lines"></i> Order #${sanitizeHtml(ord.order_number)}
+                </span>
+                <span style="font-size:11px; color:#64748b;">
+                    ${formatGlobalDate(ord.order_date)} ${sanitizeHtml(ord.order_time || '')}
+                </span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:6px; font-size:11.5px;">
+                <div><span style="color:#64748b;">Patient:</span> <strong>${sanitizeHtml(ord.patient_name)}</strong></div>
+                <div><span style="color:#64748b;">UHID:</span> <strong>${sanitizeHtml(ord.uhid || '-')}</strong></div>
+                <div><span style="color:#64748b;">Encounter:</span> <strong>${sanitizeHtml(ord.encounter_type || '-')}</strong> (${sanitizeHtml(ord.ipd_number || ord.opd_number || '-')})</div>
+                <div><span style="color:#64748b;">Ward / Bed:</span> <strong>${sanitizeHtml(ord.ward || '-')}${ord.bed_number ? ' / ' + sanitizeHtml(ord.bed_number) : ''}</strong></div>
+                <div><span style="color:#64748b;">Department:</span> <strong>${sanitizeHtml(ord.department_name || '-')}</strong></div>
+                <div><span style="color:#64748b;">Ordered By:</span> <strong>${sanitizeHtml(ord.doctor_name || ord.created_by || '-')}</strong></div>
+                <div><span style="color:#64748b;">Order Source:</span> <strong>${sanitizeHtml(ord.order_source || '-')}</strong></div>
+                <div><span style="color:#64748b;">Order Status:</span> <strong>${sanitizeHtml(ord.status || 'Ordered')}</strong></div>
+            </div>
+            ${ord.clinical_notes ? `<div style="margin-top:6px; font-size:11px; color:#475569; background:#fff; padding:4px 8px; border-radius:4px; border:1px solid #e2e8f0;"><strong>Clinical Indication / Notes:</strong> ${sanitizeHtml(ord.clinical_notes)}</div>` : ''}
+        </div>
+
+        <table style="width:100%; border-collapse:collapse; font-size:11.5px; border:1px solid #cbd5e1;">
+            <thead>
+                <tr style="background:#1e3a8a; color:#fff;">
+                    <th style="padding:6px 8px; text-align:center; width:30px;">#</th>
+                    <th style="padding:6px 8px; text-align:left;">Investigation Name</th>
+                    <th style="padding:6px 8px; text-align:left; width:75px;">Code</th>
+                    <th style="padding:6px 8px; text-align:left; width:90px;">Category</th>
+                    <th style="padding:6px 8px; text-align:right; width:80px;">Tariff Rate</th>
+                    <th style="padding:6px 8px; text-align:center; width:90px;">Billing Status</th>
+                    <th style="padding:6px 8px; text-align:left; width:110px;">Receipt / Bill No</th>
+                    <th style="padding:6px 8px; text-align:left;">Instructions</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${invs.map((p, i) => `
+                    <tr style="border-bottom:1px solid #e2e8f0; background:${i % 2 === 0 ? '#fff' : '#f8fafc'};">
+                        <td style="padding:6px 8px; text-align:center; color:#64748b;">${i + 1}</td>
+                        <td style="padding:6px 8px; font-weight:600; color:#0f172a;">${sanitizeHtml(p.test_name)}</td>
+                        <td style="padding:6px 8px; font-family:monospace; color:#475569;">${sanitizeHtml(p.test_code || '-')}</td>
+                        <td style="padding:6px 8px; color:#1e3a8a;">${sanitizeHtml(p.category || '-')}</td>
+                        <td style="padding:6px 8px; text-align:right; font-weight:700; color:#15803d;">₹${parseFloat(p.rate || 0).toFixed(2)}</td>
+                        <td style="padding:6px 8px; text-align:center;">
+                            <span style="font-size:10.5px; font-weight:600; padding:2px 6px; border-radius:3px; background:${p.billing_status === 'Billed' ? '#dcfce7' : '#fef3c7'}; color:${p.billing_status === 'Billed' ? '#15803d' : '#b45309'};">
+                                ${p.billing_status === 'Billed' ? 'Billed' : 'Pending'}
+                            </span>
+                        </td>
+                        <td style="padding:6px 8px; font-size:11px;">
+                            ${p.bill_number ? `<a href="javascript:void(0)" onclick="viewBilledInvestigationReceipt('${sanitizeHtml(p.bill_number)}')" style="color:#1d4ed8; font-weight:600; text-decoration:underline;">${sanitizeHtml(p.bill_number)}</a>` : '<span style="color:#94a3b8;">-</span>'}
+                        </td>
+                        <td style="padding:6px 8px; color:#475569; font-size:11px;">${sanitizeHtml(p.instructions || '-')}</td>
+                    </tr>
+                `).join('')}
+            </tbody>
+            <tfoot>
+                <tr style="background:#f1f5f9; font-weight:700;">
+                    <td colspan="4" style="padding:6px 8px; text-align:right;">Total Configured Tariff:</td>
+                    <td style="padding:6px 8px; text-align:right; color:#15803d;">₹${parseFloat(ord.investigation_total_charge || ord.investigation_total_amount || 0).toFixed(2)}</td>
+                    <td colspan="3"></td>
+                </tr>
+            </tfoot>
+        </table>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            ${ord.billing_status !== 'Billed' ? `
+                <button type="button" class="proc-btn proc-btn-save" style="padding:6px 14px;" onclick="closeInvAdviceDetailModal(); billInvestigationAdvice(${ord.id});">
+                    <i class="fa-solid fa-file-invoice-dollar"></i> Generate Bill / Proceed to Billing
+                </button>
+            ` : ''}
+            <button type="button" class="proc-btn proc-btn-close" style="padding:6px 14px;" onclick="closeInvAdviceDetailModal()">
+                Close
+            </button>
+        </div>
+    `;
+
+    modal.style.display = 'flex';
+}
+
+function closeInvAdviceDetailModal() {
+    const modal = document.getElementById('investigationAdviceDetailModal');
+    if (modal) modal.style.display = 'none';
+}
+
+// View Billed Investigation Receipt in Print Modal
+async function viewBilledInvestigationReceipt(receiptNo) {
+    if (!receiptNo) {
+        showToast('Receipt number is missing.', 'warning');
+        return;
+    }
+    try {
+        const res = await fetch(`/api/billing/investigation-receipts/${encodeURIComponent(receiptNo)}`, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        }).then(r => r.json());
+
+        if (res.success && res.receipt) {
+            showInvReceiptPrintModal(res.receipt, res.items);
+        } else {
+            // Check investigation-bills fallback
+            const billRes = await fetch(`/api/billing/investigation-bills/${encodeURIComponent(receiptNo)}`, {
+                credentials: 'include',
+                headers: getBillingAuthHeaders()
+            }).then(r => r.json());
+            if (billRes.success && billRes.bill) {
+                showInvReceiptPrintModal(billRes.bill, billRes.items);
+            } else {
+                showToast(`Unable to load details for receipt ${receiptNo}`, 'error');
+            }
+        }
+    } catch (e) {
+        console.error("View billed investigation receipt error:", e);
+        showToast('Failed to load receipt details.', 'error');
+    }
+}
+
+// =========================================================================
 // 8. INVESTIGATION BILLING — NEW RECEIPT INSTANCE LOGIC
 // =========================================================================
 
@@ -3941,7 +4523,8 @@ async function saveInvestigationReceipt(ctxArg = null) {
                 quantity: 1
             })),
             advice_order_id: ctx.currentAdviceOrder?.order_id || null,
-            advice_order_number: ctx.currentAdviceOrder?.order_number || null
+            advice_order_number: ctx.currentAdviceOrder?.order_number || null,
+            advice_item_ids: ctx.currentAdviceOrder?.item_ids || null
         };
 
         const res = await fetch('/api/billing/investigation-receipts', {
@@ -3960,6 +4543,13 @@ async function saveInvestigationReceipt(ctxArg = null) {
 
         // Show receipt in print preview modal
         showInvReceiptPrintModal(res.receipt, res.items);
+
+        // Refresh any open Investigation Advice windows so statuses update immediately
+        billingInstances.forEach(inst => {
+            if (inst.type === 'investigation_advice') {
+                loadInvestigationAdvices(inst);
+            }
+        });
 
         // Reset form for next receipt
         clearInvestigationForm(ctx);

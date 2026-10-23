@@ -1,4 +1,4 @@
-﻿# setup_search.ps1 - Optional search tool setup for GSD
+# setup_search.ps1 - Optional search tool setup for GSD
 #
 # This script checks for and provides guidance on installing search tools.
 # GSD works without these tools (falls back to Select-String), but they improve performance.
@@ -45,7 +45,7 @@ if ($rgInstalled -and $fdInstalled) {
     Write-Host " ✅ All search tools are ready!" -ForegroundColor Green
     Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Green
     Write-Host ""
-    Write-Host "You can use .\scripts\search_repo.ps1 for optimized searching."
+    Write-Host "You can use .\scripts\setup\codebase_search.ps1 for optimized searching."
 }
 else {
     Write-Host "⚠️  Some tools are missing (optional)" -ForegroundColor Yellow

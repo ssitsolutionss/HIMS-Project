@@ -1122,6 +1122,7 @@
                 <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('duplicate', event)">Duplicate Receipt</a>
                 <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('update', event)">Update Receipt</a>
                 <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('refund', event)">Refund Receipt</a>
+                <a href="javascript:void(0)" onclick="selectInvestigationSubmodule('advice', event)">Investigation Advice</a>
             </div>
         </div>
         <span class="menu-separator">|</span>
@@ -3298,6 +3299,159 @@
         </div>
         </div>
     </template>
+
+    <template id="tplInvestigationAdvice">
+        <!-- Main Module Header -->
+        <div class="proc-banner" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #0369a1 100%); flex-shrink: 0;">
+            <h1>
+                <i class="fa-solid fa-vial-virus" style="color:#93c5fd;"></i> Doctor & Nursing Investigation Advice Orders
+            </h1>
+        </div>
+        <div class="billing-window-content">
+
+        <!-- KPI / Summary Counters Row -->
+        <div style="display:flex; flex-wrap:wrap; gap:10px; padding:6px 12px; background:#f1f5f9; border-bottom:1px solid #cbd5e1; flex-shrink: 0;">
+            <div style="display:flex; align-items:center; gap:8px; background:#fff; padding:4px 12px; border-radius:4px; border:1px solid #e2e8f0; border-left:3.5px solid #1e3a8a;">
+                <span style="font-size:11px; color:#64748b; font-weight:600;">Total Orders:</span>
+                <span id="statInvAdviceTotal" style="font-size:13px; font-weight:700; color:#1e3a8a;">0</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; background:#fff; padding:4px 12px; border-radius:4px; border:1px solid #e2e8f0; border-left:3.5px solid #7c3aed;">
+                <span style="font-size:11px; color:#64748b; font-weight:600;">Doctor Orders:</span>
+                <span id="statInvAdviceDoctor" style="font-size:13px; font-weight:700; color:#7c3aed;">0</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; background:#fff; padding:4px 12px; border-radius:4px; border:1px solid #e2e8f0; border-left:3.5px solid #0284c7;">
+                <span style="font-size:11px; color:#64748b; font-weight:600;">Nursing Orders:</span>
+                <span id="statInvAdviceNursing" style="font-size:13px; font-weight:700; color:#0284c7;">0</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; background:#fff; padding:4px 12px; border-radius:4px; border:1px solid #e2e8f0; border-left:3.5px solid #f59e0b;">
+                <span style="font-size:11px; color:#64748b; font-weight:600;">Pending Billing:</span>
+                <span id="statInvAdvicePending" style="font-size:13px; font-weight:700; color:#b45309;">0</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; background:#fff; padding:4px 12px; border-radius:4px; border:1px solid #e2e8f0; border-left:3.5px solid #16a34a;">
+                <span style="font-size:11px; color:#64748b; font-weight:600;">Billed:</span>
+                <span id="statInvAdviceBilled" style="font-size:13px; font-weight:700; color:#15803d;">0</span>
+            </div>
+        </div>
+
+        <!-- Single-Line Filter Toolbar -->
+        <div class="proc-sub-bar proc-advice-filter-bar" style="flex-wrap:wrap; gap:6px;">
+            <input type="text" id="invAdviceSearchQuery" placeholder="Search Patient, UHID, OPD/IPD, Order..." style="width:170px; min-width:130px; height:25px; font-size:11.5px; padding:2px 7px; border:1px solid #cbd5e1; border-radius:3px; box-sizing:border-box;" onkeydown="if(event.key==='Enter') loadInvestigationAdvices();">
+
+            <div class="proc-advice-filter-item">
+                <label>From:</label>
+                <input type="date" id="invAdviceFromDate" class="proc-advice-date-input" onchange="loadInvestigationAdvices()">
+            </div>
+
+            <div class="proc-advice-filter-item">
+                <label>To:</label>
+                <input type="date" id="invAdviceToDate" class="proc-advice-date-input" onchange="loadInvestigationAdvices()">
+            </div>
+
+            <div class="proc-advice-filter-item">
+                <label>Type:</label>
+                <select id="invAdvicePatientType" onchange="loadInvestigationAdvices()">
+                    <option value="All">All Types</option>
+                    <option value="OPD">OPD</option>
+                    <option value="IPD">IPD</option>
+                </select>
+            </div>
+
+            <div class="proc-advice-filter-item">
+                <label>Dept:</label>
+                <select id="invAdviceDepartment" onchange="loadInvestigationAdvices()" style="max-width:120px;">
+                    <option value="All">All Departments</option>
+                </select>
+            </div>
+
+            <div class="proc-advice-filter-item">
+                <label>Source:</label>
+                <select id="invAdviceOrderSource" onchange="loadInvestigationAdvices()">
+                    <option value="All">All Sources</option>
+                    <option value="Doctor">Doctor</option>
+                    <option value="Nursing">Nursing</option>
+                </select>
+            </div>
+
+            <div class="proc-advice-filter-item">
+                <label>Status:</label>
+                <select id="invAdviceBillingStatus" onchange="loadInvestigationAdvices()">
+                    <option value="Pending Billing" selected>Pending Billing</option>
+                    <option value="Partially Billed">Partially Billed</option>
+                    <option value="Billed">Billed</option>
+                    <option value="All">All Statuses</option>
+                </select>
+            </div>
+
+            <button type="button" class="proc-search-btn proc-advice-btn" onclick="loadInvestigationAdvices()" title="Apply Filters">
+                <i class="fa-solid fa-magnifying-glass"></i> Search
+            </button>
+
+            <div class="proc-advice-btn-group">
+                <button type="button" class="proc-search-btn proc-advice-btn" style="background:#475569; border-color:#334155;" onclick="resetInvestigationAdviceFilters()" title="Reset Filters">
+                    <i class="fa-solid fa-rotate-right"></i> Reset
+                </button>
+                <button type="button" class="proc-search-btn proc-advice-btn" style="background:#0284c7; border-color:#0369a1;" onclick="loadInvestigationAdvices()" title="Refresh Orders">
+                    <i class="fa-solid fa-arrows-rotate"></i> Refresh
+                </button>
+            </div>
+        </div>
+
+        <!-- Table Container -->
+        <div class="proc-advice-table-wrap">
+            <table class="hims-table" style="width:100%; font-size:11.5px; border-collapse:collapse; background:#ffffff; box-shadow:0 1px 3px rgba(0,0,0,0.06); border:1px solid #cbd5e1;">
+                <thead>
+                    <tr style="background:#1e3a8a; color:#ffffff; text-align:left; white-space:nowrap;">
+                        <th style="padding:5px 6px; width:30px; text-align:center;">S.No.</th>
+                        <th style="padding:5px 6px; width:95px;">Order Date & Time</th>
+                        <th style="padding:5px 6px; width:110px;">Order No.</th>
+                        <th style="padding:5px 6px; min-width:110px;">Patient Name</th>
+                        <th style="padding:5px 6px; width:70px;">UHID No.</th>
+                        <th style="padding:5px 6px; width:75px;">OPD/IPD Number</th>
+                        <th style="padding:5px 6px; width:50px; text-align:center;">Patient Type</th>
+                        <th style="padding:5px 6px; min-width:90px;">Department</th>
+                        <th style="padding:5px 6px; width:80px;">Ward / Bed</th>
+                        <th style="padding:5px 6px; min-width:100px;">Ordering Doctor / Nurse</th>
+                        <th style="padding:5px 6px; min-width:130px;">Investigation Name</th>
+                        <th style="padding:5px 6px; width:75px; text-align:center;">Order Status</th>
+                        <th style="padding:5px 6px; width:80px; text-align:center;">Billing Status</th>
+                        <th style="padding:5px 6px; width:125px; text-align:center;">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="invAdviceTableBody">
+                    <tr>
+                        <td colspan="14" style="text-align:center; padding:30px; color:#64748b;">
+                            <i class="fa-solid fa-spinner fa-spin" style="font-size:20px; color:#1e3a8a; display:block; margin-bottom:8px;"></i>
+                            Loading investigation advice orders from Doctor and Nursing modules...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Footer Bar -->
+        <div class="proc-actions-bar" style="background:#ffffff; border-top:1px solid #cbd5e1; padding:6px 12px; display:flex; justify-content:flex-end; align-items:center; flex-shrink: 0; margin-top: 0;">
+            <button type="button" class="proc-btn proc-btn-close" onclick="closeInvestigationAdvice(this)">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        </div>
+    </template>
+
+    <!-- Investigation Advice Item Breakdown & Billing Details Modal -->
+    <div id="investigationAdviceDetailModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10002; align-items:center; justify-content:center;">
+        <div style="background:#ffffff; width:92%; max-width:850px; max-height:88vh; border-radius:8px; box-shadow:0 12px 30px rgba(0,0,0,0.25); display:flex; flex-direction:column; overflow:hidden;">
+            <div style="padding:10px 16px; background:linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); color:#ffffff; display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-weight:600; font-size:13.5px;"><i class="fa-solid fa-list-check"></i> Advised Investigation Orders & Billing Details</span>
+                <button type="button" onclick="closeInvAdviceDetailModal()" style="background:none; border:none; color:#ffffff; font-size:16px; cursor:pointer;"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div id="invAdviceDetailModalBody" style="padding:14px; overflow-y:auto; flex:1; font-size:12px;">
+                <!-- Populated dynamically via JS -->
+            </div>
+            <div style="padding:8px 14px; background:#f1f5f9; border-top:1px solid #cbd5e1; display:flex; justify-content:flex-end;">
+                <button type="button" class="proc-btn proc-btn-close" onclick="closeInvAdviceDetailModal()"><i class="fa-solid fa-xmark"></i> Close</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Procedure Advice Item Breakdown Modal -->
     <div id="procedureAdviceDetailModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10002; align-items:center; justify-content:center;">

@@ -17,6 +17,7 @@ function formatGlobalDate(dateInput) {
 
 // Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
+    initOpdDropdowns();
     
     // Status Bar Clock & Form Date
     function updateClock() {
@@ -62,10 +63,18 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             printOPDSlip();
         } else if (e.key === 'Escape') {
+            document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
+                menu.classList.add('force-hide');
+                menu.classList.remove('show');
+            });
             // Close topmost window
-            const openWindows = document.querySelectorAll('.modal-overlay[style*="display: block"]');
-            if(openWindows.length > 0) {
-                openWindows[openWindows.length-1].style.display = 'none';
+            if (window.HimsWindowManager) {
+                window.HimsWindowManager.closeActive();
+            } else {
+                const openWindows = document.querySelectorAll('.modal-overlay[style*="display: block"]');
+                if(openWindows.length > 0) {
+                    openWindows[openWindows.length-1].style.display = 'none';
+                }
             }
         }
     });
@@ -123,26 +132,92 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+// Dropdown Menu Handlers for OPD Top Navigation Bar
+function initOpdDropdowns() {
+    const dropdownItems = document.querySelectorAll('.top-menu .menu-item.dropdown');
+    if (!dropdownItems.length) return;
+
+    dropdownItems.forEach(item => {
+        const menu = item.querySelector('.dropdown-content');
+        if (!menu) return;
+
+        item.addEventListener('mouseenter', () => {
+            menu.classList.remove('force-hide');
+        });
+
+        item.addEventListener('mouseleave', () => {
+            menu.classList.remove('force-hide');
+            menu.classList.remove('show');
+        });
+
+        item.addEventListener('click', (e) => {
+            if (!e.target.closest('.dropdown-content')) {
+                dropdownItems.forEach(other => {
+                    if (other !== item) {
+                        const otherMenu = other.querySelector('.dropdown-content');
+                        if (otherMenu) {
+                            otherMenu.classList.add('force-hide');
+                            otherMenu.classList.remove('show');
+                        }
+                    }
+                });
+                menu.classList.remove('force-hide');
+                menu.classList.toggle('show');
+            }
+        });
+
+        menu.addEventListener('click', () => {
+            menu.classList.add('force-hide');
+            menu.classList.remove('show');
+        });
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.top-menu .menu-item.dropdown')) {
+            dropdownItems.forEach(item => {
+                const menu = item.querySelector('.dropdown-content');
+                if (menu) {
+                    menu.classList.add('force-hide');
+                    menu.classList.remove('show');
+                }
+            });
+        }
+    });
+}
+
 // Window Management
 function openWindow(id, title) {
-    document.querySelectorAll('.modal-overlay').forEach(el => el.style.display = 'none');
-    document.getElementById(id).style.display = 'block'; 
-    
-    if (title && document.getElementById('regWindowTitle')) {
-        document.getElementById('regWindowTitle').innerText = title;
+    // Close any open navigation dropdowns when opening a window
+    document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
+        menu.classList.add('force-hide');
+        menu.classList.remove('show');
+    });
+
+    const targetEl = document.getElementById(id);
+    if (!targetEl) return;
+
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.open(id, {
+            title: title || (targetEl.querySelector('.title span, .window-title, #regWindowTitle') ? targetEl.querySelector('.title span, .window-title, #regWindowTitle').innerText.trim() : id),
+            defaultWidth: (id === 'registrationWindow') ? 1120 : 1000,
+            defaultHeight: (id === 'registrationWindow') ? 620 : 560
+        });
+    } else {
+        targetEl.style.display = 'block';
     }
 
-    // Reset window position
-    const win = document.querySelector(`#${id} .modern-window`);
-    if (win) {
-        win.style.top = '50px';
-        win.style.left = '50%';
-        win.style.transform = 'translateX(-50%)';
+    if (title && document.getElementById('regWindowTitle')) {
+        document.getElementById('regWindowTitle').innerText = title;
     }
 }
 
 function closeWindow(id) {
-    document.getElementById(id).style.display = 'none';
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.close(id);
+    } else {
+        const targetEl = document.getElementById(id);
+        if (targetEl) targetEl.style.display = 'none';
+    }
 }
 
 // API Calls

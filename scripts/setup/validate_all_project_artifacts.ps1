@@ -1,4 +1,4 @@
-﻿# GSD Master Validation Script
+# GSD Master Validation Script
 # Runs all validators and reports overall status
 
 $TotalErrors = 0
@@ -41,11 +41,11 @@ Write-Host "║         GSD ► RUNNING ALL VALIDATORS                  ║" -Fo
 Write-Host "╚═══════════════════════════════════════════════════════╝" -ForegroundColor Magenta
 Write-Host ""
 
-if (-not (Invoke-Validator "workflow validation" "validate-workflows.ps1")) { $TotalErrors++ }
-if (-not (Invoke-Validator "skill validation" "validate-skills.ps1")) { $TotalErrors++ }
-if (-not (Invoke-Validator "subagent validation" "validate-agents.ps1")) { $TotalErrors++ }
-if (-not (Invoke-Validator "template validation" "validate-templates.ps1")) { $TotalErrors++ }
-if (-not (Invoke-Validator "script encoding validation" "validate-encoding.ps1")) { $TotalErrors++ }
+if (-not (Invoke-Validator "workflow validation" "validate_workflow_definitions.ps1")) { $TotalErrors++ }
+if (-not (Invoke-Validator "skill validation" "validate_skill_definitions.ps1")) { $TotalErrors++ }
+if (-not (Invoke-Validator "subagent validation" "validate_agent_definitions.ps1")) { $TotalErrors++ }
+if (-not (Invoke-Validator "template validation" "validate_template_definitions.ps1")) { $TotalErrors++ }
+if (-not (Invoke-Validator "script encoding validation" "validate_script_file_encodings.ps1")) { $TotalErrors++ }
 
 # Summary
 Write-Host "╔═══════════════════════════════════════════════════════╗" -ForegroundColor Magenta

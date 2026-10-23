@@ -33,20 +33,27 @@
             background-color: var(--menu-bg);
             border-bottom: 2px solid var(--border-dark);
             display: flex;
-            padding: 5px 10px;
+            align-items: stretch;
+            padding: 0 10px;
             font-size: 13px;
+            position: relative;
+            z-index: 9500;
+            user-select: none;
+            min-height: 32px;
+            box-sizing: border-box;
         }
 
         .menu-item {
-            padding: 5px 15px;
+            padding: 6px 15px;
             cursor: pointer;
-            display: flex;
+            display: inline-flex;
             align-items: center;
             gap: 8px;
             color: #000;
             font-weight: 500;
             border: 1px solid transparent;
             position: relative; /* For dropdown */
+            box-sizing: border-box;
         }
 
         .menu-item:hover {
@@ -59,32 +66,42 @@
         /* Dropdown Styles */
         .dropdown {
             position: relative;
-            display: inline-block;
+            display: inline-flex;
         }
         .dropdown-content {
             display: none;
             position: absolute;
             background-color: #ffffff;
-            min-width: 200px;
-            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
-            z-index: 1000;
+            min-width: 220px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.25);
+            z-index: 10000;
             top: 100%;
             left: 0;
-            border: 1px solid #ccc;
+            margin: 0;
+            border: 1px solid #94a3b8;
+            border-radius: 0 0 4px 4px;
+            padding: 2px 0;
+            box-sizing: border-box;
         }
-        .dropdown-content a {
+        .dropdown-content a, .dropdown-content div {
             color: black;
             padding: 8px 16px;
             text-decoration: none;
             display: block;
             font-size: 13px;
+            cursor: pointer;
+            white-space: nowrap;
         }
-        .dropdown-content a:hover {
+        .dropdown-content a:hover, .dropdown-content div:hover {
             background-color: #f1f1f1;
             color: #004080;
         }
-        .menu-item:hover .dropdown-content {
+        .menu-item:hover .dropdown-content:not(.force-hide),
+        .dropdown-content.show:not(.force-hide) {
             display: block;
+        }
+        .dropdown-content.force-hide {
+            display: none !important;
         }
 
         /* Main Workspace */
@@ -114,12 +131,24 @@
 
         /* Window Overlay */
         .modal-overlay {
-            position: absolute;
+            position: fixed !important;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(0,0,0,0.5);
+            background: transparent !important;
+            pointer-events: none !important;
             display: none;
-            z-index: 100;
-            /* Removed flex centering so absolute positioning on window works for dragging */
+            z-index: 1040;
+        }
+
+        #registrationWindow.modal-overlay {
+            position: fixed !important;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: transparent !important;
+            pointer-events: none !important;
+            z-index: 1040;
+        }
+
+        #registrationWindow .modern-window {
+            pointer-events: auto !important;
         }
 
         /* Modern Registration Window */
@@ -132,10 +161,9 @@
             flex-direction: column;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
             border: 1px solid #c0d8f0;
-            position: absolute; /* Changed to absolute for dragging */
-            top: 50px;
-            left: 50%;
-            transform: translateX(-50%);
+            position: fixed;
+            box-sizing: border-box;
+            z-index: 1050;
         }
 
         .window-header-modern {
@@ -150,6 +178,7 @@
             border-radius: 8px 8px 0 0;
             cursor: move;
             font-weight: normal;
+            flex-shrink: 0;
         }
         .window-header-modern .title {
             display: flex;
@@ -158,9 +187,12 @@
         }
         
         .form-container {
-            padding: 20px 30px;
+            padding: 16px 30px;
             display: flex;
             gap: 40px;
+            overflow-y: auto;
+            flex: 1;
+            min-height: 0;
         }
 
         .form-col {
@@ -229,11 +261,13 @@
 
         .btn-bottom-bar {
             background: #f1f5f9;
-            padding: 15px 30px;
+            padding: 12px 30px;
             text-align: right;
             display: flex;
             justify-content: flex-end;
             gap: 15px;
+            flex-shrink: 0;
+            border-top: 1px solid #cbd5e1;
         }
         
         .btn-modern-action {
@@ -266,8 +300,8 @@
             <i class="fa-solid fa-users"></i> Patient Registration <i class="fa-solid fa-caret-down" style="font-size:10px; margin-left:4px;"></i>
             <div class="dropdown-content">
                 <a href="opd.html">New Registration</a>
-                <a href="#" onclick="openWindow('registrationWindow', 'Edit Patient Registration')">Edit Registration</a>
-                <a href="#" onclick="alert('Death Registration coming soon!')">Death Registration</a>
+                <a href="javascript:void(0)" onclick="openWindow('registrationWindow', 'Edit Patient Registration')">Edit Registration</a>
+                <a href="javascript:void(0)" onclick="alert('Death Registration coming soon!')">Death Registration</a>
             </div>
         </div>
         <div class="menu-item" onclick="openWindow('registrationWindow', 'Out Patient Revisit')">
@@ -276,9 +310,9 @@
         <div class="menu-item dropdown">
             <i class="fa-solid fa-file-invoice"></i> Out Patient Report <i class="fa-solid fa-caret-down" style="font-size:10px; margin-left:4px;"></i>
             <div class="dropdown-content">
-                <a href="#" onclick="alert('Patient Detail Report coming soon!')">Patient Detail Report</a>
-                <a href="#" onclick="alert('Department Wise Report coming soon!')">Department Wise Report</a>
-                <a href="#" onclick="openWindow('statisticsWindow', 'Outdoor Statistics Report')">Statistics Report</a>
+                <a href="javascript:void(0)" onclick="alert('Patient Detail Report coming soon!')">Patient Detail Report</a>
+                <a href="javascript:void(0)" onclick="alert('Department Wise Report coming soon!')">Department Wise Report</a>
+                <a href="javascript:void(0)" onclick="openWindow('statisticsWindow', 'Outdoor Statistics Report')">Statistics Report</a>
             </div>
         </div>
         <div class="menu-item" onclick="openWindow('searchWindow', 'Outdoor Patient Search')">
@@ -300,7 +334,7 @@
             <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
                 <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 15px; background: #c5d8ed; border-bottom: 2px solid #8ba8cd; border-radius: 0; border-left: none; border-right: none; border-top: none;">
                     <div class="window-title" style="font-weight: bold; color: #333;"><i class="fa-solid fa-chart-bar"></i> Outdoor Statistics Report</div>
-                    <button class="win-btn" onclick="closeWindow('statisticsWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('statisticsWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('statisticsWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('statisticsWindow')" title="Close">&times;</button></div>
                 </div>
                 
                 <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
@@ -349,7 +383,8 @@
         <div class="modal-overlay" id="registrationWindow">
             <form id="regForm" class="modern-window">
                 <div class="window-header-modern">
-                    <span id="regWindowTitle">Edit Patient Registration</span>
+                    <span id="regWindowTitle"><i class="fa-solid fa-user-pen"></i> Edit Patient Registration</span>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('registrationWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('registrationWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('registrationWindow')" title="Close">&times;</button></div>
                 </div>
                 
                 <!-- Search Panel -->
@@ -500,9 +535,9 @@
     <div id="searchWindow" class="modal-overlay" style="display:none; background: #eef5fb; padding: 0;">
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
-                <div class="title"><span id="searchWindowTitle">Outdoor Patient Search</span></div>
+                <div class="title"><span id="searchWindowTitle"><i class="fa-solid fa-magnifying-glass"></i> Outdoor Patient Search</span></div>
                 <div class="controls">
-                    <button class="win-btn" onclick="closeWindow('searchWindow')"><i class="fa-solid fa-xmark"></i></button>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('searchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('searchWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('searchWindow')" title="Close">&times;</button></div>
                 </div>
             </div>
             <div class="window-content-modern" style="background: #eef5fb; padding: 20px;">
@@ -612,6 +647,7 @@
 
     
 
+    <script src="js/hims_window_manager.js"></script>
     <script src="js/edit_opd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>

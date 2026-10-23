@@ -18,6 +18,7 @@ function formatGlobalDate(dateInput) {
 // Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
     restoreActiveJobIfAny();
+    initOpdDropdowns();
 
     
     // Status Bar Clock & Form Date
@@ -54,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch(e){}
     }
 
-    // Keyboard Shortcuts (F1, F2)
+    // Keyboard Shortcuts (F1, F2, Escape)
     document.addEventListener('keydown', (e) => {
         if (e.key === 'F1') {
             e.preventDefault();
@@ -63,10 +64,17 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             openWindow('registrationWindow', 'Out Patient Revisit');
         } else if (e.key === 'Escape') {
-            // Close topmost window
-            const openWindows = document.querySelectorAll('.modal-overlay[style*="display: flex"]');
-            if(openWindows.length > 0) {
-                openWindows[openWindows.length-1].style.display = 'none';
+            document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
+                menu.classList.add('force-hide');
+                menu.classList.remove('show');
+            });
+            if (window.HimsWindowManager && window.HimsWindowManager.activeWindowId) {
+                window.HimsWindowManager.closeActive();
+            } else {
+                const openWindows = document.querySelectorAll('.modal-overlay:not([style*="display: none"])');
+                if (openWindows.length > 0) {
+                    openWindows[openWindows.length - 1].style.display = 'none';
+                }
             }
         }
     });
@@ -132,23 +140,84 @@ document.addEventListener('DOMContentLoaded', () => {
     })();
 });
 
+// Dropdown Menu Handlers for OPD Top Navigation Bar
+function initOpdDropdowns() {
+    const dropdownItems = document.querySelectorAll('.top-menu .menu-item.dropdown');
+    if (!dropdownItems.length) return;
+
+    dropdownItems.forEach(item => {
+        const menu = item.querySelector('.dropdown-content');
+        if (!menu) return;
+
+        item.addEventListener('mouseenter', () => {
+            menu.classList.remove('force-hide');
+        });
+
+        item.addEventListener('mouseleave', () => {
+            menu.classList.remove('force-hide');
+            menu.classList.remove('show');
+        });
+
+        item.addEventListener('click', (e) => {
+            if (!e.target.closest('.dropdown-content')) {
+                dropdownItems.forEach(other => {
+                    if (other !== item) {
+                        const otherMenu = other.querySelector('.dropdown-content');
+                        if (otherMenu) {
+                            otherMenu.classList.add('force-hide');
+                            otherMenu.classList.remove('show');
+                        }
+                    }
+                });
+                menu.classList.remove('force-hide');
+                menu.classList.toggle('show');
+            }
+        });
+
+        menu.addEventListener('click', () => {
+            menu.classList.add('force-hide');
+            menu.classList.remove('show');
+        });
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.top-menu .menu-item.dropdown')) {
+            dropdownItems.forEach(item => {
+                const menu = item.querySelector('.dropdown-content');
+                if (menu) {
+                    menu.classList.add('force-hide');
+                    menu.classList.remove('show');
+                }
+            });
+        }
+    });
+}
+
 // Window Management
 function openWindow(id, title) {
+    // Close any open navigation dropdowns when opening a window
+    document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
+        menu.classList.add('force-hide');
+        menu.classList.remove('show');
+    });
+
     // Multi-Window Architecture: Do not close existing open windows!
     const targetEl = document.getElementById(id);
     if (!targetEl) return;
+
+    const isAlreadyOpen = window.HimsWindowManager && window.HimsWindowManager.windows.has(id);
     
     if (window.HimsWindowManager) {
         window.HimsWindowManager.open(id, {
             title: title || (targetEl.querySelector('.title span, .window-title') ? targetEl.querySelector('.title span, .window-title').innerText.trim() : id),
-            defaultWidth: (id === 'registrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 1120 : 960,
-            defaultHeight: (id === 'registrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 600 : 540
+            defaultWidth: (id === 'registrationWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 1120 : (id === 'searchWindow' ? 1060 : 980),
+            defaultHeight: (id === 'registrationWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 600 : (id === 'searchWindow' ? 580 : 550)
         });
     } else {
         targetEl.style.display = 'block';
-    } // Changed to block from flex
+    }
     
-    if (title && document.getElementById('regWindowTitle')) {
+    if (title && document.getElementById('regWindowTitle') && id === 'registrationWindow') {
         document.getElementById('regWindowTitle').innerText = title;
     }
 
@@ -209,34 +278,30 @@ function openWindow(id, title) {
             uhidInput.style.backgroundColor = '#e2e8f0';
             uhidInput.readOnly = true;
             searchBtn.style.display = "none";
-            // Clear form just in case
-            document.getElementById('regForm').reset();
             
-            // Fetch next UHID
-            fetch('/api/next_uhid')
-                .then(r => r.json())
-                .then(data => {
-                    if(data.success) {
-                        uhidInput.value = data.next_uhid;
-                    }
-                })
-                .catch(e => console.error("Failed to fetch next UHID", e));
+            // Only clear and fetch next UHID if opening freshly (preserve data if already open)
+            if (!isAlreadyOpen) {
+                document.getElementById('regForm').reset();
+                fetch('/api/next_uhid')
+                    .then(r => r.json())
+                    .then(data => {
+                        if(data.success && !uhidInput.value) {
+                            uhidInput.value = data.next_uhid;
+                        }
+                    })
+                    .catch(e => console.error("Failed to fetch next UHID", e));
+            }
         }
-    }
-
-    // Reset window position
-    const win = document.querySelector(`#${id} .modern-window`);
-    if (win) {
-        win.style.position = 'fixed';
-        win.style.top = '50px';
-        win.style.left = '50%';
-        win.style.transform = 'translateX(-50%)';
-        win.style.zIndex = '1050';
     }
 }
 
 function closeWindow(id) {
-    document.getElementById(id).style.display = 'none';
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.close(id);
+    } else {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+    }
 }
 
 // API Calls
@@ -245,25 +310,29 @@ async function loadDepartments() {
         const res = await fetch('/api/departments');
         const result = await res.json();
         if (result.success) {
-            const select = document.getElementById('v_department');
-            if (select) {
-                select.innerHTML = '<option value="">Select Department</option>';
-                result.data.forEach(d => {
-                    select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
-                });
-            }
+            ['v_department', 'v_death_department', 'edit_v_department', 'dwr_department', 'uwr_department', 'twr_department'].forEach(selId => {
+                const select = document.getElementById(selId);
+                if (select) {
+                    const isFilter = selId.includes('wr_');
+                    select.innerHTML = isFilter ? '<option value="all">All Departments</option>' : '<option value="">Select Department</option>';
+                    result.data.forEach(d => {
+                        select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+                    });
+                }
+            });
         }
     } catch (e) {
         console.error(e);
     }
 }
 
-async function loadDoctors() {
-    const deptId = document.getElementById('v_department').value;
-    const select = document.getElementById('v_doctor');
-    if (!select) return;
+async function loadDoctors(prefix = '') {
+    const deptSelect = document.getElementById(prefix === 'death_' ? 'v_death_department' : (prefix ? prefix + 'v_department' : 'v_department'));
+    const docSelect = document.getElementById(prefix === 'death_' ? 'v_death_doctor' : (prefix ? prefix + 'v_doctor' : 'v_doctor'));
+    if (!deptSelect || !docSelect) return;
 
-    select.innerHTML = '<option value="">Select Doctor</option>';
+    const deptId = deptSelect.value;
+    docSelect.innerHTML = '<option value="">Select Doctor</option>';
     if (!deptId) return;
 
     try {
@@ -271,13 +340,151 @@ async function loadDoctors() {
         const result = await res.json();
         if (result.success) {
             result.data.forEach(d => {
-                select.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+                docSelect.innerHTML += `<option value="${d.id}">${d.name}</option>`;
             });
         }
     } catch (e) {
         console.error(e);
     }
 }
+
+// Edit Patient Registration Logic (when opened from OPD module)
+async function searchEditPatient() {
+    const uhid = (document.getElementById('edit_search_uhid')?.value || '').trim();
+    const opd = (document.getElementById('edit_search_opd')?.value || '').trim();
+    const mobile = (document.getElementById('edit_search_mobile')?.value || '').trim();
+    const aadhaar = (document.getElementById('edit_search_aadhaar')?.value || '').trim();
+
+    if (!uhid && !opd && !mobile && !aadhaar) {
+        alert("Please enter at least one search criteria.");
+        return;
+    }
+
+    document.body.style.cursor = 'wait';
+    try {
+        const queryParams = new URLSearchParams();
+        if (uhid) queryParams.append('uhid', uhid);
+        if (opd) queryParams.append('opd', opd);
+        if (mobile) queryParams.append('mobile', mobile);
+        if (aadhaar) queryParams.append('aadhaar', aadhaar);
+
+        const res = await fetch(`/api/edit_patient/search?${queryParams.toString()}`);
+        const result = await res.json();
+        
+        if (result.success && result.data) {
+            populateEditForm(result.data);
+        } else {
+            alert("No patient found matching these details.");
+        }
+    } catch(e) {
+        console.error(e);
+        alert("Failed to search patient.");
+    }
+    document.body.style.cursor = 'default';
+}
+
+function clearEditSearch() {
+    const sUhid = document.getElementById('edit_search_uhid');
+    const sOpd = document.getElementById('edit_search_opd');
+    const sMobile = document.getElementById('edit_search_mobile');
+    const sAadhaar = document.getElementById('edit_search_aadhaar');
+    const form = document.getElementById('editRegForm');
+    if (sUhid) sUhid.value = '';
+    if (sOpd) sOpd.value = '';
+    if (sMobile) sMobile.value = '';
+    if (sAadhaar) sAadhaar.value = '';
+    if (form) form.reset();
+}
+
+function populateEditForm(data) {
+    const form = document.getElementById('editRegForm');
+    if (!form) return;
+    
+    if (form.patient_type) form.patient_type.value = data.patient_type || 'General';
+    if (form.source) form.source.value = data.source || 'General';
+    const regUhid = document.getElementById('edit_reg_uhid');
+    if (regUhid) regUhid.value = data.uhid || '';
+    if (form.name_title) form.name_title.value = data.name_title || 'MR.';
+    if (form.patient_name) form.patient_name.value = data.patient_name || '';
+    if (form.guardian_name) form.guardian_name.value = data.guardian_name || '';
+    if (form.gender) form.gender.value = data.gender || 'Male';
+    if (form.city) form.city.value = data.city || 'Bhopal';
+    if (form.address) form.address.value = data.address || '';
+    if (form.state) form.state.value = data.state || 'MADHYA PRADESH';
+    if (form.age) form.age.value = data.age || '';
+    if (form.age_unit) form.age_unit.value = data.age_unit || 'Years';
+    if (form.phone) form.phone.value = data.phone || '';
+    if (form.sms_alert) form.sms_alert.checked = (data.sms_alert == 1 || data.sms_alert == 'true' || data.sms_alert == 'on');
+    if (form.id_proof_type) form.id_proof_type.value = data.id_proof_type || 'Aadhar';
+    if (form.id_proof_no) form.id_proof_no.value = data.id_proof_no || '';
+
+    const opdNum = document.getElementById('edit_reg_opd_number');
+    if (opdNum) opdNum.value = data.opd_number || '';
+    
+    if (data.visit_date) {
+        const dDate = document.getElementById('edit_displayDate');
+        if (dDate) dDate.value = data.visit_date;
+        const d = new Date(data.visit_date.split('-').reverse().join('-'));
+        const dDay = document.getElementById('edit_displayDay');
+        if (!isNaN(d) && dDay) {
+            dDay.value = d.toLocaleDateString('en-US', { weekday: 'long' });
+        }
+    }
+    
+    if (form.department_id) {
+        form.department_id.value = data.department_id || '';
+        loadDoctors('edit_').then(() => {
+            if (form.doctor_id) form.doctor_id.value = data.doctor_id || '';
+        });
+    }
+    if (form.unit) form.unit.value = data.unit || 'Unit-1';
+    if (form.registration_fee) form.registration_fee.value = data.registration_fee || '500';
+    if (form.payment_mode) form.payment_mode.value = data.payment_mode || 'Cash';
+}
+
+// Bind editRegForm submit handler
+document.addEventListener('DOMContentLoaded', () => {
+    const editForm = document.getElementById('editRegForm');
+    if (editForm) {
+        editForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const data = Object.fromEntries(formData.entries());
+
+            data.is_mlc = formData.get('is_mlc') ? 'on' : 'off';
+            data.sms_alert = formData.get('sms_alert') ? 'on' : 'off';
+
+            if (!data.uhid || !data.opd_number) {
+                alert("Please search for a patient first before updating.");
+                return;
+            }
+
+            if (!confirm("Are you sure you want to update this patient registration?")) {
+                return;
+            }
+
+            try {
+                document.body.style.cursor = 'wait';
+                const res = await fetch('/api/edit_patient/update', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                document.body.style.cursor = 'default';
+
+                if (result.success) {
+                    alert('Registration Updated Successfully!');
+                } else {
+                    alert('Error: ' + result.message);
+                }
+            } catch (err) {
+                document.body.style.cursor = 'default';
+                alert('Failed to connect to server.');
+            }
+        });
+    }
+});
 
 // UHID Lookup feature (for Revisit)
 const uhidInput = document.getElementById('reg_uhid');

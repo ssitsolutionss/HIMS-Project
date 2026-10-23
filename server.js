@@ -50,7 +50,7 @@ async function rollbackTx() {
 // ---------------------------------
 
 const xlsx = require('xlsx');
-const { initDB } = require('./database');
+const { initDB } = require('./database/database');
 
 let db;
 initDB().then(database => {
@@ -82,10 +82,149 @@ const {
     createPageGateMiddleware,
     resolveUserAndPermissions,
     MODULES_LIST
-} = require('./auth_middleware');
+} = require('./middleware/auth_middleware');
+
+// ===============================================================
+// MODULE & LEGACY ASSET RESOLUTION MIDDLEWARE
+// Transparently maps legacy flat URLs, module-relative URLs, and assets
+// to their reorganized module locations without breaking any client references.
+// ===============================================================
+const LEGACY_PATH_MAP = {
+    // Top-Level Pages
+    '/': '/Dashboard/dashboard.html',
+    '/dashboard.html': '/Dashboard/dashboard.html',
+    '/dashboard': '/Dashboard/dashboard.html',
+    '/login.html': '/Shared/login.html',
+    '/login': '/Shared/login.html',
+    '/opd.html': '/OPD/opd.html',
+    '/opd': '/OPD/opd.html',
+    '/edit_opd.html': '/OPD/edit_opd.html',
+    '/edit_opd': '/OPD/edit_opd.html',
+    '/ipd.html': '/IPD/ipd.html',
+    '/ipd': '/IPD/ipd.html',
+    '/current-admissions.html': '/IPD/current-admissions.html',
+    '/current-admissions': '/IPD/current-admissions.html',
+    '/discharge_summary.html': '/IPD/discharge_summary.html',
+    '/discharge_summary': '/IPD/discharge_summary.html',
+    '/billing.html': '/Billing/billing.html',
+    '/billing': '/Billing/billing.html',
+    '/emr.html': '/EMR/emr.html',
+    '/emr': '/EMR/emr.html',
+    '/nursing.html': '/Nursing/nursing.html',
+    '/nursing': '/Nursing/nursing.html',
+    '/doctor.html': '/Doctor/doctor.html',
+    '/doctor': '/Doctor/doctor.html',
+    '/ot.html': '/OT/ot.html',
+    '/ot': '/OT/ot.html',
+    '/pharmacy.html': '/Pharmacy/pharmacy.html',
+    '/pharmacy': '/Pharmacy/pharmacy.html',
+    '/prescriptions.html': '/Pharmacy/prescriptions.html',
+    '/prescriptions': '/Pharmacy/prescriptions.html',
+    '/lis.html': '/LIS/lis.html',
+    '/lis': '/LIS/lis.html',
+    '/ris.html': '/RIS/ris.html',
+    '/ris': '/RIS/ris.html',
+    '/admin.html': '/Admin/admin.html',
+    '/admin': '/Admin/admin.html',
+    '/mail_helpdesk.html': '/MailHelpdesk/mail_helpdesk.html',
+    '/mail_helpdesk': '/MailHelpdesk/mail_helpdesk.html',
+
+    // Shared CSS & JS
+    '/css/global.css': '/Shared/css/global.css',
+    '/js/global_date.js': '/Shared/js/global_date.js',
+    '/js/hims_window_manager.js': '/Shared/js/hims_window_manager.js',
+    '/js/unit_mapping.js': '/Shared/js/unit_mapping.js',
+
+    // Module scripts (legacy flat /js/... paths)
+    '/js/opd.js': '/OPD/opd.js',
+    '/js/edit_opd.js': '/OPD/edit_opd.js',
+    '/js/billing.js': '/Billing/billing.js',
+    '/js/ipd.js': '/IPD/ipd.js',
+    '/js/doctor.js': '/Doctor/doctor.js',
+    '/js/nursing.js': '/Nursing/nursing.js',
+    '/js/pharmacy.js': '/Pharmacy/pharmacy.js',
+    '/js/emr_clinical_summary.js': '/EMR/emr_clinical_summary.js',
+    '/js/emr_new.js': '/EMR/emr_new.js',
+    '/js/ot.js': '/OT/ot.js',
+    '/js/delivery.js': '/OT/delivery.js',
+    '/js/reports.js': '/OT/reports.js',
+    '/js/lis.js': '/LIS/lis.js',
+    '/js/ris.js': '/RIS/ris.js',
+    '/js/admin.js': '/Admin/admin.js',
+    '/js/admin_users.js': '/Admin/admin_users.js',
+    '/js/admin_update_user.js': '/Admin/admin_update_user.js',
+    '/js/mail_helpdesk.js': '/MailHelpdesk/mail_helpdesk.js',
+
+    // Assets & Images
+    '/images/desktop-bg.jpg': '/Dashboard/assets/desktop-bg.jpg',
+    '/images/dashboard-bg.png': '/Dashboard/assets/dashboard-bg.png',
+    '/images/hims_hospital_hero.jpg': '/Dashboard/assets/hims_hospital_hero.jpg',
+    '/images/hims_ref_mockup.png': '/Dashboard/assets/hims_ref_mockup.png',
+    '/images/hospital_building.jpg': '/Dashboard/assets/hospital_building.jpg',
+    '/images/emr-bg.png': '/EMR/assets/emr-bg.png',
+    '/images/ot-bg.jpg': '/OT/assets/ot-bg.jpg'
+};
 
 // Page Gate Middleware: intercepts .html requests and denies unpermitted direct URL access
 app.use(createPageGateMiddleware(() => db));
+
+// URL Fallback & Module Asset Routing Middleware
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+
+    const [cleanPath, queryString] = req.url.split('?');
+    const queryPart = queryString ? `?${queryString}` : '';
+
+    // 1. Direct exact map lookup
+    const mapped = LEGACY_PATH_MAP[cleanPath.toLowerCase()];
+    if (mapped) {
+        req.url = mapped + queryPart;
+        return next();
+    }
+
+    // 2. Relative shared asset requests from within a module directory
+    if (cleanPath.endsWith('/css/global.css')) {
+        req.url = '/Shared/css/global.css' + queryPart;
+        return next();
+    }
+    if (cleanPath.endsWith('/js/global_date.js') || cleanPath.endsWith('/global_date.js')) {
+        req.url = '/Shared/js/global_date.js' + queryPart;
+        return next();
+    }
+    if (cleanPath.endsWith('/js/hims_window_manager.js') || cleanPath.endsWith('/hims_window_manager.js')) {
+        req.url = '/Shared/js/hims_window_manager.js' + queryPart;
+        return next();
+    }
+    if (cleanPath.endsWith('/js/unit_mapping.js') || cleanPath.endsWith('/unit_mapping.js')) {
+        req.url = '/Shared/js/unit_mapping.js' + queryPart;
+        return next();
+    }
+
+    // 3. Module-relative scripts (e.g. /OPD/js/opd.js -> /OPD/opd.js)
+    const m = cleanPath.match(/^\/([a-zA-Z0-9_-]+)\/js\/([a-zA-Z0-9_.-]+)$/);
+    if (m) {
+        const [, modName, fileName] = m;
+        const candidate = path.join(__dirname, 'public', modName, fileName);
+        if (fs.existsSync(candidate)) {
+            req.url = `/${modName}/${fileName}${queryPart}`;
+            return next();
+        }
+    }
+
+    // 4. Module-relative images / assets
+    if (cleanPath.includes('/images/')) {
+        const imgName = path.basename(cleanPath);
+        for (const dir of ['Dashboard', 'EMR', 'OT', 'Shared']) {
+            const candidate = path.join(__dirname, 'public', dir, 'assets', imgName);
+            if (fs.existsSync(candidate)) {
+                req.url = `/${dir}/assets/${imgName}${queryPart}`;
+                return next();
+            }
+        }
+    }
+
+    next();
+});
 
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -106,25 +245,25 @@ const users = {
 };
 
 // Initialize Pharmacy Module API Routes
-const { initPharmacyRoutes } = require('./pharmacy_routes');
+const { initPharmacyRoutes } = require('./routes/pharmacy_routes');
 initPharmacyRoutes(app, () => db);
 
-const { initPharmacyOrdersRoutes } = require('./pharmacy_orders_routes');
+const { initPharmacyOrdersRoutes } = require('./routes/pharmacy_orders_routes');
 initPharmacyOrdersRoutes(app, () => db);
 
 // Initialize Nursing & Doctor Module API Routes
-const { initNursingRoutes } = require('./nursing_routes');
+const { initNursingRoutes } = require('./routes/nursing_routes');
 initNursingRoutes(app, () => db);
 
-const { initDoctorRoutes } = require('./doctor_routes');
+const { initDoctorRoutes } = require('./routes/doctor_routes');
 initDoctorRoutes(app, () => db);
 
 // Initialize Billing Module API Routes (Investigation Bills & Doctor Orders)
-const { initBillingRoutes } = require('./billing_routes');
+const { initBillingRoutes } = require('./routes/billing_routes');
 initBillingRoutes(app, () => db);
 
 // Initialize Mail & Helpdesk Module API Routes
-const { initMailHelpdeskRoutes } = require('./mail_helpdesk_routes');
+const { initMailHelpdeskRoutes } = require('./routes/mail_helpdesk_routes');
 initMailHelpdeskRoutes(app, () => db);
 
 // Auth Middleware & Role Guards for IPD Discharge
@@ -345,7 +484,7 @@ app.get('/', async (req, res) => {
         if (!user) {
             return res.redirect('/login.html');
         }
-        res.sendFile('dashboard.html', { root: path.join(__dirname, 'public') });
+        res.sendFile(path.join(__dirname, 'public', 'Dashboard', 'dashboard.html'));
     } catch (e) {
         res.redirect('/login.html');
     }
@@ -3666,7 +3805,7 @@ app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async
         const searchType = req.query.type || req.query.search_type || 'ALL';
         const encounterNo = req.query.encounter || req.query.encounter_no || null;
         const includePrevOpd = req.query.include_prev_opd !== 'false';
-        const { getPatientClinicalSummary } = require('./clinical_summary_service');
+        const { getPatientClinicalSummary } = require('./services/clinical_summary_service');
         const summary = await getPatientClinicalSummary(db, query, fromDate, toDate, searchType, encounterNo, includePrevOpd);
         if (summary.error) {
             return res.status(summary.status || 400).json({ success: false, message: summary.error });
@@ -4097,7 +4236,15 @@ setInterval(async () => {
 // Import Excel Patients API
 app.post('/api/bulk/import_excel', async (req, res) => {
     try {
-        const filePath = req.body.filePath || path.join(__dirname, 'public', 'js', 'OPD bulk entry data.xlsx');
+        const defaultExcelPaths = [
+            path.join(__dirname, 'public', 'OPD', 'OPD bulk entry data.xlsx'),
+            path.join(__dirname, 'public', 'js', 'OPD bulk entry data.xlsx'),
+            path.join(__dirname, 'public', 'OPD bulk entry data.xlsx')
+        ];
+        let filePath = req.body.filePath;
+        if (!filePath) {
+            filePath = defaultExcelPaths.find(p => fs.existsSync(p)) || defaultExcelPaths[0];
+        }
         const maxRows = parseInt(req.body.maxRows) || 10000; // Default import up to 10,000 per request, or custom
         const offset = parseInt(req.body.offset) || 0;
 

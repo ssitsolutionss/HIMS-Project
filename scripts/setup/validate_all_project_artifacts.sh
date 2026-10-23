@@ -13,31 +13,31 @@ echo ""
 
 # Run workflow validator
 echo "▶ Running workflow validation..."
-"$script_dir/validate-workflows.sh"
+"$script_dir/validate_workflow_definitions.sh"
 if [ $? -ne 0 ]; then ((total_errors++)); fi
 echo ""
 
 # Run skill validator
 echo "▶ Running skill validation..."
-"$script_dir/validate-skills.sh"
+"$script_dir/validate_skill_definitions.sh"
 if [ $? -ne 0 ]; then ((total_errors++)); fi
 echo ""
 
 # Run subagent validator
 echo "▶ Running subagent validation..."
-"$script_dir/validate-agents.sh"
+"$script_dir/validate_agent_definitions.sh"
 if [ $? -ne 0 ]; then ((total_errors++)); fi
 echo ""
 
 # Run template validator
 echo "▶ Running template validation..."
-"$script_dir/validate-templates.sh"
+"$script_dir/validate_template_definitions.sh"
 if [ $? -ne 0 ]; then ((total_errors++)); fi
 echo ""
 
 # Run encoding validator
 echo "▶ Running script encoding validation..."
-"$script_dir/validate-encoding.sh"
+"$script_dir/validate_script_file_encodings.sh"
 if [ $? -ne 0 ]; then ((total_errors++)); fi
 echo ""
 
