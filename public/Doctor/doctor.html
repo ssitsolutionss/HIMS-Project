@@ -329,7 +329,8 @@
         #prescriptionsView .card-panel,
         #nursingRequestsView .card-panel,
         #followUpsView .card-panel,
-        #reportsView .card-panel {
+        #reportsView .card-panel,
+        #dischargedPatientsView .card-panel {
             padding: 10px 14px;
         }
 
@@ -1227,6 +1228,103 @@
             outline: none;
             box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
         }
+
+        /* Doctor Prescription Modal - Full Expanded Layout */
+        #prescriptionModal .modal-container {
+            width: 96vw !important;
+            max-width: 1120px !important;
+            height: 88vh !important;
+            min-height: 560px !important;
+            max-height: 92vh !important;
+            display: flex !important;
+            flex-direction: column !important;
+            box-sizing: border-box;
+            overflow: hidden;
+            margin: auto;
+        }
+
+        #prescriptionModal .modal-header {
+            flex-shrink: 0;
+            padding: 10px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #prescriptionModal .modal-body {
+            flex: 1 1 auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+            padding: 14px 16px 8px 16px !important;
+            box-sizing: border-box;
+        }
+
+        #prescriptionModal #rxPatientBanner {
+            flex-shrink: 0;
+            margin-bottom: 8px;
+            padding: 8px 12px;
+        }
+
+        #prescriptionModal .form-grid {
+            flex-shrink: 0;
+            margin-bottom: 8px;
+            gap: 10px;
+        }
+
+        #prescriptionModal .rx-medicines-bar {
+            flex-shrink: 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin: 4px 0 8px 0;
+        }
+
+        #prescriptionModal .rx-table-container {
+            flex: 1 1 auto !important;
+            min-height: 220px !important;
+            max-height: 100% !important;
+            overflow-y: auto !important;
+            overflow-x: auto !important;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            background: #ffffff;
+            box-sizing: border-box;
+            position: relative;
+        }
+
+        #prescriptionModal #rxItemsTable {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 0;
+        }
+
+        #prescriptionModal #rxItemsTable thead th {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background: #f1f5f9;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+            padding: 8px 6px;
+            font-size: 12px;
+            white-space: nowrap;
+        }
+
+        #prescriptionModal #rxItemsTable tbody tr td {
+            padding: 6px;
+            vertical-align: middle;
+        }
+
+        #prescriptionModal .modal-footer {
+            flex-shrink: 0;
+            padding: 10px 16px;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+        }
     </style>
 </head>
 <body>
@@ -1766,12 +1864,8 @@
         <!-- TAB 4: DISCHARGED PATIENTS REPORT -->
         <div id="dischargedPatientsView" class="tab-view">
             <div class="card-panel">
-                <div class="panel-header">
-                    <h3><i class="fas fa-user-check" style="color:#0284c7;"></i> Discharged Patients Report</h3>
-                </div>
-
                 <!-- Filter Toolbar -->
-                <div class="filter-toolbar" style="background:#e0f2fe; border-color:#bae6fd; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+                <div class="filter-toolbar" style="background:#e0f2fe; border-color:#bae6fd; display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:0;">
                     <div style="display:inline-flex; align-items:center; gap:6px;">
                         <label for="dpFromDate" style="font-size:12px; font-weight:600; color:#0369a1;">From Date:</label>
                         <input type="date" id="dpFromDate" style="width:135px;" onchange="loadDoctorDischargedPatients()">
@@ -2309,10 +2403,10 @@
 
     <!-- MODAL 3: DOCTOR PRESCRIPTION -->
     <div id="prescriptionModal" class="modal-overlay">
-        <div class="modal-container" style="max-width:1080px; width:96vw;">
+        <div class="modal-container" style="max-width:1120px; width:96vw; height:88vh; min-height:560px; max-height:92vh; display:flex; flex-direction:column;">
             <div class="modal-header">
                 <h3><i class="fas fa-prescription"></i> Create Doctor Prescription</h3>
-                
+                <button type="button" class="modal-close-btn" onclick="closeModal('prescriptionModal')" title="Close"><i class="fas fa-times"></i></button>
             </div>
             <div class="modal-body">
                 <div class="patient-banner" id="rxPatientBanner">
@@ -2332,12 +2426,12 @@
                     </div>
                 </div>
 
-                <div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0;">
+                <div class="rx-medicines-bar" style="display:flex; justify-content:space-between; align-items:center; margin:4px 0 8px 0; flex-shrink:0;">
                     <h4 style="margin:0; font-size:14px;"><i class="fas fa-pills"></i> Prescribed Medicines</h4>
                     <button class="btn-action" type="button" id="btnAddRxMedicine" onclick="handleAddRxMedicineBtnClick(event)"><i class="fas fa-plus"></i> Add Medicine</button>
                 </div>
 
-                <div class="table-responsive">
+                <div class="table-responsive rx-table-container" id="rxTableContainer">
                     <table class="data-table" id="rxItemsTable">
                         <thead>
                             <tr>
@@ -2360,9 +2454,9 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="btn-action btn-secondary" onclick="closeModal('prescriptionModal')">Cancel</button>
-                <button class="btn-action btn-secondary" onclick="savePrescription('Draft')">Save Draft</button>
-                <button class="btn-action btn-success" onclick="savePrescription('Submitted')"><i class="fas fa-check-circle"></i> Finalize Prescription</button>
+                <button type="button" class="btn-action btn-secondary" onclick="closeModal('prescriptionModal')">Cancel</button>
+                <button type="button" class="btn-action btn-secondary" onclick="savePrescription('Draft')">Save Draft</button>
+                <button type="button" class="btn-action btn-success" onclick="savePrescription('Submitted')"><i class="fas fa-check-circle"></i> Finalize Prescription</button>
             </div>
         </div>
     </div>

@@ -3128,6 +3128,7 @@ function selectOpdForPrescription(opdNo, uhid, patientName) {
     addRxItemRow('Amoxicillin 500mg', 'Tablet', '500 mg', 'Oral', 'TDS', '5 Days', 15, 'After meals');
 
     openModal('prescriptionModal');
+    initRxKeyboardNavigation();
 }
 
 function selectIpdForPrescription(ipdNo, uhid, patientName) {
@@ -3142,6 +3143,7 @@ function selectIpdForPrescription(ipdNo, uhid, patientName) {
     addRxItemRow('Pantoprazole 40mg', 'Injection', '40 mg', 'IV', 'OD', '3 Days', 3, 'Slow IV push in morning');
 
     openModal('prescriptionModal');
+    initRxKeyboardNavigation();
 }
 
 function openNewPrescriptionModal() {
@@ -3158,14 +3160,17 @@ function openNewPrescriptionModal() {
 
 // --- Doctor Prescription Keyboard Navigation ---
 let isAddingRxRow = false;
+let rxEnterJustFocusedAddBtn = false;
+let rxEnterJustFocusedTimer = null;
 
 function handleAddRxMedicineAction() {
     if (isAddingRxRow) return;
     isAddingRxRow = true;
     setTimeout(() => {
         isAddingRxRow = false;
-    }, 150);
+    }, 250);
 
+    // Adds exactly one new medicine row at the bottom and focuses its Medicine Name field
     addRxItemRow('', 'Tablet', '', 'Oral', 'TDS', '5 Days', 10, 'After food', null, null, 'Tablet', '', '', '', true);
 }
 
@@ -3174,6 +3179,10 @@ function handleAddRxMedicineBtnClick(e) {
         e.preventDefault();
         e.stopPropagation();
     }
+    // Block if this was a synthetic activation from pressing Enter while in Instructions
+    if (rxEnterJustFocusedAddBtn) {
+        return;
+    }
     handleAddRxMedicineAction();
 }
 
@@ -3181,16 +3190,80 @@ function handleRxInstKeydown(e) {
     if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
-        const addBtn = document.getElementById('btnAddRxMedicine') || document.querySelector('#prescriptionModal button[onclick*="addRxItemRow"], #prescriptionModal button[onclick*="handleAddRxMedicineBtnClick"]');
-        if (addBtn) {
-            setTimeout(() => {
-                addBtn.focus();
-            }, 10);
-        }
+        if (e.repeat) return;
+
+        focusAddRxMedicineButton(true);
     }
 }
 
+function focusAddRxMedicineButton(fromInstructions = false) {
+    const addBtn = document.getElementById('btnAddRxMedicine') || document.querySelector('#prescriptionModal button[onclick*="addRxItemRow"], #prescriptionModal button[onclick*="handleAddRxMedicineBtnClick"]');
+    if (!addBtn) return;
+
+    if (fromInstructions) {
+        // Arm the guard so the current Enter keypress or key-release CANNOT trigger row addition
+        rxEnterJustFocusedAddBtn = true;
+        if (rxEnterJustFocusedTimer) clearTimeout(rxEnterJustFocusedTimer);
+        rxEnterJustFocusedTimer = setTimeout(() => {
+            rxEnterJustFocusedAddBtn = false;
+        }, 350);
+    }
+
+    addBtn.focus();
+    try {
+        addBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (_) {}
+    setTimeout(() => {
+        if (document.activeElement !== addBtn) {
+            addBtn.focus();
+        }
+    }, 20);
+}
+
 function initRxKeyboardNavigation() {
+    const modal = document.getElementById('prescriptionModal');
+    if (modal && !modal._rxModalNavAttached) {
+        modal._rxModalNavAttached = true;
+
+        // Reset the guard flag whenever Enter is released
+        modal.addEventListener('keyup', (e) => {
+            if (e.key === 'Enter') {
+                setTimeout(() => {
+                    rxEnterJustFocusedAddBtn = false;
+                }, 40);
+            }
+        });
+
+        modal.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                // 1. Enter inside Instructions input -> only move focus to Add Medicine button, DO NOT add row
+                if (e.target && e.target.classList && e.target.classList.contains('rx-inst')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.repeat) return;
+
+                    focusAddRxMedicineButton(true);
+                    return;
+                }
+
+                // 2. Enter when Add Medicine button is focused -> add exactly one row and focus Medicine Name
+                if (e.target && (e.target.id === 'btnAddRxMedicine' || (e.target.closest && e.target.closest('#btnAddRxMedicine')))) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.repeat) return;
+
+                    // If focus was just moved here from Instructions on this same Enter key sequence, ignore
+                    if (rxEnterJustFocusedAddBtn) {
+                        return;
+                    }
+
+                    handleAddRxMedicineAction();
+                    return;
+                }
+            }
+        });
+    }
+
     const addBtn = document.getElementById('btnAddRxMedicine') || document.querySelector('#prescriptionModal button[onclick*="addRxItemRow"], #prescriptionModal button[onclick*="handleAddRxMedicineBtnClick"]');
     if (addBtn && !addBtn._rxKeyNavAttached) {
         addBtn._rxKeyNavAttached = true;
@@ -3198,7 +3271,18 @@ function initRxKeyboardNavigation() {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 e.stopPropagation();
+                if (e.repeat) return;
+                if (rxEnterJustFocusedAddBtn) {
+                    return;
+                }
                 handleAddRxMedicineAction();
+            }
+        });
+        addBtn.addEventListener('keyup', (e) => {
+            if (e.key === 'Enter') {
+                setTimeout(() => {
+                    rxEnterJustFocusedAddBtn = false;
+                }, 40);
             }
         });
     }
@@ -3313,16 +3397,24 @@ function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', fre
 
     // Automatically focus Medicine Name on new rows
     if (shouldFocusName || (!name && !medId)) {
-        setTimeout(() => {
+        const focusNewRow = () => {
             if (row.isConnected) {
+                const tableContainer = document.getElementById('rxTableContainer');
+                if (tableContainer) {
+                    tableContainer.scrollTop = tableContainer.scrollHeight;
+                }
                 const targetNameInput = row.querySelector('.rx-name');
                 if (targetNameInput) {
                     targetNameInput.focus();
                     targetNameInput.select();
-                    targetNameInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    try {
+                        targetNameInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    } catch (_) {}
                 }
             }
-        }, 20);
+        };
+        requestAnimationFrame(focusNewRow);
+        setTimeout(focusNewRow, 25);
     }
 }
 
@@ -4512,8 +4604,8 @@ function printDoctorReport() {
 document.addEventListener('DOMContentLoaded', () => {
     initDashboardDate();
     loadDashboardStats();
-    initOpdFilters().then(() => loadOpdPatients());
-    initIpdFilters().then(() => loadIpdPatients());
+    initOpdFilters();
+    initIpdFilters();
     initConsultationFilters();
     initPrescriptionFilters();
     initFollowUpFilters();
@@ -4525,9 +4617,17 @@ document.addEventListener('DOMContentLoaded', () => {
 function restoreDoctorState() {
     try {
         const savedTab = sessionStorage.getItem('hims_doctor_active_tab');
-        if (savedTab && savedTab !== 'dashboardView' && document.getElementById(savedTab)) {
-            switchTab(savedTab);
+        // Inpatients Round must never automatically open on page load or refresh
+        if (savedTab === 'ipdPatientsView') {
+            sessionStorage.removeItem('hims_doctor_active_tab');
         }
+        // Always default to Dashboard landing page unless user was on another explicit non-IPD tab
+        const targetTab = (savedTab && savedTab !== 'dashboardView' && savedTab !== 'ipdPatientsView' && document.getElementById(savedTab))
+            ? savedTab
+            : 'dashboardView';
+
+        switchTab(targetTab);
+
         const savedModalRaw = sessionStorage.getItem('hims_doctor_active_modal');
         if (savedModalRaw) {
             if (savedModalRaw.startsWith('{')) {

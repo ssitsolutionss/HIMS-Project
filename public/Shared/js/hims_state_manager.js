@@ -547,6 +547,14 @@
                 } else {
                     const savedTab = this.getActiveTab();
                     if (savedTab) {
+                        // Prevent automatic redirection to Inpatients Round in Doctor Desk
+                        if (pageKey === 'doctor' && savedTab === 'ipdPatientsView') {
+                            this.removeState('active_tab');
+                            if (typeof window.switchTab === 'function') {
+                                window.switchTab('dashboardView');
+                            }
+                            return;
+                        }
                         const targetEl = document.getElementById(savedTab);
                         if (targetEl) {
                             if (typeof window.switchTab === 'function') {
@@ -564,6 +572,8 @@
                                 }
                             }
                         }
+                    } else if (pageKey === 'doctor' && typeof window.switchTab === 'function') {
+                        window.switchTab('dashboardView');
                     }
                 }
 
