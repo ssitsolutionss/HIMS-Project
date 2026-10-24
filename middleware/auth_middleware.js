@@ -21,9 +21,9 @@ const PAGE_MODULE_MAP = {
     '/ipd.html': 'IPD',
     '/ipd/ipd.html': 'IPD',
     '/current-admissions.html': 'IPD',
-    '/ipd/current-admissions.html': 'IPD',
-    '/discharge_summary.html': 'IPD',
-    '/ipd/discharge_summary.html': 'IPD',
+    '/discharge_summary.html': ['Doctor Desk', 'IPD'],
+    '/doctor/discharge_summary.html': ['Doctor Desk', 'IPD'],
+    '/ipd/discharge_summary.html': ['Doctor Desk', 'IPD'],
     '/billing.html': 'Billing',
     '/billing/billing.html': 'Billing',
     '/emr.html': 'M.R.D',
@@ -393,7 +393,12 @@ function createPageGateMiddleware(getDb) {
                 return next();
             }
 
-            if (!user.permissions[requiredModule]) {
+            if (Array.isArray(requiredModule)) {
+                const hasPerm = requiredModule.some(m => user.permissions[m]);
+                if (!hasPerm) {
+                    return res.status(403).send(renderAccessDeniedHtml(user.username, requiredModule[0]));
+                }
+            } else if (!user.permissions[requiredModule]) {
                 return res.status(403).send(renderAccessDeniedHtml(user.username, requiredModule));
             }
 

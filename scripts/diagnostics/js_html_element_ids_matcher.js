@@ -33,7 +33,8 @@ function checkIdsMatch(jsFile, htmlFile) {
 }
 
 checkIdsMatch('public/js/doctor.js', 'public/doctor.html');
-checkIdsMatch('public/discharge_summary.html', 'public/discharge_summary.html');
+const dsPath = fs.existsSync('public/Doctor/discharge_summary.html') ? 'public/Doctor/discharge_summary.html' : 'public/discharge_summary.html';
+checkIdsMatch(dsPath, dsPath);
 
 // For ipd.js, check discharge-related IDs
 const ipdJs = fs.readFileSync('public/js/ipd.js', 'utf8');

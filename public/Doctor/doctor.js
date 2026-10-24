@@ -4449,7 +4449,7 @@ function openDoctorDischargeSummaryModal(ipdNumber, uhid, doctorId, doctorName) 
     const iframe = document.getElementById('doctorDischargeIframe');
     if (!modal || !iframe) return;
 
-    let url = `/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNumber)}&uhid=${encodeURIComponent(uhid)}`;
+    let url = `/Doctor/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNumber)}&uhid=${encodeURIComponent(uhid)}`;
     if (doctorId) url += `&doctor_id=${encodeURIComponent(doctorId)}`;
     if (doctorName) url += `&doctor_name=${encodeURIComponent(doctorName)}`;
 

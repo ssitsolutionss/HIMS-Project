@@ -946,7 +946,7 @@ function printDischargeSummary() {
         return;
     }
     
-    const printWin = window.open(`/discharge_summary.html?ipd_number=${encodeURIComponent(ipd_number)}&mode=readonly`, '_blank');
+    const printWin = window.open(`/Doctor/discharge_summary.html?ipd_number=${encodeURIComponent(ipd_number)}&mode=readonly`, '_blank');
     if (printWin) {
         printWin.focus();
     }
@@ -4667,13 +4667,13 @@ function printDischargeAdviceSlip(adviceNo) {
 function viewDischargeSummaryFromAdvice(ipdNo) {
     const iframe = document.getElementById('viewDischargeSummaryIframe');
     if (iframe) {
-        iframe.src = `/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNo)}&mode=readonly`;
+        iframe.src = `/Doctor/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNo)}&mode=readonly`;
     }
     openWindow('viewDischargeSummaryModal');
 }
 
 function printDischargeSummaryFromAdvice(ipdNo) {
-    const printWin = window.open(`/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNo)}&mode=readonly`, '_blank');
+    const printWin = window.open(`/Doctor/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNo)}&mode=readonly`, '_blank');
     if (printWin) {
         printWin.focus();
     }

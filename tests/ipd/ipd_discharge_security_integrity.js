@@ -83,8 +83,11 @@ async function runTests() {
         // -------------------------------------------------------------------------
         // TEST GROUP 1: HTML & CLIENT DEMO DATA AUDIT
         // -------------------------------------------------------------------------
-        console.log("--- TEST GROUP 1: DEMO DATA REMOVAL & HTML INTEGRITY ---");
-        const summaryHtmlPath = path.join(__dirname, 'public', 'discharge_summary.html');
+        const summaryHtmlPath = [
+            path.join(__dirname, '..', '..', 'public', 'Doctor', 'discharge_summary.html'),
+            path.join(__dirname, '..', '..', 'public', 'discharge_summary.html'),
+            path.join(__dirname, 'public', 'discharge_summary.html')
+        ].find(p => fs.existsSync(p)) || path.join(__dirname, '..', '..', 'public', 'Doctor', 'discharge_summary.html');
         const summaryHtml = fs.readFileSync(summaryHtmlPath, 'utf8');
 
         assert("Demo registration 'NH/9824/Nov-19' removed from discharge_summary.html",

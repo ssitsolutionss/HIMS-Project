@@ -28,20 +28,47 @@
         activeWindowId: null,
         highestZIndex: 1100,
         tabBarEl: null,
+        enableTabBar: true,
         _initialized: false,
 
         // Initialize window manager
-        init: function() {
-            if (this._initialized) return;
+        init: function(options = {}) {
+            if (options && options.enableTabBar !== undefined) {
+                this.enableTabBar = Boolean(options.enableTabBar);
+            }
+
+            if (this._initialized) {
+                if (!this.enableTabBar) {
+                    if (this.tabBarEl) {
+                        this.tabBarEl.remove();
+                        this.tabBarEl = null;
+                    }
+                    const existing = document.getElementById('himsWindowTabBar');
+                    if (existing) existing.remove();
+                }
+                return;
+            }
             this._initialized = true;
 
             this.injectStyles();
-            this.ensureTabBar();
+            if (this.enableTabBar) {
+                this.ensureTabBar();
+            }
             this.bindGlobalEvents();
         },
 
         // Ensure Tab Bar container exists directly below .top-menu
         ensureTabBar: function() {
+            if (!this.enableTabBar) {
+                if (this.tabBarEl) {
+                    this.tabBarEl.remove();
+                    this.tabBarEl = null;
+                }
+                const existing = document.getElementById('himsWindowTabBar');
+                if (existing) existing.remove();
+                return null;
+            }
+
             if (this.tabBarEl && document.body.contains(this.tabBarEl)) {
                 return this.tabBarEl;
             }
@@ -69,7 +96,7 @@
         // Calculate available viewport area accounting for top menu, tab bar, and status bar
         getWorkspaceBounds: function() {
             const topMenu = document.querySelector('.top-menu');
-            const tabBar = document.getElementById('himsWindowTabBar');
+            const tabBar = this.enableTabBar ? document.getElementById('himsWindowTabBar') : null;
             const statusBar = document.querySelector('.status-bar');
 
             const topMenuHeight = topMenu ? topMenu.offsetHeight : 35;
@@ -144,6 +171,9 @@
                 const winData = this.windows.get(id);
                 winData.title = title;
                 winData.icon = icon;
+                if (options.showTabBar !== undefined) {
+                    winData.showTabBar = Boolean(options.showTabBar);
+                }
 
                 if (winData.isMinimized) {
                     this.restore(id);
@@ -174,7 +204,7 @@
             winEl.classList.add('hims-desktop-window');
 
             // Setup Header controls
-            this.setupHeaderControls(id, winEl, title);
+            this.setupHeaderControls(id, winEl, title, options);
 
             // Center window within available workspace
             this.centerWindow(winEl, options);
@@ -186,9 +216,12 @@
             this.setupResizing(id, winEl);
 
             // Click window to bring to front
-            winEl.addEventListener('mousedown', () => {
-                this.bringToFront(id);
-            });
+            if (!winEl._hasFocusHandler) {
+                winEl._hasFocusHandler = true;
+                winEl.addEventListener('mousedown', () => {
+                    this.bringToFront(id);
+                });
+            }
 
             const winData = {
                 id: id,
@@ -199,6 +232,7 @@
                 isMinimized: false,
                 isMaximized: false,
                 savedGeometry: null,
+                showTabBar: (options.showTabBar !== undefined) ? Boolean(options.showTabBar) : this.enableTabBar,
                 options: options
             };
 
@@ -270,9 +304,21 @@
         },
 
         // Setup window title bar buttons
-        setupHeaderControls: function(id, winEl, defaultTitle) {
+        setupHeaderControls: function(id, winEl, defaultTitle, options = {}) {
             const header = winEl.querySelector('.window-header-modern, .proc-title-bar, .modal-header');
             if (!header) return;
+
+            const isReportOrSearch = (id === 'searchWindow' || id.toLowerCase().includes('report') || id === 'statisticsWindow' || [
+                'patientDetailReportWindow', 'unitWiseReportWindow', 'departmentWiseReportWindow',
+                'newOldWiseReportWindow', 'maleFemaleWiseReportWindow', 'areaWiseReportWindow',
+                'timeWiseReportWindow', 'mlcReportWindow', 'patientDeathReportWindow', 'statisticsWindow'
+            ].includes(id));
+
+            if (options.showControls === false || winEl.dataset.noControls === 'true' || isReportOrSearch) {
+                const existingControls = header.querySelector('.window-controls, .controls');
+                if (existingControls) existingControls.remove();
+                return;
+            }
 
             let controls = header.querySelector('.window-controls');
             if (!controls) {
@@ -339,6 +385,9 @@
             // Double click header to toggle maximize
             header.addEventListener('dblclick', (e) => {
                 if (e.target.closest('button, input, select, textarea, a, .win-btn, .btn')) return;
+                const winData = this.windows.get(id);
+                if (winData && winData.options && winData.options.showControls === false) return;
+                if (id === 'searchWindow' || id.toLowerCase().includes('report') || id === 'statisticsWindow') return;
                 this.toggleMaximize(id);
             });
 
@@ -593,9 +642,18 @@
         close: function(id) {
             const winData = this.windows.get(id);
             if (winData) {
-                winData.winEl.style.display = 'none';
+                if (winData.winEl) {
+                    winData.winEl.classList.remove('is-maximized');
+                    winData.winEl.classList.remove('is-active-window');
+                    winData.winEl.style.display = 'none';
+                }
                 if (winData.overlayEl) {
                     winData.overlayEl.style.display = 'none';
+                }
+                const btnMax = winData.winEl ? winData.winEl.querySelector('.win-btn-max') : null;
+                if (btnMax) {
+                    btnMax.innerText = '□';
+                    btnMax.title = 'Maximize';
                 }
                 this.windows.delete(id);
             } else {
@@ -624,19 +682,40 @@
 
         // Render and refresh the Tab Bar
         updateTabs: function() {
-            const tabBar = this.ensureTabBar();
-            if (!tabBar) return;
-
-            if (this.windows.size === 0) {
-                tabBar.style.display = 'none';
-                tabBar.innerHTML = '';
+            if (!this.enableTabBar) {
+                if (this.tabBarEl) {
+                    this.tabBarEl.remove();
+                    this.tabBarEl = null;
+                }
+                const existing = document.getElementById('himsWindowTabBar');
+                if (existing) existing.remove();
                 return;
             }
+
+            let visibleTabsCount = 0;
+            for (const winData of this.windows.values()) {
+                if (winData.showTabBar !== false) {
+                    visibleTabsCount++;
+                }
+            }
+
+            if (visibleTabsCount === 0 || this.windows.size === 0) {
+                if (this.tabBarEl) {
+                    this.tabBarEl.style.display = 'none';
+                    this.tabBarEl.innerHTML = '';
+                }
+                return;
+            }
+
+            const tabBar = this.ensureTabBar();
+            if (!tabBar) return;
 
             tabBar.style.display = 'flex';
             tabBar.innerHTML = '';
 
             for (const [id, winData] of this.windows.entries()) {
+                if (winData.showTabBar === false) continue;
+
                 const isActive = (this.activeWindowId === id && !winData.isMinimized);
                 const isMin = winData.isMinimized;
 
@@ -854,6 +933,43 @@
                     border-radius: 8px !important;
                     overflow: hidden !important;
                     background: var(--form-bg, #e6f0fa) !important;
+                }
+
+                /* Outdoor Patient Search & OPD Reports - Clean Header with No Window Controls */
+                #searchWindow .window-controls,
+                #searchWindow .controls,
+                #searchWindow .win-btn,
+                #patientDetailReportWindow .window-controls,
+                #patientDetailReportWindow .controls,
+                #patientDetailReportWindow .win-btn,
+                #unitWiseReportWindow .window-controls,
+                #unitWiseReportWindow .controls,
+                #unitWiseReportWindow .win-btn,
+                #departmentWiseReportWindow .window-controls,
+                #departmentWiseReportWindow .controls,
+                #departmentWiseReportWindow .win-btn,
+                #newOldWiseReportWindow .window-controls,
+                #newOldWiseReportWindow .controls,
+                #newOldWiseReportWindow .win-btn,
+                #maleFemaleWiseReportWindow .window-controls,
+                #maleFemaleWiseReportWindow .controls,
+                #maleFemaleWiseReportWindow .win-btn,
+                #areaWiseReportWindow .window-controls,
+                #areaWiseReportWindow .controls,
+                #areaWiseReportWindow .win-btn,
+                #timeWiseReportWindow .window-controls,
+                #timeWiseReportWindow .controls,
+                #timeWiseReportWindow .win-btn,
+                #mlcReportWindow .window-controls,
+                #mlcReportWindow .controls,
+                #mlcReportWindow .win-btn,
+                #patientDeathReportWindow .window-controls,
+                #patientDeathReportWindow .controls,
+                #patientDeathReportWindow .win-btn,
+                #statisticsWindow .window-controls,
+                #statisticsWindow .controls,
+                #statisticsWindow .win-btn {
+                    display: none !important;
                 }
             `;
             document.head.appendChild(style);

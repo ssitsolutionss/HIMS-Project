@@ -15,6 +15,7 @@ function checkIds(filename) {
     }
 }
 
-checkIds('public/discharge_summary.html');
+const dsPath = fs.existsSync('public/Doctor/discharge_summary.html') ? 'public/Doctor/discharge_summary.html' : 'public/discharge_summary.html';
+checkIds(dsPath);
 checkIds('public/ipd.html');
 checkIds('public/doctor.html');

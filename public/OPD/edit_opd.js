@@ -15,8 +15,18 @@ function formatGlobalDate(dateInput) {
     return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
+// Disable workspace extra tab strip for OPD forms; OPD windows use internal window headers
+if (window.HimsWindowManager) {
+    window.HimsWindowManager.enableTabBar = false;
+}
+
 // Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.enableTabBar = false;
+        const existingTabBar = document.getElementById('himsWindowTabBar');
+        if (existingTabBar) existingTabBar.remove();
+    }
     initOpdDropdowns();
     
     // Status Bar Clock & Form Date
@@ -169,6 +179,9 @@ function initOpdDropdowns() {
         menu.addEventListener('click', () => {
             menu.classList.add('force-hide');
             menu.classList.remove('show');
+            setTimeout(() => {
+                menu.classList.remove('force-hide');
+            }, 300);
         });
     });
 
@@ -179,6 +192,9 @@ function initOpdDropdowns() {
                 if (menu) {
                     menu.classList.add('force-hide');
                     menu.classList.remove('show');
+                    setTimeout(() => {
+                        menu.classList.remove('force-hide');
+                    }, 300);
                 }
             });
         }
@@ -192,6 +208,11 @@ function openWindow(id, title) {
         menu.classList.add('force-hide');
         menu.classList.remove('show');
     });
+    setTimeout(() => {
+        document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
+            menu.classList.remove('force-hide');
+        });
+    }, 300);
 
     const targetEl = document.getElementById(id);
     if (!targetEl) return;
@@ -200,7 +221,9 @@ function openWindow(id, title) {
         window.HimsWindowManager.open(id, {
             title: title || (targetEl.querySelector('.title span, .window-title, #regWindowTitle') ? targetEl.querySelector('.title span, .window-title, #regWindowTitle').innerText.trim() : id),
             defaultWidth: (id === 'registrationWindow') ? 1120 : 1000,
-            defaultHeight: (id === 'registrationWindow') ? 620 : 560
+            defaultHeight: (id === 'registrationWindow') ? 620 : 560,
+            showTabBar: true,
+            showControls: (id !== 'searchWindow' && id !== 'statisticsWindow')
         });
     } else {
         targetEl.style.display = 'block';
@@ -553,6 +576,41 @@ async function performPatientSearch() {
 const btnExecuteSearch = document.getElementById('btn_execute_search');
 if (btnExecuteSearch) {
     btnExecuteSearch.addEventListener('click', performPatientSearch);
+}
+
+const btnExportSearch = document.getElementById('btn_export_search');
+if (btnExportSearch) {
+    btnExportSearch.addEventListener('click', () => {
+        const tbody = document.getElementById('search_results_body');
+        if (!tbody) return;
+        const rows = tbody.querySelectorAll('tr');
+        if (rows.length === 0 || (rows.length === 1 && rows[0].innerText.includes('No records found'))) {
+            alert('No records found to export.');
+            return;
+        }
+
+        const headers = ['Visit Date', 'Time', 'UHID/C.R.', 'Patient Name', 'Address', 'City/Village', 'State', 'Age/Sex'];
+        const csvLines = [headers.join(',')];
+
+        rows.forEach(tr => {
+            const cols = tr.querySelectorAll('td');
+            if (cols.length >= 8) {
+                const values = Array.from(cols).map(td => `"${td.innerText.replace(/"/g, '""').trim()}"`);
+                csvLines.push(values.join(','));
+            }
+        });
+
+        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const todayStr = new Date().toISOString().split('T')[0];
+        a.download = `Outdoor_Patient_Search_${todayStr}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    });
 }
 
 // Trigger search on Enter key press

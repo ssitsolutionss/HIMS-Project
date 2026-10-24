@@ -112,6 +112,8 @@
             background-position: center;
             background-repeat: no-repeat;
             position: relative;
+            margin-bottom: 26px;
+            overflow: hidden;
         }
 
         /* Status Bar */
@@ -122,9 +124,18 @@
             padding: 4px 10px;
             display: flex;
             justify-content: center;
+            align-items: center;
             gap: 20px;
             font-family: 'Consolas', monospace;
             border-top: 2px solid #005000;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 26px;
+            line-height: 18px;
+            box-sizing: border-box;
+            z-index: 9000;
         }
         .status-bar div { border-right: 1px solid rgba(255,255,255,0.3); padding-right: 20px; }
         .status-bar div:last-child { border-right: none; }
@@ -146,6 +157,7 @@
             top: 0; left: 0; right: 0; bottom: 0;
             background: transparent !important;
             pointer-events: none !important;
+            display: none;
             z-index: 1040;
         }
 
@@ -307,7 +319,7 @@
                 <a href="javascript:void(0)" onclick="openWindow('deathRegistrationWindow', 'Out Patient Death Registration')">Death Registration</a>
             </div>
         </div>
-        <div class="menu-item" onclick="openWindow('registrationWindow', 'Out Patient Revisit')">
+        <div class="menu-item" onclick="openWindow('revisitWindow', 'Out Patient Revisit')">
             <i class="fa-solid fa-file-medical"></i> Revisit
         </div>
         <div class="menu-item dropdown">
@@ -342,36 +354,39 @@
         <!-- Outdoor Statistics Report Window -->
         <div id="statisticsWindow" class="modal-overlay" style="display:none; background: #eef5fb; padding: 0;">
             <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
-                <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 15px; background: #c5d8ed; border-bottom: 2px solid #8ba8cd; border-radius: 0; border-left: none; border-right: none; border-top: none;">
-                    <div class="window-title" style="font-weight: bold; color: #333;"><i class="fa-solid fa-chart-bar"></i> Outdoor Statistics Report</div>
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('statisticsWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('statisticsWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('statisticsWindow')" title="Close">&times;</button></div>
+                <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
+                    <div class="title"><span id="statWindowTitle"><i class="fa-solid fa-chart-bar"></i> Outdoor Statistics Report</span></div>
                 </div>
                 
-                <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                    <div style="display: flex; align-items: center; gap: 5px;">
-                        <label>From date :</label>
-                        <input type="date" id="stat_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                        <input type="date" id="stat_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                     </div>
-                    <div style="display: flex; align-items: center; gap: 5px;">
-                        <label>To Date :</label>
-                        <input type="date" id="stat_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                    <div style="display: flex; align-items: center; gap: 6px;">
+                        <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                        <input type="date" id="stat_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                     </div>
-                    <button onclick="loadStatisticsReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                    <div style="flex:1;"></div>
+                    <button type="button" onclick="loadStatisticsReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                        <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                    </button>
+                    <button type="button" onclick="closeWindow('statisticsWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                        <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                    </button>
                 </div>
 
-                <div style="flex: 1; overflow: auto; padding: 10px; background: white; margin: 10px; border: 1px solid #ccc;">
-                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;" id="stat_table">
-                        <thead style="background: #e6e6e6;">
+                <div style="flex: 1; overflow: auto; padding: 10px; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 12px;" id="stat_table">
+                        <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                             <tr>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">S.No.</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">New</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Old</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Male</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Female</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Total</th>
-                                <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Avg. per day</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">S.No.</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">New</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Old</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Male</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Female</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Total</th>
+                                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Avg. per day</th>
                             </tr>
                         </thead>
                         <tbody id="stat_tbody">
@@ -383,15 +398,15 @@
                     </table>
                 </div>
                 
-                <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                    <button type="button" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold;"><i class="fa-solid fa-print"></i> Print</button>
-                    <button type="button" onclick="closeWindow('statisticsWindow')" style="padding: 5px 30px; background: #dc3545; color: white; border: none; border-radius: 2px; font-weight: bold; margin-left: 10px; cursor: pointer;"><i class="fa-solid fa-times"></i> Close</button>
+                <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; gap: 10px; padding: 7px 12px;">
+                    <button type="button" onclick="printReport ? printReport('stat_table') : window.print()" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
+                    <button type="button" onclick="closeWindow('statisticsWindow')" style="height: 32px; padding: 0 24px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-xmark"></i> Close</button>
                 </div>
             </div>
         </div>
         
         <!-- Combined Registration & Visit Modal -->
-        <div class="modal-overlay" id="registrationWindow">
+        <div class="modal-overlay" id="registrationWindow" style="display: none;">
             <form id="regForm" class="modern-window">
                 <div class="window-header-modern">
                     <span id="regWindowTitle">Out Patient Registration</span>
@@ -531,6 +546,151 @@
                     <button type="submit" class="btn-modern-action"><i class="fa-solid fa-floppy-disk"></i> Save</button>
                     <button type="reset" class="btn-modern-action"><i class="fa-solid fa-rotate-left"></i> Clear</button>
                     <button type="button" class="btn-modern-action" onclick="closeWindow('registrationWindow')"><i class="fa-solid fa-xmark"></i> Close</button>
+                </div>
+            </form>
+        </div>
+
+        <!-- Out Patient Revisit Modal -->
+        <div class="modal-overlay" id="revisitWindow" style="display: none;">
+            <form id="revisitForm" class="modern-window">
+                <div class="window-header-modern">
+                    <span id="revisitWindowTitle"><i class="fa-solid fa-file-medical"></i> Out Patient Revisit</span>
+                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('revisitWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('revisitWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('revisitWindow')" title="Close">&times;</button></div>
+                </div>
+                
+                <div class="form-container">
+                    <!-- Left Column -->
+                    <div class="form-col">
+                        <div class="form-row" id="row_uhid_revisit">
+                            <label>UHID No.*:</label>
+                            <input type="text" id="revisit_reg_uhid" name="uhid" placeholder="Enter old UHID here..." style="font-weight: bold; color: blue;">
+                            <button type="button" class="btn-small" id="btn_search_uhid_revisit" style="display:inline-block; background:#e0f2fe; border-color:#bae6fd; color:#0369a1;"><i class="fa-solid fa-magnifying-glass"></i></button>
+                        </div>
+                        <div class="form-row" id="row_patient_type_revisit">
+                            <label>Patient Type*:</label>
+                            <select name="patient_type" id="revisit_patient_type">
+                                <option value="General">General</option>
+                                <option value="Staff">Staff</option>
+                            </select>
+                        </div>
+                        <div class="form-row" id="row_source_revisit">
+                            <label>Source*:</label>
+                            <select name="source" id="revisit_source">
+                                <option value="General">General</option>
+                                <option value="Emergency">Emergency</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Name*:</label>
+                            <select name="name_title" id="revisit_name_title" style="width: 80px; flex: none;">
+                                <option value="MR.">MR.</option>
+                                <option value="MRS.">MRS.</option>
+                                <option value="MS.">MS.</option>
+                                <option value="B/O">B/O</option>
+                            </select>
+                            <input type="text" name="patient_name" id="revisit_patient_name" required>
+                        </div>
+                        <div class="form-row">
+                            <label>Guardian Name:</label>
+                            <select name="guardian_relation" id="revisit_guardian_relation" style="width: 60px; flex: none;">
+                                <option value="W/o">W/o</option>
+                                <option value="S/o">S/o</option>
+                                <option value="D/o">D/o</option>
+                                <option value="C/o">C/o</option>
+                            </select>
+                            <input type="text" name="guardian_name" id="revisit_guardian_name">
+                        </div>
+                        <div class="form-row">
+                            <label>Gender*:</label>
+                            <select name="gender" id="revisit_gender" required>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>City*:</label>
+                            <select name="city" id="revisit_city">
+                                <option value="Bhopal">Bhopal</option>
+                                <option value="Indore">Indore</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Address:</label>
+                            <input type="text" name="address" id="revisit_address">
+                        </div>
+                        <div class="form-row">
+                            <label>State*:</label>
+                            <select name="state" id="revisit_state">
+                                <option value="MADHYA PRADESH">MADHYA PRADESH</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Right Column -->
+                    <div class="form-col">
+                        <div class="form-row">
+                            <label>Age*:</label>
+                            <input type="number" name="age" id="revisit_age" style="flex: 0.6;" required>
+                            <select name="age_unit" id="revisit_age_unit" style="flex: 0.4;">
+                                <option value="Years">Years</option>
+                                <option value="Months">Months</option>
+                                <option value="Days">Days</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Phone:</label>
+                            <input type="text" name="phone" id="revisit_phone">
+                            <label class="checkbox-label"><input type="checkbox" name="sms_alert" id="revisit_sms_alert"> SMS</label>
+                        </div>
+                        <div class="form-row">
+                            <label>Identification Proof:</label>
+                            <select name="id_proof_type" id="revisit_id_proof_type" style="flex: 0.7;">
+                                <option value="Aadhar">Aadhar</option>
+                                <option value="Voter ID">Voter ID</option>
+                            </select>
+                            <button type="button" class="btn-small">Create</button>
+                        </div>
+                        <div class="form-row">
+                            <label>Identification No:</label>
+                            <input type="text" name="id_proof_no" id="revisit_id_proof_no">
+                        </div>
+                        <div class="form-row">
+                            <label>Date* :</label>
+                            <input type="text" id="revisit_displayDate" readonly class="yellow-bg" style="flex: 0.5; font-weight: 600;">
+                            <input type="text" id="revisit_displayDay" readonly style="flex: 0.5;">
+                        </div>
+                        <div class="form-row">
+                            <label>Department:</label>
+                            <select id="revisit_v_department" name="department_id" onchange="loadDoctors('revisit_')" required></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Unit:</label>
+                            <select name="unit" id="revisit_unit">
+                                <option value="Unit-1">Unit-1</option>
+                                <option value="Unit-2">Unit-2</option>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <label>Consultant Name :</label>
+                            <select id="revisit_v_doctor" name="doctor_id" required></select>
+                        </div>
+                        <div class="form-row">
+                            <label>Registration fee:</label>
+                            <input type="text" name="registration_fee" id="revisit_registration_fee" value="500" style="flex: 0.5;" required>
+                            <select name="payment_mode" id="revisit_payment_mode" style="flex: 0.5;">
+                                <option value="Cash">Cash</option>
+                                <option value="Card">Card</option>
+                                <option value="UPI">UPI</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="btn-bottom-bar">
+                    <button type="submit" class="btn-modern-action"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+                    <button type="reset" class="btn-modern-action"><i class="fa-solid fa-rotate-left"></i> Clear</button>
+                    <button type="button" class="btn-modern-action" onclick="closeWindow('revisitWindow')"><i class="fa-solid fa-xmark"></i> Close</button>
                 </div>
             </form>
         </div>
@@ -694,27 +854,35 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="searchWindowTitle">Outdoor Patient Search</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('searchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('searchWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('searchWindow')" title="Close">&times;</button></div>
-                </div>
             </div>
-            <div class="window-content-modern" style="background: #eef5fb; padding: 20px;">
+            <div class="window-content-modern" style="background: #eef5fb; padding: 12px 14px;">
                 <!-- Filter Section -->
-                <div class="search-filters" style="background: white; border-radius: 8px; padding: 10px; margin-bottom: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                    <div style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 15px;">
-                        <div style="width: 130px; margin-right: 40px;"><label style="font-size: 11px; color: #555;">From date</label><br><input type="date" id="search_from_date" style="width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
-                        <div style="width: 130px;"><label style="font-size: 11px; color: #555;">In Date</label><br><input type="date" id="search_to_date" style="width: 100%; padding: 5px; border: 1px solid #ccc; border-radius: 4px;"></div>
-                        
-                        <div style="display: flex; gap: 10px; margin-left: 20px; margin-bottom: 2px;">
-                            <button type="button" id="btn_execute_search" style="padding: 5px 15px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #004080;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                            <button type="button" style="padding: 5px 15px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #004080;"><i class="fa-solid fa-file-export"></i> Export</button>
+                <div class="search-filters" style="background: white; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
+                    <div style="display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; flex-wrap: nowrap;">
+                        <div style="display: flex; flex-direction: column; gap: 2px;">
+                            <label style="font-size: 11px; color: #555; font-weight: 500;">From date</label>
+                            <input type="date" id="search_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; background: white; color: #333; outline: none;">
                         </div>
+                        <div style="display: flex; flex-direction: column; gap: 2px;">
+                            <label style="font-size: 11px; color: #555; font-weight: 500;">In Date</label>
+                            <input type="date" id="search_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; background: white; color: #333; outline: none;">
+                        </div>
+                        
+                        <button type="button" id="btn_execute_search" style="height: 32px; padding: 0 10px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #004080; font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; white-space: nowrap;">
+                            <i class="fa-solid fa-arrow-down" style="font-size: 11px;"></i> Show
+                        </button>
+                        <button type="button" id="btn_export_search" style="height: 32px; padding: 0 10px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #004080; font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; white-space: nowrap;">
+                            <i class="fa-solid fa-file-export" style="font-size: 11px;"></i> Export
+                        </button>
+                        <button type="button" id="btn_close_search" onclick="closeWindow('searchWindow')" style="height: 32px; padding: 0 10px; background: white; border: 1px solid #ccc; border-radius: 4px; color: #333; font-size: 12px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; white-space: nowrap;">
+                            <i class="fa-solid fa-xmark" style="color: #ef4444; font-size: 12px;"></i> Close
+                        </button>
                     </div>
-                    <div style="display: flex; gap: 10px; align-items: center;">
-                        <div style="flex:1;"><input type="text" id="search_uhid_filter" placeholder="Search by Patient Id" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
-                        <div style="flex:1;"><input type="text" id="search_name_filter" placeholder="Search by Name" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
-                        <div style="flex:1;"><input type="text" id="search_aadhaar_filter" placeholder="Search by Aadhaar No." style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
-                        <div style="flex:1;"><input type="text" id="search_mobile_filter" placeholder="Mobile No." style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 4px;"></div>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <div style="flex:1;"><input type="text" id="search_uhid_filter" placeholder="Search by Patient Id" style="width: 100%; height: 32px; padding: 0 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; outline: none;"></div>
+                        <div style="flex:1;"><input type="text" id="search_name_filter" placeholder="Search by Name" style="width: 100%; height: 32px; padding: 0 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; outline: none;"></div>
+                        <div style="flex:1;"><input type="text" id="search_aadhaar_filter" placeholder="Search by Aadhaar No." style="width: 100%; height: 32px; padding: 0 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; outline: none;"></div>
+                        <div style="flex:1;"><input type="text" id="search_mobile_filter" placeholder="Mobile No." style="width: 100%; height: 32px; padding: 0 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; box-sizing: border-box; outline: none;"></div>
                     </div>
                 </div>
 
@@ -794,7 +962,7 @@
 
     
     <!-- Death Registration Window -->
-    <div class="modal-overlay" id="deathRegistrationWindow">
+    <div class="modal-overlay" id="deathRegistrationWindow" style="display: none;">
         <form id="deathRegForm" class="modern-window" style="width: 800px;">
             <div class="window-header-modern">
                 <span id="deathRegWindowTitle">Out Patient Death Registration</span>
@@ -865,52 +1033,52 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="pdrWindowTitle">Patient Detail Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDetailReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDetailReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="pdr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div class="pdr-toolbar" style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="pdr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="pdr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="pdr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadPatientDetailReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="pdr_total_count">0</span>
+                <button type="button" onclick="loadPatientDetailReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="pdr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('patientDetailReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('patientDetailReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="pdr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="pdr_table">
+            <div id="pdr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="pdr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">UHID No.</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient_Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian_Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department / Unit</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Mobile_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">UHID No.</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient_Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian_Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department / Unit</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Mobile_No</th>
                         </tr>
                     </thead>
                     <tbody id="pdr_tbody">
-                        <!-- Rows will be injected here -->
+                        <tr><td colspan="10" style="text-align:center; padding: 25px; color: #888;">Select date range and click Show to view patient details.</td></tr>
                     </tbody>
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printPatientDetailReport()" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printPatientDetailReport()" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -920,54 +1088,54 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="uwrWindowTitle">Unit Wise Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('unitWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('unitWiseReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="uwr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="uwr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="uwr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="uwr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Department:</label>
-                    <select id="uwr_department" onchange="onUnitWiseDepartmentChange()" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Department:</label>
+                    <select id="uwr_department" onchange="onUnitWiseDepartmentChange()" style="height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none; min-width: 130px;">
                         <option value="all">All Departments</option>
                     </select>
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Unit:</label>
-                    <select id="uwr_unit" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Unit:</label>
+                    <select id="uwr_unit" style="height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none; min-width: 100px;">
                         <option value="all">All Units</option>
                     </select>
                 </div>
-                <button onclick="loadUnitWiseReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="uwr_total_count">0</span>
+                <button type="button" onclick="loadUnitWiseReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="uwr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('unitWiseReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('unitWiseReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="uwr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="uwr_table">
+            <div id="uwr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="uwr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S.No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Visit Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Time</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">UHID No.</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age/Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Consultant</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Unit</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S.No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Visit Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Time</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">UHID No.</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age/Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Consultant</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Unit</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
                         </tr>
                     </thead>
                     <tbody id="uwr_tbody">
@@ -976,8 +1144,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printUnitWiseReport()" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printUnitWiseReport()" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -987,48 +1155,48 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="dwrWindowTitle">Department Wise Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentWiseReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="dwr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="dwr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="dwr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="dwr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadDepartmentWiseReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Department:</label>
-                    <select id="dwr_department" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Department:</label>
+                    <select id="dwr_department" style="height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none; min-width: 140px;">
                         <option value="all">All Departments</option>
                     </select>
                 </div>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="dwr_total_count">0</span>
+                <button type="button" onclick="loadDepartmentWiseReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="dwr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('departmentWiseReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('departmentWiseReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="dwr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="dwr_table">
+            <div id="dwr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="dwr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Visit Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Unit</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Visit Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Unit</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
                         </tr>
                     </thead>
                     <tbody id="dwr_tbody">
@@ -1037,8 +1205,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printDepartmentWiseReport()" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printDepartmentWiseReport()" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -1048,50 +1216,50 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="nowrWindowTitle">New/Old Wise Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('newOldWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('newOldWiseReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="nowr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="nowr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="nowr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="nowr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadNewOldWiseReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Patient Type:</label>
-                    <select id="nowr_type" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Patient Type:</label>
+                    <select id="nowr_type" style="height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none; min-width: 110px;">
                         <option value="all">All</option>
                         <option value="General">General</option>
                         <option value="Staff">Staff</option>
                     </select>
                 </div>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="nowr_total_count">0</span>
+                <button type="button" onclick="loadNewOldWiseReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="nowr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('newOldWiseReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('newOldWiseReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="nowr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="nowr_table">
+            <div id="nowr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="nowr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Visit Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Visit Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
                         </tr>
                     </thead>
                     <tbody id="nowr_tbody">
@@ -1100,8 +1268,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printReport('nowr_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printReport('nowr_printable_area')" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -1111,52 +1279,52 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="mfwrWindowTitle">Male/Female Wise Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('maleFemaleWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('maleFemaleWiseReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="mfwr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="mfwr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="mfwr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="mfwr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadMaleFemaleWiseReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Gender:</label>
-                    <select id="mfwr_gender" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Gender:</label>
+                    <select id="mfwr_gender" style="height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none; min-width: 110px;">
                         <option value="all">All</option>
                         <option value="Male">Male</option>
                         <option value="Female">Female</option>
                         <option value="Other">Other</option>
                     </select>
                 </div>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="mfwr_total_count">0</span>
+                <button type="button" onclick="loadMaleFemaleWiseReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="mfwr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('maleFemaleWiseReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('maleFemaleWiseReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="mfwr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="mfwr_table">
+            <div id="mfwr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="mfwr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Visit Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Unit</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Visit Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Unit</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
                         </tr>
                     </thead>
                     <tbody id="mfwr_tbody">
@@ -1165,8 +1333,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printReport('mfwr_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printReport('mfwr_printable_area')" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -1176,48 +1344,48 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="awrWindowTitle">Area Wise Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('areaWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('areaWiseReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="awr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="awr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="awr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="awr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadAreaWiseReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Area:</label>
-                    <input type="text" id="awr_area" placeholder="Enter Area / City" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Area:</label>
+                    <input type="text" id="awr_area" placeholder="Enter Area / City" style="width: 140px; height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="awr_total_count">0</span>
+                <button type="button" onclick="loadAreaWiseReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="awr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('areaWiseReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('areaWiseReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="awr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="awr_table">
+            <div id="awr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="awr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Visit Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Area / City / Village</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Unit</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Visit Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Area / City / Village</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Unit</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
                         </tr>
                     </thead>
                     <tbody id="awr_tbody">
@@ -1226,8 +1394,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printReport('awr_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printReport('awr_printable_area')" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -1237,48 +1405,48 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="twrWindowTitle">Time Wise Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('timeWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('timeWiseReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="twr_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="twr_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="twr_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="twr_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadTimeWiseReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>Department:</label>
-                    <select id="twr_department" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">Department:</label>
+                    <select id="twr_department" style="height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none; min-width: 140px;">
                         <option value="all">All Departments</option>
                     </select>
                 </div>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="twr_total_count">0</span>
+                <button type="button" onclick="loadTimeWiseReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="twr_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('timeWiseReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('timeWiseReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="twr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="twr_table">
+            <div id="twr_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="twr_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Time</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Specialty</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Time</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Specialty</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Type</th>
                         </tr>
                     </thead>
                     <tbody id="twr_tbody">
@@ -1287,8 +1455,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printReport('twr_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printReport('twr_printable_area')" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -1298,43 +1466,43 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="mlcwWindowTitle">MLC Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('mlcReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('mlcReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="mlcw_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="mlcw_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="mlcw_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="mlcw_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadMlcReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="mlcw_total_count">0</span>
+                <button type="button" onclick="loadMlcReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="mlcw_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('mlcReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('mlcReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="mlcw_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="mlcw_table">
+            <div id="mlcw_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="mlcw_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">MLC No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Guardian Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">PI No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Doctor</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">MLC No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Guardian Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">PI No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Doctor</th>
                         </tr>
                     </thead>
                     <tbody id="mlcw_tbody">
@@ -1343,8 +1511,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printReport('mlcw_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printReport('mlcw_printable_area')" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>
@@ -1354,43 +1522,43 @@
         <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
             <div class="window-header-modern" style="border-radius: 0; border-left: none; border-right: none; border-top: none;">
                 <div class="title"><span id="pdwWindowTitle">Patient Death Report</span></div>
-                <div class="controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDeathReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDeathReportWindow')" title="Maximize">□</button></div>
-                </div>
             </div>
             
-            <div style="background: #2563eb; padding: 5px 15px; display: flex; align-items: center; gap: 20px; color: white;">
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>From date :</label>
-                    <input type="date" id="pdw_from_date" style="padding: 2px; color: black; border-radius: 2px;">
+            <div style="background: #2563eb; padding: 8px 14px; display: flex; align-items: center; gap: 10px; color: white; flex-wrap: nowrap;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">From date :</label>
+                    <input type="date" id="pdw_from_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;">
-                    <label>To Date :</label>
-                    <input type="date" id="pdw_to_date" style="padding: 2px; color: black; border-radius: 2px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="font-size: 12px; font-weight: 600; color: white; white-space: nowrap;">To Date :</label>
+                    <input type="date" id="pdw_to_date" style="width: 130px; height: 32px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; color: #1e293b; background: white; box-sizing: border-box; outline: none;">
                 </div>
-                <button onclick="loadPatientDeathReport()" style="padding: 4px 15px; background: none; border: none; color: white; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-arrow-down"></i> Show</button>
-                <div style="flex:1;"></div>
-                <div style="font-weight: bold; background: white; color: #b91c1c; padding: 3px 15px; border-radius: 4px; border: 1px solid #f87171;">
-                    Total no. of patient &rarr; <span id="pdw_total_count">0</span>
+                <button type="button" onclick="loadPatientDeathReport()" style="height: 32px; padding: 0 14px; background: white; border: 1px solid #cbd5e1; color: #1d4ed8; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-arrow-down" style="font-size: 12px;"></i> Show
+                </button>
+                <div style="height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; background: white; color: #b91c1c; font-size: 12px; font-weight: 700; border-radius: 4px; border: 1px solid #f87171; box-sizing: border-box; white-space: nowrap;">
+                    Total no. of patient &rarr;&nbsp;<span id="pdw_total_count" style="font-weight: 800;">0</span>
                 </div>
-                <button onclick="closeWindow('patientDeathReportWindow')" style="padding: 4px 15px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-weight: bold; margin-left: 10px;"><i class="fa-solid fa-xmark"></i> Close</button>
+                <button type="button" onclick="closeWindow('patientDeathReportWindow')" style="height: 32px; padding: 0 14px; background: #ef4444; border: 1px solid #dc2626; color: white; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; white-space: nowrap;">
+                    <i class="fa-solid fa-xmark" style="font-size: 13px;"></i> Close
+                </button>
             </div>
 
-            <div id="pdw_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #ccc;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap;" id="pdw_table">
+            <div id="pdw_printable_area" style="flex: 1; overflow: auto; background: white; margin: 10px; border: 1px solid #cbd5e1; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap;" id="pdw_table">
                     <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
                         <tr>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">S_No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">CR No</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Patient Name</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Age</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Sex</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Address</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Department</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Doctor</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Death Date</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: center;">Death Time</th>
-                            <th style="border: 1px solid #ccc; padding: 5px; text-align: left;">Death Type</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">S_No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">CR No</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Patient Name</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Age</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Sex</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Address</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Department</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Doctor</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Death Date</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; background: #e6e6e6;">Death Time</th>
+                            <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; background: #e6e6e6;">Death Type</th>
                         </tr>
                     </thead>
                     <tbody id="pdw_tbody">
@@ -1399,8 +1567,8 @@
                 </table>
             </div>
             
-            <div style="background: #507fb8; display: flex; justify-content: center; padding: 5px;">
-                <button onclick="printReport('pdw_printable_area')" style="padding: 5px 30px; background: white; border: none; border-radius: 2px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-print"></i> Print</button>
+            <div style="background: #507fb8; display: flex; justify-content: center; align-items: center; padding: 7px 12px;">
+                <button type="button" onclick="printReport('pdw_printable_area')" style="height: 32px; padding: 0 32px; background: white; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 13px; font-weight: 600; color: #1e3a8a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.05);"><i class="fa-solid fa-print"></i> Print</button>
             </div>
         </div>
     </div>

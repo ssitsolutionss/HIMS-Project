@@ -1,6 +1,5 @@
-const fs = require('fs');
-
-const html = fs.readFileSync('public/discharge_summary.html', 'utf8');
+const dsPath = fs.existsSync('public/Doctor/discharge_summary.html') ? 'public/Doctor/discharge_summary.html' : 'public/discharge_summary.html';
+const html = fs.readFileSync(dsPath, 'utf8');
 console.log('Total characters:', html.length);
 
 // Extract form elements and IDs

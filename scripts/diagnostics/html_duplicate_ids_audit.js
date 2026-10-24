@@ -17,7 +17,8 @@ function checkDuplicateIds(filename) {
   return duplicates;
 }
 
-['public/ipd.html', 'public/doctor.html', 'public/discharge_summary.html'].forEach(f => {
+const dsPath = fs.existsSync('public/Doctor/discharge_summary.html') ? 'public/Doctor/discharge_summary.html' : 'public/discharge_summary.html';
+['public/ipd.html', 'public/doctor.html', dsPath].forEach(f => {
   const dups = checkDuplicateIds(f);
   console.log(f, 'Duplicate IDs count:', dups.length, dups);
 });

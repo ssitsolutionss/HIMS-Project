@@ -15,12 +15,21 @@ function formatGlobalDate(dateInput) {
     return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
+// Disable workspace extra tab strip for OPD forms; OPD windows use internal window headers
+if (window.HimsWindowManager) {
+    window.HimsWindowManager.enableTabBar = false;
+}
+
 // Initialize Desktop-style OPD module
 document.addEventListener('DOMContentLoaded', () => {
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.enableTabBar = false;
+        const existingTabBar = document.getElementById('himsWindowTabBar');
+        if (existingTabBar) existingTabBar.remove();
+    }
     restoreActiveJobIfAny();
     initOpdDropdowns();
 
-    
     // Status Bar Clock & Form Date
     function updateClock() {
         const now = new Date();
@@ -42,6 +51,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if(displayDay && !displayDay.value) {
             displayDay.value = dayStr;
         }
+
+        const revisitDisplayDate = document.getElementById('revisit_displayDate');
+        if(revisitDisplayDate && !revisitDisplayDate.value) {
+            revisitDisplayDate.value = formatGlobalDate(now);
+        }
+        const revisitDisplayDay = document.getElementById('revisit_displayDay');
+        if(revisitDisplayDay && !revisitDisplayDay.value) {
+            revisitDisplayDay.value = dayStr;
+        }
     }
     setInterval(updateClock, 1000);
     updateClock();
@@ -62,7 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
             openWindow('registrationWindow', 'Out Patient Registration');
         } else if (e.key === 'F2') {
             e.preventDefault();
-            openWindow('registrationWindow', 'Out Patient Revisit');
+            openWindow('revisitWindow', 'Out Patient Revisit');
         } else if (e.key === 'Escape') {
             document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
                 menu.classList.add('force-hide');
@@ -127,6 +145,49 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Revisit Form Submit
+    const revisitForm = document.getElementById('revisitForm');
+    if (revisitForm) {
+        revisitForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const data = Object.fromEntries(formData.entries());
+
+            // Handle checkboxes
+            data.is_mlc = formData.get('is_mlc') ? 'on' : 'off';
+            data.sms_alert = formData.get('sms_alert') ? 'on' : 'off';
+
+            // Frontend validation for Pediatrics age restriction (< 18 years)
+            const deptSelect = document.getElementById('revisit_v_department');
+            const selectedDeptText = deptSelect ? (deptSelect.options[deptSelect.selectedIndex]?.text || '').toLowerCase() : '';
+            const ageVal = parseInt(data.age) || 0;
+            const ageUnitVal = (data.age_unit || 'Years').toLowerCase();
+            if ((selectedDeptText.includes('paediatric') || selectedDeptText.includes('pediatric') || String(data.department_id) === '3') && ageUnitVal === 'years' && ageVal >= 18) {
+                alert("Pediatrics patients must be below 18 years of age.");
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/register_visit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                
+                if (result.success) {
+                    alert(`Saved Successfully!\n\nUHID No.: ${result.uhid}\nToken: ${result.token_number}`);
+                    e.target.reset();
+                    updateClock();
+                } else {
+                    alert('Error: ' + result.message);
+                }
+            } catch (err) {
+                alert('Failed to connect to server.');
+            }
+        });
+    }
+
     // Auto-open OPD Bulk Entry if a backend job is actively Running.
     // This ensures live progress is visible when navigating back to this page.
     (async () => {
@@ -138,6 +199,21 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (e) { /* ignore */ }
     })();
+
+    // Open appropriate window ONLY if explicitly requested via URL query params (e.g. ?action=revisit)
+    const urlParams = new URLSearchParams(window.location.search);
+    const reqAction = (urlParams.get('action') || urlParams.get('mode') || '').toLowerCase();
+    if (reqAction === 'revisit') {
+        openWindow('revisitWindow', 'Out Patient Revisit');
+    } else if (reqAction === 'edit') {
+        openWindow('editRegistrationWindow', 'Edit Patient Registration');
+    } else if (reqAction === 'death') {
+        openWindow('deathRegistrationWindow', 'Out Patient Death Registration');
+    } else if (reqAction === 'register' || reqAction === 'registration' || reqAction === 'new') {
+        openWindow('registrationWindow', 'Out Patient Registration');
+    }
+    // When no explicit action is specified in the URL (such as on normal page refresh/load),
+    // no registration window is opened automatically. The user sees the clean OPD main page with its menu.
 });
 
 // Dropdown Menu Handlers for OPD Top Navigation Bar
@@ -151,6 +227,12 @@ function initOpdDropdowns() {
 
         item.addEventListener('mouseenter', () => {
             menu.classList.remove('force-hide');
+        });
+
+        item.addEventListener('mousemove', () => {
+            if (menu.classList.contains('force-hide')) {
+                menu.classList.remove('force-hide');
+            }
         });
 
         item.addEventListener('mouseleave', () => {
@@ -177,6 +259,9 @@ function initOpdDropdowns() {
         menu.addEventListener('click', () => {
             menu.classList.add('force-hide');
             menu.classList.remove('show');
+            setTimeout(() => {
+                menu.classList.remove('force-hide');
+            }, 300);
         });
     });
 
@@ -187,6 +272,9 @@ function initOpdDropdowns() {
                 if (menu) {
                     menu.classList.add('force-hide');
                     menu.classList.remove('show');
+                    setTimeout(() => {
+                        menu.classList.remove('force-hide');
+                    }, 300);
                 }
             });
         }
@@ -200,18 +288,50 @@ function openWindow(id, title) {
         menu.classList.add('force-hide');
         menu.classList.remove('show');
     });
+    setTimeout(() => {
+        document.querySelectorAll('.top-menu .dropdown-content').forEach(menu => {
+            menu.classList.remove('force-hide');
+        });
+    }, 300);
 
-    // Multi-Window Architecture: Do not close existing open windows!
+    // Support separate Out Patient Revisit window
+    if (id === 'registrationWindow' && title === 'Out Patient Revisit') {
+        id = 'revisitWindow';
+    }
+
     const targetEl = document.getElementById(id);
     if (!targetEl) return;
 
     const isAlreadyOpen = window.HimsWindowManager && window.HimsWindowManager.windows.has(id);
     
+    // Auto-fetch next UHID for fresh Out Patient Registration
+    if (id === 'registrationWindow' && !isAlreadyOpen) {
+        const uhidInput = document.getElementById('reg_uhid');
+        if (uhidInput && !uhidInput.value) {
+            fetch('/api/next_uhid')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success && !uhidInput.value) {
+                        uhidInput.value = data.next_uhid;
+                    }
+                })
+                .catch(e => console.error("Failed to fetch next UHID", e));
+        }
+    }
+
+    const isReportWindow = [
+        'patientDetailReportWindow', 'unitWiseReportWindow', 'departmentWiseReportWindow',
+        'newOldWiseReportWindow', 'maleFemaleWiseReportWindow', 'areaWiseReportWindow',
+        'timeWiseReportWindow', 'mlcReportWindow', 'patientDeathReportWindow', 'statisticsWindow'
+    ].includes(id);
+
     if (window.HimsWindowManager) {
         window.HimsWindowManager.open(id, {
-            title: title || (targetEl.querySelector('.title span, .window-title') ? targetEl.querySelector('.title span, .window-title').innerText.trim() : id),
-            defaultWidth: (id === 'registrationWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 1120 : (id === 'searchWindow' ? 1060 : 980),
-            defaultHeight: (id === 'registrationWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 600 : (id === 'searchWindow' ? 580 : 550)
+            title: title || (targetEl.querySelector('.title span, .window-title, #regWindowTitle, #revisitWindowTitle, #editRegWindowTitle, #deathRegWindowTitle') ? targetEl.querySelector('.title span, .window-title, #regWindowTitle, #revisitWindowTitle, #editRegWindowTitle, #deathRegWindowTitle').innerText.trim() : id),
+            defaultWidth: (id === 'registrationWindow' || id === 'revisitWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 1120 : ((id === 'searchWindow' || isReportWindow) ? 1060 : 980),
+            defaultHeight: (id === 'registrationWindow' || id === 'revisitWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 600 : (id === 'searchWindow' ? 580 : 560),
+            showTabBar: true,
+            showControls: (id !== 'searchWindow' && !isReportWindow)
         });
     } else {
         targetEl.style.display = 'block';
@@ -236,7 +356,8 @@ function openWindow(id, title) {
         'areaWiseReportWindow': ['awr_from_date', 'awr_to_date'],
         'timeWiseReportWindow': ['twr_from_date', 'twr_to_date'],
         'mlcReportWindow': ['mlcw_from_date', 'mlcw_to_date'],
-        'patientDeathReportWindow': ['pdw_from_date', 'pdw_to_date']
+        'patientDeathReportWindow': ['pdw_from_date', 'pdw_to_date'],
+        'statisticsWindow': ['stat_from_date', 'stat_to_date']
     };
 
     if (reportDateFields[id]) {
@@ -250,47 +371,6 @@ function openWindow(id, title) {
         if (toEl && !toEl.value) {
             if (toEl._flatpickr) toEl._flatpickr.setDate(todayLocal);
             else toEl.value = todayLocal;
-        }
-    }
-
-    // Dynamic UI switching for Registration vs Revisit
-    if (id === 'registrationWindow') {
-        const rowUhid = document.getElementById('row_uhid');
-        const formCol = rowUhid.parentElement;
-        const uhidInput = document.getElementById('reg_uhid');
-        const searchBtn = document.getElementById('btn_search_uhid');
-        const rowSource = document.getElementById('row_source');
-
-        if (title === 'Out Patient Revisit') {
-            formCol.prepend(rowUhid); // Move to top
-            uhidInput.placeholder = "Enter old UHID here...";
-            uhidInput.style.fontWeight = "bold";
-            uhidInput.style.color = "blue";
-            uhidInput.style.backgroundColor = '';
-            uhidInput.readOnly = false;
-            uhidInput.value = '';
-            searchBtn.style.display = "inline-block";
-        } else {
-            // New Registration - Move below source
-            rowSource.after(rowUhid);
-            uhidInput.style.fontWeight = "bold";
-            uhidInput.style.color = "#333";
-            uhidInput.style.backgroundColor = '#e2e8f0';
-            uhidInput.readOnly = true;
-            searchBtn.style.display = "none";
-            
-            // Only clear and fetch next UHID if opening freshly (preserve data if already open)
-            if (!isAlreadyOpen) {
-                document.getElementById('regForm').reset();
-                fetch('/api/next_uhid')
-                    .then(r => r.json())
-                    .then(data => {
-                        if(data.success && !uhidInput.value) {
-                            uhidInput.value = data.next_uhid;
-                        }
-                    })
-                    .catch(e => console.error("Failed to fetch next UHID", e));
-            }
         }
     }
 }
@@ -310,7 +390,7 @@ async function loadDepartments() {
         const res = await fetch('/api/departments');
         const result = await res.json();
         if (result.success) {
-            ['v_department', 'v_death_department', 'edit_v_department', 'dwr_department', 'uwr_department', 'twr_department'].forEach(selId => {
+            ['v_department', 'v_death_department', 'edit_v_department', 'revisit_v_department', 'dwr_department', 'uwr_department', 'twr_department'].forEach(selId => {
                 const select = document.getElementById(selId);
                 if (select) {
                     const isFilter = selId.includes('wr_');
@@ -486,11 +566,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-// UHID Lookup feature (for Revisit)
-const uhidInput = document.getElementById('reg_uhid');
-if (uhidInput) {
+// UHID Lookup feature (for Registration & Revisit)
+function setupUhidLookup(inputId, formId, deptId, searchBtnId) {
+    const inputEl = document.getElementById(inputId);
+    if (!inputEl) return;
+
     const fetchPatientData = async (e) => {
-        const q = e.target.value.trim();
+        const q = (e && e.target ? e.target.value : inputEl.value).trim();
         if (!q) return;
 
         try {
@@ -501,7 +583,8 @@ if (uhidInput) {
                 const p = result.data[0]; 
                 
                 // Auto-fill form
-                const form = document.getElementById('regForm');
+                const form = document.getElementById(formId);
+                if (!form) return;
                 
                 // Set values if the elements exist
                 const setVal = (name, val) => {
@@ -518,7 +601,7 @@ if (uhidInput) {
                         form.elements[name].checked = val;
                         form.elements[name].disabled = true;
                     }
-                }
+                };
 
                 setVal('patient_type', p.patient_type);
                 setVal('source', p.source);
@@ -536,7 +619,7 @@ if (uhidInput) {
                 setVal('id_proof_no', p.id_proof_no);
                 
                 // Focus on department selection to speed up workflow
-                const deptSelect = document.getElementById('v_department');
+                const deptSelect = document.getElementById(deptId);
                 if (deptSelect) deptSelect.focus();
 
                 // Show brief success toast instead of blocking alert
@@ -551,21 +634,24 @@ if (uhidInput) {
         }
     };
 
-    uhidInput.addEventListener('blur', fetchPatientData);
-    uhidInput.addEventListener('keydown', (e) => {
+    inputEl.addEventListener('blur', fetchPatientData);
+    inputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
-            e.preventDefault(); // Prevent form submission
-            fetchPatientData({ target: uhidInput });
+            e.preventDefault();
+            fetchPatientData({ target: inputEl });
         }
     });
 
-    const searchBtn = document.getElementById('btn_search_uhid');
+    const searchBtn = document.getElementById(searchBtnId);
     if (searchBtn) {
         searchBtn.addEventListener('click', () => {
-            fetchPatientData({ target: uhidInput });
+            fetchPatientData({ target: inputEl });
         });
     }
 }
+
+setupUhidLookup('reg_uhid', 'regForm', 'v_department', 'btn_search_uhid');
+setupUhidLookup('revisit_reg_uhid', 'revisitForm', 'revisit_v_department', 'btn_search_uhid_revisit');
 
 // Robust Desktop Window Dragging Logic for Modern Windows (OPD Registration, Death Registration)
 let highestModernWinZIndex = 1050;
@@ -776,6 +862,41 @@ if (btnExecuteSearch) {
     btnExecuteSearch.addEventListener('click', performPatientSearch);
 }
 
+const btnExportSearch = document.getElementById('btn_export_search');
+if (btnExportSearch) {
+    btnExportSearch.addEventListener('click', () => {
+        const tbody = document.getElementById('search_results_body');
+        if (!tbody) return;
+        const rows = tbody.querySelectorAll('tr');
+        if (rows.length === 0 || (rows.length === 1 && rows[0].innerText.includes('No records found'))) {
+            alert('No records found to export.');
+            return;
+        }
+
+        const headers = ['Visit Date', 'Time', 'UHID No.', 'Patient Name', 'Address', 'City/Village', 'State', 'Age/Sex'];
+        const csvLines = [headers.join(',')];
+
+        rows.forEach(tr => {
+            const cols = tr.querySelectorAll('td');
+            if (cols.length >= 8) {
+                const values = Array.from(cols).map(td => `"${td.innerText.replace(/"/g, '""').trim()}"`);
+                csvLines.push(values.join(','));
+            }
+        });
+
+        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const todayStr = new Date().toISOString().split('T')[0];
+        a.download = `Outdoor_Patient_Search_${todayStr}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    });
+}
+
 // Trigger search on Enter key press
 ['search_uhid_filter', 'search_name_filter', 'search_aadhaar_filter', 'search_mobile_filter', 'search_from_date', 'search_to_date'].forEach(id => {
     const el = document.getElementById(id);
@@ -808,6 +929,16 @@ window.openWindow = function(id, title) {
         document.getElementById('stat_to_date').value = today;
         
         loadStatisticsReport();
+    }
+    if (id === 'patientDetailReportWindow') {
+        const today = new Date().toISOString().split('T')[0];
+        const f = document.getElementById('pdr_from_date');
+        const t = document.getElementById('pdr_to_date');
+        if (f && !f.value) f.value = today;
+        if (t && !t.value) t.value = today;
+        if (typeof loadPatientDetailReport === 'function') {
+            loadPatientDetailReport();
+        }
     }
 };
 

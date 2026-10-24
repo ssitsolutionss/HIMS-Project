@@ -35,7 +35,8 @@ docCalledIds.forEach(id => {
 console.log('Doctor Missing IDs:', docMissing);
 
 // 2. Check discharge_summary.html
-const dsHtml = fs.readFileSync('public/discharge_summary.html', 'utf8');
+const dsPath = fs.existsSync('public/Doctor/discharge_summary.html') ? 'public/Doctor/discharge_summary.html' : 'public/discharge_summary.html';
+const dsHtml = fs.readFileSync(dsPath, 'utf8');
 const dsHtmlIds = extractDomIds(dsHtml);
 const dsCalledIds = extractGetElementByIdCalls(dsHtml);
 const dsMissing = [];
