@@ -552,6 +552,7 @@ async function createBillingWindow(type, options = {}) {
         loadInvestigationAdvices(ctx);
     }
 
+    saveBillingState();
     return ctx;
 }
 
@@ -632,7 +633,10 @@ function setupMovableResizableBillingWindow(ctx) {
         };
 
         const onMouseUpDrag = () => {
-            isDragging = false;
+            if (isDragging) {
+                isDragging = false;
+                saveBillingState();
+            }
         };
 
         document.addEventListener('mousemove', onMouseMoveDrag);
@@ -711,6 +715,7 @@ function setupMovableResizableBillingWindow(ctx) {
             function onMouseUpResize() {
                 document.removeEventListener('mousemove', onMouseMoveResize);
                 document.removeEventListener('mouseup', onMouseUpResize);
+                saveBillingState();
             }
 
             document.addEventListener('mousemove', onMouseMoveResize);
@@ -756,6 +761,7 @@ function bringBillingWindowToFront(instanceId) {
     activeBillingWindow = instanceId;
 
     updateBillingTabs();
+    saveBillingState();
 }
 
 /**
@@ -780,6 +786,7 @@ function minimizeBillingWindow(instanceId) {
     }
 
     updateBillingTabs();
+    saveBillingState();
 }
 
 /**
@@ -793,6 +800,7 @@ function restoreBillingWindow(instanceId) {
     ctx.winEl.style.display = 'flex';
     bringBillingWindowToFront(instanceId);
     updateBillingTabs();
+    saveBillingState();
 }
 
 /**
@@ -848,6 +856,7 @@ function toggleMaximizeBillingWindow(instanceId) {
     }
 
     bringBillingWindowToFront(instanceId);
+    saveBillingState();
 }
 
 /**
@@ -883,6 +892,81 @@ function closeBillingWindow(instanceId) {
         if (sb) {
             sb.innerHTML = '<i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter';
         }
+    }
+
+    saveBillingState();
+}
+
+/**
+ * Persists open billing windows and geometries to sessionStorage
+ */
+function saveBillingState() {
+    try {
+        const list = [];
+        for (const [id, ctx] of billingInstances.entries()) {
+            let rect = null;
+            if (ctx.winEl) {
+                rect = {
+                    left: parseInt(ctx.winEl.style.left) || ctx.winEl.offsetLeft || 0,
+                    top: parseInt(ctx.winEl.style.top) || ctx.winEl.offsetTop || 0,
+                    width: parseInt(ctx.winEl.style.width) || ctx.winEl.offsetWidth || 0,
+                    height: parseInt(ctx.winEl.style.height) || ctx.winEl.offsetHeight || 0
+                };
+            }
+            list.push({
+                instanceId: id,
+                type: ctx.type,
+                title: ctx.title,
+                isMinimized: Boolean(ctx.isMinimized),
+                isMaximized: Boolean(ctx.isMaximized),
+                geometry: rect
+            });
+        }
+        if (list.length === 0) {
+            sessionStorage.removeItem('hims_billing_windows');
+        } else {
+            sessionStorage.setItem('hims_billing_windows', JSON.stringify({
+                windows: list,
+                activeId: activeBillingWindow || null,
+                time: Date.now()
+            }));
+        }
+    } catch(e) {
+        console.warn('saveBillingState error:', e);
+    }
+}
+
+/**
+ * Restores open billing windows upon browser refresh
+ */
+async function restoreBillingState() {
+    try {
+        const raw = sessionStorage.getItem('hims_billing_windows');
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (!data || !Array.isArray(data.windows) || data.windows.length === 0) return;
+
+        for (const item of data.windows) {
+            const opts = item.geometry ? { width: item.geometry.width, height: item.geometry.height } : {};
+            const ctx = await createBillingWindow(item.type, opts);
+            if (ctx && ctx.winEl && item.geometry) {
+                ctx.winEl.style.left = item.geometry.left + 'px';
+                ctx.winEl.style.top = item.geometry.top + 'px';
+                ctx.winEl.style.width = item.geometry.width + 'px';
+                ctx.winEl.style.height = item.geometry.height + 'px';
+                if (item.isMinimized) {
+                    minimizeBillingWindow(ctx.instanceId);
+                } else if (item.isMaximized) {
+                    toggleMaximizeBillingWindow(ctx.instanceId);
+                }
+            }
+        }
+        if (data.activeId && billingInstances.size > 0) {
+            const candidate = billingInstances.has(data.activeId) ? data.activeId : Array.from(billingInstances.keys()).pop();
+            if (candidate) bringBillingWindowToFront(candidate);
+        }
+    } catch(e) {
+        console.warn('restoreBillingState error:', e);
     }
 }
 
@@ -6221,9 +6305,13 @@ function showInvRefundPrintModal(data) {
 // 9. INITIALIZATION
 // =========================================================================
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     authorizeAccess();
     initProcedureDropdown();
     initInvestigationDropdown();
     updateBillingTabs();
+    await restoreBillingState();
 });
+
+window.addEventListener('beforeunload', saveBillingState);
+window.addEventListener('pagehide', saveBillingState);

@@ -30,6 +30,88 @@
         tabBarEl: null,
         enableTabBar: true,
         _initialized: false,
+        _hasRestored: false,
+
+        getPageKey: function() {
+            let path = window.location.pathname || '';
+            const segments = path.split('/').filter(Boolean);
+            let filename = segments.pop() || 'app';
+            filename = filename.replace(/\.html$/i, '').toLowerCase();
+            return filename || 'app';
+        },
+
+        saveState: function() {
+            try {
+                const key = 'hims_wm_' + this.getPageKey();
+                const list = [];
+                for (const [id, winData] of this.windows.entries()) {
+                    list.push({
+                        id: id,
+                        title: winData.title,
+                        icon: winData.icon,
+                        isMinimized: Boolean(winData.isMinimized),
+                        isMaximized: Boolean(winData.isMaximized),
+                        savedGeometry: winData.savedGeometry || null,
+                        showTabBar: winData.showTabBar,
+                        options: winData.options || {}
+                    });
+                }
+                if (list.length === 0) {
+                    sessionStorage.removeItem(key);
+                } else {
+                    sessionStorage.setItem(key, JSON.stringify({
+                        windows: list,
+                        activeWindowId: this.activeWindowId,
+                        timestamp: Date.now()
+                    }));
+                }
+            } catch (e) {
+                console.warn('HimsWindowManager saveState error:', e);
+            }
+        },
+
+        restoreState: function() {
+            try {
+                const key = 'hims_wm_' + this.getPageKey();
+                const raw = sessionStorage.getItem(key);
+                if (!raw) return false;
+                const data = JSON.parse(raw);
+                if (!data || !Array.isArray(data.windows) || data.windows.length === 0) return false;
+
+                data.windows.forEach(item => {
+                    const el = document.getElementById(item.id);
+                    if (el) {
+                        const opts = Object.assign({}, item.options, {
+                            title: item.title,
+                            icon: item.icon,
+                            showTabBar: item.showTabBar
+                        });
+                        const winData = this.open(item.id, opts);
+                        if (winData) {
+                            if (item.isMinimized) {
+                                this.minimize(item.id);
+                            } else if (item.isMaximized) {
+                                this.toggleMaximize(item.id);
+                            }
+                            if (item.savedGeometry && winData.winEl && !item.isMaximized) {
+                                winData.winEl.style.left = item.savedGeometry.left + 'px';
+                                winData.winEl.style.top = item.savedGeometry.top + 'px';
+                                winData.winEl.style.width = item.savedGeometry.width + 'px';
+                                winData.winEl.style.height = item.savedGeometry.height + 'px';
+                            }
+                        }
+                    }
+                });
+
+                if (data.activeWindowId && this.windows.has(data.activeWindowId)) {
+                    this.bringToFront(data.activeWindowId);
+                }
+                return true;
+            } catch (e) {
+                console.warn('HimsWindowManager restoreState error:', e);
+                return false;
+            }
+        },
 
         // Initialize window manager
         init: function(options = {}) {
@@ -55,6 +137,13 @@
                 this.ensureTabBar();
             }
             this.bindGlobalEvents();
+
+            if (!this._hasRestored) {
+                this._hasRestored = true;
+                setTimeout(() => {
+                    this.restoreState();
+                }, 60);
+            }
         },
 
         // Ensure Tab Bar container exists directly below .top-menu
@@ -181,6 +270,7 @@
                     this.bringToFront(id);
                 }
                 this.updateTabs();
+                this.saveState();
                 return winData;
             }
 
@@ -239,6 +329,11 @@
             this.windows.set(id, winData);
             this.bringToFront(id);
             this.updateTabs();
+            this.saveState();
+
+            if (window.HimsPageStateManager && typeof window.HimsPageStateManager.trackModalOpen === 'function') {
+                window.HimsPageStateManager.trackModalOpen(id);
+            }
 
             return winData;
         },
@@ -436,6 +531,7 @@
                 const onMouseUp = () => {
                     document.removeEventListener('mousemove', onMouseMove);
                     document.removeEventListener('mouseup', onMouseUp);
+                    this.saveState();
                 };
 
                 document.addEventListener('mousemove', onMouseMove);
@@ -526,6 +622,7 @@
                     const onMouseUp = () => {
                         document.removeEventListener('mousemove', onMouseMove);
                         document.removeEventListener('mouseup', onMouseUp);
+                        this.saveState();
                     };
 
                     document.addEventListener('mousemove', onMouseMove);
@@ -549,6 +646,7 @@
             this.activeWindowId = id;
 
             this.updateTabs();
+            this.saveState();
         },
 
         // Minimize window
@@ -572,6 +670,7 @@
                 }
             }
             this.updateTabs();
+            this.saveState();
         },
 
         // Restore minimized window
@@ -586,6 +685,7 @@
             winData.winEl.style.display = 'flex';
             this.bringToFront(id);
             this.updateTabs();
+            this.saveState();
         },
 
         // Toggle Maximize / Restore window
@@ -636,6 +736,7 @@
             }
 
             this.bringToFront(id);
+            this.saveState();
         },
 
         // Close window and remove its tab
@@ -661,6 +762,10 @@
                 if (el) el.style.display = 'none';
             }
 
+            if (window.HimsPageStateManager && typeof window.HimsPageStateManager.trackModalClose === 'function') {
+                window.HimsPageStateManager.trackModalClose(id);
+            }
+
             if (this.activeWindowId === id) {
                 this.activeWindowId = null;
                 for (const [otherId, otherData] of this.windows.entries()) {
@@ -671,6 +776,7 @@
                 }
             }
             this.updateTabs();
+            this.saveState();
         },
 
         // Close currently active window

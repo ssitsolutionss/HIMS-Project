@@ -269,6 +269,14 @@ function centerAndOpenReportWindow(winOrId, defaultWidth = 950, defaultHeight = 
 }
 
 function openWindow(id) {
+    try {
+        let openWins = JSON.parse(sessionStorage.getItem('hims_ipd_open_windows') || '[]');
+        if (!openWins.includes(id)) {
+            openWins.push(id);
+            sessionStorage.setItem('hims_ipd_open_windows', JSON.stringify(openWins));
+        }
+    } catch (e) {}
+
     if (IPD_REPORT_WINDOW_IDS.includes(id)) {
         centerAndOpenReportWindow(id);
     } else {
@@ -278,8 +286,38 @@ function openWindow(id) {
 }
 
 function closeWindow(id) {
+    try {
+        let openWins = JSON.parse(sessionStorage.getItem('hims_ipd_open_windows') || '[]');
+        openWins = openWins.filter(wId => wId !== id);
+        if (openWins.length === 0) {
+            sessionStorage.removeItem('hims_ipd_open_windows');
+        } else {
+            sessionStorage.setItem('hims_ipd_open_windows', JSON.stringify(openWins));
+        }
+    } catch (e) {}
+
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
+}
+
+function restoreIpdState() {
+    try {
+        let openWins = JSON.parse(sessionStorage.getItem('hims_ipd_open_windows') || '[]');
+        if (Array.isArray(openWins) && openWins.length > 0) {
+            openWins.forEach(id => {
+                if (document.getElementById(id)) {
+                    openWindow(id);
+                }
+            });
+        }
+    } catch (e) {
+        console.warn('IPD restoreState error:', e);
+    }
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(restoreIpdState, 80));
+} else {
+    setTimeout(restoreIpdState, 80);
 }
 
 // Window resize listener to keep open report windows bounded inside viewport

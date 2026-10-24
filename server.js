@@ -137,6 +137,7 @@ const LEGACY_PATH_MAP = {
     '/css/global.css': '/Shared/css/global.css',
     '/js/global_date.js': '/Shared/js/global_date.js',
     '/js/hims_window_manager.js': '/Shared/js/hims_window_manager.js',
+    '/js/hims_state_manager.js': '/Shared/js/hims_state_manager.js',
     '/js/unit_mapping.js': '/Shared/js/unit_mapping.js',
 
     // Module scripts (legacy flat /js/... paths)
@@ -197,6 +198,10 @@ app.use((req, res, next) => {
     }
     if (cleanPath.endsWith('/js/hims_window_manager.js') || cleanPath.endsWith('/hims_window_manager.js')) {
         req.url = '/Shared/js/hims_window_manager.js' + queryPart;
+        return next();
+    }
+    if (cleanPath.endsWith('/js/hims_state_manager.js') || cleanPath.endsWith('/hims_state_manager.js')) {
+        req.url = '/Shared/js/hims_state_manager.js' + queryPart;
         return next();
     }
     if (cleanPath.endsWith('/js/unit_mapping.js') || cleanPath.endsWith('/unit_mapping.js')) {

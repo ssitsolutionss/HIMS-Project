@@ -1194,6 +1194,39 @@
             -moz-appearance: textfield;
             appearance: textfield;
         }
+
+        /* Clean prescription medicine row alignment & hide duplicate subtext */
+        #rxItemsTable td {
+            vertical-align: middle;
+            padding: 6px 8px;
+        }
+        #rxItemsTable .rx-name,
+        #rxItemsTable .rx-form,
+        #rxItemsTable .rx-dose,
+        #rxItemsTable .rx-route,
+        #rxItemsTable .rx-freq,
+        #rxItemsTable .rx-dur,
+        #rxItemsTable .rx-qty,
+        #rxItemsTable .rx-inst {
+            box-sizing: border-box;
+            height: 32px;
+            margin: 0;
+        }
+        .rx-selected-info {
+            display: none !important;
+        }
+        #btnAddRxMedicine:focus,
+        #btnAddRxMedicine:focus-visible {
+            outline: 2px solid #0284c7;
+            outline-offset: 2px;
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.35);
+        }
+        #rxItemsTable .rx-inst:focus,
+        #rxItemsTable .rx-name:focus {
+            border-color: #0284c7;
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.25);
+        }
     </style>
 </head>
 <body>
@@ -2301,7 +2334,7 @@
 
                 <div style="display:flex; justify-content:space-between; align-items:center; margin:10px 0;">
                     <h4 style="margin:0; font-size:14px;"><i class="fas fa-pills"></i> Prescribed Medicines</h4>
-                    <button class="btn-action" type="button" onclick="addRxItemRow()"><i class="fas fa-plus"></i> Add Medicine</button>
+                    <button class="btn-action" type="button" id="btnAddRxMedicine" onclick="handleAddRxMedicineBtnClick(event)"><i class="fas fa-plus"></i> Add Medicine</button>
                 </div>
 
                 <div class="table-responsive">
@@ -2371,14 +2404,14 @@
     </div>
     <!-- MODAL 5: DISCHARGE SUMMARY & ADVICE -->
     <div id="doctorDischargeSummaryModal" class="modal-overlay" style="display:none;">
-        <div class="modal-container" style="max-width:1150px; width:95vw; height:94vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
-            <div class="modal-header" style="padding:10px 16px; background:#0f172a; color:#fff; border-bottom:1px solid #334155;">
-                <h3 style="margin:0; font-size:15px; display:flex; align-items:center; gap:8px;">
-                    <i class="fas fa-file-medical-alt" style="color:#38bdf8;"></i> MGU Hospital IPD Discharge Summary & Discharge Advice
+        <div class="modal-container" style="max-width:1150px; width:95vw; height:94vh; display:flex; flex-direction:column; padding:0; overflow:hidden; animation:none;">
+            <div class="modal-header" id="doctorDischargeModalHeader" style="padding:6px 14px; background:#0f172a; color:#fff; border-bottom:1px solid #334155; min-height:auto; cursor:grab; user-select:none; touch-action:none;">
+                <h3 style="margin:0; font-size:13.5px; display:flex; align-items:center; gap:8px; font-weight:600; pointer-events:none;">
+                    <i class="fas fa-file-medical-alt" style="color:#38bdf8;"></i> MGU Hospital IPD Discharge Summary &amp; Discharge Advice
                 </h3>
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <button class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px;" onclick="printDoctorDischargeSummaryIframe()"><i class="fas fa-print"></i> Print</button>
-                    <button type="button" class="btn-action btn-secondary" style="padding:4px 10px; font-size:12px; margin-left:6px; color:#fff; border-color:#475569;" onclick="closeDoctorDischargeSummaryModal()"><i class="fas fa-times"></i> Close</button>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <button class="btn-action btn-secondary" style="padding:3px 10px; font-size:11.5px; cursor:pointer;" onclick="printDoctorDischargeSummaryIframe()"><i class="fas fa-print"></i> Print</button>
+                    <button type="button" class="btn-action btn-secondary" style="padding:3px 10px; font-size:11.5px; margin-left:4px; color:#fff; border-color:#475569; cursor:pointer;" onclick="closeDoctorDischargeSummaryModal()"><i class="fas fa-times"></i> Close</button>
                 </div>
             </div>
             <div class="modal-body" style="padding:0; flex:1; overflow:hidden; position:relative;">
@@ -2647,6 +2680,7 @@
     <!-- Flatpickr & Global Date Standard -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script src="js/hims_window_manager.js"></script>
+    <script src="js/hims_state_manager.js"></script>
     <script src="js/global_date.js"></script>
     <script src="js/doctor.js"></script>
 </body>

@@ -244,6 +244,8 @@ async function openXRayReportWindow() {
 }
 
 function closeXRayReportWindow() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('xrayReportWindow');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('xrayReportWindow');
     const modal = document.getElementById('xrayReportWindow');
     if (modal) {
         modal.style.display = 'none';
@@ -1103,6 +1105,8 @@ async function openUSGReportWindow() {
 
 // Close USG Report Window
 function closeUSGReportWindow() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('usgReportWindow');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('usgReportWindow');
     const modal = document.getElementById('usgReportWindow');
     if (modal) {
         modal.style.display = 'none';
@@ -1716,6 +1720,8 @@ function openPatientReportsModal(modality) {
 }
 
 function closePatientReportsModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('patientReportsModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('patientReportsModal');
     const modal = document.getElementById('patientReportsModal');
     if (modal) modal.style.display = 'none';
 }
@@ -2382,6 +2388,8 @@ function openDateWiseSummaryReport() {
 }
 
 function closeDateWiseSummaryReport() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('dateWiseSummaryModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('dateWiseSummaryModal');
     const modal = document.getElementById('dateWiseSummaryModal');
     if (modal) modal.style.display = 'none';
 }
@@ -2600,6 +2608,8 @@ function openPatientCensusReport() {
 }
 
 function closePatientCensusReport() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('radiologyCensusModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('radiologyCensusModal');
     const modal = document.getElementById('radiologyCensusModal');
     if (modal) modal.style.display = 'none';
 }
@@ -2910,6 +2920,8 @@ function openTestReportStatusModal(statusFilter) {
 }
 
 function closeTestReportStatusModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('testReportStatusModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('testReportStatusModal');
     const modal = document.getElementById('testReportStatusModal');
     if (modal) modal.style.display = 'none';
 }
@@ -3454,6 +3466,8 @@ async function openCTReportWindow() {
 
 // Close CT Report Window
 function closeCTReportWindow() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('ctReportWindow');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('ctReportWindow');
     const modal = document.getElementById('ctReportWindow');
     if (modal) {
         modal.style.display = 'none';
@@ -4329,6 +4343,8 @@ async function openMRIReportWindow() {
 
 // Close MRI Report Window
 function closeMRIReportWindow() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('mriReportWindow');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('mriReportWindow');
     const modal = document.getElementById('mriReportWindow');
     if (modal) {
         modal.style.display = 'none';

@@ -427,3 +427,14 @@ document.addEventListener('DOMContentLoaded', function() {
         subtree: true
     });
 });
+
+// Ensure HIMS Global Page State Manager is active across all modules
+(function ensureHimsStateManagerLoaded() {
+    if (typeof window.HimsPageStateManager === 'undefined') {
+        const script = document.createElement('script');
+        script.src = '/Shared/js/hims_state_manager.js';
+        script.async = false;
+        document.head.appendChild(script);
+    }
+})();
+

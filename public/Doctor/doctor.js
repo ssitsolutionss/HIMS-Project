@@ -81,6 +81,9 @@ function switchTab(viewId) {
         previousDoctorTab = currentDoctorTab;
         currentDoctorTab = viewId;
     }
+    try {
+        sessionStorage.setItem('hims_doctor_active_tab', viewId);
+    } catch(e) {}
     document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
     document.querySelectorAll('.nav-tab-btn').forEach(b => b.classList.remove('active'));
 
@@ -125,10 +128,22 @@ function switchTab(viewId) {
 function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'flex';
+    try {
+        sessionStorage.setItem('hims_doctor_active_modal', id);
+    } catch(e) {}
+    if (id === 'prescriptionModal' && typeof initRxKeyboardNavigation === 'function') {
+        initRxKeyboardNavigation();
+    }
 }
 function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
+    try {
+        const saved = sessionStorage.getItem('hims_doctor_active_modal');
+        if (saved === id || (saved && saved.includes(id))) {
+            sessionStorage.removeItem('hims_doctor_active_modal');
+        }
+    } catch(e) {}
     if (id === 'prescriptionModal' && typeof closeDocMedDropdown === 'function') {
         closeDocMedDropdown();
     }
@@ -2771,7 +2786,10 @@ function handleDocMedInput(e) {
 
         if (idInput) idInput.value = '';
         if (codeInput) codeInput.value = '';
-        if (infoDiv) infoDiv.style.display = 'none';
+        if (infoDiv) {
+            infoDiv.innerHTML = '';
+            infoDiv.style.display = 'none';
+        }
         if (badgeContainer) {
             badgeContainer.innerHTML = `<span class="stock-badge-live stock-badge-unselected"><i class="fas fa-search"></i> Select Med</span>`;
         }
@@ -3013,15 +3031,11 @@ function selectDocMedicineSuggestion(index) {
         }
     }
 
-    // Populate verified medicine subtext under name
+    // Remove duplicate medicine subtext under name
     const infoDiv = tr.querySelector('.rx-selected-info');
     if (infoDiv) {
-        infoDiv.innerHTML = `
-            <small style="color:#0369a1; font-weight:600;">
-                <i class="fas fa-check-circle text-success"></i> ${sanitizeHtml(medCode)} ${genName ? `&bull; ${sanitizeHtml(genName)}` : ''} ${strength ? `(${sanitizeHtml(strength)})` : ''}
-            </small>
-        `;
-        infoDiv.style.display = 'block';
+        infoDiv.innerHTML = '';
+        infoDiv.style.display = 'none';
     }
 
     // Update live stock badge
@@ -3139,9 +3153,64 @@ function openNewPrescriptionModal() {
         return;
     }
     openModal('prescriptionModal');
+    initRxKeyboardNavigation();
 }
 
-function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', freq = 'TDS', dur = '5 Days', qty = 10, inst = 'After food', medId = null, availableStock = null, unit = 'Tablet', code = '', generic = '', strength = '') {
+// --- Doctor Prescription Keyboard Navigation ---
+let isAddingRxRow = false;
+
+function handleAddRxMedicineAction() {
+    if (isAddingRxRow) return;
+    isAddingRxRow = true;
+    setTimeout(() => {
+        isAddingRxRow = false;
+    }, 150);
+
+    addRxItemRow('', 'Tablet', '', 'Oral', 'TDS', '5 Days', 10, 'After food', null, null, 'Tablet', '', '', '', true);
+}
+
+function handleAddRxMedicineBtnClick(e) {
+    if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+    handleAddRxMedicineAction();
+}
+
+function handleRxInstKeydown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const addBtn = document.getElementById('btnAddRxMedicine') || document.querySelector('#prescriptionModal button[onclick*="addRxItemRow"], #prescriptionModal button[onclick*="handleAddRxMedicineBtnClick"]');
+        if (addBtn) {
+            setTimeout(() => {
+                addBtn.focus();
+            }, 10);
+        }
+    }
+}
+
+function initRxKeyboardNavigation() {
+    const addBtn = document.getElementById('btnAddRxMedicine') || document.querySelector('#prescriptionModal button[onclick*="addRxItemRow"], #prescriptionModal button[onclick*="handleAddRxMedicineBtnClick"]');
+    if (addBtn && !addBtn._rxKeyNavAttached) {
+        addBtn._rxKeyNavAttached = true;
+        addBtn.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                handleAddRxMedicineAction();
+            }
+        });
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initRxKeyboardNavigation);
+} else {
+    initRxKeyboardNavigation();
+}
+
+function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', freq = 'TDS', dur = '5 Days', qty = 10, inst = 'After food', medId = null, availableStock = null, unit = 'Tablet', code = '', generic = '', strength = '', shouldFocusName = false) {
     const tbody = document.getElementById('rxItemsTableBody');
     const row = document.createElement('tr');
     row.className = 'rx-item-row';
@@ -3158,11 +3227,6 @@ function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', fre
             <input type="text" class="rx-name" value="${sanitizeHtml(name)}" data-medicine-id="${medId || ''}" data-medicine-code="${code || ''}" data-generic-name="${sanitizeHtml(generic || '')}" data-strength="${sanitizeHtml(strength || '')}" data-available-stock="${availableStock !== null ? availableStock : ''}" data-stock-unit="${sanitizeHtml(unit || 'Tablet')}" placeholder="Type 1–2 letters to search..." autocomplete="off" style="width:100%; padding:5px 8px; font-weight:600; font-size:13px;" required>
             <input type="hidden" class="rx-med-id" value="${medId || ''}">
             <input type="hidden" class="rx-med-code" value="${code || ''}">
-            <div class="rx-selected-info" style="${medId ? 'display:block;' : 'display:none;'} font-size:11px; margin-top:2px;">
-                <small style="color:#0369a1; font-weight:600;">
-                    <i class="fas fa-check-circle text-success"></i> <span class="rx-info-code">${sanitizeHtml(code || '')}</span> ${generic ? `&bull; <span class="rx-info-generic">${sanitizeHtml(generic)}</span>` : ''} ${strength ? `(${sanitizeHtml(strength)})` : ''}
-                </small>
-            </div>
         </td>
         <td>
             <select class="rx-form" style="width:100%; min-width:90px; padding:5px 6px; font-size:12.5px;">
@@ -3234,11 +3298,31 @@ function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', fre
     qtyInput.addEventListener('change', handleRxQtyInput);
     qtyInput.addEventListener('keydown', handleRxQtyKeydown);
 
+    const instInput = row.querySelector('.rx-inst');
+    if (instInput) {
+        instInput.addEventListener('keydown', handleRxInstKeydown);
+    }
+
     initDocMedAutocompleteDropdown();
+    initRxKeyboardNavigation();
 
     // If pre-filled name with no medId, do background lookup to link stock
     if (name && !medId) {
         lookupAndLinkRxMedicine(row, name);
+    }
+
+    // Automatically focus Medicine Name on new rows
+    if (shouldFocusName || (!name && !medId)) {
+        setTimeout(() => {
+            if (row.isConnected) {
+                const targetNameInput = row.querySelector('.rx-name');
+                if (targetNameInput) {
+                    targetNameInput.focus();
+                    targetNameInput.select();
+                    targetNameInput.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            }
+        }, 20);
     }
 }
 
@@ -3280,12 +3364,8 @@ async function lookupAndLinkRxMedicine(row, medicineName) {
                 if (codeInput) codeInput.value = medCode;
 
                 if (infoDiv) {
-                    infoDiv.innerHTML = `
-                        <small style="color:#0369a1; font-weight:600;">
-                            <i class="fas fa-check-circle text-success"></i> ${sanitizeHtml(medCode)} ${genName ? `&bull; ${sanitizeHtml(genName)}` : ''} ${strength ? `(${sanitizeHtml(strength)})` : ''}
-                        </small>
-                    `;
-                    infoDiv.style.display = 'block';
+                    infoDiv.innerHTML = '';
+                    infoDiv.style.display = 'none';
                 }
 
                 updateRxRowStockBadge(row, availStock, stockUnit);
@@ -4439,7 +4519,32 @@ document.addEventListener('DOMContentLoaded', () => {
     initFollowUpFilters();
     initDoctorReportFilters();
     updateDoctorReportHeaders();
+    restoreDoctorState();
 });
+
+function restoreDoctorState() {
+    try {
+        const savedTab = sessionStorage.getItem('hims_doctor_active_tab');
+        if (savedTab && savedTab !== 'dashboardView' && document.getElementById(savedTab)) {
+            switchTab(savedTab);
+        }
+        const savedModalRaw = sessionStorage.getItem('hims_doctor_active_modal');
+        if (savedModalRaw) {
+            if (savedModalRaw.startsWith('{')) {
+                const info = JSON.parse(savedModalRaw);
+                if (info.id === 'doctorDischargeSummaryModal') {
+                    openDoctorDischargeSummaryModal(info.ipdNumber, info.uhid, info.doctorId, info.doctorName);
+                } else if (info.id && document.getElementById(info.id)) {
+                    openModal(info.id);
+                }
+            } else if (document.getElementById(savedModalRaw)) {
+                openModal(savedModalRaw);
+            }
+        }
+    } catch (e) {
+        console.warn('Doctor state restore error:', e);
+    }
+}
 
 // ============================================================================
 // 10. DOCTOR IPD DISCHARGE SUMMARY & ADVICE INTEGRATION
@@ -4449,18 +4554,36 @@ function openDoctorDischargeSummaryModal(ipdNumber, uhid, doctorId, doctorName) 
     const iframe = document.getElementById('doctorDischargeIframe');
     if (!modal || !iframe) return;
 
+    if (modal._resetPosition) {
+        modal._resetPosition();
+    }
+
     let url = `/Doctor/discharge_summary.html?ipd_number=${encodeURIComponent(ipdNumber)}&uhid=${encodeURIComponent(uhid)}`;
     if (doctorId) url += `&doctor_id=${encodeURIComponent(doctorId)}`;
     if (doctorName) url += `&doctor_name=${encodeURIComponent(doctorName)}`;
 
     iframe.src = url;
     modal.style.display = 'flex';
+    try {
+        sessionStorage.setItem('hims_doctor_active_modal', JSON.stringify({
+            id: 'doctorDischargeSummaryModal',
+            ipdNumber, uhid, doctorId, doctorName
+        }));
+    } catch(e) {}
 }
 
 function closeDoctorDischargeSummaryModal() {
     const modal = document.getElementById('doctorDischargeSummaryModal');
     const iframe = document.getElementById('doctorDischargeIframe');
-    if (modal) modal.style.display = 'none';
+    if (modal) {
+        modal.style.display = 'none';
+        if (modal._resetPosition) {
+            modal._resetPosition();
+        }
+    }
+    try {
+        sessionStorage.removeItem('hims_doctor_active_modal');
+    } catch(e) {}
     if (iframe) iframe.src = 'about:blank';
     loadIpdPatients();
 }
@@ -4470,6 +4593,92 @@ function printDoctorDischargeSummaryIframe() {
     if (iframe && iframe.contentWindow) {
         iframe.contentWindow.print();
     }
+}
+
+// --- Draggable Discharge Summary Popup Window ---
+function initDraggableDischargeSummaryModal() {
+    const modal = document.getElementById('doctorDischargeSummaryModal');
+    if (!modal) return;
+    const container = modal.querySelector('.modal-container');
+    const header = document.getElementById('doctorDischargeModalHeader') || modal.querySelector('.modal-header');
+    const iframe = document.getElementById('doctorDischargeIframe');
+    if (!container || !header) return;
+
+    let isDragging = false;
+    let startX = 0, startY = 0;
+    let currentX = 0, currentY = 0;
+
+    modal._resetPosition = function () {
+        currentX = 0;
+        currentY = 0;
+        container.style.transform = '';
+    };
+
+    header.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        // Do not drag if clicking interactive buttons (Print, Close, etc.)
+        if (e.target.closest('button') || e.target.closest('a') || e.target.closest('input')) {
+            return;
+        }
+
+        isDragging = true;
+        startX = e.clientX - currentX;
+        startY = e.clientY - currentY;
+
+        header.style.cursor = 'grabbing';
+        document.body.style.userSelect = 'none';
+        if (iframe) iframe.style.pointerEvents = 'none';
+
+        try {
+            header.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        e.preventDefault();
+    });
+
+    header.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+
+        const rawX = e.clientX - startX;
+        const rawY = e.clientY - startY;
+
+        const modalRect = container.getBoundingClientRect();
+        const baseLeft = modalRect.left - currentX;
+        const baseTop = modalRect.top - currentY;
+
+        let minX = -baseLeft;
+        let maxX = window.innerWidth - (baseLeft + container.offsetWidth);
+        let minY = -baseTop;
+        let maxY = window.innerHeight - (baseTop + 45);
+
+        if (minX > maxX) { const tmp = minX; minX = maxX; maxX = tmp; }
+        if (minY > maxY) { const tmp2 = minY; minY = maxY; maxY = tmp2; }
+
+        currentX = Math.max(minX, Math.min(maxX, rawX));
+        currentY = Math.max(minY, Math.min(maxY, rawY));
+
+        container.style.transform = `translate(${currentX}px, ${currentY}px)`;
+    });
+
+    const stopDrag = (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        header.style.cursor = 'grab';
+        document.body.style.userSelect = '';
+        if (iframe) iframe.style.pointerEvents = 'auto';
+        try {
+            if (e && e.pointerId) header.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+    };
+
+    header.addEventListener('pointerup', stopDrag);
+    header.addEventListener('pointercancel', stopDrag);
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initDraggableDischargeSummaryModal);
+} else {
+    initDraggableDischargeSummaryModal();
 }
 
 window.addEventListener('message', (event) => {

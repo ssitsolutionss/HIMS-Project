@@ -154,6 +154,12 @@ function openWindow(id, title) {
 }
 
 function closeWindow(id) {
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.close(id);
+    }
+    if (window.HimsPageStateManager) {
+        window.HimsPageStateManager.trackModalClose(id);
+    }
     const win = document.getElementById(id);
     if (win) win.style.display = 'none';
 }

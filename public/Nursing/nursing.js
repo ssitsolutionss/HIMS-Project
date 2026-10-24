@@ -229,6 +229,9 @@ function showToast(message, type = 'info') {
 
 // Navigation Tabs
 function switchTab(viewId) {
+    try {
+        sessionStorage.setItem('hims_nursing_active_tab', viewId);
+    } catch(e) {}
     document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
     document.querySelectorAll('.nav-tab-btn').forEach(b => b.classList.remove('active'));
 
@@ -277,10 +280,18 @@ function switchTab(viewId) {
 function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'flex';
+    try {
+        sessionStorage.setItem('hims_nursing_active_modal', id);
+    } catch(e) {}
 }
 function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
+    try {
+        if (sessionStorage.getItem('hims_nursing_active_modal') === id) {
+            sessionStorage.removeItem('hims_nursing_active_modal');
+        }
+    } catch(e) {}
     if (id === 'medRequestModal') {
         closeMedDropdown();
     }
@@ -5107,4 +5118,21 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    restoreNursingState();
 });
+
+function restoreNursingState() {
+    try {
+        const savedTab = sessionStorage.getItem('hims_nursing_active_tab');
+        if (savedTab && savedTab !== 'dashboardView' && document.getElementById(savedTab)) {
+            switchTab(savedTab);
+        }
+        const savedModal = sessionStorage.getItem('hims_nursing_active_modal');
+        if (savedModal && document.getElementById(savedModal)) {
+            openModal(savedModal);
+        }
+    } catch (e) {
+        console.warn('Nursing state restore error:', e);
+    }
+}

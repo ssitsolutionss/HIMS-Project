@@ -34,6 +34,12 @@ function openEMRWindow(id) {
 }
 
 function closeEMRWindow(id) {
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.close(id);
+    }
+    if (window.HimsPageStateManager) {
+        window.HimsPageStateManager.trackModalClose(id);
+    }
     const target = document.getElementById(id);
     if (target) {
         target.style.display = 'none';

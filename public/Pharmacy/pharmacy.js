@@ -19,15 +19,27 @@ document.addEventListener('DOMContentLoaded', () => {
     setupFlatpickr();
     initPharmacyDashboard();
 
-    // Check URL query / hash for view navigation on page load
+    // Check URL query / hash / sessionStorage for view navigation on page load
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('view') === 'admissions' || window.location.hash === '#admissions') {
+    const savedWorkspace = sessionStorage.getItem('hims_pharmacy_workspace');
+    if (urlParams.get('view') === 'admissions' || window.location.hash === '#admissions' || (!urlParams.get('view') && savedWorkspace === 'admissions')) {
         openCurrentAdmissionsView();
-    } else if (urlParams.get('view') === 'orders' || window.location.hash === '#orders') {
-        openMedicineOrdersView();
-    } else if (urlParams.get('view') === 'prescriptions' || window.location.hash === '#prescriptions') {
+    } else if (urlParams.get('view') === 'orders' || window.location.hash === '#orders' || (!urlParams.get('view') && savedWorkspace === 'orders')) {
+        const savedOrderTab = sessionStorage.getItem('hims_pharmacy_orders_tab') || 'ALL';
+        openMedicineOrdersView(savedOrderTab);
+    } else if (urlParams.get('view') === 'prescriptions' || window.location.hash === '#prescriptions' || (!urlParams.get('view') && savedWorkspace === 'prescriptions')) {
         openPrescriptionsView();
     }
+
+    // Restore open modals
+    try {
+        const savedModals = JSON.parse(sessionStorage.getItem('hims_pharmacy_modals') || '[]');
+        if (Array.isArray(savedModals)) {
+            savedModals.forEach(mId => {
+                if (document.getElementById(mId)) openModal(mId);
+            });
+        }
+    } catch(e) {}
 });
 
 // Handle browser back and forward navigation seamlessly
@@ -511,6 +523,7 @@ function renderChart(canvasId, type, data, options = {}) {
 
 function showDashboardView() {
     closeAllModals();
+    try { sessionStorage.setItem('hims_pharmacy_workspace', 'dashboard'); } catch(e) {}
     const dash = document.getElementById('dashboardWorkspace');
     const ord = document.getElementById('ordersWorkspace');
     const adm = document.getElementById('admissionsWorkspace');
@@ -2125,15 +2138,34 @@ function exportReportToCsv() {
 function openModal(id) {
     const m = document.getElementById(id);
     if (m) m.classList.add('active');
+    try {
+        let openModals = JSON.parse(sessionStorage.getItem('hims_pharmacy_modals') || '[]');
+        if (!openModals.includes(id)) {
+            openModals.push(id);
+            sessionStorage.setItem('hims_pharmacy_modals', JSON.stringify(openModals));
+        }
+    } catch(e) {}
 }
 
 function closeModal(id) {
     const m = document.getElementById(id);
     if (m) m.classList.remove('active');
+    try {
+        let openModals = JSON.parse(sessionStorage.getItem('hims_pharmacy_modals') || '[]');
+        openModals = openModals.filter(mId => mId !== id);
+        if (openModals.length === 0) {
+            sessionStorage.removeItem('hims_pharmacy_modals');
+        } else {
+            sessionStorage.setItem('hims_pharmacy_modals', JSON.stringify(openModals));
+        }
+    } catch(e) {}
 }
 
 function closeAllModals() {
     document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+    try {
+        sessionStorage.removeItem('hims_pharmacy_modals');
+    } catch(e) {}
 }
 
 // Secondary operational triggers for menu items
@@ -2219,6 +2251,9 @@ let currentQuickFilter = null; // 'assigned', 'unassigned'
  */
 function openCurrentAdmissionsView() {
     closeAllModals();
+    try {
+        sessionStorage.setItem('hims_pharmacy_workspace', 'admissions');
+    } catch(e) {}
 
     const dash = document.getElementById('dashboardWorkspace');
     const ord = document.getElementById('ordersWorkspace');
@@ -2843,6 +2878,10 @@ function setOrderDateInput(id, dateStr) {
 
 function openMedicineOrdersView(filterTab = 'ALL') {
     closeAllModals();
+    try {
+        sessionStorage.setItem('hims_pharmacy_workspace', 'orders');
+        sessionStorage.setItem('hims_pharmacy_orders_tab', filterTab);
+    } catch(e) {}
 
     const dash = document.getElementById('dashboardWorkspace');
     const ord = document.getElementById('ordersWorkspace');
@@ -2873,6 +2912,7 @@ function openMedicineOrdersView(filterTab = 'ALL') {
 
 function filterOrdersByTab(tab = 'ALL', btn = null) {
     currentOrderTab = tab;
+    try { sessionStorage.setItem('hims_pharmacy_orders_tab', tab); } catch(e) {}
     document.querySelectorAll('#orderSourceFilterButtons .filter-btn').forEach(b => b.classList.remove('active'));
 
     if (btn) {
@@ -4421,6 +4461,7 @@ let currentActivePrescriptionRecord = null;
  */
 function openPrescriptionsView() {
     closeAllModals();
+    try { sessionStorage.setItem('hims_pharmacy_workspace', 'prescriptions'); } catch(e) {}
 
     const dash = document.getElementById('dashboardWorkspace');
     const ord = document.getElementById('ordersWorkspace');

@@ -186,8 +186,17 @@ async function initCurrentUser() {
             // Apply Role & Permission Restrictions to Navigation UI
             applySidebarPermissions(perms);
 
-            // Default landing page: Dashboard
-            switchMainTab('dashboard');
+            // Restore saved tab across refresh or default to Dashboard
+            const savedTab = window.HimsPageStateManager ? window.HimsPageStateManager.getActiveTab() : null;
+            if (savedTab && ['mail', 'it', 'maint', 'settings'].includes(savedTab)) {
+                switchMainTab(savedTab);
+                if (savedTab === 'mail') {
+                    const savedFolder = window.HimsPageStateManager ? window.HimsPageStateManager.getState('mail_folder') : null;
+                    if (savedFolder) selectMailFolder(savedFolder);
+                }
+            } else {
+                switchMainTab('dashboard');
+            }
         }
     } catch (e) {
         console.error("Failed to initialize user session:", e);
