@@ -197,6 +197,11 @@
             align-items: center;
             gap: 8px;
         }
+        .window-header-modern .window-controls,
+        .modern-window .window-controls,
+        .win-btn {
+            display: none !important;
+        }
         
         .form-container {
             padding: 16px 30px;
@@ -400,7 +405,6 @@
             <form id="regForm" class="modern-window">
                 <div class="window-header-modern">
                     <span id="regWindowTitle"><i class="fa-solid fa-user-pen"></i> Edit Patient Registration</span>
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('registrationWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('registrationWindow')" title="Maximize">□</button><button type="button" class="win-btn win-btn-close" onclick="closeWindow('registrationWindow')" title="Close">&times;</button></div>
                 </div>
                 
                 <!-- Search Panel -->

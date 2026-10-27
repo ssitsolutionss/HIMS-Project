@@ -404,6 +404,7 @@
             if (!header) return;
 
             const isReportOrSearch = (id === 'searchWindow' || id.toLowerCase().includes('report') || id === 'statisticsWindow' || [
+                'registrationWindow', 'revisitWindow', 'editRegistrationWindow', 'deathRegistrationWindow',
                 'patientDetailReportWindow', 'unitWiseReportWindow', 'departmentWiseReportWindow',
                 'newOldWiseReportWindow', 'maleFemaleWiseReportWindow', 'areaWiseReportWindow',
                 'timeWiseReportWindow', 'mlcReportWindow', 'patientDeathReportWindow', 'statisticsWindow'
@@ -1041,7 +1042,19 @@
                     background: var(--form-bg, #e6f0fa) !important;
                 }
 
-                /* Outdoor Patient Search & OPD Reports - Clean Header with No Window Controls */
+                /* Outdoor Patient Forms, Search & OPD Reports - Clean Header with No Window Controls */
+                #registrationWindow .window-controls,
+                #registrationWindow .controls,
+                #registrationWindow .win-btn,
+                #revisitWindow .window-controls,
+                #revisitWindow .controls,
+                #revisitWindow .win-btn,
+                #editRegistrationWindow .window-controls,
+                #editRegistrationWindow .controls,
+                #editRegistrationWindow .win-btn,
+                #deathRegistrationWindow .window-controls,
+                #deathRegistrationWindow .controls,
+                #deathRegistrationWindow .win-btn,
                 #searchWindow .window-controls,
                 #searchWindow .controls,
                 #searchWindow .win-btn,

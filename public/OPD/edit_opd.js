@@ -223,7 +223,7 @@ function openWindow(id, title) {
             defaultWidth: (id === 'registrationWindow') ? 1120 : 1000,
             defaultHeight: (id === 'registrationWindow') ? 620 : 560,
             showTabBar: true,
-            showControls: (id !== 'searchWindow' && id !== 'statisticsWindow')
+            showControls: false
         });
     } else {
         targetEl.style.display = 'block';

@@ -134,6 +134,27 @@
             background-position: right 8px center;
             padding-right: 28px;
         }
+
+        /* Report & toolbar compact date inputs - snug fit, removes empty space */
+        .opd-report-toolbar input.flatpickr-input,
+        .pdr-toolbar input.flatpickr-input,
+        .opd-report-toolbar input[type="text"],
+        .pdr-toolbar input[type="text"],
+        div[style*="background: #2563eb"] input.flatpickr-input,
+        div[style*="background:#2563eb"] input.flatpickr-input,
+        div[style*="background: #2563eb"] input[type="text"],
+        div[style*="background:#2563eb"] input[type="text"] {
+            width: 95px !important;
+            max-width: 95px !important;
+            min-width: 95px !important;
+            height: 26px !important;
+            min-height: 26px !important;
+            padding: 0 4px !important;
+            text-align: center !important;
+            font-size: 11.5px !important;
+            background-image: none !important;
+            box-sizing: border-box !important;
+        }
     `;
     document.head.appendChild(style);
 })();
@@ -374,12 +395,37 @@ document.addEventListener('DOMContentLoaded', function() {
             input.value = todayStr;
         }
 
-        flatpickr(input, {
+        const fpInstance = flatpickr(input, {
             dateFormat: "Y-m-d",      // Backend format
             altInput: true,           // Creates a secondary visible text input
             altFormat: "d-m-Y",       // User display format: DD-MM-YYYY
             allowInput: true,         // Allow manual typing
             onReady: function(selectedDates, dateStr, instance) {
+                // Copy styles/attributes from original input to altInput if present
+                if (instance.altInput && instance.element) {
+                    if (instance.element.style.width) instance.altInput.style.width = instance.element.style.width;
+                    if (instance.element.style.maxWidth) instance.altInput.style.maxWidth = instance.element.style.maxWidth;
+                    if (instance.element.style.minWidth) instance.altInput.style.minWidth = instance.element.style.minWidth;
+                    if (instance.element.style.height) instance.altInput.style.height = instance.element.style.height;
+                    if (instance.element.style.textAlign) instance.altInput.style.textAlign = instance.element.style.textAlign;
+                    if (instance.element.style.fontSize) instance.altInput.style.fontSize = instance.element.style.fontSize;
+                    if (instance.element.style.padding) instance.altInput.style.padding = instance.element.style.padding;
+
+                    // If inside a report toolbar, enforce compact styling directly
+                    if (instance.element.closest('.opd-report-toolbar, .pdr-toolbar, div[style*="background: #2563eb"], div[style*="background:#2563eb"]') ||
+                        (instance.element.id && (instance.element.id.endsWith('_from_date') || instance.element.id.endsWith('_to_date')))) {
+                        instance.altInput.style.width = '95px';
+                        instance.altInput.style.maxWidth = '95px';
+                        instance.altInput.style.minWidth = '95px';
+                        instance.altInput.style.height = '26px';
+                        instance.altInput.style.minHeight = '26px';
+                        instance.altInput.style.padding = '0 4px';
+                        instance.altInput.style.textAlign = 'center';
+                        instance.altInput.style.fontSize = '11.5px';
+                        instance.altInput.style.backgroundImage = 'none';
+                    }
+                }
+
                 // Append custom "Today" button
                 const todayBtn = document.createElement("button");
                 todayBtn.className = "flatpickr-today-btn";
@@ -397,6 +443,25 @@ document.addEventListener('DOMContentLoaded', function() {
                 instance.calendarContainer.appendChild(todayBtn);
             }
         });
+
+        // Also ensure immediately after init that altInput has compact styling
+        if (fpInstance && fpInstance.altInput) {
+            if (input.style.width) fpInstance.altInput.style.width = input.style.width;
+            if (input.style.height) fpInstance.altInput.style.height = input.style.height;
+            if (input.style.textAlign) fpInstance.altInput.style.textAlign = input.style.textAlign;
+            if (input.closest('.opd-report-toolbar, .pdr-toolbar, div[style*="background: #2563eb"], div[style*="background:#2563eb"]') ||
+                (input.id && (input.id.endsWith('_from_date') || input.id.endsWith('_to_date')))) {
+                fpInstance.altInput.style.width = '95px';
+                fpInstance.altInput.style.maxWidth = '95px';
+                fpInstance.altInput.style.minWidth = '95px';
+                fpInstance.altInput.style.height = '26px';
+                fpInstance.altInput.style.minHeight = '26px';
+                fpInstance.altInput.style.padding = '0 4px';
+                fpInstance.altInput.style.textAlign = 'center';
+                fpInstance.altInput.style.fontSize = '11.5px';
+                fpInstance.altInput.style.backgroundImage = 'none';
+            }
+        }
     }
 
     // 1. Initialize all existing date inputs on page load
