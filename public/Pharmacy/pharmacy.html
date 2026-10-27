@@ -1325,7 +1325,6 @@
     <!-- 1. Header -->
     <header>
         <div class="header-left">
-            <a href="dashboard.html" class="back-btn"><i class="fas fa-arrow-left"></i> Main HIMS</a>
             <h1><i class="fas fa-pills"></i> Pharmacy Management System — MGU Hospital</h1>
         </div>
         <div class="header-right">
@@ -1408,13 +1407,9 @@
             <i class="fas fa-notes-medical"></i> Medicine Orders
         </div>
 
-        <!-- IPD Pharmacy -->
-        <div class="nav-item" id="navIpdPharmacy">
-            <i class="fas fa-procedures"></i> IPD Pharmacy <i class="fas fa-chevron-down" style="font-size: 10px;"></i>
-            <div class="dropdown-menu">
-                <div class="dropdown-item" onclick="openIPDIssueModal()"><i class="fas fa-syringe"></i> Inpatient Medicine Issue</div>
-                <div class="dropdown-item" onclick="openCurrentAdmissionsView()"><i class="fas fa-bed"></i> Current Admissions</div>
-            </div>
+        <!-- Current Admissions -->
+        <div class="nav-item" id="navCurrentAdmissions" onclick="openCurrentAdmissionsView()">
+            <i class="fas fa-bed"></i> Current Admissions
         </div>
 
         <div class="nav-item">
@@ -1782,9 +1777,6 @@
                 <button class="btn btn-primary" onclick="loadCurrentAdmissions(true)" style="padding: 5px 12px; font-size: 12px;">
                     <i class="fas fa-sync-alt"></i> Refresh
                 </button>
-                <button class="btn btn-outline" onclick="showDashboardView()" style="padding: 5px 12px; font-size: 12px;">
-                    <i class="fas fa-arrow-left"></i> Back to Pharmacy
-                </button>
             </div>
         </div>
 
@@ -1928,9 +1920,6 @@
                 </span>
                 <button class="btn btn-primary" onclick="loadPrescriptionsRegister(true)" style="padding: 5px 12px; font-size: 12px;">
                     <i class="fas fa-sync-alt"></i> Refresh
-                </button>
-                <button class="btn btn-outline" onclick="showDashboardView()" style="padding: 5px 12px; font-size: 12px;">
-                    <i class="fas fa-arrow-left"></i> Back to Pharmacy
                 </button>
             </div>
         </div>
@@ -3316,6 +3305,487 @@
                     <button type="button" class="btn btn-success" id="btnModalDispenseRx" style="font-weight: 700;">
                         <i class="fas fa-pills"></i> Dispense Medicines
                     </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CANCELLED BILLS MANAGEMENT MODAL -->
+    <div class="modal-overlay" id="cancelledBillsModal">
+        <div class="modal-window" style="max-width: 1150px; max-height: 92vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="background: #991b1b; color: white;">
+                <div><i class="fas fa-ban"></i> Pharmacy Cancelled Bills Management</div>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('cancelledBillsModal')"><i class="fas fa-times"></i> Close</button>
+            </div>
+            <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1;">
+                <!-- Section 1: Search Bill for Cancellation -->
+                <div class="card" style="background: #fff; border: 1px solid #fecaca; border-radius: 6px; padding: 14px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <div style="font-weight: 700; color: #991b1b; font-size: 13.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+                        <i class="fas fa-search"></i> Search Bill for Cancellation
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <input type="text" id="cancelBillSearchInput" placeholder="Enter Bill / Invoice # (e.g. INV-2026-0001)..." style="flex: 1; min-width: 260px; padding: 7px 12px; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 4px;" onkeydown="if(event.key==='Enter') searchBillForCancellation()">
+                        <button class="btn btn-primary" onclick="searchBillForCancellation()" style="padding: 7px 16px; font-size: 13px;">
+                            <i class="fas fa-search"></i> Search Bill
+                        </button>
+                        <button class="btn btn-outline" onclick="resetCancelBillSearch()" style="padding: 7px 14px; font-size: 13px;">
+                            <i class="fas fa-redo"></i> Reset
+                        </button>
+                    </div>
+
+                    <!-- Bill Details Container (Shown when bill found) -->
+                    <div id="cancelBillDetailsContainer" style="display: none; margin-top: 14px; border-top: 1px solid #fee2e2; padding-top: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 10px; background: #fef2f2; padding: 10px 14px; border-radius: 5px; border: 1px solid #fecaca;">
+                            <div>
+                                <span style="font-size: 11px; font-weight: 700; color: #991b1b; text-transform: uppercase;">Bill Information</span>
+                                <h4 style="margin: 2px 0 0; color: #1e293b; font-size: 16px;" id="cbBillNumberDisplay">-</h4>
+                            </div>
+                            <div style="display: flex; gap: 14px; align-items: center; font-size: 12.5px;">
+                                <div><strong>Date:</strong> <span id="cbBillDateDisplay">-</span></div>
+                                <div><strong>Patient:</strong> <span id="cbPatientNameDisplay" style="color: #0369a1; font-weight: 700;">-</span></div>
+                                <div><strong>UHID/IPD:</strong> <span id="cbUhidDisplay">-</span></div>
+                                <div><strong>Status:</strong> <span id="cbBillStatusBadge">-</span></div>
+                            </div>
+                        </div>
+
+                        <!-- Bill Meta Quick Stats -->
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px;">
+                            <div style="background: #f8fafc; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                <div style="font-size: 11px; color: #64748b;">Net Amount</div>
+                                <div style="font-size: 15px; font-weight: 700; color: #0f172a;" id="cbNetAmountDisplay">₹0.00</div>
+                            </div>
+                            <div style="background: #f8fafc; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                <div style="font-size: 11px; color: #64748b;">Amount Paid</div>
+                                <div style="font-size: 15px; font-weight: 700; color: #16a34a;" id="cbPaidAmountDisplay">₹0.00</div>
+                            </div>
+                            <div style="background: #f8fafc; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                <div style="font-size: 11px; color: #64748b;">Balance / Due</div>
+                                <div style="font-size: 15px; font-weight: 700; color: #dc2626;" id="cbBalanceAmountDisplay">₹0.00</div>
+                            </div>
+                            <div style="background: #f8fafc; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                <div style="font-size: 11px; color: #64748b;">Payment Mode</div>
+                                <div style="font-size: 14px; font-weight: 600; color: #0369a1;" id="cbPaymentModeDisplay">-</div>
+                            </div>
+                            <div style="background: #f8fafc; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                <div style="font-size: 11px; color: #64748b;">Billed By</div>
+                                <div style="font-size: 14px; font-weight: 600; color: #475569;" id="cbBilledByDisplay">-</div>
+                            </div>
+                        </div>
+
+                        <!-- Medicines List Table -->
+                        <div style="font-size: 12.5px; font-weight: 600; color: #334155; margin-bottom: 6px;">
+                            <i class="fas fa-pills"></i> Billed Medicine Items
+                        </div>
+                        <div class="table-responsive" style="max-height: 220px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 12px;">
+                            <table class="hims-table" style="font-size: 12px; margin: 0;">
+                                <thead>
+                                    <tr style="background: #f1f5f9; position: sticky; top: 0; z-index: 2;">
+                                        <th>#</th>
+                                        <th>Medicine Name</th>
+                                        <th>Batch #</th>
+                                        <th>Expiry</th>
+                                        <th>Qty</th>
+                                        <th>Unit Rate (₹)</th>
+                                        <th>Disc</th>
+                                        <th>GST%</th>
+                                        <th style="text-align: right;">Line Total (₹)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cbItemsTableBody"></tbody>
+                            </table>
+                        </div>
+
+                        <!-- Already Cancelled Warning Banner -->
+                        <div id="cbAlreadyCancelledBanner" style="display: none; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 5px; padding: 10px 14px; margin-bottom: 12px; color: #9f1239; font-size: 12.5px;">
+                            <i class="fas fa-exclamation-triangle"></i> <strong>This bill was already cancelled.</strong>
+                            <div style="margin-top: 3px;" id="cbAlreadyCancelledText">-</div>
+                        </div>
+
+                        <!-- Cancellation Action Box -->
+                        <div id="cbActionBox" style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; padding: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                            <div style="flex: 1; min-width: 250px;">
+                                <label style="font-size: 11.5px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">
+                                    Cancellation Reason <span style="color: #dc2626;">*</span>
+                                </label>
+                                <input type="text" id="cbCancellationReasonInput" placeholder="Enter mandatory reason for bill cancellation (e.g. Entered wrong patient, prescription cancelled)..." style="width: 100%; box-sizing: border-box; padding: 7px 10px; font-size: 12.5px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                            </div>
+                            <div style="align-self: flex-end;">
+                                <button type="button" class="btn btn-danger" id="btnExecuteCancellation" onclick="confirmAndExecuteBillCancellation()" style="padding: 7px 18px; font-size: 13px; font-weight: 700;">
+                                    <i class="fas fa-ban"></i> Cancel Bill & Reverse Stock
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Cancelled Bills History -->
+                <div class="card" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 12px; gap: 8px;">
+                        <div style="font-weight: 700; color: #1e293b; font-size: 13.5px; display: flex; align-items: center; gap: 6px;">
+                            <i class="fas fa-history" style="color: #dc2626;"></i> Cancelled Bills History & Audit Trail
+                            <span class="badge badge-info" id="cbHistoryCountBadge" style="margin-left: 6px;">0 records</span>
+                        </div>
+                        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                            <input type="text" id="cbHistorySearchInput" placeholder="Search Bill #, Patient, UHID..." style="padding: 5px 10px; font-size: 12px; width: 190px; border: 1px solid #cbd5e1; border-radius: 4px;" oninput="fetchCancelledBillsHistory()">
+                            <input type="date" id="cbHistoryStartDate" style="padding: 5px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;" onchange="fetchCancelledBillsHistory()">
+                            <input type="date" id="cbHistoryEndDate" style="padding: 5px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;" onchange="fetchCancelledBillsHistory()">
+                            <button class="btn btn-outline" onclick="fetchCancelledBillsHistory()" style="padding: 5px 10px; font-size: 12px;"><i class="fas fa-sync"></i> Refresh</button>
+                            <button class="btn btn-outline" onclick="resetCancelledBillsFilters()" style="padding: 5px 10px; font-size: 12px;"><i class="fas fa-redo"></i> Reset</button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+                        <table class="hims-table" style="font-size: 12px;">
+                            <thead>
+                                <tr style="background: #f8fafc; position: sticky; top: 0; z-index: 2;">
+                                    <th>S.No.</th>
+                                    <th>Bill Number</th>
+                                    <th>Bill Date</th>
+                                    <th>Patient / Customer</th>
+                                    <th>Original Amount (₹)</th>
+                                    <th>Cancellation Date</th>
+                                    <th>Cancellation Reason</th>
+                                    <th>Cancelled By</th>
+                                    <th>Status</th>
+                                    <th style="text-align: center;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cbHistoryTableBody">
+                                <tr><td colspan="10" style="text-align: center; padding: 20px; color: #94a3b8;">Loading cancelled bills history...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="padding: 10px 16px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('cancelledBillsModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SALES RETURN MANAGEMENT MODAL -->
+    <div class="modal-overlay" id="salesReturnModal">
+        <div class="modal-window" style="max-width: 1200px; max-height: 94vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="background: #0284c7; color: white;">
+                <div><i class="fas fa-reply"></i> Pharmacy Sales Return – Medicine Return Management</div>
+                <button type="button" class="btn btn-secondary" style="padding: 3px 10px; font-size: 12px; font-weight: bold;" onclick="closeModal('salesReturnModal')"><i class="fas fa-times"></i> Close</button>
+            </div>
+            <div class="modal-body" style="padding: 16px; overflow-y: auto; flex: 1;">
+                <!-- Section 1: Search Original Sales Bill -->
+                <div class="card" style="background: #fff; border: 1px solid #bae6fd; border-radius: 6px; padding: 14px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <div style="font-weight: 700; color: #0369a1; font-size: 13.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px;">
+                        <i class="fas fa-search"></i> Find Original Sales Bill for Return
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <input type="text" id="srBillSearchInput" placeholder="Enter Bill / Invoice # (e.g. INV-2026-0001)..." style="flex: 1; min-width: 260px; padding: 7px 12px; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 4px;" onkeydown="if(event.key==='Enter') searchBillForSalesReturn()">
+                        <button class="btn btn-primary" onclick="searchBillForSalesReturn()" style="padding: 7px 16px; font-size: 13px;">
+                            <i class="fas fa-search"></i> Search Bill
+                        </button>
+                        <button class="btn btn-outline" onclick="resetSalesReturnSearch()" style="padding: 7px 14px; font-size: 13px;">
+                            <i class="fas fa-redo"></i> Reset
+                        </button>
+                    </div>
+
+                    <!-- Original Bill Info Banner -->
+                    <div id="srBillInfoBanner" style="display: none; margin-top: 14px; border-top: 1px solid #e0f2fe; padding-top: 14px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 10px; background: #f0f9ff; padding: 10px 14px; border-radius: 5px; border: 1px solid #bae6fd;">
+                            <div>
+                                <span style="font-size: 11px; font-weight: 700; color: #0284c7; text-transform: uppercase;">Original Bill Information</span>
+                                <h4 style="margin: 2px 0 0; color: #0f172a; font-size: 16px;" id="srBillNumberDisplay">-</h4>
+                            </div>
+                            <div style="display: flex; gap: 14px; align-items: center; font-size: 12.5px; flex-wrap: wrap;">
+                                <div><strong>Date:</strong> <span id="srBillDateDisplay">-</span></div>
+                                <div><strong>Patient:</strong> <span id="srPatientNameDisplay" style="color: #0369a1; font-weight: 700;">-</span></div>
+                                <div><strong>UHID/IPD:</strong> <span id="srUhidDisplay">-</span></div>
+                                <div><strong>Bill Total:</strong> <span id="srBillTotalDisplay" style="font-weight: 700; color: #16a34a;">₹0.00</span></div>
+                                <div><strong>Payment:</strong> <span id="srPaymentModeDisplay">-</span></div>
+                                <div><strong>Status:</strong> <span id="srBillStatusBadge">-</span></div>
+                            </div>
+                        </div>
+
+                        <!-- Cancelled Bill Rejection Notice -->
+                        <div id="srCancelledBillNotice" style="display: none; background: #fff1f2; border: 1px solid #fecdd3; border-radius: 5px; padding: 12px; color: #9f1239; font-size: 13px; margin-bottom: 10px;">
+                            <i class="fas fa-times-circle"></i> <strong>Cannot process return:</strong> This bill has been marked as <strong>Cancelled</strong>. Cancelled bills cannot be returned through the Sales Return module.
+                        </div>
+
+                        <!-- All Items Returned Notice -->
+                        <div id="srAllReturnedNotice" style="display: none; background: #fffbeb; border: 1px solid #fde68a; border-radius: 5px; padding: 12px; color: #92400e; font-size: 13px; margin-bottom: 10px;">
+                            <i class="fas fa-info-circle"></i> <strong>Fully Returned:</strong> All medicine items from this sales bill have already been returned. No returnable quantity remains.
+                        </div>
+
+                        <!-- Return Items Table Section -->
+                        <div id="srItemsContainer" style="display: none;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <div style="font-size: 12.5px; font-weight: 700; color: #334155;">
+                                    <i class="fas fa-capsules"></i> Select Medicines & Quantities to Return
+                                </div>
+                                <div style="font-size: 11.5px; color: #64748b;">
+                                    Check item box to include in return. Return quantity cannot exceed remaining returnable quantity.
+                                </div>
+                            </div>
+
+                            <div class="table-responsive" style="max-height: 240px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 4px; margin-bottom: 14px;">
+                                <table class="hims-table" style="font-size: 12px; margin: 0;" id="srItemsTable">
+                                    <thead>
+                                        <tr style="background: #f8fafc; position: sticky; top: 0; z-index: 2;">
+                                            <th style="width: 40px; text-align: center;">
+                                                <input type="checkbox" id="srSelectAllCheck" onchange="toggleSelectAllReturnItems(this.checked)" title="Select / Deselect all eligible items">
+                                            </th>
+                                            <th>#</th>
+                                            <th>Medicine Code</th>
+                                            <th>Medicine Name</th>
+                                            <th>Batch #</th>
+                                            <th>Expiry</th>
+                                            <th>Billed</th>
+                                            <th>Prev Ret</th>
+                                            <th style="color: #0284c7;">Returnable</th>
+                                            <th>Rate (₹)</th>
+                                            <th>Disc</th>
+                                            <th>GST%</th>
+                                            <th style="width: 100px;">Return Qty</th>
+                                            <th style="text-align: right; width: 110px;">Return Amt (₹)</th>
+                                            <th>Item Reason</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="srItemsTableBody"></tbody>
+                                </table>
+                            </div>
+
+                            <!-- Return Calculation Summary & Submission Box -->
+                            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 14px;">
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px;">
+                                    <div style="background: #fff; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                        <div style="font-size: 11px; color: #64748b;">Selected Items</div>
+                                        <div style="font-size: 16px; font-weight: 700; color: #0284c7;" id="srSummaryItemCount">0</div>
+                                    </div>
+                                    <div style="background: #fff; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                        <div style="font-size: 11px; color: #64748b;">Total Units Returning</div>
+                                        <div style="font-size: 16px; font-weight: 700; color: #0f172a;" id="srSummaryQty">0</div>
+                                    </div>
+                                    <div style="background: #fff; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                        <div style="font-size: 11px; color: #64748b;">Subtotal (Taxable)</div>
+                                        <div style="font-size: 15px; font-weight: 600; color: #334155;" id="srSummarySubtotal">₹0.00</div>
+                                    </div>
+                                    <div style="background: #fff; padding: 8px 12px; border-radius: 4px; border: 1px solid #e2e8f0;">
+                                        <div style="font-size: 11px; color: #64748b;">GST Reversal</div>
+                                        <div style="font-size: 15px; font-weight: 600; color: #475569;" id="srSummaryGst">₹0.00</div>
+                                    </div>
+                                    <div style="background: #ecfdf5; padding: 8px 12px; border-radius: 4px; border: 1px solid #a7f3d0;">
+                                        <div style="font-size: 11px; color: #065f46; font-weight: 700;">Eligible Return Total</div>
+                                        <div style="font-size: 18px; font-weight: 800; color: #059669;" id="srSummaryTotal">₹0.00</div>
+                                    </div>
+                                </div>
+
+                                <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+                                    <div>
+                                        <label style="font-size: 11.5px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">
+                                            Return Reason <span style="color: #dc2626;">*</span>
+                                        </label>
+                                        <input type="text" id="srOverallReasonInput" placeholder="Enter overall return reason (e.g. Patient discharged, medicine not consumed)..." style="width: 100%; box-sizing: border-box; padding: 7px 10px; font-size: 12.5px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 11.5px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">Stock Action</label>
+                                        <select id="srStockActionSelect" style="width: 100%; padding: 7px 10px; font-size: 12.5px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                                            <option value="Restock" selected>Restock (Return to Batch Inventory)</option>
+                                            <option value="Quarantine">Quarantine (Hold for Quality Check)</option>
+                                            <option value="Discard">Discard (Do Not Restock)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label style="font-size: 11.5px; font-weight: 700; color: #475569; display: block; margin-bottom: 4px;">Refund / Credit Mode</label>
+                                        <select id="srRefundModeSelect" style="width: 100%; padding: 7px 10px; font-size: 12.5px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                                            <option value="Credit Note" selected>Credit Note (Store Balance)</option>
+                                            <option value="Cash">Cash Refund (Hand Cash to Patient)</option>
+                                            <option value="UPI">UPI Refund</option>
+                                            <option value="Bank">Bank Transfer</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; justify-content: flex-end; margin-top: 14px;">
+                                    <button type="button" class="btn btn-success" id="btnSubmitSalesReturn" onclick="confirmAndProcessSalesReturn()" style="padding: 8px 24px; font-size: 13.5px; font-weight: 700;">
+                                        <i class="fas fa-check-circle"></i> Process Medicine Return
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2: Sales Return History -->
+                <div class="card" style="background: #fff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 12px; gap: 8px;">
+                        <div style="font-weight: 700; color: #1e293b; font-size: 13.5px; display: flex; align-items: center; gap: 6px;">
+                            <i class="fas fa-list-alt" style="color: #0284c7;"></i> Sales Returns History & Credit Notes
+                            <span class="badge badge-info" id="srHistoryCountBadge" style="margin-left: 6px;">0 records</span>
+                        </div>
+                        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                            <input type="text" id="srHistorySearchInput" placeholder="Return #, Bill #, Patient..." style="padding: 5px 10px; font-size: 12px; width: 190px; border: 1px solid #cbd5e1; border-radius: 4px;" oninput="fetchSalesReturnHistory()">
+                            <input type="date" id="srHistoryStartDate" style="padding: 5px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;" onchange="fetchSalesReturnHistory()">
+                            <input type="date" id="srHistoryEndDate" style="padding: 5px 8px; font-size: 12px; border: 1px solid #cbd5e1; border-radius: 4px;" onchange="fetchSalesReturnHistory()">
+                            <button class="btn btn-outline" onclick="fetchSalesReturnHistory()" style="padding: 5px 10px; font-size: 12px;"><i class="fas fa-sync"></i> Refresh</button>
+                            <button class="btn btn-outline" onclick="resetSalesReturnFilters()" style="padding: 5px 10px; font-size: 12px;"><i class="fas fa-redo"></i> Reset</button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+                        <table class="hims-table" style="font-size: 12px;">
+                            <thead>
+                                <tr style="background: #f8fafc; position: sticky; top: 0; z-index: 2;">
+                                    <th>S.No.</th>
+                                    <th>Return Number</th>
+                                    <th>Original Bill #</th>
+                                    <th>Return Date</th>
+                                    <th>Patient Name</th>
+                                    <th>Returned Medicines</th>
+                                    <th>Return Qty</th>
+                                    <th>Return Amount (₹)</th>
+                                    <th>Refund Mode</th>
+                                    <th>Processed By</th>
+                                    <th style="text-align: center;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="srHistoryTableBody">
+                                <tr><td colspan="11" style="text-align: center; padding: 20px; color: #94a3b8;">Loading sales returns history...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="padding: 10px 16px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" onclick="closeModal('salesReturnModal')">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRINTABLE VOUCHER: BILL CANCELLATION RECORD MODAL -->
+    <div class="modal-overlay" id="printCancellationModal">
+        <div class="modal-window" style="max-width: 820px; max-height: 94vh;">
+            <div class="modal-header no-print" style="background: #991b1b; color: white;">
+                <div><i class="fas fa-print"></i> Bill Cancellation Certificate / Audit Voucher</div>
+                <div>
+                    <button type="button" class="btn btn-primary" onclick="printElementContent('printableCancellationContent')"><i class="fas fa-print"></i> Print Voucher</button>
+                    <button type="button" class="btn btn-secondary" style="padding: 4px 12px; font-size: 12px; margin-left: 6px;" onclick="closeModal('printCancellationModal')"><i class="fas fa-times"></i> Close</button>
+                </div>
+            </div>
+            <div class="modal-body" style="background: white; padding: 20px;">
+                <div class="invoice-print-area" id="printableCancellationContent">
+                    <div class="inv-header" style="text-align: center; border-bottom: 2px solid #991b1b; padding-bottom: 10px; margin-bottom: 14px;">
+                        <h2 style="margin: 0; color: #991b1b; font-size: 22px;">MGU HOSPITAL</h2>
+                        <p style="margin: 2px 0; font-size: 13px;"><strong>DEPARTMENT OF PHARMACY MANAGEMENT</strong></p>
+                        <p style="margin: 2px 0; font-size: 11px; color: #64748b;">Medical City Campus, M.P. | GSTIN: 23AAACH1234F1Z5</p>
+                        <h3 style="margin: 10px 0 0 0; color: #991b1b; text-decoration: underline; font-size: 16px;">BILL CANCELLATION & INVENTORY REVERSAL CERTIFICATE</h3>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; margin-bottom: 14px; background: #fef2f2; padding: 10px 14px; border-radius: 4px; border: 1px solid #fecaca;">
+                        <div><strong>Original Bill No:</strong> <span id="prnCbInvoiceNo">-</span></div>
+                        <div><strong>Bill Date:</strong> <span id="prnCbSaleDate">-</span></div>
+                        <div><strong>Patient Name:</strong> <span id="prnCbPatientName">-</span></div>
+                        <div><strong>UHID / IPD:</strong> <span id="prnCbUhid">-</span></div>
+                        <div><strong>Cancellation Date:</strong> <span id="prnCbCancelDate">-</span></div>
+                        <div><strong>Cancelled By:</strong> <span id="prnCbCancelledBy">-</span></div>
+                        <div style="grid-column: span 2;"><strong>Cancellation Reason:</strong> <span id="prnCbReason" style="color: #991b1b; font-weight: 700;">-</span></div>
+                    </div>
+
+                    <table class="hims-table" style="margin-bottom: 14px; font-size: 11.5px; width: 100%;">
+                        <thead>
+                            <tr style="background: #f1f5f9;">
+                                <th>#</th>
+                                <th>Medicine Item Description</th>
+                                <th>Batch No</th>
+                                <th>Expiry</th>
+                                <th>Qty</th>
+                                <th>Rate (₹)</th>
+                                <th>GST%</th>
+                                <th style="text-align: right;">Amount (₹)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="prnCbItemsBody"></tbody>
+                    </table>
+
+                    <div style="display: flex; justify-content: space-between; font-size: 12px; border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 10px;">
+                        <div>
+                            <p style="margin: 2px 0;"><strong>Status:</strong> <span style="color: #dc2626; font-weight: 700;">CANCELLED & REVERSED</span></p>
+                            <p style="margin: 2px 0; font-size: 11px; color: #64748b;">
+                                * All unreturned medicine quantities have been reversed back into pharmacy stock batches with logged ledger transactions.
+                            </p>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 14px; font-weight: 700; color: #991b1b;">Cancelled Total: ₹<span id="prnCbTotalAmount">0.00</span></div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; margin-top: 40px; font-size: 11.5px; color: #475569;">
+                        <div>Authorized Pharmacist Signature</div>
+                        <div>Hospital Auditor / Admin Signature</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PRINTABLE VOUCHER: SALES RETURN / CREDIT NOTE MODAL -->
+    <div class="modal-overlay" id="printSalesReturnModal">
+        <div class="modal-window" style="max-width: 860px; max-height: 94vh;">
+            <div class="modal-header no-print" style="background: #0284c7; color: white;">
+                <div><i class="fas fa-print"></i> Sales Return Receipt / Credit Note Voucher</div>
+                <div>
+                    <button type="button" class="btn btn-primary" onclick="printElementContent('printableReturnContent')"><i class="fas fa-print"></i> Print Voucher</button>
+                    <button type="button" class="btn btn-secondary" style="padding: 4px 12px; font-size: 12px; margin-left: 6px;" onclick="closeModal('printSalesReturnModal')"><i class="fas fa-times"></i> Close</button>
+                </div>
+            </div>
+            <div class="modal-body" style="background: white; padding: 20px;">
+                <div class="invoice-print-area" id="printableReturnContent">
+                    <div class="inv-header" style="text-align: center; border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 14px;">
+                        <h2 style="margin: 0; color: #0284c7; font-size: 22px;">MGU HOSPITAL</h2>
+                        <p style="margin: 2px 0; font-size: 13px;"><strong>DEPARTMENT OF PHARMACY MANAGEMENT</strong></p>
+                        <p style="margin: 2px 0; font-size: 11px; color: #64748b;">Medical City Campus, M.P. | GSTIN: 23AAACH1234F1Z5</p>
+                        <h3 style="margin: 10px 0 0 0; color: #0284c7; text-decoration: underline; font-size: 16px;">PHARMACY SALES RETURN / CREDIT NOTE</h3>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; margin-bottom: 14px; background: #f0f9ff; padding: 10px 14px; border-radius: 4px; border: 1px solid #bae6fd;">
+                        <div><strong>Sales Return No:</strong> <span id="prnSrReturnNo" style="font-weight: 700; color: #0284c7;">-</span></div>
+                        <div><strong>Return Date:</strong> <span id="prnSrReturnDate">-</span></div>
+                        <div><strong>Original Bill No:</strong> <span id="prnSrInvoiceNo">-</span></div>
+                        <div><strong>Original Bill Date:</strong> <span id="prnSrSaleDate">-</span></div>
+                        <div><strong>Patient Name:</strong> <span id="prnSrPatientName">-</span></div>
+                        <div><strong>UHID / IPD:</strong> <span id="prnSrUhid">-</span></div>
+                        <div><strong>Refund Mode:</strong> <span id="prnSrRefundMode">-</span></div>
+                        <div><strong>Processed By:</strong> <span id="prnSrProcessedBy">-</span></div>
+                        <div style="grid-column: span 2;"><strong>Return Reason:</strong> <span id="prnSrReason">-</span></div>
+                    </div>
+
+                    <table class="hims-table" style="margin-bottom: 14px; font-size: 11.5px; width: 100%;">
+                        <thead>
+                            <tr style="background: #f1f5f9;">
+                                <th>#</th>
+                                <th>Medicine Item Description</th>
+                                <th>Batch No</th>
+                                <th>Returned Qty</th>
+                                <th>Unit Price (₹)</th>
+                                <th>Tax Reversal (₹)</th>
+                                <th style="text-align: right;">Total Refund (₹)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="prnSrItemsBody"></tbody>
+                    </table>
+
+                    <div style="display: flex; justify-content: space-between; font-size: 12px; border-top: 1px solid #e2e8f0; padding-top: 10px; margin-top: 10px;">
+                        <div>
+                            <p style="margin: 2px 0;"><strong>Stock Status:</strong> <span id="prnSrStockAction">Restocked to Active Inventory</span></p>
+                            <p style="margin: 2px 0; font-size: 11px; color: #64748b;">
+                                * Returned medicines verified and re-entered into inventory batch stock.
+                            </p>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-size: 16px; font-weight: 800; color: #0284c7;">Total Return / Credit: ₹<span id="prnSrTotalAmount">0.00</span></div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; justify-content: space-between; margin-top: 40px; font-size: 11.5px; color: #475569;">
+                        <div>Pharmacist Signature</div>
+                        <div>Patient / Customer Signature</div>
+                    </div>
                 </div>
             </div>
         </div>

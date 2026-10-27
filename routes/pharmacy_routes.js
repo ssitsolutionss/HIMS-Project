@@ -2038,6 +2038,80 @@ function initPharmacyRoutes(app, getDb) {
         }
     });
 
+    // GET Sales Returns list with filters
+    router.get('/sales/returns', async (req, res) => {
+        try {
+            const d = db();
+            const { search, startDate, endDate, limit = 50, page = 1 } = req.query;
+
+            let query = `
+                SELECT sr.*,
+                       (SELECT COUNT(*) FROM pharmacy_sales_return_items WHERE return_id = sr.id) as item_count,
+                       (SELECT COALESCE(SUM(quantity), 0) FROM pharmacy_sales_return_items WHERE return_id = sr.id) as total_qty,
+                       (SELECT GROUP_CONCAT(m.name || ' (' || sri.quantity || ')', ', ') 
+                        FROM pharmacy_sales_return_items sri 
+                        JOIN pharmacy_medicines m ON sri.medicine_id = m.id 
+                        WHERE sri.return_id = sr.id) as items_summary
+                FROM pharmacy_sales_returns sr
+                WHERE 1=1
+            `;
+            const params = [];
+
+            if (search) {
+                query += ` AND (sr.return_number LIKE ? OR sr.invoice_number LIKE ? OR sr.patient_name LIKE ? OR sr.uhid LIKE ?)`;
+                params.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
+            }
+            if (startDate && endDate) {
+                query += ` AND date(sr.return_date) BETWEEN ? AND ?`;
+                params.push(startDate, endDate);
+            } else if (startDate) {
+                query += ` AND date(sr.return_date) >= ?`;
+                params.push(startDate);
+            } else if (endDate) {
+                query += ` AND date(sr.return_date) <= ?`;
+                params.push(endDate);
+            }
+
+            query += ` ORDER BY sr.return_date DESC, sr.id DESC`;
+            const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+            query += ` LIMIT ${parseInt(limit, 10)} OFFSET ${offset}`;
+
+            const returns = await d.all(query, params);
+            res.json({ success: true, returns });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
+    // GET single Sales Return detail for viewing / printing receipt
+    router.get('/sales/returns/:id', async (req, res) => {
+        try {
+            const d = db();
+            const ret = await d.get(`
+                SELECT sr.*, s.sale_date, s.net_amount as original_net_amount, s.payment_mode as original_payment_mode,
+                       s.patient_type, s.ipd_number, s.doctor_name
+                FROM pharmacy_sales_returns sr
+                LEFT JOIN pharmacy_sales s ON sr.sale_id = s.id
+                WHERE sr.id = ? OR sr.return_number = ?
+            `, [req.params.id, req.params.id]);
+
+            if (!ret) return res.status(404).json({ success: false, message: 'Sales return not found' });
+
+            const items = await d.all(`
+                SELECT sri.*, m.name as medicine_name, m.medicine_code, m.issue_unit, psi.rate as original_rate,
+                       psi.discount_percent, psi.gst_rate
+                FROM pharmacy_sales_return_items sri
+                LEFT JOIN pharmacy_medicines m ON sri.medicine_id = m.id
+                LEFT JOIN pharmacy_sale_items psi ON sri.sale_item_id = psi.id
+                WHERE sri.return_id = ?
+            `, [ret.id]);
+
+            res.json({ success: true, return_record: ret, items });
+        } catch (e) {
+            res.status(500).json({ success: false, message: e.message });
+        }
+    });
+
     router.get('/sales/:id', async (req, res) => {
         try {
             const d = db();
@@ -2060,9 +2134,9 @@ function initPharmacyRoutes(app, getDb) {
             const { reason, username } = req.body;
             const saleId = req.params.id;
 
-            if (!reason) return res.status(400).json({ success: false, message: 'Cancellation reason is required' });
+            if (!reason || !reason.trim()) return res.status(400).json({ success: false, message: 'Cancellation reason is required' });
 
-            const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ?', [saleId]);
+            const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ? OR invoice_number = ?', [saleId, saleId]);
             if (!sale) return res.status(404).json({ success: false, message: 'Invoice not found' });
 
             if (sale.status === 'Cancelled') {
@@ -2074,24 +2148,27 @@ function initPharmacyRoutes(app, getDb) {
             // 1. Mark sale as Cancelled
             await d.run(`
                 UPDATE pharmacy_sales SET 
-                    status = 'Cancelled', cancellation_reason = ?, cancelled_by = ?, cancelled_at = datetime('now')
+                    status = 'Cancelled', cancellation_reason = ?, cancelled_by = ?, cancelled_at = datetime('now', 'localtime')
                 WHERE id = ?
-            `, [reason, username || 'ADMIN', sale.id]);
+            `, [reason.trim(), username || 'ADMIN', sale.id]);
 
-            // 2. Reverse batch stock and log inventory ledger
+            // 2. Reverse batch stock and log inventory ledger (only for unreturned quantity)
             const items = await d.all('SELECT * FROM pharmacy_sale_items WHERE sale_id = ?', [sale.id]);
             for (const it of items) {
                 const batch = await d.get('SELECT * FROM pharmacy_batches WHERE id = ?', [it.batch_id]);
                 if (batch) {
-                    const newStock = batch.current_stock + (it.quantity - (it.returned_qty || 0));
-                    await d.run('UPDATE pharmacy_batches SET current_stock = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [newStock, batch.id]);
+                    const restoreQty = it.quantity - (it.returned_qty || 0);
+                    if (restoreQty > 0) {
+                        const newStock = batch.current_stock + restoreQty;
+                        await d.run('UPDATE pharmacy_batches SET current_stock = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', [newStock, batch.id]);
 
-                    await d.run(`
-                        INSERT INTO pharmacy_inventory_ledger 
-                        (medicine_id, batch_id, transaction_type, reference_type, reference_no, reference_id,
-                         qty_change, balance_after, unit_rate, notes, created_by)
-                        VALUES (?, ?, 'STOCK_ADJUSTMENT', 'CANCEL_INVOICE', ?, ?, ?, ?, ?, 'Bill cancellation reversal', ?)
-                    `, [it.medicine_id, batch.id, sale.invoice_number, sale.id, it.quantity, newStock, it.rate, username || 'ADMIN']);
+                        await d.run(`
+                            INSERT INTO pharmacy_inventory_ledger 
+                            (medicine_id, batch_id, transaction_type, reference_type, reference_no, reference_id,
+                             qty_change, balance_after, unit_rate, notes, created_by)
+                            VALUES (?, ?, 'STOCK_ADJUSTMENT', 'CANCEL_INVOICE', ?, ?, ?, ?, ?, 'Bill cancellation reversal', ?)
+                        `, [it.medicine_id, batch.id, sale.invoice_number, sale.id, restoreQty, newStock, it.rate, username || 'ADMIN']);
+                    }
                 }
             }
 
@@ -2105,7 +2182,7 @@ function initPharmacyRoutes(app, getDb) {
 
             await d.run('COMMIT');
 
-            await logAudit(username, 'CANCEL_INVOICE', 'SALE', sale.id, sale.invoice_number, `Cancelled bill: ${reason}`);
+            await logAudit(username, 'CANCEL_INVOICE', 'SALE', sale.id, sale.invoice_number, `Cancelled bill: ${reason.trim()}`);
 
             res.json({ success: true, message: 'Invoice cancelled and stock reversed successfully' });
         } catch (e) {
@@ -2124,8 +2201,12 @@ function initPharmacyRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'Sale and return items required' });
             }
 
-            const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ?', [sale_id]);
+            const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ? OR invoice_number = ?', [sale_id, sale_id]);
             if (!sale) return res.status(404).json({ success: false, message: 'Original invoice not found' });
+
+            if (sale.status === 'Cancelled') {
+                return res.status(400).json({ success: false, message: 'Cancelled bills cannot be returned' });
+            }
 
             await d.run('BEGIN TRANSACTION');
 
@@ -2139,7 +2220,7 @@ function initPharmacyRoutes(app, getDb) {
                 VALUES (?, ?, ?, datetime('now', 'localtime'), ?, ?, 0, ?, ?, ?, ?)
             `, [
                 returnNo, sale.id, sale.invoice_number, sale.patient_name, sale.uhid,
-                refund_mode || 'Cash', reason || 'Patient medicine return', stock_action || 'Restock', username || 'PHARMACIST'
+                refund_mode || 'Credit Note', reason || 'Patient medicine return', stock_action || 'Restock', username || 'PHARMACIST'
             ]);
 
             const returnId = retHeaderRes.lastID;
@@ -2156,16 +2237,19 @@ function initPharmacyRoutes(app, getDb) {
                     throw new Error(`Cannot return ${retQty} units of ${sItem.medicine_name}. Maximum eligible: ${eligibleQty}`);
                 }
 
+                const unitLineTotal = sItem.quantity > 0 ? (sItem.line_total / sItem.quantity) : sItem.rate;
                 const refundRate = sItem.rate;
-                const lineRefund = retQty * refundRate;
+                const lineRefund = Math.round(unitLineTotal * retQty * 100) / 100;
+                const totalTaxOnItem = (sItem.cgst_amount || 0) + (sItem.sgst_amount || 0) + (sItem.igst_amount || 0);
+                const taxRefund = sItem.quantity > 0 ? Math.round((totalTaxOnItem / sItem.quantity) * retQty * 100) / 100 : 0;
                 totalRefund += lineRefund;
 
                 // Insert return item
                 await d.run(`
                     INSERT INTO pharmacy_sales_return_items 
-                    (return_id, sale_item_id, medicine_id, batch_id, batch_number, quantity, refund_rate, total_refund)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                `, [returnId, sItem.id, sItem.medicine_id, sItem.batch_id, sItem.batch_number, retQty, refundRate, lineRefund]);
+                    (return_id, sale_item_id, medicine_id, batch_id, batch_number, quantity, refund_rate, tax_refund, total_refund)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `, [returnId, sItem.id, sItem.medicine_id, sItem.batch_id, sItem.batch_number, retQty, refundRate, taxRefund, lineRefund]);
 
                 // Update sale item returned qty
                 await d.run('UPDATE pharmacy_sale_items SET returned_qty = returned_qty + ? WHERE id = ?', [retQty, sItem.id]);
@@ -2190,38 +2274,47 @@ function initPharmacyRoutes(app, getDb) {
             // Update header refund total
             await d.run('UPDATE pharmacy_sales_returns SET refund_amount = ? WHERE id = ?', [totalRefund, returnId]);
 
-            // Payment refund record with uniqueness retry
-            let recNo = null;
-            let refundPayInserted = false;
-            for (let retry = 0; retry < 5 && !refundPayInserted; retry++) {
-                recNo = await generateReceiptNumber('REFUND');
-                try {
-                    await d.run(`
-                        INSERT INTO pharmacy_payments 
-                        (receipt_number, payment_type, reference_type, reference_no, reference_id, party_type,
-                         party_id, party_name, amount, payment_mode, payment_date, notes, received_by)
-                        VALUES (?, 'REFUND', 'SALES_RETURN', ?, ?, 'PATIENT', ?, ?, ?, ?, date('now', 'localtime'), 'Refund for returned medicines', ?)
-                    `, [
-                        recNo, returnNo, returnId, sale.uhid || '', sale.patient_name, totalRefund,
-                        refund_mode || 'Cash', username || 'PHARMACIST'
-                    ]);
-                    refundPayInserted = true;
-                } catch (payErr) {
-                    if (payErr.message && payErr.message.includes('UNIQUE constraint failed: pharmacy_payments.receipt_number')) {
-                        continue;
-                    }
-                    throw payErr;
-                }
+            // Check if all items in bill are now fully returned
+            const remainingCheck = await d.get('SELECT COUNT(*) as unreturned FROM pharmacy_sale_items WHERE sale_id = ? AND quantity > returned_qty', [sale.id]);
+            if (remainingCheck && remainingCheck.unreturned === 0) {
+                await d.run("UPDATE pharmacy_sales SET status = 'Returned' WHERE id = ?", [sale.id]);
             }
-            if (!refundPayInserted) {
-                throw new Error('Failed to generate unique refund receipt number.');
+
+            // Payment refund record only if actual cash/bank payout is specified
+            const actualRefundModes = ['Cash', 'UPI', 'Bank', 'Card'];
+            if (actualRefundModes.includes(refund_mode) && totalRefund > 0) {
+                let recNo = null;
+                let refundPayInserted = false;
+                for (let retry = 0; retry < 5 && !refundPayInserted; retry++) {
+                    recNo = await generateReceiptNumber('REFUND');
+                    try {
+                        await d.run(`
+                            INSERT INTO pharmacy_payments 
+                            (receipt_number, payment_type, reference_type, reference_no, reference_id, party_type,
+                             party_id, party_name, amount, payment_mode, payment_date, notes, received_by)
+                            VALUES (?, 'REFUND', 'SALES_RETURN', ?, ?, 'PATIENT', ?, ?, ?, ?, date('now', 'localtime'), 'Refund for returned medicines', ?)
+                        `, [
+                            recNo, returnNo, returnId, sale.uhid || '', sale.patient_name, totalRefund,
+                            refund_mode, username || 'PHARMACIST'
+                        ]);
+                        refundPayInserted = true;
+                    } catch (payErr) {
+                        if (payErr.message && payErr.message.includes('UNIQUE constraint failed: pharmacy_payments.receipt_number')) {
+                            continue;
+                        }
+                        throw payErr;
+                    }
+                }
+                if (!refundPayInserted) {
+                    throw new Error('Failed to generate unique refund receipt number.');
+                }
             }
 
             await d.run('COMMIT');
 
             await logAudit(username, 'SALES_RETURN', 'SALE', sale.id, returnNo, `Processed return ₹${totalRefund} for ${sale.patient_name}`);
 
-            res.json({ success: true, message: 'Sales return processed', return_number: returnNo, refund_amount: totalRefund });
+            res.json({ success: true, message: 'Sales return processed', return_number: returnNo, refund_amount: totalRefund, return_id: returnId });
         } catch (e) {
             try { await db().run('ROLLBACK'); } catch(re){}
             res.status(500).json({ success: false, message: e.message });
