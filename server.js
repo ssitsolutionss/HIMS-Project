@@ -5942,7 +5942,7 @@ app.get('/api/ris/print-bookings', async (req, res) => {
         const normalize = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
         const categoryOf = booking => {
             const classification = normalize(`${booking.patient_from} ${booking.department_name} ${booking.source} ${booking.test_group} ${booking.test_sub_group}`);
-            if (/\bEMERGENCY\b/.test(classification)) return 'Emergency';
+            if (/\b(EMERGENCY|CASUALTY)\b/.test(classification)) return 'Emergency';
             const patientFrom = normalize(booking.patient_from);
             if (patientFrom === 'OPD') return 'OPD';
             if (patientFrom === 'IPD') return 'IPD';
@@ -5954,11 +5954,12 @@ app.get('/api/ris/print-bookings', async (req, res) => {
             if (/\b(CT|CT SCAN|COMPUTED TOMOGRAPHY)\b/.test(text)) return 'CT-SCAN';
             if (/\b(USG|ULTRA|ULTRASOUND|ULTRASONOGRAPHY)\b/.test(text)) return 'ULTRA';
             if (/\b(MAMMO|MEMMO|MAMMOGRAPHY)\b/.test(text)) return 'MEMMO';
+            if (/\b(ECG|EKG|ELECTROCARDIOGRAM|ELECTROCARDIOGRAPHY)\b/.test(text)) return 'ECG';
             if (/\b(X RAY|XRAY|RADIOGRAPHY)\b/.test(text)) return 'X-RAY';
             return '';
         };
         const normalizeStudy = value => normalize(value)
-            .replace(/\b(X RAY|XRAY|RADIOGRAPHY|ULTRA|ULTRASOUND|ULTRASONOGRAPHY|USG|CT SCAN|CT|COMPUTED TOMOGRAPHY|MRI|MR SCAN|MAGNETIC RESONANCE|MAMMO|MEMMO|MAMMOGRAPHY|REPORT|EXAMINATION|STUDY)\b/g, ' ')
+            .replace(/\b(X RAY|XRAY|RADIOGRAPHY|ULTRA|ULTRASOUND|ULTRASONOGRAPHY|USG|CT SCAN|CT|COMPUTED TOMOGRAPHY|MRI|MR SCAN|MAGNETIC RESONANCE|MAMMO|MEMMO|MAMMOGRAPHY|ECG|EKG|ELECTROCARDIOGRAM|REPORT|EXAMINATION|STUDY)\b/g, ' ')
             .replace(/\s+/g, ' ').trim();
         const matchesBooking = (booking, report) => {
             const bookingUhid = normalize(booking.cr_no);
@@ -5990,7 +5991,7 @@ app.get('/api/ris/print-bookings', async (req, res) => {
                 report_no: report ? report.report_no : '',
                 report_status: report ? 'ready' : 'pending'
             };
-        }).filter(booking => ['X-RAY', 'ULTRA', 'CT-SCAN', 'MRI', 'MEMMO'].includes(
+        }).filter(booking => ['X-RAY', 'ULTRA', 'CT-SCAN', 'MRI', 'MEMMO', 'ECG'].includes(
             modalityOf(`${booking.test_group} ${booking.test_sub_group} ${booking.test_name}`)
         ));
 
@@ -6011,10 +6012,19 @@ app.get('/api/ris/print-bookings', async (req, res) => {
         if (from_date) results = results.filter(row => isoDate(row.booking_date) >= toIso(from_date));
         if (to_date) results = results.filter(row => isoDate(row.booking_date) <= toIso(to_date));
         if (modality) {
-            const selectedModality = modality === 'MAMMO' ? 'MEMMO' : modality.toUpperCase();
+            let selectedModality = modality === 'MAMMO' ? 'MEMMO' : modality.toUpperCase();
+            if (selectedModality === 'USG') selectedModality = 'ULTRA';
+            if (selectedModality === 'CT') selectedModality = 'CT-SCAN';
+            if (selectedModality === 'MAMMOGRAPHY') selectedModality = 'MEMMO';
             results = results.filter(row => modalityOf(`${row.test_group} ${row.test_sub_group} ${row.test_name}`) === selectedModality);
         }
-        if (category) results = results.filter(row => row.patient_category === category);
+        if (category) {
+            if (category === 'Emergency' || category === 'CASUALTY') {
+                results = results.filter(row => row.patient_category === 'Emergency' || row.patient_category === 'CASUALTY');
+            } else {
+                results = results.filter(row => row.patient_category === category);
+            }
+        }
         if (search) {
             const query = normalize(search);
             results = results.filter(row => normalize(row.receipt_no).includes(query));
