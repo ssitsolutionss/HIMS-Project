@@ -196,6 +196,47 @@
             color: #fff;
         }
 
+        /* Remove minimize and maximize buttons in RIS windows */
+        .window-title-bar .win-btn-min,
+        .window-title-bar .win-btn-max,
+        .window-controls .win-btn-min,
+        .window-controls .win-btn-max {
+            display: none !important;
+        }
+
+        /* Top-Right Red Close Button */
+        .xray-top-close-btn {
+            background: #ffffff !important;
+            border: 1px solid #dc2626 !important;
+            color: #dc2626 !important;
+            font-size: 11.5px !important;
+            font-weight: 600 !important;
+            padding: 2px 9px !important;
+            border-radius: 3px !important;
+            cursor: pointer !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 4px !important;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.08) !important;
+            transition: all 0.15s ease !important;
+            line-height: normal !important;
+        }
+
+        .xray-top-close-btn:hover {
+            background: #dc2626 !important;
+            color: #ffffff !important;
+        }
+
+        /* Remove Tab Bar in RIS completely */
+        #himsWindowTabBar,
+        .hims-window-tab-bar {
+            display: none !important;
+            height: 0 !important;
+            overflow: hidden !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
+        }
+
         .xray-window-body {
             background: #e8eff6;
             padding: 8px 12px;
@@ -406,6 +447,43 @@
             border-radius: 4px;
         }
 
+        #patientReportsModal {
+            position: fixed;
+            inset: auto;
+            top: 50%;
+            left: 50%;
+            width: 83vw;
+            height: 68vh;
+            min-width: min(760px, calc(100vw - 24px));
+            min-height: min(440px, calc(100vh - 32px));
+            max-width: calc(100vw - 24px);
+            max-height: calc(100vh - 48px);
+            transform: translate(-50%, -50%);
+            resize: both;
+            box-sizing: border-box;
+        }
+
+        #patientReportsModal::after {
+            content: "";
+            position: absolute;
+            right: 2px;
+            bottom: 2px;
+            width: 14px;
+            height: 14px;
+            pointer-events: none;
+            background: repeating-linear-gradient(135deg, transparent 0 3px, #7a9cba 3px 4px);
+        }
+
+        #patientReportsTitleBar {
+            cursor: move;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #patientReportsTitleBar button {
+            cursor: pointer;
+        }
+
         .reports-filter-bar {
             display: flex;
             align-items: center;
@@ -418,6 +496,7 @@
 
         .reports-table-container {
             flex: 1;
+            min-height: 0;
             overflow-y: auto;
             overflow-x: auto;
             background: #ffffff;
@@ -781,7 +860,9 @@
                     <i class="fa-solid fa-x-ray"></i> X-Ray Report
                 </div>
                 <div class="window-controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('xrayReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('xrayReportWindow')" title="Maximize">□</button></div>
+                    <button type="button" class="xray-top-close-btn" onclick="closeXRayReportWindow()" title="Close X-Ray Report">
+                        <i class="fa-solid fa-square-xmark"></i> Close
+                    </button>
                 </div>
             </div>
 
@@ -901,7 +982,6 @@
                     <div class="xray-tool-divider"></div>
                     <button type="button" class="xray-tool-btn" onclick="formatEditorBullet()"><i class="fa-solid fa-list-ul" style="color: #495057;"></i></button>
                     <button type="button" class="xray-tool-btn" onclick="formatEditorIndent()"><i class="fa-solid fa-outdent" style="color: #495057;"></i></button>
-                    <button type="button" class="xray-tool-btn" style="margin-left: auto; color: #dc3545;" onclick="closeXRayReportWindow()"><i class="fa-solid fa-square-xmark"></i> Close</button>
                 </div>
 
                 <!-- Template & Group Selection Bar -->
@@ -946,7 +1026,9 @@
                     <i class="fa-solid fa-wave-square" style="color: #2e7d32;"></i> Ultra Sound Report
                 </div>
                 <div class="window-controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('usgReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('usgReportWindow')" title="Maximize">□</button></div>
+                    <button type="button" class="xray-top-close-btn" onclick="closeUSGReportWindow()" title="Close Ultra Sound Report">
+                        <i class="fa-solid fa-square-xmark"></i> Close
+                    </button>
                 </div>
             </div>
 
@@ -1112,7 +1194,6 @@
                     <div class="xray-tool-divider"></div>
                     <button type="button" class="xray-tool-btn" onclick="formatUSGEditorBullet()"><i class="fa-solid fa-list-ul" style="color: #495057;"></i></button>
                     <button type="button" class="xray-tool-btn" onclick="formatUSGEditorIndent()"><i class="fa-solid fa-outdent" style="color: #495057;"></i></button>
-                    <button type="button" class="xray-tool-btn" style="margin-left: auto; color: #dc3545;" onclick="closeUSGReportWindow()"><i class="fa-solid fa-square-xmark"></i> Close</button>
                 </div>
 
                 <!-- Template Selector Bar -->
@@ -1146,61 +1227,38 @@
              ======================================================== -->
         <div class="reports-modal-overlay" id="patientReportsModal">
             <!-- Modal Title Bar -->
-            <div class="window-title-bar">
+            <div class="window-title-bar" id="patientReportsTitleBar" onmousedown="startPatientReportsDrag(event)">
                 <div class="title-text" id="patientReportsModalTitle">
                     <i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports
                 </div>
                 <div class="window-controls">
-                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientReportsModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientReportsModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closePatientReportsModal()"><i class="fa-solid fa-times"></i> Close</button>
+                    <button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closePatientReportsModal()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
             <!-- Filter Controls -->
             <div class="reports-filter-bar" style="flex-wrap: wrap; gap: 8px;">
-                <label><strong>Modality:</strong></label>
-                <select id="reports_filter_modality" class="xray-input-classic" style="width: 120px;" onchange="loadPatientReportsList()">
-                    <option value="">All Modalities</option>
-                    <option value="ECG">ECG</option>
-                    <option value="X-Ray">X-Ray</option>
-                    <option value="USG">USG</option>
-                    <option value="CT">CT Scan</option>
+                <label><strong>Start Date:</strong></label>
+                <input type="date" id="reports_from_date" class="xray-input-classic" style="width: 135px;">
+
+                <label><strong>End Date:</strong></label>
+                <input type="date" id="reports_to_date" class="xray-input-classic" style="width: 135px;">
+
+                <label><strong>Test/Modality:</strong></label>
+                <select id="reports_filter_modality" class="xray-input-classic" style="width: 130px;">
+                    <option value="">All</option>
+                    <option value="X-RAY">X-RAY</option>
+                    <option value="ULTRA">ULTRA</option>
+                    <option value="CT-SCAN">CT-SCAN</option>
                     <option value="MRI">MRI</option>
-                    <option value="MAMMO">MAMMO</option>
+                    <option value="MEMMO">MEMMO</option>
                 </select>
 
-                <label><strong>Dept:</strong></label>
-                <select id="reports_filter_dept" class="xray-input-classic" style="width: 140px;" onchange="loadPatientReportsList()">
-                    <option value="">All Departments</option>
-                    <option value="General Medicine">General Medicine</option>
-                    <option value="General Surgery">General Surgery</option>
-                    <option value="Orthopaedics">Orthopaedics</option>
-                    <option value="Cardiology">Cardiology</option>
-                    <option value="Neurology / Neurosurgery">Neurology</option>
-                    <option value="Obstetrics & Gynaecology">OBG</option>
-                    <option value="Emergency">Emergency</option>
-                    <option value="Chest & Pulmonary Medicine">Chest & Pulm</option>
-                    <option value="Urology">Urology</option>
-                </select>
+                <button type="button" class="xray-tool-btn" style="border: 1px solid #7faad4; background: #e3effa;" onclick="loadPatientReportsList()"><i class="fa-solid fa-list"></i> Show</button>
 
-                <label><strong>Status:</strong></label>
-                <select id="reports_filter_status" class="xray-input-classic" style="width: 110px;" onchange="loadPatientReportsList()">
-                    <option value="">All Status</option>
-                    <option value="Completed">Completed</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Pending">Pending</option>
-                </select>
-
-                <label><strong>From:</strong></label>
-                <input type="date" id="reports_from_date" class="xray-input-classic" style="width: 120px;" onchange="loadPatientReportsList()">
-
-                <label><strong>To:</strong></label>
-                <input type="date" id="reports_to_date" class="xray-input-classic" style="width: 120px;" onchange="loadPatientReportsList()">
-
-                <div style="flex: 1; display: flex; align-items: center; gap: 6px; min-width: 280px;">
-                    <input type="text" id="reports_search_query" class="xray-input-classic" style="flex: 1;" placeholder="Search Patient Name, UHID, IPD, or Report No..." onkeyup="if(event.key==='Enter') loadPatientReportsList()">
+                <div style="flex: 1; display: flex; align-items: center; gap: 6px; min-width: 240px;">
+                    <input type="text" id="reports_search_query" class="xray-input-classic" style="flex: 1;" placeholder="Search Lab No." onkeyup="if(event.key==='Enter') loadPatientReportsList()">
                     <button type="button" class="xray-tool-btn" style="border: 1px solid #7faad4; background: #e3effa;" onclick="loadPatientReportsList()"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
-                    <button type="button" class="xray-tool-btn" style="border: 1px solid #bbb;" onclick="resetReportsFilters()"><i class="fa-solid fa-rotate-left"></i> Reset</button>
-                    <button type="button" class="xray-tool-btn" style="border: 1px solid #20c997; background: #e6f9f4; color: #00796b;" onclick="printPatientReportsTable()"><i class="fa-solid fa-print"></i> Print List</button>
                 </div>
             </div>
 
@@ -1210,20 +1268,20 @@
                     <thead id="patientReportsThead">
                         <tr>
                             <th style="width: 55px; text-align: center;">S.No.</th>
-                            <th style="width: 105px; text-align: center;">Report Date</th>
+                            <th style="width: 105px; text-align: center;">Receipt No.</th>
+                            <th style="width: 120px;">C.R. No.</th>
+                            <th style="width: 100px;">IPD No.</th>
                             <th>Patient Name</th>
-                            <th style="width: 130px;">UHID / IPD No.</th>
-                            <th style="width: 85px;">Age / Sex</th>
-                            <th>Examination</th>
-                            <th style="width: 130px;">Department</th>
-                            <th style="width: 130px;">Referred By</th>
-                            <th style="width: 100px; text-align: center;">Report Status</th>
-                            <th style="width: 150px; text-align: center;">Action</th>
+                            <th>Test Group</th>
+                            <th>Test Name</th>
+                            <th style="width: 105px; text-align: center;">Booking Date</th>
+                            <th style="width: 145px; text-align: center;">Report Status</th>
+                            <th style="width: 180px; text-align: center;">Action</th>
                         </tr>
                     </thead>
                     <tbody id="reportsTableBody">
                         <tr>
-                            <td colspan="10" style="text-align: center; color: #777; padding: 25px;">Loading reports...</td>
+                            <td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load radiology bookings.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -1243,7 +1301,7 @@
                     <i class="fa-solid fa-calendar-days" style="color: #0288d1;"></i> Date Wise Radiology Summary Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('dateWiseSummaryModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('dateWiseSummaryModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closeDateWiseSummaryReport()"><i class="fa-solid fa-times"></i> Close</button>
+                    <button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closeDateWiseSummaryReport()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1350,7 +1408,7 @@
                     <i class="fa-solid fa-users-rays" style="color: #512da8;"></i> Radiology Patient Census Report
                 </div>
                 <div class="window-controls">
-                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('radiologyCensusModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('radiologyCensusModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closePatientCensusReport()"><i class="fa-solid fa-times"></i> Close</button>
+                    <button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closePatientCensusReport()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1557,7 +1615,7 @@
                     <i class="fa-solid fa-clipboard-check" style="color: #2e7d32;"></i> Radiology Test Report Status Tracker
                 </div>
                 <div class="window-controls">
-                    <button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('testReportStatusModal')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('testReportStatusModal')" title="Maximize">□</button><button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closeTestReportStatusModal()"><i class="fa-solid fa-times"></i> Close</button>
+                    <button type="button" class="xray-tool-btn" style="color: #dc3545; border-color: #dc3545; padding: 2px 8px; margin-left: 4px;" onclick="closeTestReportStatusModal()"><i class="fa-solid fa-times"></i> Close</button>
                 </div>
             </div>
 
@@ -1643,7 +1701,9 @@
                     <i class="fa-solid fa-circle-notch" style="color: #ed6c02;"></i> Computed Tomography (CT Scan) Report
                 </div>
                 <div class="window-controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('ctReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('ctReportWindow')" title="Maximize">□</button></div>
+                    <button type="button" class="xray-top-close-btn" onclick="closeCTReportWindow()" title="Close CT Scan Report">
+                        <i class="fa-solid fa-square-xmark"></i> Close
+                    </button>
                 </div>
             </div>
 
@@ -1811,7 +1871,6 @@
                     <button type="button" class="xray-tool-btn" onclick="formatCTEditorBullet()"><i class="fa-solid fa-list-ul" style="color: #495057;"></i></button>
                     <button type="button" class="xray-tool-btn" onclick="formatCTEditorIndent()"><i class="fa-solid fa-outdent" style="color: #495057;"></i></button>
                     <button type="button" class="xray-tool-btn" style="border: 1px solid #ce93d8; background: #fbf5fc; color: #6a1b9a;" onclick="viewCTImagesPrompt()"><i class="fa-solid fa-images"></i> View Images</button>
-                    <button type="button" class="xray-tool-btn" style="margin-left: auto; color: #dc3545;" onclick="closeCTReportWindow()"><i class="fa-solid fa-square-xmark"></i> Close</button>
                 </div>
 
                 <!-- Protocol & Template Selector Bar -->
@@ -1861,7 +1920,9 @@
                     <i class="fa-solid fa-magnet" style="color: #9c27b0;"></i> Magnetic Resonance Imaging (MRI) Report
                 </div>
                 <div class="window-controls">
-                    <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('mriReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('mriReportWindow')" title="Maximize">□</button></div>
+                    <button type="button" class="xray-top-close-btn" onclick="closeMRIReportWindow()" title="Close MRI Report">
+                        <i class="fa-solid fa-square-xmark"></i> Close
+                    </button>
                 </div>
             </div>
 
@@ -2029,7 +2090,6 @@
                     <button type="button" class="xray-tool-btn" onclick="formatMRIEditorBullet()"><i class="fa-solid fa-list-ul" style="color: #495057;"></i></button>
                     <button type="button" class="xray-tool-btn" onclick="formatMRIEditorIndent()"><i class="fa-solid fa-outdent" style="color: #495057;"></i></button>
                     <button type="button" class="xray-tool-btn" style="border: 1px solid #ce93d8; background: #fbf5fc; color: #6a1b9a;" onclick="viewMRIImagesPrompt()"><i class="fa-solid fa-images"></i> View Images</button>
-                    <button type="button" class="xray-tool-btn" style="margin-left: auto; color: #dc3545;" onclick="closeMRIReportWindow()"><i class="fa-solid fa-square-xmark"></i> Close</button>
                 </div>
 
                 <!-- Protocol & Template Selector Bar -->
@@ -2078,11 +2138,56 @@
         <div id="clock">00:00:00</div>
     </div>
 
+<script>
+    function startPatientReportsDrag(event) {
+        if (event.button !== 0 || event.target.closest('button, a, input, select, textarea')) return;
+        const modal = document.getElementById('patientReportsModal');
+        if (!modal) return;
+
+        event.preventDefault();
+        const rect = modal.getBoundingClientRect();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const startLeft = rect.left;
+        const startTop = rect.top;
+        modal.style.left = `${startLeft}px`;
+        modal.style.top = `${startTop}px`;
+        modal.style.transform = 'none';
+
+        const move = moveEvent => {
+            const maxLeft = Math.max(0, window.innerWidth - modal.offsetWidth);
+            const maxTop = Math.max(0, window.innerHeight - modal.offsetHeight);
+            const left = Math.max(0, Math.min(startLeft + moveEvent.clientX - startX, maxLeft));
+            const top = Math.max(0, Math.min(startTop + moveEvent.clientY - startY, maxTop));
+            modal.style.left = `${left}px`;
+            modal.style.top = `${top}px`;
+        };
+        const stop = () => {
+            document.removeEventListener('mousemove', move);
+            document.removeEventListener('mouseup', stop);
+        };
+
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', stop);
+    }
+</script>
+<script>
+    // Immediate early cleanup so browser refresh starts fresh without restoring old windows or tabs
+    try {
+        sessionStorage.removeItem('hims_wm_ris');
+        sessionStorage.removeItem('hims_state_ris_open_modals');
+        sessionStorage.removeItem('hims_state_ris_open_tabs');
+        sessionStorage.removeItem('hims_state_ris_active_tab');
+        sessionStorage.removeItem('hims_state_ris_active_subtab');
+        sessionStorage.removeItem('hims_state_ris_pharmacy_ws');
+        sessionStorage.removeItem('hims_state_ris_billing_windows');
+    } catch (e) {}
+</script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="js/hims_window_manager.js"></script>
-    <script src="js/hims_state_manager.js"></script>
-    <script src="js/global_date.js"></script>
-    <script src="js/ris.js"></script>
+    <script src="js/hims_window_manager.js?v=clean_start_ris"></script>
+    <script src="js/hims_state_manager.js?v=clean_start_ris"></script>
+    <script src="js/global_date.js?v=clean_start_ris"></script>
+    <script src="js/ris.js?v=clean_start_ris"></script>
 </body>
 
 </html>

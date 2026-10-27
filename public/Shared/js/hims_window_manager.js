@@ -29,6 +29,7 @@
         highestZIndex: 1100,
         tabBarEl: null,
         enableTabBar: true,
+        disableAutoRestore: false,
         _initialized: false,
         _hasRestored: false,
 
@@ -42,6 +43,11 @@
 
         saveState: function() {
             try {
+                if (this.getPageKey() === 'ris' || !this.enableTabBar || this.disableAutoRestore) {
+                    const key = 'hims_wm_' + this.getPageKey();
+                    sessionStorage.removeItem(key);
+                    return;
+                }
                 const key = 'hims_wm_' + this.getPageKey();
                 const list = [];
                 for (const [id, winData] of this.windows.entries()) {
@@ -72,6 +78,11 @@
 
         restoreState: function() {
             try {
+                if (this.getPageKey() === 'ris' || !this.enableTabBar || this.disableAutoRestore) {
+                    const key = 'hims_wm_' + this.getPageKey();
+                    sessionStorage.removeItem(key);
+                    return false;
+                }
                 const key = 'hims_wm_' + this.getPageKey();
                 const raw = sessionStorage.getItem(key);
                 if (!raw) return false;
@@ -115,12 +126,18 @@
 
         // Initialize window manager
         init: function(options = {}) {
-            if (options && options.enableTabBar !== undefined) {
+            if (this.getPageKey() === 'ris') {
+                this.enableTabBar = false;
+                this.disableAutoRestore = true;
+            } else if (options && options.enableTabBar !== undefined) {
                 this.enableTabBar = Boolean(options.enableTabBar);
+            }
+            if (options && options.disableAutoRestore !== undefined) {
+                this.disableAutoRestore = Boolean(options.disableAutoRestore);
             }
 
             if (this._initialized) {
-                if (!this.enableTabBar) {
+                if (!this.enableTabBar || this.getPageKey() === 'ris') {
                     if (this.tabBarEl) {
                         this.tabBarEl.remove();
                         this.tabBarEl = null;
@@ -133,22 +150,29 @@
             this._initialized = true;
 
             this.injectStyles();
-            if (this.enableTabBar) {
+            if (this.enableTabBar && this.getPageKey() !== 'ris') {
                 this.ensureTabBar();
             }
             this.bindGlobalEvents();
 
             if (!this._hasRestored) {
                 this._hasRestored = true;
-                setTimeout(() => {
-                    this.restoreState();
-                }, 60);
+                if (!this.disableAutoRestore && this.enableTabBar && this.getPageKey() !== 'ris') {
+                    setTimeout(() => {
+                        this.restoreState();
+                    }, 60);
+                } else {
+                    try {
+                        const key = 'hims_wm_' + this.getPageKey();
+                        sessionStorage.removeItem(key);
+                    } catch (e) {}
+                }
             }
         },
 
         // Ensure Tab Bar container exists directly below .top-menu
         ensureTabBar: function() {
-            if (!this.enableTabBar) {
+            if (!this.enableTabBar || this.getPageKey() === 'ris') {
                 if (this.tabBarEl) {
                     this.tabBarEl.remove();
                     this.tabBarEl = null;
@@ -789,7 +813,7 @@
 
         // Render and refresh the Tab Bar
         updateTabs: function() {
-            if (!this.enableTabBar) {
+            if (!this.enableTabBar || this.getPageKey() === 'ris') {
                 if (this.tabBarEl) {
                     this.tabBarEl.remove();
                     this.tabBarEl = null;

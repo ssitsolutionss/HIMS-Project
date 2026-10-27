@@ -63,7 +63,7 @@
 
         // --- Active Tab & Open Tabs Management ---
         saveActiveTab: function(tabId) {
-            if (!tabId) return;
+            if (!tabId || this.getPageKey() === 'ris') return;
             this.saveState('active_tab', tabId);
             let tabs = this.getState('open_tabs', []);
             if (!Array.isArray(tabs)) tabs = [];
@@ -103,7 +103,7 @@
 
         // --- Modals & Open Windows Tracking ---
         trackModalOpen: function(modalId, params = null) {
-            if (!modalId) return;
+            if (!modalId || this.getPageKey() === 'ris') return;
             let list = this.getState('open_modals', []);
             if (!Array.isArray(list)) list = [];
             const existingIdx = list.findIndex(item => (typeof item === 'string' ? item === modalId : item.id === modalId));
@@ -578,33 +578,39 @@
                 }
 
                 // 3. Restore open modals / dialogs
-                const openModals = this.getOpenModals();
-                if (Array.isArray(openModals) && openModals.length > 0) {
-                    openModals.forEach(item => {
-                        const modalId = (typeof item === 'string') ? item : item.id;
-                        const modalEl = document.getElementById(modalId);
-                        if (!modalEl) return;
+                if (pageKey === 'ris') {
+                    this.clearOpenModals();
+                    this.clearActiveTab();
+                    this.removeState('open_tabs');
+                } else {
+                    const openModals = this.getOpenModals();
+                    if (Array.isArray(openModals) && openModals.length > 0) {
+                        openModals.forEach(item => {
+                            const modalId = (typeof item === 'string') ? item : item.id;
+                            const modalEl = document.getElementById(modalId);
+                            if (!modalEl) return;
 
-                        // Avoid reopening if already visible
-                        const isVisible = (modalEl.offsetWidth > 0 || modalEl.offsetHeight > 0 || modalEl.style.display === 'flex' || modalEl.style.display === 'block');
-                        if (isVisible) return;
+                            // Avoid reopening if already visible
+                            const isVisible = (modalEl.offsetWidth > 0 || modalEl.offsetHeight > 0 || modalEl.style.display === 'flex' || modalEl.style.display === 'block');
+                            if (isVisible) return;
 
-                        if (modalId === 'doctorDischargeSummaryModal' && typeof window.openDoctorDischargeSummaryModal === 'function') {
-                            const p = (item && item.params) ? item.params : {};
-                            window.openDoctorDischargeSummaryModal(p.ipdNumber || '', p.uhid || '', p.doctorId || '', p.doctorName || '');
-                        } else if (typeof window.openModal === 'function') {
-                            window.openModal(modalId);
-                        } else if (typeof window.openWindow === 'function') {
-                            window.openWindow(modalId);
-                        } else if (typeof window.openEMRWindow === 'function') {
-                            window.openEMRWindow(modalId);
-                        } else if (typeof window.openAdminWindow === 'function') {
-                            window.openAdminWindow(modalId);
-                        } else {
-                            modalEl.style.display = 'flex';
-                            modalEl.classList.add('active');
-                        }
-                    });
+                            if (modalId === 'doctorDischargeSummaryModal' && typeof window.openDoctorDischargeSummaryModal === 'function') {
+                                const p = (item && item.params) ? item.params : {};
+                                window.openDoctorDischargeSummaryModal(p.ipdNumber || '', p.uhid || '', p.doctorId || '', p.doctorName || '');
+                            } else if (typeof window.openModal === 'function') {
+                                window.openModal(modalId);
+                            } else if (typeof window.openWindow === 'function') {
+                                window.openWindow(modalId);
+                            } else if (typeof window.openEMRWindow === 'function') {
+                                window.openEMRWindow(modalId);
+                            } else if (typeof window.openAdminWindow === 'function') {
+                                window.openAdminWindow(modalId);
+                            } else {
+                                modalEl.style.display = 'flex';
+                                modalEl.classList.add('active');
+                            }
+                        });
+                    }
                 }
 
                 // 4. Restore scroll positions
