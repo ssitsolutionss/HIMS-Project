@@ -1756,7 +1756,13 @@ function openPatientReportsModal(modality) {
     patientReportsState.currentModality = modalityMap[modality] || modality || '';
     patientReportsState.currentPage = 1;
     if (modalityFilter) modalityFilter.value = patientReportsState.currentModality;
-    if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
+    const isXRay = patientReportsState.currentModality === 'X-RAY';
+    toggleXrayPatientCategoryFilter();
+    if (titleEl) {
+        titleEl.innerHTML = isXRay
+            ? `<i class="fa-solid fa-x-ray" style="color: #1565c0;"></i> X-Ray Patient Details`
+            : `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
+    }
     if (document.getElementById('reports_search_query')) document.getElementById('reports_search_query').value = '';
 
     modal.style.left = '';
@@ -1768,6 +1774,19 @@ function openPatientReportsModal(modality) {
     modal.style.display = 'flex';
     const tbody = document.getElementById('reportsTableBody');
     if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load radiology bookings.</td></tr>';
+}
+
+function toggleXrayPatientCategoryFilter() {
+    const categoryFilter = document.getElementById('xrayPatientCategoryFilter');
+    const modality = document.getElementById('reports_filter_modality')?.value || '';
+    const isXRay = modality === 'X-RAY';
+    if (categoryFilter) categoryFilter.style.display = isXRay ? 'flex' : 'none';
+    const titleEl = document.getElementById('patientReportsModalTitle');
+    if (titleEl && isXRay) {
+        titleEl.innerHTML = `<i class="fa-solid fa-x-ray" style="color: #1565c0;"></i> X-Ray Patient Details`;
+    } else if (titleEl && !isXRay) {
+        titleEl.innerHTML = `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
+    }
 }
 
 function closePatientReportsModal() {
@@ -1791,6 +1810,26 @@ function resetReportsFilters() {
 function renderPatientReportsHeaders() {
     const thead = document.getElementById('patientReportsThead');
     if (!thead) return;
+    if (patientReportsState.currentModality === 'X-RAY') {
+        thead.innerHTML = `<tr>
+            <th style="width: 55px; text-align: center;">S.No.</th>
+            <th style="width: 125px; text-align: center;">Lab No./Receipt No.</th>
+            <th style="width: 105px;">C.R. No.</th>
+            <th style="width: 105px;">OPD/IPD No.</th>
+            <th style="width: 95px;">Patient Type</th>
+            <th>Patient Name</th>
+            <th>Guardian</th>
+            <th style="width: 95px;">Age/Sex</th>
+            <th>Address</th>
+            <th>Department</th>
+            <th style="width: 80px;">Unit</th>
+            <th>Test</th>
+            <th style="width: 105px; text-align: center;">Billing Date</th>
+            <th style="width: 145px; text-align: center;">Report Status</th>
+            <th style="width: 180px; text-align: center;">Action</th>
+        </tr>`;
+        return;
+    }
     thead.innerHTML = `<tr>
         <th style="width: 55px; text-align: center;">S.No.</th>
         <th style="width: 105px; text-align: center;">Receipt No.</th>
@@ -1813,7 +1852,8 @@ async function loadPatientReportsList() {
     patientReportsState.currentModality = modality;
     renderPatientReportsHeaders();
 
-    const colCount = 10;
+    const isXRay = modality === 'X-RAY';
+    const colCount = isXRay ? 15 : 10;
     tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading records...</td></tr>`;
     const from_date = document.getElementById('reports_from_date')?.value || '';
     const to_date = document.getElementById('reports_to_date')?.value || '';
@@ -1823,6 +1863,9 @@ async function loadPatientReportsList() {
     if (from_date) params.set('from_date', from_date);
     if (to_date) params.set('to_date', to_date);
     if (search.trim()) params.set('search', search.trim());
+    if (isXRay) {
+        params.set('category', document.getElementById('xray_patient_category')?.value || 'OPD');
+    }
 
     try {
         const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
@@ -1841,7 +1884,8 @@ function renderPatientReportsPage() {
     const tbody = document.getElementById('reportsTableBody');
     if (!tbody) return;
 
-    const colCount = 10;
+    const isXRay = patientReportsState.currentModality === 'X-RAY';
+    const colCount = isXRay ? 15 : 10;
     const reports = patientReportsState.data || [];
 
     if (reports.length === 0) {
@@ -1871,6 +1915,26 @@ function renderPatientReportsPage() {
         const action = ready
             ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
             : '<span style="color: #777;">Report not saved</span>';
+        if (isXRay) {
+            const ageSex = [r.age, r.gender].filter(value => value !== null && value !== undefined && String(value).trim()).join(' / ') || '-';
+            return `<tr>
+                <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+                <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>
+                <td>${escapeText(r.cr_no || '-')}</td>
+                <td>${escapeText(r.registration_no || '-')}</td>
+                <td>${escapeText(r.patient_category || '-')}</td>
+                <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+                <td>${escapeText(r.guardian_name || '-')}</td>
+                <td>${escapeText(ageSex)}</td>
+                <td>${escapeText(r.full_address || '-')}</td>
+                <td>${escapeText(r.department_name || '-')}</td>
+                <td>${escapeText(r.unit_name || '-')}</td>
+                <td>${escapeText(r.test_name || '-')}</td>
+                <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+                <td style="text-align: center;">${status}</td>
+                <td style="text-align: center; white-space: nowrap;">${action}</td>
+            </tr>`;
+        }
         return `<tr>
             <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
             <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>

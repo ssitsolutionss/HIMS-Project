@@ -5919,6 +5919,14 @@ app.get('/api/ris/print-bookings', async (req, res) => {
                 ir.registration_no,
                 ir.patient_name,
                 ir.patient_from,
+                ir.source,
+                ir.guardian_name,
+                ir.age,
+                ir.gender,
+                ir.address,
+                ir.city,
+                ir.department_name,
+                ir.unit_name,
                 ir.room_number,
                 detail.id AS investigation_id,
                 detail.category AS test_group,
@@ -5932,6 +5940,14 @@ app.get('/api/ris/print-bookings', async (req, res) => {
         const reportsTable = await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ris_reports'");
         const savedReports = reportsTable ? await db.all('SELECT * FROM ris_reports') : [];
         const normalize = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+        const categoryOf = booking => {
+            const classification = normalize(`${booking.patient_from} ${booking.department_name} ${booking.source} ${booking.test_group} ${booking.test_sub_group}`);
+            if (/\bEMERGENCY\b/.test(classification)) return 'Emergency';
+            const patientFrom = normalize(booking.patient_from);
+            if (patientFrom === 'OPD') return 'OPD';
+            if (patientFrom === 'IPD') return 'IPD';
+            return '';
+        };
         const modalityOf = value => {
             const text = normalize(value);
             if (/\b(MRI|MR SCAN|MAGNETIC RESONANCE)\b/.test(text)) return 'MRI';
@@ -5969,6 +5985,8 @@ app.get('/api/ris/print-bookings', async (req, res) => {
             return {
                 ...booking,
                 ipd_no: booking.patient_from === 'IPD' ? (booking.registration_no || booking.room_number || '') : '',
+                patient_category: categoryOf(booking),
+                full_address: [booking.address, booking.city].filter(Boolean).join(', '),
                 report_no: report ? report.report_no : '',
                 report_status: report ? 'ready' : 'pending'
             };
@@ -5976,7 +5994,7 @@ app.get('/api/ris/print-bookings', async (req, res) => {
             modalityOf(`${booking.test_group} ${booking.test_sub_group} ${booking.test_name}`)
         ));
 
-        const { from_date, to_date, modality, search } = req.query;
+        const { from_date, to_date, modality, search, category } = req.query;
         const toIso = value => {
             const text = String(value || '').trim();
             if (/^\d{2}-\d{2}-\d{4}$/.test(text)) {
@@ -5996,6 +6014,7 @@ app.get('/api/ris/print-bookings', async (req, res) => {
             const selectedModality = modality === 'MAMMO' ? 'MEMMO' : modality.toUpperCase();
             results = results.filter(row => modalityOf(`${row.test_group} ${row.test_sub_group} ${row.test_name}`) === selectedModality);
         }
+        if (category) results = results.filter(row => row.patient_category === category);
         if (search) {
             const query = normalize(search);
             results = results.filter(row => normalize(row.receipt_no).includes(query));

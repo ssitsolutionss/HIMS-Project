@@ -1245,7 +1245,7 @@
                 <input type="date" id="reports_to_date" class="xray-input-classic" style="width: 135px;">
 
                 <label><strong>Test/Modality:</strong></label>
-                <select id="reports_filter_modality" class="xray-input-classic" style="width: 130px;">
+                <select id="reports_filter_modality" class="xray-input-classic" style="width: 130px;" onchange="toggleXrayPatientCategoryFilter()">
                     <option value="">All</option>
                     <option value="X-RAY">X-RAY</option>
                     <option value="ULTRA">ULTRA</option>
@@ -1253,6 +1253,15 @@
                     <option value="MRI">MRI</option>
                     <option value="MEMMO">MEMMO</option>
                 </select>
+
+                <div id="xrayPatientCategoryFilter" style="display: none; align-items: center; gap: 6px;">
+                    <label for="xray_patient_category"><strong>Patient Category:</strong></label>
+                    <select id="xray_patient_category" class="xray-input-classic" style="width: 125px;">
+                        <option value="OPD" selected>OPD</option>
+                        <option value="IPD">IPD</option>
+                        <option value="Emergency">Emergency</option>
+                    </select>
+                </div>
 
                 <button type="button" class="xray-tool-btn" style="border: 1px solid #7faad4; background: #e3effa;" onclick="loadPatientReportsList()"><i class="fa-solid fa-list"></i> Show</button>
 
