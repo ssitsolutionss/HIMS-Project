@@ -15,6 +15,49 @@ function formatGlobalDate(dateInput) {
     return String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear();
 }
 
+// Ensure RIS starts fresh without re-opening windows or tabs on Chrome refresh
+try {
+    sessionStorage.removeItem('hims_wm_ris');
+    sessionStorage.removeItem('hims_state_ris_open_modals');
+    sessionStorage.removeItem('hims_state_ris_open_tabs');
+    sessionStorage.removeItem('hims_state_ris_active_tab');
+    sessionStorage.removeItem('hims_state_ris_active_subtab');
+} catch (e) {}
+
+if (window.HimsWindowManager) {
+    window.HimsWindowManager.enableTabBar = false;
+    window.HimsWindowManager.disableAutoRestore = true;
+}
+if (window.HimsPageStateManager) {
+    window.HimsPageStateManager.clearOpenModals();
+    window.HimsPageStateManager.clearActiveTab();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    try {
+        sessionStorage.removeItem('hims_wm_ris');
+        sessionStorage.removeItem('hims_state_ris_open_modals');
+        sessionStorage.removeItem('hims_state_ris_open_tabs');
+        sessionStorage.removeItem('hims_state_ris_active_tab');
+    } catch (e) {}
+
+    if (window.HimsWindowManager) {
+        window.HimsWindowManager.enableTabBar = false;
+        window.HimsWindowManager.disableAutoRestore = true;
+    }
+    if (window.HimsPageStateManager) {
+        window.HimsPageStateManager.clearOpenModals();
+        window.HimsPageStateManager.clearActiveTab();
+    }
+    const existingTabBar = document.getElementById('himsWindowTabBar');
+    if (existingTabBar) existingTabBar.remove();
+
+    // Ensure all RIS modality windows and modals are closed on page load / Chrome refresh
+    if (typeof closeAllRISWindows === 'function') {
+        closeAllRISWindows();
+    }
+});
+
 // RIS Shell Logic
 
 function updateClock() {
@@ -213,11 +256,14 @@ function pushEditorHistory(text) {
 // ==========================================
 
 async function openXRayReportWindow() {
+    closeAllRISWindows();
     const modal = document.getElementById('xrayReportWindow');
     if (!modal) return;
     
     if (window.HimsWindowManager) {
-        window.HimsWindowManager.open('xrayReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'X-Ray Report' });
+        window.HimsWindowManager.open('xrayReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'X-Ray Report', showTabBar: false, showControls: false });
+        const existingTabBar = document.getElementById('himsWindowTabBar');
+        if (existingTabBar) existingTabBar.remove();
     } else {
         modal.style.display = 'flex';
     }
@@ -1077,11 +1123,14 @@ function pushUSGEditorHistory(text) {
 
 // Open USG Report Window
 async function openUSGReportWindow() {
+    closeAllRISWindows();
     const modal = document.getElementById('usgReportWindow');
     if (!modal) return;
     
     if (window.HimsWindowManager) {
-        window.HimsWindowManager.open('usgReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'USG Report' });
+        window.HimsWindowManager.open('usgReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'USG Report', showTabBar: false, showControls: false });
+        const existingTabBar = document.getElementById('himsWindowTabBar');
+        if (existingTabBar) existingTabBar.remove();
     } else {
         modal.style.display = 'flex';
     }
@@ -1556,8 +1605,13 @@ function printCurrentUSGReport() {
 // PATIENT REPORTS ARCHIVE & UTILITY CONTROLLERS (SECTION 7)
 // ========================================================
 
-// Pagination states for all 4 report modals
-const patientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: '' };
+// Pagination states for all report modals
+const patientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: 'X-RAY' };
+const usgPatientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: 'ULTRA' };
+const ctPatientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: 'CT-SCAN' };
+const mriPatientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: 'MRI' };
+const ecgPatientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: 'ECG' };
+const mammoPatientReportsState = { data: [], currentPage: 1, pageSize: 10, currentModality: 'MEMMO' };
 const dateWiseSummaryState = { data: [], currentPage: 1, pageSize: 10 };
 const censusReportState = { data: [], currentPage: 1, pageSize: 10 };
 const testStatusState = { data: [], currentPage: 1, pageSize: 10, currentTab: '' };
@@ -1674,10 +1728,23 @@ function renderPaginationBar(containerId, state, changeHandlerName) {
 // Close all RIS popup windows and modals
 function closeAllRISWindows() {
     ['xrayReportWindow', 'usgReportWindow', 'ctReportWindow', 'mriReportWindow', 
-     'patientReportsModal', 'dateWiseSummaryModal', 'radiologyCensusModal', 'testReportStatusModal'].forEach(id => {
+     'patientReportsModal', 'usgPatientReportsModal', 'ctPatientReportsModal',
+     'mriPatientReportsModal', 'ecgPatientReportsModal', 'mammoPatientReportsModal',
+     'dateWiseSummaryModal', 'radiologyCensusModal', 'testReportStatusModal'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.style.display = 'none';
+        if (el) {
+            el.style.display = 'none';
+            el.classList.remove('active');
+        }
+        if (window.HimsWindowManager && window.HimsWindowManager.windows.has(id)) {
+            window.HimsWindowManager.close(id);
+        }
+        if (window.HimsPageStateManager) {
+            window.HimsPageStateManager.trackModalClose(id);
+        }
     });
+    const existingTabBar = document.getElementById('himsWindowTabBar');
+    if (existingTabBar) existingTabBar.remove();
 }
 
 // ========================================================
@@ -1685,38 +1752,68 @@ function closeAllRISWindows() {
 // ========================================================
 
 function openPatientReportsModal(modality) {
+    if (modality === 'USG') {
+        openUSGPatientReportsModal();
+        return;
+    }
+    if (modality === 'CT') {
+        openCTPatientReportsModal();
+        return;
+    }
+    if (modality === 'MRI') {
+        openMRIPatientReportsModal();
+        return;
+    }
+    if (modality === 'ECG') {
+        openECGPatientReportsModal();
+        return;
+    }
+    if (modality === 'MAMMO') {
+        openMAMMOPatientReportsModal();
+        return;
+    }
     const modal = document.getElementById('patientReportsModal');
     if (!modal) return;
     
     closeAllRISWindows();
     
-    const titleEl = document.getElementById('patientReportsModalTitle');
     const modalityFilter = document.getElementById('reports_filter_modality');
-    
-    patientReportsState.currentModality = modality || '';
+    const titleEl = document.getElementById('patientReportsModalTitle');
+    const modalityMap = { 'X-Ray': 'X-RAY', 'USG': 'ULTRA', 'CT': 'CT-SCAN', 'MRI': 'MRI', 'MAMMO': 'MEMMO' };
+    patientReportsState.currentModality = modality ? (modalityMap[modality] || modality) : 'X-RAY';
     patientReportsState.currentPage = 1;
-
-    if (modality) {
-        if (modalityFilter) modalityFilter.value = modality;
-        if (titleEl) {
-            let icon = 'fa-file-waveform';
-            let color = '#1565c0';
-            let titleText = `${modality} Patient Details`;
-            if (modality === 'ECG') { icon = 'fa-heart-pulse'; color = '#d32f2f'; titleText = 'ECG Patient Details'; }
-            else if (modality === 'X-Ray') { icon = 'fa-x-ray'; color = '#1565c0'; titleText = 'X-Ray Patient Details'; }
-            else if (modality === 'USG') { icon = 'fa-wave-square'; color = '#2e7d32'; titleText = 'USG Patient Details'; }
-            else if (modality === 'CT') { icon = 'fa-circle-notch'; color = '#ed6c02'; titleText = 'CT Patient Details'; }
-            else if (modality === 'MRI') { icon = 'fa-magnet'; color = '#9c27b0'; titleText = 'MRI Patient Details'; }
-            else if (modality === 'MAMMO') { icon = 'fa-ribbon'; color = '#e91e63'; titleText = 'MAMMO Patient Details'; }
-            titleEl.innerHTML = `<i class="fa-solid ${icon}" style="color: ${color};"></i> ${titleText}`;
-        }
-    } else {
-        if (modalityFilter) modalityFilter.value = '';
-        if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
+    if (modalityFilter) modalityFilter.value = patientReportsState.currentModality || 'X-RAY';
+    const isXRay = patientReportsState.currentModality === 'X-RAY';
+    toggleXrayPatientCategoryFilter();
+    if (titleEl) {
+        titleEl.innerHTML = isXRay
+            ? `<i class="fa-solid fa-x-ray" style="color: #1565c0;"></i> X-Ray Patient Details`
+            : `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
     }
+    if (document.getElementById('reports_search_query')) document.getElementById('reports_search_query').value = '';
+
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.width = '';
+    modal.style.height = '';
+    modal.style.transform = '';
     
     modal.style.display = 'flex';
-    loadPatientReportsList();
+    const tbody = document.getElementById('reportsTableBody');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load radiology bookings.</td></tr>';
+}
+
+function toggleXrayPatientCategoryFilter() {
+    const categoryFilter = document.getElementById('xrayPatientCategoryFilter');
+    const modality = document.getElementById('reports_filter_modality')?.value || patientReportsState.currentModality || 'X-RAY';
+    const isXRay = modality === 'X-RAY';
+    if (categoryFilter) categoryFilter.style.display = isXRay ? 'flex' : 'none';
+    const titleEl = document.getElementById('patientReportsModalTitle');
+    if (titleEl && isXRay) {
+        titleEl.innerHTML = `<i class="fa-solid fa-x-ray" style="color: #1565c0;"></i> X-Ray Patient Details`;
+    } else if (titleEl && !isXRay) {
+        titleEl.innerHTML = `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
+    }
 }
 
 function closePatientReportsModal() {
@@ -1727,174 +1824,86 @@ function closePatientReportsModal() {
 }
 
 function resetReportsFilters() {
-    if (document.getElementById('reports_filter_modality')) document.getElementById('reports_filter_modality').value = '';
-    if (document.getElementById('reports_filter_dept')) document.getElementById('reports_filter_dept').value = '';
-    if (document.getElementById('reports_filter_status')) document.getElementById('reports_filter_status').value = '';
+    if (document.getElementById('reports_filter_modality')) document.getElementById('reports_filter_modality').value = 'X-RAY';
     if (document.getElementById('reports_from_date')) document.getElementById('reports_from_date').value = '';
     if (document.getElementById('reports_to_date')) document.getElementById('reports_to_date').value = '';
     if (document.getElementById('reports_search_query')) document.getElementById('reports_search_query').value = '';
-    patientReportsState.currentModality = '';
+    patientReportsState.currentModality = 'X-RAY';
     patientReportsState.currentPage = 1;
-    const titleEl = document.getElementById('patientReportsModalTitle');
-    if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-file-waveform" style="color: #1565c0;"></i> Radiology & Ultrasound Patient Reports`;
-    loadPatientReportsList();
+    const tbody = document.getElementById('reportsTableBody');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load radiology bookings.</td></tr>';
 }
 
-// Dynamically render the table header to match Section 7 specifications
-function renderPatientReportsHeaders(modality) {
+function renderPatientReportsHeaders() {
     const thead = document.getElementById('patientReportsThead');
     if (!thead) return;
-
-    if (modality === 'ECG') {
-        // Section A: ECG Patient Details (9 columns: S.No., Report Date, Patient Name, UHID / IPD No., Age / Sex, Department, Referred By, Report Status, Action)
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th style="width: 140px;">Department</th>
-                <th style="width: 140px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
-    } else if (modality === 'X-Ray') {
-        // Section B: X-Ray Patient Details (10 columns)
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th>X-Ray Examination</th>
-                <th style="width: 140px;">Department</th>
-                <th style="width: 140px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
-    } else if (modality === 'USG') {
-        // Section C: USG Patient Details (10 columns)
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th>USG Examination</th>
-                <th style="width: 140px;">Department</th>
-                <th style="width: 140px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
-    } else if (modality === 'CT') {
-        // Section D: CT Patient Details (10 columns)
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th>CT Examination</th>
-                <th style="width: 140px;">Department</th>
-                <th style="width: 140px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
-    } else if (modality === 'MRI') {
-        // Section E: MRI Patient Details (10 columns)
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th>MRI Examination</th>
-                <th style="width: 140px;">Department</th>
-                <th style="width: 140px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
-    } else if (modality === 'MAMMO') {
-        // Section F: MAMMO Patient Details (10 columns)
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th>Mammography Examination</th>
-                <th style="width: 140px;">Department</th>
-                <th style="width: 140px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
-    } else {
-        // All Modalities Overview
-        thead.innerHTML = `
-            <tr>
-                <th style="width: 55px; text-align: center;">S.No.</th>
-                <th style="width: 105px; text-align: center;">Report Date</th>
-                <th>Patient Name</th>
-                <th style="width: 140px;">UHID / IPD No.</th>
-                <th style="width: 95px; text-align: center;">Age / Sex</th>
-                <th style="width: 90px; text-align: center;">Modality</th>
-                <th>Examination / Study</th>
-                <th style="width: 130px;">Department</th>
-                <th style="width: 130px;">Referred By</th>
-                <th style="width: 110px; text-align: center;">Report Status</th>
-                <th style="width: 150px; text-align: center;">Action</th>
-            </tr>
-        `;
+    if (patientReportsState.currentModality === 'X-RAY') {
+        thead.innerHTML = `<tr>
+            <th style="width: 55px; text-align: center;">S.No.</th>
+            <th style="width: 125px; text-align: center;">Lab No./Receipt No.</th>
+            <th style="width: 105px;">C.R. No.</th>
+            <th style="width: 105px;">OPD/IPD No.</th>
+            <th style="width: 95px;">Patient Type</th>
+            <th>Patient Name</th>
+            <th>Guardian</th>
+            <th style="width: 95px;">Age/Sex</th>
+            <th>Address</th>
+            <th>Department</th>
+            <th style="width: 80px;">Unit</th>
+            <th>Test</th>
+            <th style="width: 105px; text-align: center;">Billing Date</th>
+            <th style="width: 145px; text-align: center;">Report Status</th>
+            <th style="width: 180px; text-align: center;">Action</th>
+        </tr>`;
+        return;
     }
+    thead.innerHTML = `<tr>
+        <th style="width: 55px; text-align: center;">S.No.</th>
+        <th style="width: 105px; text-align: center;">Receipt No.</th>
+        <th style="width: 120px;">C.R. No.</th>
+        <th style="width: 100px;">IPD No.</th>
+        <th>Patient Name</th>
+        <th>Test Group</th>
+        <th>Test Name</th>
+        <th style="width: 105px; text-align: center;">Booking Date</th>
+        <th style="width: 145px; text-align: center;">Report Status</th>
+        <th style="width: 180px; text-align: center;">Action</th>
+    </tr>`;
 }
 
 async function loadPatientReportsList() {
     const tbody = document.getElementById('reportsTableBody');
     if (!tbody) return;
 
-    const modality = document.getElementById('reports_filter_modality')?.value || patientReportsState.currentModality || '';
+    const modality = document.getElementById('reports_filter_modality')?.value || patientReportsState.currentModality || 'X-RAY';
     patientReportsState.currentModality = modality;
-    renderPatientReportsHeaders(modality);
+    renderPatientReportsHeaders();
 
-    const colCount = modality === 'ECG' ? 9 : (modality ? 10 : 11);
+    const isXRay = modality === 'X-RAY';
+    const colCount = isXRay ? 15 : 10;
     tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading records...</td></tr>`;
-
-    const dept = document.getElementById('reports_filter_dept')?.value || '';
-    const status = document.getElementById('reports_filter_status')?.value || '';
     const from_date = document.getElementById('reports_from_date')?.value || '';
     const to_date = document.getElementById('reports_to_date')?.value || '';
     const search = document.getElementById('reports_search_query')?.value || '';
-
-    let url = `/api/ris/reports?`;
-    if (modality) url += `modality=${encodeURIComponent(modality)}&`;
-    if (dept) url += `dept=${encodeURIComponent(dept)}&`;
-    if (status) url += `status=${encodeURIComponent(status)}&`;
-    if (from_date) url += `from_date=${encodeURIComponent(from_date)}&`;
-    if (to_date) url += `to_date=${encodeURIComponent(to_date)}&`;
-    if (search) url += `search=${encodeURIComponent(search)}&`;
+    const params = new URLSearchParams();
+    if (modality) params.set('modality', modality);
+    if (from_date) params.set('from_date', from_date);
+    if (to_date) params.set('to_date', to_date);
+    if (search.trim()) params.set('search', search.trim());
+    if (isXRay) {
+        params.set('category', document.getElementById('xray_patient_category')?.value || 'OPD');
+    }
 
     try {
-        const res = await fetch(url);
+        const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
         const data = await res.json();
-        
-        patientReportsState.data = (data.success && data.reports) ? data.reports : [];
+        if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load radiology bookings.');
+        patientReportsState.data = Array.isArray(data.bookings) ? data.bookings : [];
         patientReportsState.currentPage = 1;
         renderPatientReportsPage();
     } catch (e) {
         console.error("Error loading patient reports list:", e);
-        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading reports from database.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading radiology bookings.</td></tr>`;
     }
 }
 
@@ -1902,8 +1911,8 @@ function renderPatientReportsPage() {
     const tbody = document.getElementById('reportsTableBody');
     if (!tbody) return;
 
-    const modality = patientReportsState.currentModality;
-    const colCount = modality === 'ECG' ? 9 : (modality ? 10 : 11);
+    const isXRay = patientReportsState.currentModality === 'X-RAY';
+    const colCount = isXRay ? 15 : 10;
     const reports = patientReportsState.data || [];
 
     if (reports.length === 0) {
@@ -1911,8 +1920,7 @@ function renderPatientReportsPage() {
             <tr>
                 <td colspan="${colCount}" style="text-align: center; color: #888; padding: 35px 20px;">
                     <i class="fa-solid fa-folder-open" style="font-size: 28px; color: #b0bec5; display: block; margin-bottom: 8px;"></i>
-                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No investigation records found matching the filter criteria.</div>
-                    <div style="font-size: 11px; color: #90a4ae; margin-top: 3px;">Try adjusting the date range, search query, or modality filters.</div>
+                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No booked investigations found matching the selected filters.</div>
                 </td>
             </tr>
         `;
@@ -1924,80 +1932,53 @@ function renderPatientReportsPage() {
     const start = (patientReportsState.currentPage - 1) * pageSize;
     const paged = reports.slice(start, start + pageSize);
 
+    const escapeText = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
     tbody.innerHTML = paged.map((r, idx) => {
         const sNo = start + idx + 1;
-        const reportDate = formatDisplayDate(r.report_date);
-        const patientName = `<strong>${r.patient_name || '-'}</strong>`;
-        const uhidIpd = formatUhidIpd(r);
-        const ageSex = formatAgeSex(r);
-        const examination = r.study_name || '-';
-        const dept = r.dept || '-';
-        const refBy = r.ref_by || '-';
-        const statusBadge = getStatusBadge(r.status);
-        const escapedReportNo = (r.report_no || '').replace(/'/g, "\\'");
-        const escapedModality = (r.modality || modality || 'X-Ray').replace(/'/g, "\\'");
-
-        const actions = `
-            <div style="display: inline-flex; align-items: center; gap: 4px;">
-                <button type="button" class="xray-tool-btn" style="border: 1px solid #7faad4; background: #eef5fb; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;" onclick="openReportInEditor('${escapedReportNo}', '${escapedModality}')" title="View or edit this investigation report">
-                    <i class="fa-solid fa-pen-to-square"></i> View / Edit
-                </button>
-                <button type="button" class="xray-tool-btn" style="border: 1px solid #99c2a6; background: #eefbf1; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;" onclick="printReportByNo('${escapedReportNo}')" title="Print this patient report">
-                    <i class="fa-solid fa-print"></i> Print
-                </button>
-            </div>
-        `;
-
-        if (modality === 'ECG') {
-            // A. ECG Patient Details: S.No., Report Date, Patient Name, UHID / IPD No., Age / Sex, Department, Referred By, Report Status, Action
-            return `
-                <tr>
-                    <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
-                    <td style="text-align: center;">${reportDate}</td>
-                    <td>${patientName}</td>
-                    <td>${uhidIpd}</td>
-                    <td style="text-align: center;">${ageSex}</td>
-                    <td>${dept}</td>
-                    <td>${refBy}</td>
-                    <td style="text-align: center;">${statusBadge}</td>
-                    <td style="text-align: center; white-space: nowrap;">${actions}</td>
-                </tr>
-            `;
-        } else if (modality) {
-            // B, C, D, E, F: S.No., Report Date, Patient Name, UHID / IPD No., Age / Sex, Examination, Department, Referred By, Report Status, Action
-            return `
-                <tr>
-                    <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
-                    <td style="text-align: center;">${reportDate}</td>
-                    <td>${patientName}</td>
-                    <td>${uhidIpd}</td>
-                    <td style="text-align: center;">${ageSex}</td>
-                    <td style="max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${examination}">${examination}</td>
-                    <td>${dept}</td>
-                    <td>${refBy}</td>
-                    <td style="text-align: center;">${statusBadge}</td>
-                    <td style="text-align: center; white-space: nowrap;">${actions}</td>
-                </tr>
-            `;
-        } else {
-            // All Modalities
-            return `
-                <tr>
-                    <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
-                    <td style="text-align: center;">${reportDate}</td>
-                    <td>${patientName}</td>
-                    <td>${uhidIpd}</td>
-                    <td style="text-align: center;">${ageSex}</td>
-                    <td style="text-align: center;">${getModalityBadge(r.modality, r.report_no)}</td>
-                    <td style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${examination}">${examination}</td>
-                    <td>${dept}</td>
-                    <td>${refBy}</td>
-                    <td style="text-align: center;">${statusBadge}</td>
-                    <td style="text-align: center; white-space: nowrap;">${actions}</td>
-                </tr>
-            `;
+        const ready = r.report_status === 'ready' && r.report_no;
+        const status = ready
+            ? '<span class="badge-status-completed"><i class="fa-solid fa-circle-check"></i> Saved / Ready to Print</span>'
+            : '<span class="badge-status-pending"><i class="fa-solid fa-clock"></i> Pending</span>';
+        const action = ready
+            ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
+            : '<span style="color: #777;">Report not saved</span>';
+        if (isXRay) {
+            const ageSex = [r.age, r.gender].filter(value => value !== null && value !== undefined && String(value).trim()).join(' / ') || '-';
+            return `<tr>
+                <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+                <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>
+                <td>${escapeText(r.cr_no || '-')}</td>
+                <td>${escapeText(r.registration_no || '-')}</td>
+                <td>${escapeText(r.patient_category || '-')}</td>
+                <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+                <td>${escapeText(r.guardian_name || '-')}</td>
+                <td>${escapeText(ageSex)}</td>
+                <td>${escapeText(r.full_address || '-')}</td>
+                <td>${escapeText(r.department_name || '-')}</td>
+                <td>${escapeText(r.unit_name || '-')}</td>
+                <td>${escapeText(r.test_name || '-')}</td>
+                <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+                <td style="text-align: center;">${status}</td>
+                <td style="text-align: center; white-space: nowrap;">${action}</td>
+            </tr>`;
         }
+        return `<tr>
+            <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+            <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>
+            <td>${escapeText(r.cr_no || '-')}</td>
+            <td>${escapeText(r.ipd_no || '-')}</td>
+            <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+            <td>${escapeText(r.test_group || r.test_sub_group || '-')}</td>
+            <td>${escapeText(r.test_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+            <td style="text-align: center;">${status}</td>
+            <td style="text-align: center; white-space: nowrap;">${action}</td>
+        </tr>`;
     }).join('');
+
+    tbody.querySelectorAll('.saved-report-preview').forEach(button => {
+        button.addEventListener('click', () => previewSavedRisReport(button.dataset.reportNo));
+    });
 
     renderPaginationBar('patientReportsPaginationBar', patientReportsState, 'changePatientReportsPage');
 }
@@ -2051,6 +2032,975 @@ function printPatientReportsTable() {
     printWin.document.close();
 }
 
+// ========================================================
+// USG PATIENT DETAILS CONTROLLERS
+// ========================================================
+
+function openUSGPatientReportsModal() {
+    const modal = document.getElementById('usgPatientReportsModal');
+    if (!modal) return;
+
+    closeAllRISWindows();
+
+    usgPatientReportsState.currentModality = 'ULTRA';
+    usgPatientReportsState.currentPage = 1;
+
+    const today = new Date().toISOString().split('T')[0];
+    const fromEl = document.getElementById('usg_reports_from_date');
+    const toEl = document.getElementById('usg_reports_to_date');
+    if (fromEl && !fromEl.value) fromEl.value = today;
+    if (toEl && !toEl.value) toEl.value = today;
+    if (document.getElementById('usg_reports_search_query')) {
+        document.getElementById('usg_reports_search_query').value = '';
+    }
+
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.width = '';
+    modal.style.height = '';
+    modal.style.transform = '';
+
+    modal.style.display = 'flex';
+    const tbody = document.getElementById('usgReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load ultrasound bookings.</td></tr>';
+    }
+}
+
+function closeUSGPatientReportsModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('usgPatientReportsModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('usgPatientReportsModal');
+    const modal = document.getElementById('usgPatientReportsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function resetUSGReportsFilters() {
+    const today = new Date().toISOString().split('T')[0];
+    if (document.getElementById('usg_reports_from_date')) document.getElementById('usg_reports_from_date').value = today;
+    if (document.getElementById('usg_reports_to_date')) document.getElementById('usg_reports_to_date').value = today;
+    if (document.getElementById('usg_patient_category')) document.getElementById('usg_patient_category').value = 'OPD';
+    if (document.getElementById('usg_reports_search_query')) document.getElementById('usg_reports_search_query').value = '';
+    usgPatientReportsState.currentModality = 'ULTRA';
+    usgPatientReportsState.currentPage = 1;
+    const tbody = document.getElementById('usgReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load ultrasound bookings.</td></tr>';
+    }
+}
+
+async function loadUSGPatientReportsList() {
+    const tbody = document.getElementById('usgReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 13;
+    tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading ultrasound records...</td></tr>`;
+
+    const from_date = document.getElementById('usg_reports_from_date')?.value || '';
+    const to_date = document.getElementById('usg_reports_to_date')?.value || '';
+    const search = document.getElementById('usg_reports_search_query')?.value || '';
+    const category = document.getElementById('usg_patient_category')?.value || 'OPD';
+
+    const params = new URLSearchParams();
+    params.set('modality', 'ULTRA');
+    if (from_date) params.set('from_date', from_date);
+    if (to_date) params.set('to_date', to_date);
+    if (search.trim()) params.set('search', search.trim());
+    if (category) params.set('category', category);
+
+    try {
+        const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load ultrasound bookings.');
+        usgPatientReportsState.data = Array.isArray(data.bookings) ? data.bookings : [];
+        usgPatientReportsState.currentPage = 1;
+        renderUSGPatientReportsPage();
+    } catch (e) {
+        console.error("Error loading USG patient reports list:", e);
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading ultrasound bookings.</td></tr>`;
+    }
+}
+
+function renderUSGPatientReportsPage() {
+    const tbody = document.getElementById('usgReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 13;
+    const reports = usgPatientReportsState.data || [];
+
+    if (reports.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="${colCount}" style="text-align: center; color: #888; padding: 35px 20px;">
+                    <i class="fa-solid fa-folder-open" style="font-size: 28px; color: #b0bec5; display: block; margin-bottom: 8px;"></i>
+                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No booked ultrasound investigations found matching the selected filters.</div>
+                </td>
+            </tr>
+        `;
+        renderPaginationBar('usgPatientReportsPaginationBar', usgPatientReportsState, 'changeUSGPatientReportsPage');
+        return;
+    }
+
+    const pageSize = usgPatientReportsState.pageSize || 10;
+    const start = (usgPatientReportsState.currentPage - 1) * pageSize;
+    const paged = reports.slice(start, start + pageSize);
+
+    const escapeText = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    tbody.innerHTML = paged.map((r, idx) => {
+        const sNo = start + idx + 1;
+        const ready = r.report_status === 'ready' && r.report_no;
+        const status = ready
+            ? '<span class="badge-status-completed"><i class="fa-solid fa-circle-check"></i> Saved / Ready to Print</span>'
+            : '<span class="badge-status-pending"><i class="fa-solid fa-clock"></i> Pending</span>';
+        const action = ready
+            ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
+            : '<span style="color: #777;">Report not saved</span>';
+
+        const ageSex = [r.age, r.gender].filter(value => value !== null && value !== undefined && String(value).trim()).join(' / ') || '-';
+        const labCrDisplay = `<div><strong>${escapeText(r.receipt_no || '-')}</strong></div>${r.cr_no ? `<div style="font-size: 11px; color: #555;">${escapeText(r.cr_no)}</div>` : ''}`;
+        const ipNoDisplay = escapeText(r.ipd_no || r.registration_no || '-');
+
+        return `<tr>
+            <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+            <td style="text-align: center;">${labCrDisplay}</td>
+            <td style="text-align: center;">${ipNoDisplay}</td>
+            <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+            <td>${escapeText(r.guardian_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(ageSex)}</td>
+            <td>${escapeText(r.full_address || '-')}</td>
+            <td>${escapeText(r.department_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(r.unit_name || '-')}</td>
+            <td>${escapeText(r.test_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+            <td style="text-align: center;">${status}</td>
+            <td style="text-align: center; white-space: nowrap;">${action}</td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.saved-report-preview').forEach(button => {
+        button.addEventListener('click', () => previewSavedRisReport(button.dataset.reportNo));
+    });
+
+    renderPaginationBar('usgPatientReportsPaginationBar', usgPatientReportsState, 'changeUSGPatientReportsPage');
+}
+
+function changeUSGPatientReportsPage(newPage, newSize) {
+    if (newSize) usgPatientReportsState.pageSize = newSize;
+    if (newPage) usgPatientReportsState.currentPage = newPage;
+    renderUSGPatientReportsPage();
+}
+
+function printUSGPatientReportsTable() {
+    const tableHtml = document.getElementById('usgReportsTableBody')?.parentElement?.outerHTML;
+    const fromDate = document.getElementById('usg_reports_from_date')?.value || 'Start';
+    const toDate = document.getElementById('usg_reports_to_date')?.value || 'Present';
+    const cat = document.getElementById('usg_patient_category')?.value || 'All';
+    
+    const printWin = window.open('', '_blank', 'width=950,height=900');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>USG Patient Reports List</title>
+            <style>
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
+                .hospital-header { text-align: center; border-bottom: 2px solid #2e7d32; padding-bottom: 8px; margin-bottom: 12px; }
+                .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
+                .dept-title { font-size: 14px; font-weight: bold; color: #2e7d32; margin-top: 2px; }
+                .filter-info { margin-bottom: 12px; font-size: 11.5px; color: #444; background: #f0fdf4; padding: 6px 10px; border-left: 3px solid #2e7d32; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th { background: #e8f5e9; color: #1b5e20; padding: 6px 8px; border: 1px solid #c8e6c9; text-align: left; }
+                td { padding: 6px 8px; border: 1px solid #ddd; }
+                button { display: none !important; }
+                @media print { body { padding: 0; } }
+            </style>
+        </head>
+        <body>
+            <div class="hospital-header">
+                <div class="hospital-title">City General Hospital & Research Centre</div>
+                <div class="dept-title">DEPARTMENT OF RADIODIAGNOSIS - ULTRASOUND (USG) PATIENT RECORDS</div>
+            </div>
+            <div class="filter-info">
+                <strong>Modality:</strong> USG &nbsp;|&nbsp; <strong>Category:</strong> ${cat} &nbsp;|&nbsp; <strong>Period:</strong> ${fromDate} to ${toDate} &nbsp;|&nbsp; <strong>Generated On:</strong> ${new Date().toLocaleString()}
+            </div>
+            ${tableHtml}
+            <script>window.onload = function() { window.print(); };<\/script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
+// ========================================================
+// CT PATIENT DETAILS CONTROLLERS
+// ========================================================
+
+function openCTPatientReportsModal() {
+    const modal = document.getElementById('ctPatientReportsModal');
+    if (!modal) return;
+
+    closeAllRISWindows();
+
+    ctPatientReportsState.currentModality = 'CT-SCAN';
+    ctPatientReportsState.currentPage = 1;
+
+    const today = new Date().toISOString().split('T')[0];
+    const fromEl = document.getElementById('ct_reports_from_date');
+    const toEl = document.getElementById('ct_reports_to_date');
+    if (fromEl && !fromEl.value) fromEl.value = today;
+    if (toEl && !toEl.value) toEl.value = today;
+    if (document.getElementById('ct_reports_search_query')) {
+        document.getElementById('ct_reports_search_query').value = '';
+    }
+
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.width = '';
+    modal.style.height = '';
+    modal.style.transform = '';
+
+    modal.style.display = 'flex';
+    const tbody = document.getElementById('ctReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load CT scan bookings.</td></tr>';
+    }
+}
+
+function closeCTPatientReportsModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('ctPatientReportsModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('ctPatientReportsModal');
+    const modal = document.getElementById('ctPatientReportsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function resetCTReportsFilters() {
+    const today = new Date().toISOString().split('T')[0];
+    if (document.getElementById('ct_reports_from_date')) document.getElementById('ct_reports_from_date').value = today;
+    if (document.getElementById('ct_reports_to_date')) document.getElementById('ct_reports_to_date').value = today;
+    if (document.getElementById('ct_patient_category')) document.getElementById('ct_patient_category').value = 'OPD';
+    if (document.getElementById('ct_reports_search_query')) document.getElementById('ct_reports_search_query').value = '';
+    ctPatientReportsState.currentModality = 'CT-SCAN';
+    ctPatientReportsState.currentPage = 1;
+    const tbody = document.getElementById('ctReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="13" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load CT scan bookings.</td></tr>';
+    }
+}
+
+async function loadCTPatientReportsList() {
+    const tbody = document.getElementById('ctReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 13;
+    tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading CT scan records...</td></tr>`;
+
+    const from_date = document.getElementById('ct_reports_from_date')?.value || '';
+    const to_date = document.getElementById('ct_reports_to_date')?.value || '';
+    const search = document.getElementById('ct_reports_search_query')?.value || '';
+    const category = document.getElementById('ct_patient_category')?.value || 'OPD';
+
+    const params = new URLSearchParams();
+    params.set('modality', 'CT-SCAN');
+    if (from_date) params.set('from_date', from_date);
+    if (to_date) params.set('to_date', to_date);
+    if (search.trim()) params.set('search', search.trim());
+    if (category) params.set('category', category);
+
+    try {
+        const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load CT scan bookings.');
+        ctPatientReportsState.data = Array.isArray(data.bookings) ? data.bookings : [];
+        ctPatientReportsState.currentPage = 1;
+        renderCTPatientReportsPage();
+    } catch (e) {
+        console.error("Error loading CT patient reports list:", e);
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading CT scan bookings.</td></tr>`;
+    }
+}
+
+function renderCTPatientReportsPage() {
+    const tbody = document.getElementById('ctReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 13;
+    const reports = ctPatientReportsState.data || [];
+
+    if (reports.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="${colCount}" style="text-align: center; color: #888; padding: 35px 20px;">
+                    <i class="fa-solid fa-folder-open" style="font-size: 28px; color: #b0bec5; display: block; margin-bottom: 8px;"></i>
+                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No booked CT scan investigations found matching the selected filters.</div>
+                </td>
+            </tr>
+        `;
+        renderPaginationBar('ctPatientReportsPaginationBar', ctPatientReportsState, 'changeCTPatientReportsPage');
+        return;
+    }
+
+    const pageSize = ctPatientReportsState.pageSize || 10;
+    const start = (ctPatientReportsState.currentPage - 1) * pageSize;
+    const paged = reports.slice(start, start + pageSize);
+
+    const escapeText = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    tbody.innerHTML = paged.map((r, idx) => {
+        const sNo = start + idx + 1;
+        const ready = r.report_status === 'ready' && r.report_no;
+        const status = ready
+            ? '<span class="badge-status-completed"><i class="fa-solid fa-circle-check"></i> Saved / Ready to Print</span>'
+            : '<span class="badge-status-pending"><i class="fa-solid fa-clock"></i> Pending</span>';
+        const action = ready
+            ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
+            : '<span style="color: #777;">Report not saved</span>';
+
+        const ageSex = [r.age, r.gender].filter(value => value !== null && value !== undefined && String(value).trim()).join(' / ') || '-';
+        const labCrDisplay = `<div><strong>${escapeText(r.receipt_no || '-')}</strong></div>${r.cr_no ? `<div style="font-size: 11px; color: #555;">${escapeText(r.cr_no)}</div>` : ''}`;
+        const ipNoDisplay = escapeText(r.ipd_no || r.registration_no || '-');
+
+        return `<tr>
+            <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+            <td style="text-align: center;">${labCrDisplay}</td>
+            <td style="text-align: center;">${ipNoDisplay}</td>
+            <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+            <td>${escapeText(r.guardian_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(ageSex)}</td>
+            <td>${escapeText(r.full_address || '-')}</td>
+            <td>${escapeText(r.department_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(r.unit_name || '-')}</td>
+            <td>${escapeText(r.test_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+            <td style="text-align: center;">${status}</td>
+            <td style="text-align: center; white-space: nowrap;">${action}</td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.saved-report-preview').forEach(button => {
+        button.addEventListener('click', () => previewSavedRisReport(button.dataset.reportNo));
+    });
+
+    renderPaginationBar('ctPatientReportsPaginationBar', ctPatientReportsState, 'changeCTPatientReportsPage');
+}
+
+function changeCTPatientReportsPage(newPage, newSize) {
+    if (newSize) ctPatientReportsState.pageSize = newSize;
+    if (newPage) ctPatientReportsState.currentPage = newPage;
+    renderCTPatientReportsPage();
+}
+
+function printCTPatientReportsTable() {
+    const tableHtml = document.getElementById('ctReportsTableBody')?.parentElement?.outerHTML;
+    const fromDate = document.getElementById('ct_reports_from_date')?.value || 'Start';
+    const toDate = document.getElementById('ct_reports_to_date')?.value || 'Present';
+    const cat = document.getElementById('ct_patient_category')?.value || 'All';
+    
+    const printWin = window.open('', '_blank', 'width=950,height=900');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>CT Scan Patient Reports List</title>
+            <style>
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
+                .hospital-header { text-align: center; border-bottom: 2px solid #ed6c02; padding-bottom: 8px; margin-bottom: 12px; }
+                .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
+                .dept-title { font-size: 14px; font-weight: bold; color: #ed6c02; margin-top: 2px; }
+                .filter-info { margin-bottom: 12px; font-size: 11.5px; color: #444; background: #fff8f0; padding: 6px 10px; border-left: 3px solid #ed6c02; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th { background: #ffe0b2; color: #e65100; padding: 6px 8px; border: 1px solid #ffcc80; text-align: left; }
+                td { padding: 6px 8px; border: 1px solid #ddd; }
+                button { display: none !important; }
+                @media print { body { padding: 0; } }
+            </style>
+        </head>
+        <body>
+            <div class="hospital-header">
+                <div class="hospital-title">City General Hospital & Research Centre</div>
+                <div class="dept-title">DEPARTMENT OF RADIODIAGNOSIS - CT SCAN PATIENT RECORDS</div>
+            </div>
+            <div class="filter-info">
+                <strong>Modality:</strong> CT Scan &nbsp;|&nbsp; <strong>Category:</strong> ${cat} &nbsp;|&nbsp; <strong>Period:</strong> ${fromDate} to ${toDate} &nbsp;|&nbsp; <strong>Generated On:</strong> ${new Date().toLocaleString()}
+            </div>
+            ${tableHtml}
+            <script>window.onload = function() { window.print(); };<\/script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
+// ========================================================
+// MRI PATIENT DETAILS CONTROLLERS
+// ========================================================
+
+function openMRIPatientReportsModal() {
+    const modal = document.getElementById('mriPatientReportsModal');
+    if (!modal) return;
+
+    closeAllRISWindows();
+
+    mriPatientReportsState.currentModality = 'MRI';
+    mriPatientReportsState.currentPage = 1;
+
+    const today = new Date().toISOString().split('T')[0];
+    const fromEl = document.getElementById('mri_reports_from_date');
+    const toEl = document.getElementById('mri_reports_to_date');
+    if (fromEl && !fromEl.value) fromEl.value = today;
+    if (toEl && !toEl.value) toEl.value = today;
+    if (document.getElementById('mri_reports_search_query')) {
+        document.getElementById('mri_reports_search_query').value = '';
+    }
+
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.width = '';
+    modal.style.height = '';
+    modal.style.transform = '';
+
+    modal.style.display = 'flex';
+    const tbody = document.getElementById('mriReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load MRI bookings.</td></tr>';
+    }
+}
+
+function closeMRIPatientReportsModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('mriPatientReportsModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('mriPatientReportsModal');
+    const modal = document.getElementById('mriPatientReportsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function resetMRIReportsFilters() {
+    const today = new Date().toISOString().split('T')[0];
+    if (document.getElementById('mri_reports_from_date')) document.getElementById('mri_reports_from_date').value = today;
+    if (document.getElementById('mri_reports_to_date')) document.getElementById('mri_reports_to_date').value = today;
+    if (document.getElementById('mri_patient_category')) document.getElementById('mri_patient_category').value = 'OPD';
+    if (document.getElementById('mri_reports_search_query')) document.getElementById('mri_reports_search_query').value = '';
+    mriPatientReportsState.currentModality = 'MRI';
+    mriPatientReportsState.currentPage = 1;
+    const tbody = document.getElementById('mriReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load MRI bookings.</td></tr>';
+    }
+}
+
+async function loadMRIPatientReportsList() {
+    const tbody = document.getElementById('mriReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 10;
+    tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading MRI records...</td></tr>`;
+
+    const from_date = document.getElementById('mri_reports_from_date')?.value || '';
+    const to_date = document.getElementById('mri_reports_to_date')?.value || '';
+    const search = document.getElementById('mri_reports_search_query')?.value || '';
+    const category = document.getElementById('mri_patient_category')?.value || 'OPD';
+
+    const params = new URLSearchParams();
+    params.set('modality', 'MRI');
+    if (from_date) params.set('from_date', from_date);
+    if (to_date) params.set('to_date', to_date);
+    if (search.trim()) params.set('search', search.trim());
+    if (category) params.set('category', category);
+
+    try {
+        const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load MRI bookings.');
+        mriPatientReportsState.data = Array.isArray(data.bookings) ? data.bookings : [];
+        mriPatientReportsState.currentPage = 1;
+        renderMRIPatientReportsPage();
+    } catch (e) {
+        console.error("Error loading MRI patient reports list:", e);
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading MRI bookings.</td></tr>`;
+    }
+}
+
+function renderMRIPatientReportsPage() {
+    const tbody = document.getElementById('mriReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 10;
+    const reports = mriPatientReportsState.data || [];
+
+    if (reports.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="${colCount}" style="text-align: center; color: #888; padding: 35px 20px;">
+                    <i class="fa-solid fa-folder-open" style="font-size: 28px; color: #b0bec5; display: block; margin-bottom: 8px;"></i>
+                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No booked MRI investigations found matching the selected filters.</div>
+                </td>
+            </tr>
+        `;
+        renderPaginationBar('mriPatientReportsPaginationBar', mriPatientReportsState, 'changeMRIPatientReportsPage');
+        return;
+    }
+
+    const pageSize = mriPatientReportsState.pageSize || 10;
+    const start = (mriPatientReportsState.currentPage - 1) * pageSize;
+    const paged = reports.slice(start, start + pageSize);
+
+    const escapeText = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    tbody.innerHTML = paged.map((r, idx) => {
+        const sNo = start + idx + 1;
+        const ready = r.report_status === 'ready' && r.report_no;
+        const status = ready
+            ? '<span class="badge-status-completed"><i class="fa-solid fa-circle-check"></i> Saved / Ready to Print</span>'
+            : '<span class="badge-status-pending"><i class="fa-solid fa-clock"></i> Pending</span>';
+        const action = ready
+            ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
+            : '<span style="color: #777;">Report not saved</span>';
+
+        return `<tr>
+            <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+            <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>
+            <td>${escapeText(r.cr_no || '-')}</td>
+            <td>${escapeText(r.ipd_no || r.registration_no || '-')}</td>
+            <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+            <td>${escapeText(r.test_group || r.test_sub_group || '-')}</td>
+            <td>${escapeText(r.test_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+            <td style="text-align: center;">${status}</td>
+            <td style="text-align: center; white-space: nowrap;">${action}</td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.saved-report-preview').forEach(button => {
+        button.addEventListener('click', () => previewSavedRisReport(button.dataset.reportNo));
+    });
+
+    renderPaginationBar('mriPatientReportsPaginationBar', mriPatientReportsState, 'changeMRIPatientReportsPage');
+}
+
+function changeMRIPatientReportsPage(newPage, newSize) {
+    if (newSize) mriPatientReportsState.pageSize = newSize;
+    if (newPage) mriPatientReportsState.currentPage = newPage;
+    renderMRIPatientReportsPage();
+}
+
+function printMRIPatientReportsTable() {
+    const tableHtml = document.getElementById('mriReportsTableBody')?.parentElement?.outerHTML;
+    const fromDate = document.getElementById('mri_reports_from_date')?.value || 'Start';
+    const toDate = document.getElementById('mri_reports_to_date')?.value || 'Present';
+    const cat = document.getElementById('mri_patient_category')?.value || 'All';
+    
+    const printWin = window.open('', '_blank', 'width=950,height=900');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>MRI Patient Reports List</title>
+            <style>
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
+                .hospital-header { text-align: center; border-bottom: 2px solid #9c27b0; padding-bottom: 8px; margin-bottom: 12px; }
+                .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
+                .dept-title { font-size: 14px; font-weight: bold; color: #9c27b0; margin-top: 2px; }
+                .filter-info { margin-bottom: 12px; font-size: 11.5px; color: #444; background: #fbf5fc; padding: 6px 10px; border-left: 3px solid #9c27b0; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th { background: #f3e5f5; color: #4a148c; padding: 6px 8px; border: 1px solid #e1bee7; text-align: left; }
+                td { padding: 6px 8px; border: 1px solid #ddd; }
+                button { display: none !important; }
+                @media print { body { padding: 0; } }
+            </style>
+        </head>
+        <body>
+            <div class="hospital-header">
+                <div class="hospital-title">City General Hospital & Research Centre</div>
+                <div class="dept-title">DEPARTMENT OF RADIODIAGNOSIS - MRI PATIENT RECORDS</div>
+            </div>
+            <div class="filter-info">
+                <strong>Modality:</strong> MRI &nbsp;|&nbsp; <strong>Category:</strong> ${cat} &nbsp;|&nbsp; <strong>Period:</strong> ${fromDate} to ${toDate} &nbsp;|&nbsp; <strong>Generated On:</strong> ${new Date().toLocaleString()}
+            </div>
+            ${tableHtml}
+            <script>window.onload = function() { window.print(); };<\/script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
+// ========================================================
+// ECG PATIENT DETAILS CONTROLLERS
+// ========================================================
+
+function openECGPatientReportsModal() {
+    const modal = document.getElementById('ecgPatientReportsModal');
+    if (!modal) return;
+
+    closeAllRISWindows();
+
+    ecgPatientReportsState.currentModality = 'ECG';
+    ecgPatientReportsState.currentPage = 1;
+
+    const today = new Date().toISOString().split('T')[0];
+    const fromEl = document.getElementById('ecg_reports_from_date');
+    const toEl = document.getElementById('ecg_reports_to_date');
+    if (fromEl && !fromEl.value) fromEl.value = today;
+    if (toEl && !toEl.value) toEl.value = today;
+    if (document.getElementById('ecg_reports_search_query')) {
+        document.getElementById('ecg_reports_search_query').value = '';
+    }
+
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.width = '';
+    modal.style.height = '';
+    modal.style.transform = '';
+
+    modal.style.display = 'flex';
+    const tbody = document.getElementById('ecgReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load ECG bookings.</td></tr>';
+    }
+}
+
+function closeECGPatientReportsModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('ecgPatientReportsModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('ecgPatientReportsModal');
+    const modal = document.getElementById('ecgPatientReportsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function resetECGReportsFilters() {
+    const today = new Date().toISOString().split('T')[0];
+    if (document.getElementById('ecg_reports_from_date')) document.getElementById('ecg_reports_from_date').value = today;
+    if (document.getElementById('ecg_reports_to_date')) document.getElementById('ecg_reports_to_date').value = today;
+    if (document.getElementById('ecg_patient_category')) document.getElementById('ecg_patient_category').value = 'OPD';
+    if (document.getElementById('ecg_reports_search_query')) document.getElementById('ecg_reports_search_query').value = '';
+    ecgPatientReportsState.currentModality = 'ECG';
+    ecgPatientReportsState.currentPage = 1;
+    const tbody = document.getElementById('ecgReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load ECG bookings.</td></tr>';
+    }
+}
+
+async function loadECGPatientReportsList() {
+    const tbody = document.getElementById('ecgReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 10;
+    tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading ECG records...</td></tr>`;
+
+    const from_date = document.getElementById('ecg_reports_from_date')?.value || '';
+    const to_date = document.getElementById('ecg_reports_to_date')?.value || '';
+    const search = document.getElementById('ecg_reports_search_query')?.value || '';
+    const category = document.getElementById('ecg_patient_category')?.value || 'OPD';
+
+    const params = new URLSearchParams();
+    params.set('modality', 'ECG');
+    if (from_date) params.set('from_date', from_date);
+    if (to_date) params.set('to_date', to_date);
+    if (search.trim()) params.set('search', search.trim());
+    if (category) params.set('category', category);
+
+    try {
+        const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load ECG bookings.');
+        ecgPatientReportsState.data = Array.isArray(data.bookings) ? data.bookings : [];
+        ecgPatientReportsState.currentPage = 1;
+        renderECGPatientReportsPage();
+    } catch (e) {
+        console.error("Error loading ECG patient reports list:", e);
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading ECG bookings.</td></tr>`;
+    }
+}
+
+function renderECGPatientReportsPage() {
+    const tbody = document.getElementById('ecgReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 10;
+    const reports = ecgPatientReportsState.data || [];
+
+    if (reports.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="${colCount}" style="text-align: center; color: #888; padding: 35px 20px;">
+                    <i class="fa-solid fa-folder-open" style="font-size: 28px; color: #b0bec5; display: block; margin-bottom: 8px;"></i>
+                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No booked ECG investigations found matching the selected filters.</div>
+                </td>
+            </tr>
+        `;
+        renderPaginationBar('ecgPatientReportsPaginationBar', ecgPatientReportsState, 'changeECGPatientReportsPage');
+        return;
+    }
+
+    const pageSize = ecgPatientReportsState.pageSize || 10;
+    const start = (ecgPatientReportsState.currentPage - 1) * pageSize;
+    const paged = reports.slice(start, start + pageSize);
+
+    const escapeText = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    tbody.innerHTML = paged.map((r, idx) => {
+        const sNo = start + idx + 1;
+        const ready = r.report_status === 'ready' && r.report_no;
+        const status = ready
+            ? '<span class="badge-status-completed"><i class="fa-solid fa-circle-check"></i> Saved / Ready to Print</span>'
+            : '<span class="badge-status-pending"><i class="fa-solid fa-clock"></i> Pending</span>';
+        const action = ready
+            ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
+            : '<span style="color: #777;">Report not saved</span>';
+
+        return `<tr>
+            <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+            <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>
+            <td>${escapeText(r.cr_no || '-')}</td>
+            <td>${escapeText(r.ipd_no || r.registration_no || '-')}</td>
+            <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+            <td>${escapeText(r.test_group || r.test_sub_group || '-')}</td>
+            <td>${escapeText(r.test_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+            <td style="text-align: center;">${status}</td>
+            <td style="text-align: center; white-space: nowrap;">${action}</td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.saved-report-preview').forEach(button => {
+        button.addEventListener('click', () => previewSavedRisReport(button.dataset.reportNo));
+    });
+
+    renderPaginationBar('ecgPatientReportsPaginationBar', ecgPatientReportsState, 'changeECGPatientReportsPage');
+}
+
+function changeECGPatientReportsPage(newPage, newSize) {
+    if (newSize) ecgPatientReportsState.pageSize = newSize;
+    if (newPage) ecgPatientReportsState.currentPage = newPage;
+    renderECGPatientReportsPage();
+}
+
+function printECGPatientReportsTable() {
+    const tableHtml = document.getElementById('ecgReportsTableBody')?.parentElement?.outerHTML;
+    const fromDate = document.getElementById('ecg_reports_from_date')?.value || 'Start';
+    const toDate = document.getElementById('ecg_reports_to_date')?.value || 'Present';
+    const cat = document.getElementById('ecg_patient_category')?.value || 'All';
+    
+    const printWin = window.open('', '_blank', 'width=950,height=900');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>ECG Patient Reports List</title>
+            <style>
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
+                .hospital-header { text-align: center; border-bottom: 2px solid #d32f2f; padding-bottom: 8px; margin-bottom: 12px; }
+                .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
+                .dept-title { font-size: 14px; font-weight: bold; color: #d32f2f; margin-top: 2px; }
+                .filter-info { margin-bottom: 12px; font-size: 11.5px; color: #444; background: #fff5f5; padding: 6px 10px; border-left: 3px solid #d32f2f; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th { background: #ffebee; color: #b71c1c; padding: 6px 8px; border: 1px solid #ffcdd2; text-align: left; }
+                td { padding: 6px 8px; border: 1px solid #ddd; }
+                button { display: none !important; }
+                @media print { body { padding: 0; } }
+            </style>
+        </head>
+        <body>
+            <div class="hospital-header">
+                <div class="hospital-title">City General Hospital & Research Centre</div>
+                <div class="dept-title">DEPARTMENT OF CARDIOLOGY - ECG PATIENT RECORDS</div>
+            </div>
+            <div class="filter-info">
+                <strong>Modality:</strong> ECG &nbsp;|&nbsp; <strong>Category:</strong> ${cat} &nbsp;|&nbsp; <strong>Period:</strong> ${fromDate} to ${toDate} &nbsp;|&nbsp; <strong>Generated On:</strong> ${new Date().toLocaleString()}
+            </div>
+            ${tableHtml}
+            <script>window.onload = function() { window.print(); };<\/script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
+// ========================================================
+// MAMMO PATIENT DETAILS CONTROLLERS
+// ========================================================
+
+function openMAMMOPatientReportsModal() {
+    const modal = document.getElementById('mammoPatientReportsModal');
+    if (!modal) return;
+
+    closeAllRISWindows();
+
+    mammoPatientReportsState.currentModality = 'MEMMO';
+    mammoPatientReportsState.currentPage = 1;
+
+    const today = new Date().toISOString().split('T')[0];
+    const fromEl = document.getElementById('mammo_reports_from_date');
+    const toEl = document.getElementById('mammo_reports_to_date');
+    if (fromEl && !fromEl.value) fromEl.value = today;
+    if (toEl && !toEl.value) toEl.value = today;
+    if (document.getElementById('mammo_reports_search_query')) {
+        document.getElementById('mammo_reports_search_query').value = '';
+    }
+
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.width = '';
+    modal.style.height = '';
+    modal.style.transform = '';
+
+    modal.style.display = 'flex';
+    const tbody = document.getElementById('mammoReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load Mammography bookings.</td></tr>';
+    }
+}
+
+function closeMAMMOPatientReportsModal() {
+    if (window.HimsWindowManager) window.HimsWindowManager.close('mammoPatientReportsModal');
+    if (window.HimsPageStateManager) window.HimsPageStateManager.trackModalClose('mammoPatientReportsModal');
+    const modal = document.getElementById('mammoPatientReportsModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function resetMAMMOReportsFilters() {
+    const today = new Date().toISOString().split('T')[0];
+    if (document.getElementById('mammo_reports_from_date')) document.getElementById('mammo_reports_from_date').value = today;
+    if (document.getElementById('mammo_reports_to_date')) document.getElementById('mammo_reports_to_date').value = today;
+    if (document.getElementById('mammo_patient_category')) document.getElementById('mammo_patient_category').value = 'OPD';
+    if (document.getElementById('mammo_reports_search_query')) document.getElementById('mammo_reports_search_query').value = '';
+    mammoPatientReportsState.currentModality = 'MEMMO';
+    mammoPatientReportsState.currentPage = 1;
+    const tbody = document.getElementById('mammoReportsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; color: #777; padding: 25px;">Set the filters and click Show to load Mammography bookings.</td></tr>';
+    }
+}
+
+async function loadMAMMOPatientReportsList() {
+    const tbody = document.getElementById('mammoReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 10;
+    tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #777; padding: 25px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading Mammography records...</td></tr>`;
+
+    const from_date = document.getElementById('mammo_reports_from_date')?.value || '';
+    const to_date = document.getElementById('mammo_reports_to_date')?.value || '';
+    const search = document.getElementById('mammo_reports_search_query')?.value || '';
+    const category = document.getElementById('mammo_patient_category')?.value || 'OPD';
+
+    const params = new URLSearchParams();
+    params.set('modality', 'MEMMO');
+    if (from_date) params.set('from_date', from_date);
+    if (to_date) params.set('to_date', to_date);
+    if (search.trim()) params.set('search', search.trim());
+    if (category) params.set('category', category);
+
+    try {
+        const res = await fetch(`/api/ris/print-bookings?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Unable to load Mammography bookings.');
+        mammoPatientReportsState.data = Array.isArray(data.bookings) ? data.bookings : [];
+        mammoPatientReportsState.currentPage = 1;
+        renderMAMMOPatientReportsPage();
+    } catch (e) {
+        console.error("Error loading MAMMO patient reports list:", e);
+        tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align: center; color: #c62828; padding: 25px;">Error loading Mammography bookings.</td></tr>`;
+    }
+}
+
+function renderMAMMOPatientReportsPage() {
+    const tbody = document.getElementById('mammoReportsTableBody');
+    if (!tbody) return;
+
+    const colCount = 10;
+    const reports = mammoPatientReportsState.data || [];
+
+    if (reports.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="${colCount}" style="text-align: center; color: #888; padding: 35px 20px;">
+                    <i class="fa-solid fa-folder-open" style="font-size: 28px; color: #b0bec5; display: block; margin-bottom: 8px;"></i>
+                    <div style="font-size: 13px; font-weight: 600; color: #546e7a;">No booked Mammography investigations found matching the selected filters.</div>
+                </td>
+            </tr>
+        `;
+        renderPaginationBar('mammoPatientReportsPaginationBar', mammoPatientReportsState, 'changeMAMMOPatientReportsPage');
+        return;
+    }
+
+    const pageSize = mammoPatientReportsState.pageSize || 10;
+    const start = (mammoPatientReportsState.currentPage - 1) * pageSize;
+    const paged = reports.slice(start, start + pageSize);
+
+    const escapeText = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+    tbody.innerHTML = paged.map((r, idx) => {
+        const sNo = start + idx + 1;
+        const ready = r.report_status === 'ready' && r.report_no;
+        const status = ready
+            ? '<span class="badge-status-completed"><i class="fa-solid fa-circle-check"></i> Saved / Ready to Print</span>'
+            : '<span class="badge-status-pending"><i class="fa-solid fa-clock"></i> Pending</span>';
+        const action = ready
+            ? `<button type="button" class="xray-tool-btn saved-report-preview" data-report-no="${escapeText(r.report_no)}" style="border: 1px solid #99c2a6; background: #eefbf1;" title="View and print the saved report"><i class="fa-solid fa-print"></i> View / Print Report</button>`
+            : '<span style="color: #777;">Report not saved</span>';
+
+        return `<tr>
+            <td style="text-align: center; font-weight: 600; color: #555;">${sNo}</td>
+            <td style="text-align: center;">${escapeText(r.receipt_no || '-')}</td>
+            <td>${escapeText(r.cr_no || '-')}</td>
+            <td>${escapeText(r.ipd_no || r.registration_no || '-')}</td>
+            <td><strong>${escapeText(r.patient_name || '-')}</strong></td>
+            <td>${escapeText(r.test_group || r.test_sub_group || '-')}</td>
+            <td>${escapeText(r.test_name || '-')}</td>
+            <td style="text-align: center;">${escapeText(formatDisplayDate(r.booking_date))}</td>
+            <td style="text-align: center;">${status}</td>
+            <td style="text-align: center; white-space: nowrap;">${action}</td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.saved-report-preview').forEach(button => {
+        button.addEventListener('click', () => previewSavedRisReport(button.dataset.reportNo));
+    });
+
+    renderPaginationBar('mammoPatientReportsPaginationBar', mammoPatientReportsState, 'changeMAMMOPatientReportsPage');
+}
+
+function changeMAMMOPatientReportsPage(newPage, newSize) {
+    if (newSize) mammoPatientReportsState.pageSize = newSize;
+    if (newPage) mammoPatientReportsState.currentPage = newPage;
+    renderMAMMOPatientReportsPage();
+}
+
+function printMAMMOPatientReportsTable() {
+    const tableHtml = document.getElementById('mammoReportsTableBody')?.parentElement?.outerHTML;
+    const fromDate = document.getElementById('mammo_reports_from_date')?.value || 'Start';
+    const toDate = document.getElementById('mammo_reports_to_date')?.value || 'Present';
+    const cat = document.getElementById('mammo_patient_category')?.value || 'All';
+    
+    const printWin = window.open('', '_blank', 'width=950,height=900');
+    printWin.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Mammography Patient Reports List</title>
+            <style>
+                body { font-family: Cambria, Georgia, "Times New Roman", serif; padding: 25px; color: #111; font-size: 12px; }
+                .hospital-header { text-align: center; border-bottom: 2px solid #e91e63; padding-bottom: 8px; margin-bottom: 12px; }
+                .hospital-title { font-size: 20px; font-weight: bold; color: #1a4980; text-transform: uppercase; }
+                .dept-title { font-size: 14px; font-weight: bold; color: #e91e63; margin-top: 2px; }
+                .filter-info { margin-bottom: 12px; font-size: 11.5px; color: #444; background: #fdf2f6; padding: 6px 10px; border-left: 3px solid #e91e63; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th { background: #fce4ec; color: #880e4f; padding: 6px 8px; border: 1px solid #f8bbd0; text-align: left; }
+                td { padding: 6px 8px; border: 1px solid #ddd; }
+                button { display: none !important; }
+                @media print { body { padding: 0; } }
+            </style>
+        </head>
+        <body>
+            <div class="hospital-header">
+                <div class="hospital-title">City General Hospital & Research Centre</div>
+                <div class="dept-title">DEPARTMENT OF RADIODIAGNOSIS - MAMMOGRAPHY PATIENT RECORDS</div>
+            </div>
+            <div class="filter-info">
+                <strong>Modality:</strong> Mammography &nbsp;|&nbsp; <strong>Category:</strong> ${cat} &nbsp;|&nbsp; <strong>Period:</strong> ${fromDate} to ${toDate} &nbsp;|&nbsp; <strong>Generated On:</strong> ${new Date().toLocaleString()}
+            </div>
+            ${tableHtml}
+            <script>window.onload = function() { window.print(); };<\/script>
+        </body>
+        </html>
+    `);
+    printWin.document.close();
+}
+
 // Open report in editor
 async function openReportInEditor(reportNo, modality) {
     try {
@@ -2068,6 +3018,11 @@ async function openReportInEditor(reportNo, modality) {
         const isMAMMO = modality === 'MAMMO' || (r.modality && r.modality.toUpperCase().includes('MAMMO')) || reportNo.startsWith('MAM');
 
         closePatientReportsModal();
+        closeUSGPatientReportsModal();
+        closeCTPatientReportsModal();
+        closeMRIPatientReportsModal();
+        closeECGPatientReportsModal();
+        closeMAMMOPatientReportsModal();
         closeTestReportStatusModal();
 
         if (isMRI) {
@@ -2165,16 +3120,37 @@ async function openReportInEditor(reportNo, modality) {
     }
 }
 
-// Print report by Report Number directly from archive
-async function printReportByNo(reportNo) {
+async function previewSavedRisReport(reportNo) {
+    return printReportByNo(reportNo, true);
+}
+
+// Render a saved report by its unique report number.
+async function printReportByNo(reportNo, showPreview) {
+    const printWin = window.open('', '_blank', 'width=850,height=950');
+    if (!printWin) {
+        alert('Please allow pop-ups to view and print saved reports.');
+        return;
+    }
     try {
         const res = await fetch(`/api/ris/reports/${encodeURIComponent(reportNo)}`);
         const data = await res.json();
         if (!data.success || !data.report) {
+            printWin.close();
             alert(`Report [${reportNo}] could not be found for printing.`);
             return;
         }
         const r = data.report;
+        const findings = String(r.findings || '').trim();
+        const impression = String(r.impression || '').trim();
+        if (!findings && !impression) {
+            printWin.close();
+            alert(`Report [${reportNo}] has no saved findings and cannot be printed.`);
+            return;
+        }
+        const escapeHtml = value => String(value || '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+        const reportContent = impression && !/\bIMPRESSION\s*:/i.test(findings)
+            ? `${findings}${findings ? '\n\n' : ''}IMPRESSION:\n${impression}`
+            : findings;
         const isECG = (r.modality || '').toUpperCase().includes('ECG') || reportNo.startsWith('ECG');
         const isMAMMO = (r.modality || '').toUpperCase().includes('MAMMO') || reportNo.startsWith('MAM');
         const isMRI = (r.modality || '').toUpperCase().includes('MRI') || reportNo.startsWith('MRI');
@@ -2223,7 +3199,6 @@ async function printReportByNo(reportNo) {
             reportTitle = 'USG';
         }
 
-        const printWin = window.open('', '_blank', 'width=850,height=950');
         printWin.document.write(`
             <!DOCTYPE html>
             <html>
@@ -2297,54 +3272,70 @@ async function printReportByNo(reportNo) {
                         text-align: center;
                         width: 260px;
                     }
+                    .preview-toolbar {
+                        display: flex;
+                        justify-content: flex-end;
+                        gap: 8px;
+                        margin-bottom: 16px;
+                    }
+                    .preview-toolbar button {
+                        padding: 6px 12px;
+                        border: 1px solid #7f9db9;
+                        background: #eef5fb;
+                        color: #1a4980;
+                        cursor: pointer;
+                        font: inherit;
+                    }
                     @media print {
                         body { padding: 0; }
+                        .preview-toolbar { display: none; }
                     }
                 </style>
             </head>
             <body>
+                ${showPreview ? '<div class="preview-toolbar"><button type="button" onclick="window.print()"><i class="fa-solid fa-print"></i> Print</button><button type="button" onclick="window.close()">Close</button></div>' : ''}
                 <div class="hospital-header">
                     <div class="hospital-title">City General Hospital & Research Centre</div>
-                    <div class="dept-title">${deptTitle}</div>
-                    <div class="study-title">${studyTitle}</div>
+                    <div class="dept-title">${escapeHtml(deptTitle)}</div>
+                    <div class="study-title">${escapeHtml(studyTitle)}</div>
                 </div>
 
                 <table class="patient-table">
                     <tr>
                         <td class="label">R. No.:</td>
-                        <td style="font-weight: bold; color: ${themeColor};">${r.report_no}</td>
+                        <td style="font-weight: bold; color: ${themeColor};">${escapeHtml(r.report_no)}</td>
                         <td class="label">Date / Time:</td>
-                        <td>${formatDisplayDate(r.report_date)} ${r.report_time || ''}</td>
+                        <td>${escapeHtml(formatDisplayDate(r.report_date))} ${escapeHtml(r.report_time)}</td>
                     </tr>
                     <tr>
                         <td class="label">Patient Name:</td>
-                        <td style="font-weight: bold;">${r.patient_name || '-'}</td>
+                        <td style="font-weight: bold;">${escapeHtml(r.patient_name || '-')}</td>
                         <td class="label">Age / Sex:</td>
-                        <td>${formatAgeSex(r)}</td>
+                        <td>${escapeHtml(formatAgeSex(r))}</td>
                     </tr>
                     <tr>
                         <td class="label">Guardian:</td>
-                        <td>${r.guardian_name || '-'}</td>
+                        <td>${escapeHtml(r.guardian_name || '-')}</td>
                         <td class="label">C.R. / UHID:</td>
-                        <td>${r.cr_no || r.uhid || '-'}</td>
+                        <td>${escapeHtml(r.cr_no || r.uhid || '-')}</td>
                     </tr>
                     <tr>
                         <td class="label">I.P. No.:</td>
-                        <td>${r.ip_no || '-'}</td>
+                        <td>${escapeHtml(r.ip_no || '-')}</td>
                         <td class="label">Department:</td>
-                        <td>${r.dept || '-'}</td>
+                        <td>${escapeHtml(r.dept || '-')}</td>
                     </tr>
                     <tr>
                         <td class="label">Ref. By:</td>
-                        <td>${r.ref_by || '-'}</td>
+                        <td>${escapeHtml(r.ref_by || '-')}</td>
                         <td class="label">Consultant:</td>
-                        <td>${r.cons_by || '-'}</td>
+                        <td>${escapeHtml(r.cons_by || r.created_by || '-')}</td>
                     </tr>
                 </table>
 
                 <hr style="border: 0.5px solid #aaa; margin: 8px 0 14px 0;">
 
-                <div class="findings-area">${(r.findings || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+                <div class="findings-area">${escapeHtml(reportContent)}</div>
 
                 <div class="signature-area">
                     <div class="sig-box">
@@ -2353,14 +3344,14 @@ async function printReportByNo(reportNo) {
                     </div>
                     <div class="sig-box">
                         <br><br>
-                        <strong>${r.cons_by || 'Dr. Sanjay Patel'}</strong><br>
+                        <strong>${escapeHtml(r.cons_by || r.created_by || 'Reporting Radiologist')}</strong><br>
                         <span style="font-size: 11px; color: #555;">${doctorTitle}</span>
                     </div>
                 </div>
 
                 <script>
                     window.onload = function() {
-                        window.print();
+                        if (${showPreview ? 'false' : 'true'}) window.print();
                     };
                 </script>
             </body>
@@ -2368,6 +3359,7 @@ async function printReportByNo(reportNo) {
         `);
         printWin.document.close();
     } catch (e) {
+        if (!printWin.closed) printWin.close();
         console.error("Print report error:", e);
         alert("Error printing report.");
     }
@@ -3438,11 +4430,14 @@ function pushCTEditorHistory(text) {
 
 // Open CT Report Window
 async function openCTReportWindow() {
+    closeAllRISWindows();
     const modal = document.getElementById('ctReportWindow');
     if (!modal) return;
     
     if (window.HimsWindowManager) {
-        window.HimsWindowManager.open('ctReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'CT Scan Report' });
+        window.HimsWindowManager.open('ctReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'CT Scan Report', showTabBar: false, showControls: false });
+        const existingTabBar = document.getElementById('himsWindowTabBar');
+        if (existingTabBar) existingTabBar.remove();
     } else {
         modal.style.display = 'flex';
     }
@@ -4315,11 +5310,14 @@ function pushMRIEditorHistory(text) {
 
 // Open MRI Report Window
 async function openMRIReportWindow() {
+    closeAllRISWindows();
     const modal = document.getElementById('mriReportWindow');
     if (!modal) return;
     
     if (window.HimsWindowManager) {
-        window.HimsWindowManager.open('mriReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'MRI Report' });
+        window.HimsWindowManager.open('mriReportWindow', { defaultWidth: 980, defaultHeight: 600, title: 'MRI Report', showTabBar: false, showControls: false });
+        const existingTabBar = document.getElementById('himsWindowTabBar');
+        if (existingTabBar) existingTabBar.remove();
     } else {
         modal.style.display = 'flex';
     }

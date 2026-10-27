@@ -5907,6 +5907,136 @@ app.get('/api/ris/reports', async (req, res) => {
     }
 });
 
+// List booked radiology investigations and their unambiguously linked saved reports.
+app.get('/api/ris/print-bookings', async (req, res) => {
+    try {
+        const receipts = await db.all(`
+            SELECT
+                ir.id AS receipt_id,
+                ir.receipt_no,
+                ir.receipt_date AS booking_date,
+                ir.uhid AS cr_no,
+                ir.registration_no,
+                ir.patient_name,
+                ir.patient_from,
+                ir.source,
+                ir.guardian_name,
+                ir.age,
+                ir.gender,
+                ir.address,
+                ir.city,
+                ir.department_name,
+                ir.unit_name,
+                ir.room_number,
+                detail.id AS investigation_id,
+                detail.category AS test_group,
+                detail.sub_category AS test_sub_group,
+                detail.investigation_name AS test_name
+            FROM billing_investigation_receipts ir
+            JOIN billing_investigation_receipt_details detail ON detail.receipt_id = ir.id
+            ORDER BY ir.id DESC, detail.id ASC
+        `);
+
+        const reportsTable = await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ris_reports'");
+        const savedReports = reportsTable ? await db.all('SELECT * FROM ris_reports') : [];
+        const normalize = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+        const categoryOf = booking => {
+            const classification = normalize(`${booking.patient_from} ${booking.department_name} ${booking.source} ${booking.test_group} ${booking.test_sub_group}`);
+            if (/\b(EMERGENCY|CASUALTY)\b/.test(classification)) return 'Emergency';
+            const patientFrom = normalize(booking.patient_from);
+            if (patientFrom === 'OPD') return 'OPD';
+            if (patientFrom === 'IPD') return 'IPD';
+            return '';
+        };
+        const modalityOf = value => {
+            const text = normalize(value);
+            if (/\b(MRI|MR SCAN|MAGNETIC RESONANCE)\b/.test(text)) return 'MRI';
+            if (/\b(CT|CT SCAN|COMPUTED TOMOGRAPHY)\b/.test(text)) return 'CT-SCAN';
+            if (/\b(USG|ULTRA|ULTRASOUND|ULTRASONOGRAPHY)\b/.test(text)) return 'ULTRA';
+            if (/\b(MAMMO|MEMMO|MAMMOGRAPHY)\b/.test(text)) return 'MEMMO';
+            if (/\b(ECG|EKG|ELECTROCARDIOGRAM|ELECTROCARDIOGRAPHY)\b/.test(text)) return 'ECG';
+            if (/\b(X RAY|XRAY|RADIOGRAPHY)\b/.test(text)) return 'X-RAY';
+            return '';
+        };
+        const normalizeStudy = value => normalize(value)
+            .replace(/\b(X RAY|XRAY|RADIOGRAPHY|ULTRA|ULTRASOUND|ULTRASONOGRAPHY|USG|CT SCAN|CT|COMPUTED TOMOGRAPHY|MRI|MR SCAN|MAGNETIC RESONANCE|MAMMO|MEMMO|MAMMOGRAPHY|ECG|EKG|ELECTROCARDIOGRAM|REPORT|EXAMINATION|STUDY)\b/g, ' ')
+            .replace(/\s+/g, ' ').trim();
+        const matchesBooking = (booking, report) => {
+            const bookingUhid = normalize(booking.cr_no);
+            const reportUhid = normalize(report.uhid || report.cr_no);
+            const study = normalizeStudy(booking.test_name);
+            const reportStudy = normalizeStudy(report.study_name);
+            const modality = modalityOf(`${booking.test_group} ${booking.test_sub_group} ${booking.test_name}`);
+            const reportModality = modalityOf(report.modality);
+            return bookingUhid && bookingUhid === reportUhid && study && study === reportStudy &&
+                (!modality || !reportModality || modality === reportModality) &&
+                (String(report.findings || '').trim() || String(report.impression || '').trim());
+        };
+
+        const reportCandidates = receipts.map(booking => savedReports.filter(report => matchesBooking(booking, report)));
+        const reportBookingCounts = new Map();
+        reportCandidates.forEach(matches => matches.forEach(report => {
+            reportBookingCounts.set(report.id, (reportBookingCounts.get(report.id) || 0) + 1);
+        }));
+
+        let results = receipts.map((booking, index) => {
+            const exactReceiptMatches = reportCandidates[index].filter(report => report.report_no === booking.receipt_no);
+            const candidates = exactReceiptMatches.length ? exactReceiptMatches : reportCandidates[index];
+            const report = candidates.length === 1 && reportBookingCounts.get(candidates[0].id) === 1 ? candidates[0] : null;
+            return {
+                ...booking,
+                ipd_no: booking.patient_from === 'IPD' ? (booking.registration_no || booking.room_number || '') : '',
+                patient_category: categoryOf(booking),
+                full_address: [booking.address, booking.city].filter(Boolean).join(', '),
+                report_no: report ? report.report_no : '',
+                report_status: report ? 'ready' : 'pending'
+            };
+        }).filter(booking => ['X-RAY', 'ULTRA', 'CT-SCAN', 'MRI', 'MEMMO', 'ECG'].includes(
+            modalityOf(`${booking.test_group} ${booking.test_sub_group} ${booking.test_name}`)
+        ));
+
+        const { from_date, to_date, modality, search, category } = req.query;
+        const toIso = value => {
+            const text = String(value || '').trim();
+            if (/^\d{2}-\d{2}-\d{4}$/.test(text)) {
+                const [day, month, year] = text.split('-');
+                return `${year}-${month}-${day}`;
+            }
+            return text;
+        };
+        const isoDate = value => {
+            const text = String(value || '').trim();
+            if (/^\d{2}-\d{2}-\d{4}$/.test(text)) return toIso(text);
+            return text.slice(0, 10);
+        };
+        if (from_date) results = results.filter(row => isoDate(row.booking_date) >= toIso(from_date));
+        if (to_date) results = results.filter(row => isoDate(row.booking_date) <= toIso(to_date));
+        if (modality) {
+            let selectedModality = modality === 'MAMMO' ? 'MEMMO' : modality.toUpperCase();
+            if (selectedModality === 'USG') selectedModality = 'ULTRA';
+            if (selectedModality === 'CT') selectedModality = 'CT-SCAN';
+            if (selectedModality === 'MAMMOGRAPHY') selectedModality = 'MEMMO';
+            results = results.filter(row => modalityOf(`${row.test_group} ${row.test_sub_group} ${row.test_name}`) === selectedModality);
+        }
+        if (category) {
+            if (category === 'Emergency' || category === 'CASUALTY') {
+                results = results.filter(row => row.patient_category === 'Emergency' || row.patient_category === 'CASUALTY');
+            } else {
+                results = results.filter(row => row.patient_category === category);
+            }
+        }
+        if (search) {
+            const query = normalize(search);
+            results = results.filter(row => normalize(row.receipt_no).includes(query));
+        }
+
+        res.json({ success: true, bookings: results });
+    } catch (err) {
+        console.error('Error listing RIS print bookings:', err);
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 // Date Wise Summary Report Endpoint
 app.get('/api/ris/summary-report', async (req, res) => {
     try {

@@ -331,7 +331,7 @@ function openWindow(id, title) {
             defaultWidth: (id === 'registrationWindow' || id === 'revisitWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 1120 : ((id === 'searchWindow' || isReportWindow) ? 1060 : 980),
             defaultHeight: (id === 'registrationWindow' || id === 'revisitWindow' || id === 'editRegistrationWindow' || id === 'deathRegistrationWindow' || id === 'bulkEntryWindow') ? 600 : (id === 'searchWindow' ? 580 : 560),
             showTabBar: true,
-            showControls: (id !== 'searchWindow' && !isReportWindow)
+            showControls: false
         });
     } else {
         targetEl.style.display = 'block';
