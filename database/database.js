@@ -743,6 +743,14 @@ async function initDB() {
     await safeAddColumn('ipd_admissions', 'admission_type TEXT DEFAULT "Normal"');
     await safeAddColumn('ipd_admissions', 'provisional_diagnosis TEXT');
     await safeAddColumn('ipd_admissions', 'source_type TEXT DEFAULT "MANUAL"');
+    await safeAddColumn('ipd_admissions', 'opd_number TEXT');
+    await safeAddColumn('ipd_admissions', 'is_simulated INTEGER DEFAULT 0');
+    await safeAddColumn('ipd_bulk_queue_items', 'opd_number TEXT');
+    await safeAddColumn('ipd_bulk_queue_items', 'opd_visit_date TEXT');
+    try {
+        await dbInstance.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ipd_admissions_unique_opd ON ipd_admissions(opd_number) WHERE opd_number IS NOT NULL;`);
+        await dbInstance.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_ipd_bulk_job_opd ON ipd_bulk_queue_items(job_id, opd_number) WHERE opd_number IS NOT NULL;`);
+    } catch (e) { /* Ignore index creation warnings if pre-existing data conflicts */ }
     await safeAddColumn('ipd_transfer_history', 'transfer_time TEXT');
     // Investigation Billing safe columns
     await safeAddColumn('billing_investigation_receipts', 'panel_name TEXT');

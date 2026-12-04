@@ -4104,6 +4104,7 @@ async function generateIPDBulkRows() {
     bulkBody.innerHTML = ''; 
     let sno = 1;
     const queuedUhids = new Set();
+    const queuedOpdNumbers = new Set();
 
     const createBtn = document.querySelector("button[onclick='generateIPDBulkRows()']");
     const originalBtnHtml = createBtn ? createBtn.innerHTML : '';
@@ -4174,16 +4175,19 @@ async function generateIPDBulkRows() {
                 if (count <= 0) return;
                 try {
                     const excludeStr = Array.from(queuedUhids).join(',');
-                    const url = `/api/ipd/bulk/eligible_opd_patients?department_id=${deptId}&unit=${encodeURIComponent(unit)}&gender=${gender}&limit=${count}&exclude_uhids=${encodeURIComponent(excludeStr)}`;
+                    const excludeOpdStr = Array.from(queuedOpdNumbers).join(',');
+                    const url = `/api/ipd/bulk/eligible_opd_patients?department_id=${deptId}&unit=${encodeURIComponent(unit)}&gender=${gender}&limit=${count}&exclude_uhids=${encodeURIComponent(excludeStr)}&exclude_opd_numbers=${encodeURIComponent(excludeOpdStr)}`;
                     const res = await fetch(url);
                     const json = await res.json();
                     
                     if (json.success && json.data && json.data.length > 0) {
                         if (json.data.length < count) {
-                            shortageMessages.push(`${deptName} (${gender}): Requested ${count}, found ${json.data.length} OPD patient(s).`);
+                            shortageMessages.push(`${deptName} (${gender}): Requested ${count}, found ${json.data.length} today's eligible simulated OPD patient(s).`);
                         }
                         json.data.forEach(p => {
+                            if (!p.opd_number) return;
                             queuedUhids.add(p.uhid);
+                            queuedOpdNumbers.add(p.opd_number);
                             const tr = document.createElement('tr');
                             tr.className = 'ipd-queue-row';
                             tr.dataset.deptId = deptId;
@@ -4192,6 +4196,8 @@ async function generateIPDBulkRows() {
                             tr.dataset.diagnosisChecked = 'true';
                             tr.dataset.investigationChecked = 'true';
                             tr.dataset.uhid = p.uhid;
+                            tr.dataset.opdNumber = p.opd_number;
+                            tr.dataset.visitDate = p.visit_date || '';
                             tr.dataset.doctorId = p.doctor_id || 1;
 
                             tr.innerHTML = `
@@ -4288,6 +4294,8 @@ async function persistIpdQueueToBackend() {
             sno: sno++,
             patient_name: row.querySelector('.iq-name span') ? row.querySelector('.iq-name span').innerText : '',
             uhid: row.dataset.uhid,
+            opd_number: row.dataset.opdNumber || '',
+            opd_visit_date: row.dataset.visitDate || '',
             age: row.querySelector('.iq-age') ? parseInt(row.querySelector('.iq-age').innerText) : 0,
             gender: row.querySelector('.iq-sex') ? row.querySelector('.iq-sex').innerText : '',
             dept_id: row.dataset.deptId,
@@ -4312,6 +4320,8 @@ async function persistIpdQueueToBackend() {
         if (data.success) {
             console.log(`[IPDBulkJob] Queue persisted to backend. Job ID: ${data.job_id}`);
             pollIpdBulkJobStatus();
+        } else {
+            alert('IPD Queue validation failed: ' + (data.message || data.error || 'Unknown error'));
         }
     } catch(e) {
         console.error('[IPDBulkJob] Failed to persist queue to backend:', e);
