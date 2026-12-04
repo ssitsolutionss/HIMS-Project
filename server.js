@@ -51,10 +51,22 @@ async function rollbackTx() {
 
 const xlsx = require('xlsx');
 const { initDB } = require('./database/database');
+const { createOpdSimulationEngine } = require('./services/opd_sim_engine');
+const { initOpdSimulationRoutes } = require('./routes/opd_sim_routes');
 
 let db;
+const opdSimEngine = createOpdSimulationEngine({
+    getDb: () => db,
+    beginTx,
+    commitTx,
+    rollbackTx,
+    getNextUhidNumber: () => getNextUhidNumber(),
+    getNextOpdNumber: (d) => getNextOpdNumber(d)
+});
+
 initDB().then(database => {
     db = database;
+    opdSimEngine.startWorker();
 }).catch(err => {
     console.error("Failed to initialize DB:", err);
 });
@@ -142,6 +154,7 @@ const LEGACY_PATH_MAP = {
 
     // Module scripts (legacy flat /js/... paths)
     '/js/opd.js': '/OPD/opd.js',
+    '/js/opd_sim.js': '/OPD/opd_sim.js',
     '/js/edit_opd.js': '/OPD/edit_opd.js',
     '/js/billing.js': '/Billing/billing.js',
     '/js/ipd.js': '/IPD/ipd.js',
@@ -275,6 +288,9 @@ initBillingRoutes(app, () => db);
 const { initMailHelpdeskRoutes } = require('./routes/mail_helpdesk_routes');
 initMailHelpdeskRoutes(app, () => db);
 
+// Initialize OPD Complete Simulation Engine API Routes
+initOpdSimulationRoutes(app, { getDb: () => db, engine: opdSimEngine });
+
 // Auth Middleware & Role Guards for IPD Discharge
 const authenticateSession = createAuthMiddleware(() => db);
 const allowStaffOrDoctor = requireRole(['Doctor', 'doctor', 'Physician', 'Consultant', 'Administrator', 'admin', 'Receptionist', 'reception', 'Staff', 'staff', 'Nurse', 'nurse']);
@@ -321,170 +337,9 @@ app.get('/api/env', (req, res) => {
 });
 
 // --- OT MODULE APIS ---
-app.use(['/api/ot', '/api/patient/search_reg_for_ot'], requirePermission(() => db, 'OT'));
-app.use('/api/ot', (req, res, next) => {
-    if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
-        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission for OT operations." });
-    }
-    if (['PUT', 'PATCH'].includes(req.method) && req.user && !req.user.permissions['Edit']) {
-        return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Edit' permission for OT operations." });
-    }
-    next();
-});
-
-app.get('/api/patient/search_reg_for_ot', async (req, res) => {
-    try {
-        const regNo = req.query.regNo;
-        if (!regNo) return res.json({ success: false, message: 'Registration number required' });
-        
-        const isIPD = regNo.toUpperCase().startsWith('IP');
-        let patient = null;
-        
-        if (isIPD) {
-            patient = await db.get('SELECT * FROM ipd_patients WHERE ipd_no = ?', [regNo.toUpperCase()]);
-        } else {
-            patient = await db.get('SELECT * FROM opd_patients WHERE opd_no = ?', [regNo]);
-            if (!patient) {
-                patient = await db.get('SELECT * FROM opd_patients WHERE uhid = ? ORDER BY id DESC LIMIT 1', [regNo]);
-            }
-        }
-        
-        if (patient) {
-            res.json({ success: true, patient: patient });
-        } else {
-            res.json({ success: false, message: 'Patient not found' });
-        }
-    } catch (err) {
-        console.error("Error in search_reg_for_ot:", err);
-        res.json({ success: false, message: 'Server error' });
-    }
-});
-
-app.post('/api/ot/save_registration', async (req, res) => {
-    await beginTx();
-    try {
-        const data = req.body;
-        
-        await db.run(`CREATE TABLE IF NOT EXISTS ot_registrations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ot_reg_id TEXT,
-            uhid TEXT,
-            reg_no TEXT,
-            patient_name TEXT,
-            patient_type TEXT,
-            diagnosis TEXT,
-            procedure TEXT,
-            op_date TEXT,
-            start_time TEXT,
-            duration TEXT,
-            op_dept TEXT,
-            surgeon TEXT,
-            anaesthetist TEXT,
-            anaesthesia_type TEXT,
-            surgery_type TEXT,
-            ot_source TEXT,
-            remarks TEXT,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            created_by TEXT
-        )`);
-        
-        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ?', [data.reg_no, data.op_date]);
-        if (existing) {
-            await rollbackTx();
-            return res.json({ success: false, duplicate: true, message: 'OT registration already exists for this patient and operation date.' });
-        }
-        
-        const result = await db.run(`
-            INSERT INTO ot_registrations (
-                uhid, reg_no, patient_name, patient_type, diagnosis, procedure, op_date, start_time, duration, op_dept, surgeon, anaesthetist, anaesthesia_type, surgery_type, ot_source, remarks, created_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [
-            data.uhid, data.reg_no, data.patient_name, data.patient_type, data.diagnosis, data.procedure, data.op_date, data.start_time, data.duration, data.op_dept, data.surgeon, data.anaesthetist, data.anaesthesia_type, data.surgery_type, data.ot_source, data.remarks, data.created_by
-        ]);
-        
-        const newId = result.lastID;
-        
-        await commitTx();
-        res.json({ success: true, id: newId });
-    } catch (err) {
-        await rollbackTx();
-        console.error("Error in save_registration:", err);
-        res.json({ success: false, message: 'Server error: ' + err.message });
-    }
-});
+const { initOtRoutes } = require('./routes/ot_routes');
+initOtRoutes(app, { getDb: () => db, beginTx, commitTx, rollbackTx });
 // --- END OT MODULE APIS ---
-
-app.get('/api/ot/search_registrations', async (req, res) => {
-    try {
-        const { query, from_date, to_date } = req.query;
-        let sql = 'SELECT * FROM ot_registrations WHERE 1=1';
-        let params = [];
-        
-        if (query) {
-            sql += ' AND (reg_no LIKE ? OR uhid LIKE ?)';
-            const q = `%${query}%`;
-            params.push(q, q);
-        }
-        if (from_date) {
-            sql += ' AND date(op_date) >= date(?)';
-            params.push(from_date);
-        }
-        if (to_date) {
-            sql += ' AND date(op_date) <= date(?)';
-            params.push(to_date);
-        }
-        
-        sql += ' ORDER BY id DESC LIMIT 100';
-        const results = await db.all(sql, params);
-        res.json({ success: true, results });
-    } catch (err) {
-        console.error("Error searching OT registrations:", err);
-        res.json({ success: false, message: err.message });
-    }
-});
-
-app.put('/api/ot/update_registration', async (req, res) => {
-    await beginTx();
-    try {
-        const data = req.body;
-        const editId = data.ot_id;
-        
-        if (!editId) {
-            await rollbackTx();
-            return res.json({ success: false, message: 'OT ID missing.' });
-        }
-        
-        // Ensure columns exist (cheap migration for dev)
-        const cols = ['op_unit', 'asst_surgeon', 'asst_anaesthetist', 'surgical_type', 'hpe'];
-        for(let col of cols) {
-            try { await db.run(`ALTER TABLE ot_registrations ADD COLUMN ${col} TEXT`); } catch(e) {}
-        }
-        
-        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ? AND id != ?', [data.reg_no, data.op_date, editId]);
-        if (existing) {
-            await rollbackTx();
-            return res.json({ success: false, message: 'Another OT registration already exists for this patient on this date.' });
-        }
-        
-        await db.run(`
-            UPDATE ot_registrations SET
-                diagnosis = ?, procedure = ?, op_date = ?, op_dept = ?, op_unit = ?, surgeon = ?, asst_surgeon = ?, anaesthetist = ?, asst_anaesthetist = ?, anaesthesia_type = ?, surgical_type = ?, hpe = ?, surgery_type = ?, ot_source = ?, remarks = ?
-            WHERE id = ?
-        `, [
-            data.diagnosis, data.procedure, data.op_date, data.op_dept, data.op_unit, data.surgeon, data.asst_surgeon, data.anaesthetist, data.asst_anaesthetist, data.anaesthesia_type, data.surgical_type, data.hpe, data.surgery_type, data.ot_source, data.remarks, editId
-        ]);
-        
-        await commitTx();
-        res.json({ success: true });
-    } catch (err) {
-        await rollbackTx();
-        console.error("Error updating OT registration:", err);
-        res.json({ success: false, message: 'Server error: ' + err.message });
-    }
-});
-
-// Update Save Registration to also ensure cols exist
-app.post('/api/ot/save_registration_migrated', async (req, res) => {}); // Placeholder just to remember
 
 // Root dashboard route with authentication check
 app.get('/', async (req, res) => {
@@ -952,10 +807,10 @@ app.get('/api/bulk_entry_summary', async (req, res) => {
             SELECT 
                 d.name as department_name,
                 v.unit,
-                SUM(CASE WHEN p.patient_type = 'New' AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
-                SUM(CASE WHEN p.patient_type = 'New' AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
-                SUM(CASE WHEN p.patient_type != 'New' AND p.gender = 'Male' THEN 1 ELSE 0 END) as revisit_male,
-                SUM(CASE WHEN p.patient_type != 'New' AND p.gender = 'Female' THEN 1 ELSE 0 END) as revisit_female,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'NEW' OR (v.visit_type IS NULL AND p.patient_type = 'New')) AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'NEW' OR (v.visit_type IS NULL AND p.patient_type = 'New')) AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'REVISIT' OR (v.visit_type IS NULL AND p.patient_type != 'New')) AND p.gender = 'Male' THEN 1 ELSE 0 END) as revisit_male,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'REVISIT' OR (v.visit_type IS NULL AND p.patient_type != 'New')) AND p.gender = 'Female' THEN 1 ELSE 0 END) as revisit_female,
                 COUNT(v.opd_number) as total
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
@@ -1520,6 +1375,8 @@ app.post('/api/register_visit', async (req, res) => {
         let uhid = p.uhid;
         let isNewPatient = false;
 
+        await beginTx();
+
         let existingPatient = null;
         if (uhid && uhid.trim() !== '') {
             existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
@@ -1548,25 +1405,25 @@ app.post('/api/register_visit', async (req, res) => {
             ]);
         }
 
-        // Generate OPD Number (Terminal Digit Filing Format: XXXXXX - Strictly Sequential & Unified)
+        // Generate OPD Number (DDMMYY + Daily Serial)
         const opdNumber = await getNextOpdNumber();
 
         // Get token number
         const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND doctor_id = ?', [p.department_id, p.doctor_id]);
         const tokenNumber = (tokenRes.max_token || 0) + 1;
 
-        await beginTx();
-
         await db.run(`
             INSERT INTO opd_visits (
                 opd_number, uhid, is_mlc, department_id, unit, doctor_id, specialties,
                 registration_fee, payment_mode, visit_date, visit_time,
-                diagnosis, investigation, source_excel_sno, import_batch_id, source_type
-            ) VALUES (?,?,?,?,?,?,?,?,?,date('now','localtime'),time('now','localtime'),?,?,?,?,?)
+                diagnosis, investigation, source_excel_sno, import_batch_id, source_type, visit_type
+            ) VALUES (?,?,?,?,?,?,?,?,?,date('now','localtime'),time('now','localtime'),?,?,?,?,?,?)
         `, [
             opdNumber, uhid, p.is_mlc === 'on' ? 1 : 0, p.department_id, p.unit, p.doctor_id, p.specialties,
             p.registration_fee, p.payment_mode,
-            p.diagnosis || '', p.investigation || '', p.source_excel_sno || null, p.import_batch_id || null, p.source_type || (p.source_excel_sno ? 'EXCEL_BULK' : 'MANUAL')
+            p.diagnosis || '', p.investigation || '', p.source_excel_sno || null, p.import_batch_id || null,
+            p.source_type || (p.source_excel_sno ? 'EXCEL_BULK' : 'MANUAL'),
+            isNewPatient ? 'NEW' : 'REVISIT'
         ]);
 
         await db.run(`
@@ -1834,27 +1691,62 @@ async function getNextUhidNumber() {
     }
 }
 
-async function getNextOpdNumber() {
-    await db.run("INSERT INTO settings (key, value) VALUES ('opd_next_number', '1000') ON CONFLICT(key) DO NOTHING");
-    
-    
+async function getNextOpdNumber(dateObj = new Date()) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    const prefix = `${dd}${mm}${yy}`;
+    const seqKey = `OPD_DAILY_SEQ_${prefix}`;
+
     try {
-        const numRes = await db.get("SELECT value FROM settings WHERE key = 'opd_next_number'");
-        let n = parseInt(numRes ? numRes.value : '1000');
-        
-        if (n === 1000) {
-            const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
-            const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
-            n = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
-            n = Math.max(n, 1000);
+        // Ensure sequence key exists; seed from max existing daily serial if any
+        const existingSeq = await db.get('SELECT current_value FROM pharmacy_sequences WHERE sequence_key = ?', [seqKey]);
+        if (!existingSeq) {
+            const maxRow = await db.get(
+                `SELECT MAX(CAST(SUBSTR(opd_number, 7) AS INTEGER)) as max_serial
+                 FROM opd_visits
+                 WHERE opd_number LIKE ? AND LENGTH(opd_number) > 6 AND SUBSTR(opd_number, 7) GLOB '[0-9]*'`,
+                [`${prefix}%`]
+            );
+            const initialVal = (maxRow && maxRow.max_serial) ? parseInt(maxRow.max_serial, 10) : 0;
+            await db.run(
+                `INSERT OR IGNORE INTO pharmacy_sequences (sequence_key, current_value) VALUES (?, ?)`,
+                [seqKey, initialVal]
+            );
         }
-        
-        const opdNumber = n.toString().padStart(6, '0');
-        await db.run("UPDATE settings SET value = ? WHERE key = 'opd_next_number'", [(n + 1).toString()]);
-        
-        return opdNumber;
-    } catch(e) {
-        
+
+        let seqVal = 1;
+        try {
+            const res = await db.get(
+                `INSERT INTO pharmacy_sequences (sequence_key, current_value)
+                 VALUES (?, 1)
+                 ON CONFLICT(sequence_key) DO UPDATE SET current_value = current_value + 1
+                 RETURNING current_value`,
+                [seqKey]
+            );
+            if (res && res.current_value) seqVal = res.current_value;
+        } catch (err) {
+            const row = await db.get('SELECT current_value FROM pharmacy_sequences WHERE sequence_key = ?', [seqKey]);
+            seqVal = (row ? row.current_value : 0) + 1;
+            await db.run(
+                `INSERT INTO pharmacy_sequences (sequence_key, current_value)
+                 VALUES (?, ?)
+                 ON CONFLICT(sequence_key) DO UPDATE SET current_value = ?`,
+                [seqKey, seqVal, seqVal]
+            );
+        }
+
+        let candidate = `${prefix}${seqVal}`;
+        let collision = await db.get('SELECT 1 FROM opd_visits WHERE opd_number = ?', [candidate]);
+        while (collision) {
+            seqVal++;
+            candidate = `${prefix}${seqVal}`;
+            collision = await db.get('SELECT 1 FROM opd_visits WHERE opd_number = ?', [candidate]);
+        }
+        await db.run('UPDATE pharmacy_sequences SET current_value = ? WHERE sequence_key = ?', [seqVal, seqKey]);
+        return candidate;
+    } catch (e) {
         throw e;
     }
 }
@@ -4430,7 +4322,7 @@ app.get('/api/bulk/excel_status', async (req, res) => {
     }
 });
 
-// Get Available Excel Patients for Queue
+// Get Available Excel Patients (with Synthetic Master fallback) for Queue
 app.get('/api/bulk/available_excel_patients', async (req, res) => {
     try {
         const gender = req.query.gender || 'Male';
@@ -4458,7 +4350,7 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
 
         const patients = await db.all(query, params);
 
-        // Apply controlled randomization for OPD Bulk Entry
+        // Apply controlled randomization for OPD Bulk Entry excel pool
         const MALE_NAMES = ["MANISH", "ROHIT", "ARJUN", "RAHUL", "AMIT", "SURESH", "RAJESH", "VIKAS", "DEEPAK", "SANDEEP", "ANIL", "SUNIL", "VIJAY", "AJAY", "RAMESH", "MAHESH", "DINESH", "PRAKASH", "RAVI", "MUKESH", "ASHOK", "SANJAY", "RAJU", "VINOD", "PRAMOD", "SANTOSH", "SACHIN"];
         const FEMALE_NAMES = ["POOJA", "NEHA", "PRIYA", "KAVITA", "SUNITA", "ANITA", "REKHA", "MEENA", "GAYATRI", "URMILA", "RITA", "SITA", "GEETA", "LATA", "ASHA", "USHA", "MAMTA", "SAROJ", "KAMLA", "VIMLA", "KIRAN", "SUMAN", "POONAM", "SEEMA", "MEENAKSHI", "SUSHMA", "ARTI"];
         const GUARDIAN_NAMES = ["PANNALAL", "RAJESH", "MAHENDRA", "SURESH", "RAMESH", "RAM SWARUP", "SHYAM LAL", "ISHWAR SINGH", "RAJESH SHARMA", "MOHAN", "SOHAN", "GOVIND", "GOPAL", "HARI", "KISHAN", "OM PRAKASH", "SHIV", "SHANKAR", "BHAGWAN", "NARAYAN", "KRISHNA", "RAM", "LAKSHMAN", "BHARAT"];
@@ -4490,13 +4382,54 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
             return rp;
         });
 
+        // If Excel pool has fewer rows than requested, seamlessly draw synthetic profiles from synthetic_patient_master
+        if (randomizedPatients.length < limit) {
+            const needed = limit - randomizedPatients.length;
+            let synSql = `
+                SELECT name_title, patient_name, age, age_unit, gender,
+                       guardian_relation, guardian_name, address, city, state, phone
+                FROM synthetic_patient_master
+                WHERE gender = ?
+            `;
+            const synParams = [gender];
+            if (req.query.max_age !== undefined && req.query.max_age !== '') {
+                synSql += ` AND age <= ?`;
+                synParams.push(parseInt(req.query.max_age));
+            }
+            if (req.query.min_age !== undefined && req.query.min_age !== '') {
+                synSql += ` AND age >= ?`;
+                synParams.push(parseInt(req.query.min_age));
+            }
+            synSql += ` ORDER BY RANDOM() LIMIT ?`;
+            synParams.push(needed);
+
+            const synRows = await db.all(synSql, synParams);
+            for (const sp of synRows) {
+                randomizedPatients.push({
+                    id: null,
+                    source_excel_sno: null,
+                    name_title: sp.name_title,
+                    patient_name: sp.patient_name,
+                    age: sp.age,
+                    age_unit: sp.age_unit || 'Years',
+                    gender: sp.gender,
+                    guardian_relation: sp.guardian_relation,
+                    guardian_name: sp.guardian_name,
+                    address: sp.address,
+                    city: sp.city || 'Bhopal',
+                    state: sp.state || 'MADHYA PRADESH',
+                    phone: sp.phone || ''
+                });
+            }
+        }
+
         res.json({ success: true, data: randomizedPatients });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
-// Get OPD Bulk Configuration (Diagnosis & Investigation per Dept/Unit)
+// Get OPD Bulk Configuration (Department-wise Diagnosis & Mapped Investigations)
 app.get('/api/opd/bulk/config', async (req, res) => {
     try {
         const { department_id, unit } = req.query;
@@ -4504,32 +4437,51 @@ app.get('/api/opd/bulk/config', async (req, res) => {
             return res.json({ success: false, error: "Missing department_id" });
         }
 
-        // Try exact match with unit
         let config = null;
         if (unit) {
             config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM opd_bulk_config WHERE department_id = ? AND unit = ?`, [department_id, unit]);
         }
-        // Fallback to department first config if unit not mapped
         if (!config) {
             config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM opd_bulk_config WHERE department_id = ? LIMIT 1`, [department_id]);
         }
 
-        if (config) {
-            res.json({
-                success: true,
-                diagnosis: config.diagnosis,
-                investigation: config.investigation_name,
-                amount: config.default_amount
-            });
-        } else {
-            // General Clinical Fallback
-            res.json({
-                success: true,
-                diagnosis: 'General Clinical Evaluation',
-                investigation: 'Complete Blood Count (CBC)',
-                amount: 350
-            });
-        }
+        const deptInvs = await db.all(`
+            SELECT di.investigation_id, di.selection_percentage, di.classification,
+                   COALESCE(di.custom_charge, im.standard_rate, 300) as charge,
+                   im.test_code, im.test_name, im.category, im.sub_category, im.sample_type
+            FROM opd_sim_dept_investigations di
+            JOIN investigation_master im ON di.investigation_id = im.id
+            WHERE di.department_id = ? AND di.enabled = 1 AND im.status = 'Active'
+            ORDER BY di.selection_percentage DESC, im.id ASC
+        `, [department_id]);
+
+        const primaryInv = deptInvs.length > 0 ? deptInvs[0] : null;
+        const diagnosis = (config && config.diagnosis) || 'General Clinical Evaluation';
+        const investigationName = primaryInv
+            ? primaryInv.test_name
+            : ((config && config.investigation_name) || 'Complete Blood Count (CBC)');
+        const testCode = primaryInv ? primaryInv.test_code : 'LAB-001';
+        const amount = primaryInv
+            ? primaryInv.charge
+            : ((config && config.default_amount) || 350);
+
+        const payloadData = {
+            diagnosis,
+            investigation_name: investigationName,
+            inv_test_code: testCode,
+            default_amount: amount,
+            inv_amount: amount,
+            investigations: deptInvs
+        };
+
+        res.json({
+            success: true,
+            diagnosis,
+            investigation: investigationName,
+            amount,
+            investigations: deptInvs,
+            data: payloadData
+        });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4615,11 +4567,15 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
                 job_id, sno, patient_name, age, gender, guardian_name, guardian_relation,
                 address, city, state, mobile, dept_id, dept_name, unit, visit_type,
                 real_uhid, excel_id, excel_sno, diagnosis, investigation,
-                inv_test_code, inv_amount, diag_enabled, selected, status
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Pending')
+                inv_test_code, inv_amount, diag_enabled, inv_enabled, inv_tests_json, selected, status
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Pending')
         `);
 
         for (const item of items) {
+            const invFlag = (item.inv_enabled === false || item.inv_enabled === 0) ? 0 : 1;
+            const invTestsJson = typeof item.inv_tests_json === 'string'
+                ? item.inv_tests_json
+                : JSON.stringify(Array.isArray(item.inv_tests) ? item.inv_tests : []);
             await stmt.run([
                 jobId, item.sno, item.patient_name, item.age, item.gender,
                 item.guardian_name || '', item.guardian_relation || '',
@@ -4629,7 +4585,9 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
                 item.excel_id || null, item.excel_sno || null,
                 '', item.investigation || '',
                 item.inv_test_code || 'LAB-001', item.inv_amount || 300,
-                0,
+                invFlag,
+                invFlag,
+                invTestsJson,
                 item.selected !== false ? 1 : 0
             ]);
         }
@@ -4638,6 +4596,51 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
         res.json({ success: true, job_id: jobId, total_items: items.length });
     } catch (e) {
         console.error('Error creating bulk job:', e);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// POST /api/opd/bulk_job/update_item_selection — Sync investigation checkbox or row selection with backend
+app.post('/api/opd/bulk_job/update_item_selection', async (req, res) => {
+    try {
+        const { item_id, job_id, sno, inv_enabled, selected } = req.body;
+        let targetJobId = job_id;
+        if (!item_id && !targetJobId) {
+            const latestJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
+            targetJobId = latestJob ? latestJob.id : null;
+        }
+        if (!item_id && (!targetJobId || sno === undefined)) {
+            return res.status(400).json({ success: false, message: 'Missing item_id or sno' });
+        }
+
+        const updates = [];
+        const params = [];
+        if (inv_enabled !== undefined) {
+            const flag = (inv_enabled === true || inv_enabled === 1 || inv_enabled === '1') ? 1 : 0;
+            updates.push('inv_enabled = ?', 'diag_enabled = ?');
+            params.push(flag, flag);
+        }
+        if (selected !== undefined) {
+            const selFlag = (selected === true || selected === 1 || selected === '1') ? 1 : 0;
+            updates.push('selected = ?');
+            params.push(selFlag);
+        }
+        if (updates.length === 0) {
+            return res.json({ success: true, changes: 0 });
+        }
+
+        updates.push(`updated_at = datetime('now')`);
+        let sql = `UPDATE opd_bulk_queue_items SET ${updates.join(', ')} WHERE status = 'Pending' AND `;
+        if (item_id) {
+            sql += `id = ?`;
+            params.push(item_id);
+        } else {
+            sql += `job_id = ? AND sno = ?`;
+            params.push(targetJobId, sno);
+        }
+        const r = await db.run(sql, params);
+        res.json({ success: true, changes: r.changes });
+    } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -4834,16 +4837,21 @@ setInterval(async () => {
             // --- Generate OPD Number ---
             const opdNumber = await getNextOpdNumber();
 
+            const invEnabled = claimed.inv_enabled !== undefined && claimed.inv_enabled !== null
+                ? Number(claimed.inv_enabled) === 1
+                : (claimed.diag_enabled !== undefined ? Number(claimed.diag_enabled) === 1 : true);
+            const visitInvText = invEnabled ? (claimed.investigation || '') : '';
+
             await db.run(`
                 INSERT INTO opd_visits (
                     opd_number, uhid, is_mlc, department_id, unit, doctor_id,
                     registration_fee, payment_mode, visit_date, visit_time,
-                    diagnosis, investigation, source_type
-                ) VALUES (?,?,0,?,?,NULL,?,?,date('now','localtime'),time('now','localtime'),?,?,'EXCEL_BULK')
+                    diagnosis, investigation, source_type, visit_type
+                ) VALUES (?,?,0,?,?,NULL,?,?,date('now','localtime'),time('now','localtime'),?,?,'EXCEL_BULK',?)
             `, [
                 opdNumber, uhid, claimed.dept_id, claimed.unit,
                 isRevisit ? '0' : '500', 'Cash',
-                '', claimed.investigation || ''
+                '', visitInvText, claimed.visit_type || 'NEW'
             ]);
 
             // Token number
@@ -4864,16 +4872,36 @@ setInterval(async () => {
             await db.run(`UPDATE opd_bulk_queue_items SET status='Completed', result_uhid=?, result_opd_number=?, updated_at=datetime('now') WHERE id=?`,
                 [uhid, opdNumber, claimed.id]);
 
-            // Auto-schedule investigation billing (30–90 min delay)
-            if (claimed.investigation && claimed.investigation !== '-' && claimed.investigation.trim() !== '') {
+            // Trigger full simulation investigation pipeline (Billing -> Sample Collection -> Receiving -> Lab/Radiology Report)
+            // ONLY if the queue item's Investigation checkbox is checked
+            if (invEnabled && claimed.investigation && claimed.investigation !== '-' && claimed.investigation.trim() !== '') {
                 try {
-                    const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
-                    const scheduledTime = new Date(Date.now() + delayMs).toISOString();
-                    await db.run(`
-                        INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status)
-                        VALUES ('investigation_bill', ?, ?, ?, ?, 'Pending')
-                    `, [opdNumber, uhid, claimed.investigation, scheduledTime]);
-                } catch(e) { console.error('[BulkJob] Failed to schedule investigation:', e.message); }
+                    let parsedTests = [];
+                    if (claimed.inv_tests_json) {
+                        try { parsedTests = JSON.parse(claimed.inv_tests_json); } catch (_) { parsedTests = []; }
+                    }
+                    await opdSimEngine.scheduleBulkPatientInvestigations({
+                        uhid,
+                        opdNumber,
+                        patientName: claimed.patient_name,
+                        age: claimed.age,
+                        gender: claimed.gender,
+                        guardianRelation: claimed.guardian_relation,
+                        guardianName: claimed.guardian_name,
+                        address: claimed.address,
+                        city: claimed.city,
+                        state: claimed.state,
+                        phone: claimed.mobile,
+                        deptId: claimed.dept_id,
+                        deptName: claimed.dept_name,
+                        unit: claimed.unit,
+                        visitType: claimed.visit_type || 'NEW',
+                        investigations: parsedTests,
+                        invNamesText: claimed.investigation,
+                        invTestCode: claimed.inv_test_code || 'LAB-001',
+                        invAmount: claimed.inv_amount || 300
+                    });
+                } catch(e) { console.error('[BulkJob] Failed to schedule simulation investigation pipeline:', e.message); }
             }
 
             console.log(`[BulkJob] Item ${claimed.id} (sno:${claimed.sno}) Completed → OPD: ${opdNumber}, UHID: ${uhid}`);

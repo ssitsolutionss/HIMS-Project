@@ -482,6 +482,49 @@ async function initDB() {
             FOREIGN KEY(anaesthetist_id) REFERENCES ot_anaesthetists(id)
         );
 
+        CREATE TABLE IF NOT EXISTS ot_deliveries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ipd_no TEXT NOT NULL,
+            cr_no TEXT,
+            source TEXT,
+            patient_status TEXT DEFAULT 'Delivered',
+            diagnosis TEXT,
+            surgeon1 TEXT,
+            surgeon2 TEXT,
+            anaesthetist TEXT,
+            asst_anaesthetist TEXT,
+            born_child INTEGER DEFAULT 1,
+            alive_child INTEGER DEFAULT 1,
+            dead_child INTEGER DEFAULT 0,
+            last_child_age TEXT,
+            delivery_date DATE NOT NULL,
+            delivery_time TEXT,
+            delivery_type TEXT NOT NULL,
+            father_name TEXT,
+            father_age TEXT,
+            father_nationality TEXT,
+            father_religion TEXT,
+            father_qualification TEXT,
+            mother_nationality TEXT,
+            mother_religion TEXT,
+            mother_qualification TEXT,
+            remark TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ot_deliveries_ipd ON ot_deliveries(ipd_no);
+        CREATE INDEX IF NOT EXISTS idx_ot_deliveries_date ON ot_deliveries(delivery_date);
+
+        CREATE TABLE IF NOT EXISTS ot_delivery_children (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            delivery_id INTEGER NOT NULL,
+            sex TEXT,
+            weight TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(delivery_id) REFERENCES ot_deliveries(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_ot_del_children_did ON ot_delivery_children(delivery_id);
+
         CREATE TABLE IF NOT EXISTS ipd_bulk_config (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             department_id INTEGER NOT NULL,
@@ -719,6 +762,31 @@ async function initDB() {
     await safeAddColumn('billing_investigation_receipts', 'ref_by TEXT');
     await safeAddColumn('billing_investigation_receipts', 'state TEXT');
     await safeAddColumn('billing_investigation_receipt_details', 'sub_category TEXT');
+    // OT Registrations safe columns for OT module compatibility
+    const otCols = [
+        'ot_reg_id TEXT',
+        'reg_no TEXT',
+        'patient_name TEXT',
+        'patient_type TEXT',
+        'procedure TEXT',
+        'op_date TEXT',
+        'duration TEXT',
+        'op_dept TEXT',
+        'op_unit TEXT',
+        'surgeon TEXT',
+        'asst_surgeon TEXT',
+        'anaesthetist TEXT',
+        'asst_anaesthetist TEXT',
+        'surgical_type TEXT',
+        'hpe TEXT',
+        'surgery_type TEXT',
+        'ot_source TEXT',
+        'remarks TEXT',
+        'created_by TEXT'
+    ];
+    for (const col of otCols) {
+        await safeAddColumn('ot_registrations', col);
+    }
 
     // Seed Demo Data
     await dbInstance.exec(`
@@ -801,6 +869,14 @@ async function initDB() {
         await initMailHelpdeskDB(dbInstance);
     } catch (mhErr) {
         console.error("Error initializing Mail & Helpdesk DB:", mhErr);
+    }
+
+    // Initialize OPD Simulation Engine Database & 60k Synthetic Master Pool
+    try {
+        const { initOpdSimulationSchema } = require('./opd_simulation_db');
+        await initOpdSimulationSchema(dbInstance);
+    } catch (simErr) {
+        console.error("Error initializing OPD Simulation DB:", simErr);
     }
 
     console.log("Database initialized successfully with updated schema.");
