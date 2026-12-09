@@ -16,7 +16,7 @@ export default function IpdPage() {
   const [eligibleRows, setEligibleRows] = useState([]);
 
   const loadAdmissions = async () => {
-    const res = await apiFetch('/api/ipd/admissions');
+    const res = await apiFetch('/api/ipd/patients');
     if (res.success) setAdmissions(res.admissions || res.data || []);
   };
 

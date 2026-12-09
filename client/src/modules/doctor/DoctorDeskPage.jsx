@@ -17,7 +17,7 @@ export default function DoctorDeskPage() {
   const [medRow, setMedRow] = useState({ medicine_name: '', dosage: '1-0-1', duration: '5 Days', instructions: 'After Food' });
 
   const loadQueue = async (type) => {
-    const url = type === 'opd' ? '/api/doctor/opd-patients' : '/api/doctor/ipd-patients';
+    const url = type === 'opd' ? '/api/doctor/patients/opd' : '/api/doctor/patients/ipd';
     const res = await apiFetch(url);
     if (res.success) {
       setPatients(res.patients || res.data || []);

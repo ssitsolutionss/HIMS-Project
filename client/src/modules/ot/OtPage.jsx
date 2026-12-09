@@ -11,7 +11,8 @@ export default function OtPage() {
   const [searchQ, setSearchQ] = useState('');
 
   const loadOt = async () => {
-    const res = await apiFetch(`/api/ot/search?q=${encodeURIComponent(searchQ)}`);
+    const params = new URLSearchParams({ query: searchQ });
+    const res = await apiFetch(`/api/ot/search_registrations?${params.toString()}`);
     if (res.success) setRegistrations(res.results || res.data || []);
     else showToast(res.message || 'Could not load OT records.', 'error');
   };
@@ -49,7 +50,7 @@ export default function OtPage() {
               ) : (
                 registrations.map((r, i) => (
                   <tr key={r.id || i}>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1', fontWeight: 700 }}>{r.ot_reg_id || r.id}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1', fontWeight: 700 }}>{r.ot_reg_id || r.ot_no || r.reg_no || r.id}</td>
                     <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{r.patient_name || '-'}</td>
                     <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{r.procedure || '-'}</td>
                     <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{r.op_date || '-'}</td>

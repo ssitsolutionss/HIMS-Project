@@ -50,7 +50,7 @@ export default function OpdPage() {
       showToast('Patient name, age, and department are required.', 'warning');
       return;
     }
-    const res = await apiFetch('/api/opd/register', { method: 'POST', body: form });
+    const res = await apiFetch('/api/register_visit', { method: 'POST', body: form });
     if (!res.success) {
       showToast(res.message || res.error || 'OPD registration failed.', 'error');
       return;

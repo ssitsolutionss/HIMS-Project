@@ -12,7 +12,8 @@ export default function EmrPage() {
 
   const loadSummary = async () => {
     if (!uhid.trim()) return;
-    const res = await apiFetch(`/api/emr/clinical-summary/${encodeURIComponent(uhid.trim())}`);
+    const params = new URLSearchParams({ uhid: uhid.trim() });
+    const res = await apiFetch(`/api/emr/patient-clinical-summary?${params.toString()}`);
     if (!res.success) {
       showToast(res.message || 'Clinical summary not found.', 'error');
       return;

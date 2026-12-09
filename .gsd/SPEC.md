@@ -1,21 +1,21 @@
-# Railway Production Deployment Specification
+# HIMS React + Node Migration Specification
 
 Status: FINALIZED
 
 ## Goal
 
-Deploy HIMS as one Railway service with a Node.js/Express backend serving the production React frontend.
+Complete the migration from legacy HTML/vanilla JavaScript screens to a React frontend backed by Node.js/Express APIs and the existing SQLite data store. Preserve the hospital workflows already implemented in the legacy app.
 
 ## Requirements
 
-- Root `npm run build` installs the client from its lockfile, builds `client/dist`, and validates the server syntax.
-- Root `npm start` initializes SQLite before accepting requests and listens on `0.0.0.0` at `process.env.PORT || 3000`.
-- Express serves React build assets and supports React Router deep links without intercepting `/api/*` requests.
-- Database initialization failures produce a clear diagnostic and a nonzero process exit. `HIMS_DB_PATH` remains optional; the existing SQLite path fallback works without `DATABASE_URL`.
-- Railway deployment settings explicitly run the root build and start commands and expose a health endpoint.
-- Git ignores dependency folders, frontend/backend build outputs, and `.env` files. Tracked generated build output is untracked without deleting local copies; existing local database changes are preserved.
-- Local production build and startup/HTTP smoke checks pass, and required Railway environment configuration is documented.
+- All user-facing workflows currently exposed by `public/*.html` are reachable through React routes/components; no live workflow relies on legacy HTML or vanilla-JS DOM mutation.
+- React uses active Node APIs for persisted reads/writes; route paths, payloads, validation, authorization, errors, and returned shapes agree.
+- Preserve existing workflows and business rules for Billing/Final Bill, OPD/IPD, Doctor, Nursing, Pharmacy, OT, RIS/LIS, EMR/MRD, Admin, Dashboard/Login, Mail, and Helpdesk.
+- Preserve search, filters, keyboard flows, modal/window behavior, read-only fields, discount/tax/payment calculations, patient lifecycle and authorization, and safe printing/reprinting.
+- Keep the working single-service deployment: root build/start scripts, `PORT` binding on `0.0.0.0`, React static/SPА fallback, and `/api` passthrough.
+- Ignore dependency folders, build outputs, environment files, and temp files; do not delete user data or local build files when untracking generated output.
+- Add or update focused regressions and run build, backend checks, API tests, and UI smoke checks for changed slices.
 
 ## Acceptance
 
-`npm run build` succeeds; `npm start` binds to the assigned Railway port on all interfaces after DB initialization; `/`, a React deep link, and `/api/health` return the expected responses; API routes are not replaced by the SPA fallback; and generated local artifacts are not tracked.
+Every listed legacy screen/workflow has a feature-equivalent React implementation and real Node API support, existing workflow regressions pass, no remaining user-facing module is served from legacy HTML, and the production build/start/API smoke checks pass. Any environment-bound manual verification is called out explicitly.
