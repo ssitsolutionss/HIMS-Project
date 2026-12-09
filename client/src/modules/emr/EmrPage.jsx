@@ -9,17 +9,34 @@ export default function EmrPage() {
   const { showToast } = useToast();
   const [uhid, setUhid] = useState('');
   const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(false);
 
-  const loadSummary = async () => {
-    if (!uhid.trim()) return;
-    const params = new URLSearchParams({ uhid: uhid.trim() });
-    const res = await apiFetch(`/api/emr/patient-clinical-summary?${params.toString()}`);
-    if (!res.success) {
-      showToast(res.message || 'Clinical summary not found.', 'error');
+  const loadSummary = async (e) => {
+    if (e) e.preventDefault();
+    if (!uhid.trim()) {
+      showToast('Enter a UHID to load clinical summary.', 'warning');
       return;
     }
-    setSummary(res);
+    setLoading(true);
+    try {
+      const res = await apiFetch(`/api/emr/clinical-summary/${encodeURIComponent(uhid.trim())}`);
+      if (!res.success) {
+        showToast(res.message || 'Clinical summary not found.', 'error');
+        setSummary(null);
+        return;
+      }
+      setSummary(res.summary || res.data || res);
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const patient = summary?.patient || summary?.demographics || null;
+  const opdVisits = summary?.opd_visits || summary?.opdVisits || [];
+  const ipdAdmissions = summary?.ipd_admissions || summary?.ipdAdmissions || [];
+  const prescriptions = summary?.prescriptions || summary?.consultations || [];
+  const vitals = summary?.vitals || [];
+  const investigations = summary?.investigations || summary?.lab_reports || [];
 
   return (
     <div className="hims-shell">
@@ -30,19 +47,82 @@ export default function EmrPage() {
         </button>
       </div>
       <div className="hims-workspace">
-        <WindowFrame title="Electronic Medical Record (EMR)" iconClass="fa-solid fa-notes-medical">
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
-            <input value={uhid} onChange={(e) => setUhid(e.target.value)} placeholder="Enter UHID..." style={{ flex: 1, padding: '6px 8px' }} />
-            <button type="button" onClick={loadSummary} style={{ padding: '6px 14px', background: '#1565c0', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-              Load EMR
+        <WindowFrame title="Electronic Medical Record (EMR) — Clinical Summary" iconClass="fa-solid fa-notes-medical">
+          <form onSubmit={loadSummary} style={{ display: 'flex', gap: '8px', marginBottom: '12px' }}>
+            <input value={uhid} onChange={(e) => setUhid(e.target.value)} placeholder="Enter Patient UHID..." style={{ flex: 1, padding: '6px 8px', border: '1px solid #94a3b8', borderRadius: '4px' }} />
+            <button type="submit" disabled={loading} style={{ padding: '6px 14px', background: '#1565c0', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 700 }}>
+              {loading ? 'Loading...' : 'Load EMR'}
             </button>
-          </div>
-          {summary ? (
-            <pre style={{ background: '#f8fafc', padding: '12px', border: '1px solid #cbd5e1', fontSize: '12px', overflow: 'auto', maxHeight: '420px' }}>
-              {JSON.stringify(summary, null, 2)}
-            </pre>
+            {summary && (
+              <button type="button" onClick={() => window.print()} style={{ padding: '6px 14px', background: '#334155', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                <i className="fa-solid fa-print" /> Print
+              </button>
+            )}
+          </form>
+
+          {!summary ? (
+            <div style={{ color: '#64748b', fontSize: '12px', padding: '16px', textAlign: 'center', border: '1px dashed #cbd5e1' }}>
+              Enter a patient UHID above to view structured OPD, IPD, Vitals, Prescriptions, and Investigation history.
+            </div>
           ) : (
-            <div style={{ color: '#64748b', fontSize: '12px' }}>Enter a patient UHID to view their clinical summary.</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '12px' }}>
+              {patient && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px', background: '#eff6ff', padding: '10px', border: '1px solid #bfdbfe', borderRadius: '4px' }}>
+                  <div><strong>UHID:</strong> {patient.uhid || uhid}</div>
+                  <div><strong>Name:</strong> {patient.patient_name || patient.name || '-'}</div>
+                  <div><strong>Age / Sex:</strong> {patient.age || '-'} / {patient.gender || '-'}</div>
+                  <div><strong>Phone:</strong> {patient.phone || patient.mobile || '-'}</div>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div style={{ border: '1px solid #cbd5e1', borderRadius: '4px', padding: '8px' }}>
+                  <div style={{ fontWeight: 700, color: '#1e3a8a', marginBottom: '6px' }}>OPD Visits ({opdVisits.length})</div>
+                  {opdVisits.length === 0 ? <div style={{ color: '#64748b' }}>None</div> : (
+                    <ul style={{ margin: 0, paddingLeft: '16px' }}>
+                      {opdVisits.slice(0, 10).map((v, i) => (
+                        <li key={v.opd_number || i}>{v.opd_number} — {v.visit_date} ({v.department_name || v.unit || '-'})</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div style={{ border: '1px solid #cbd5e1', borderRadius: '4px', padding: '8px' }}>
+                  <div style={{ fontWeight: 700, color: '#1e3a8a', marginBottom: '6px' }}>IPD Admissions ({ipdAdmissions.length})</div>
+                  {ipdAdmissions.length === 0 ? <div style={{ color: '#64748b' }}>None</div> : (
+                    <ul style={{ margin: 0, paddingLeft: '16px' }}>
+                      {ipdAdmissions.slice(0, 10).map((a, i) => (
+                        <li key={a.ipd_number || i}>{a.ipd_number} — {a.ward || '-'} / {a.bed_number || '-'} ({a.status})</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ border: '1px solid #cbd5e1', borderRadius: '4px', padding: '8px' }}>
+                <div style={{ fontWeight: 700, color: '#1e3a8a', marginBottom: '6px' }}>Vitals ({vitals.length}) | Prescriptions ({prescriptions.length}) | Investigations ({investigations.length})</div>
+                {prescriptions.length > 0 && (
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ background: '#e2e8f0', textAlign: 'left' }}>
+                        <th style={{ padding: '4px', border: '1px solid #cbd5e1' }}>Date</th>
+                        <th style={{ padding: '4px', border: '1px solid #cbd5e1' }}>Diagnosis</th>
+                        <th style={{ padding: '4px', border: '1px solid #cbd5e1' }}>Advice</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {prescriptions.slice(0, 10).map((p, i) => (
+                        <tr key={p.id || i}>
+                          <td style={{ padding: '4px', border: '1px solid #cbd5e1' }}>{p.created_at || p.visit_date || '-'}</td>
+                          <td style={{ padding: '4px', border: '1px solid #cbd5e1' }}>{p.diagnosis || '-'}</td>
+                          <td style={{ padding: '4px', border: '1px solid #cbd5e1' }}>{p.advice || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
           )}
         </WindowFrame>
       </div>
