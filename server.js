@@ -161,6 +161,7 @@ const LEGACY_PATH_MAP = {
     '/js/opd.js': '/OPD/opd.js',
     '/js/edit_opd.js': '/OPD/edit_opd.js',
     '/js/billing.js': '/Billing/billing.js',
+    '/js/final_bill.js': '/Billing/final_bill.js',
     '/js/ipd.js': '/IPD/ipd.js',
     '/js/doctor.js': '/Doctor/doctor.js',
     '/js/nursing.js': '/Nursing/nursing.js',
