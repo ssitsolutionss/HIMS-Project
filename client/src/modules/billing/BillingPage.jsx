@@ -4,6 +4,8 @@ import WindowFrame from '../../components/WindowFrame';
 import FinalBillPanel from './FinalBillPanel';
 import BillingSearchReportsPanel from './BillingSearchReportsPanel';
 import BillingReceiptPanel from './BillingReceiptPanel';
+import BillingAdvicePanel from './BillingAdvicePanel';
+import BillingReceiptManagementPanel from './BillingReceiptManagementPanel';
 import BillingUtilityModal from './BillingUtilityModal';
 
 export default function BillingPage() {
@@ -11,6 +13,7 @@ export default function BillingPage() {
   const [activeModule, setActiveModule] = useState('final_bill');
   const [loadedBillNo, setLoadedBillNo] = useState('');
   const [utilityOpen, setUtilityOpen] = useState(false);
+  const [selectedAdvice, setSelectedAdvice] = useState(null);
 
   const openBillFromSearch = (billNo) => {
     setLoadedBillNo(billNo);
@@ -24,9 +27,20 @@ export default function BillingPage() {
           <button type="button" onClick={() => setActiveModule('procedure_new')} className="menu-btn">
             <i className="fa-solid fa-file-pen" /> Procedure Receipt
           </button>
+          <button type="button" onClick={() => setActiveModule('procedure_advice')} className="menu-btn">
+            <i className="fa-solid fa-list-check" /> Procedure Advice
+          </button>
+          <button type="button" onClick={() => setActiveModule('procedure_update')} className="menu-btn">Update Procedure</button>
+          <button type="button" onClick={() => setActiveModule('procedure_refund')} className="menu-btn">Refund Procedure</button>
           <button type="button" onClick={() => setActiveModule('investigation_new')} className="menu-btn">
             <i className="fa-solid fa-file-invoice-dollar" /> Investigation Receipt
           </button>
+          <button type="button" onClick={() => setActiveModule('investigation_advice')} className="menu-btn">
+            <i className="fa-solid fa-flask" /> Investigation Advice
+          </button>
+          <button type="button" onClick={() => setActiveModule('investigation_duplicate')} className="menu-btn">Duplicate Investigation</button>
+          <button type="button" onClick={() => setActiveModule('investigation_update')} className="menu-btn">Update Investigation</button>
+          <button type="button" onClick={() => setActiveModule('investigation_refund')} className="menu-btn">Refund Investigation</button>
           <button type="button" onClick={() => setActiveModule('final_bill')} className="menu-btn">
             <i className="fa-solid fa-file-signature" /> Final Bill
           </button>
@@ -66,7 +80,23 @@ export default function BillingPage() {
             title={activeModule === 'investigation_new' ? 'Investigation — New Receipt' : 'Procedure Billing — New Receipt'}
             iconClass="fa-solid fa-receipt"
           >
-            <BillingReceiptPanel mode={activeModule} />
+            <BillingReceiptPanel mode={activeModule} initialAdvice={selectedAdvice} onReceiptSaved={() => setSelectedAdvice(null)} />
+          </WindowFrame>
+        )}
+        {(activeModule === 'procedure_advice' || activeModule === 'investigation_advice') && (
+          <WindowFrame title={activeModule === 'investigation_advice' ? 'Investigation Advice' : 'Procedure Advice'} iconClass="fa-solid fa-list-check">
+            <BillingAdvicePanel
+              type={activeModule === 'investigation_advice' ? 'investigation' : 'procedure'}
+              onSelectAdvice={(advice) => {
+                setSelectedAdvice(advice);
+                setActiveModule(activeModule === 'investigation_advice' ? 'investigation_new' : 'procedure_new');
+              }}
+            />
+          </WindowFrame>
+        )}
+        {['procedure_update', 'procedure_refund', 'investigation_duplicate', 'investigation_update', 'investigation_refund'].includes(activeModule) && (
+          <WindowFrame title={activeModule.replace('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())} iconClass="fa-solid fa-receipt">
+            <BillingReceiptManagementPanel mode={activeModule} />
           </WindowFrame>
         )}
       </div>

@@ -1,17 +1,30 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
+import { useToast } from '../../context/ToastContext';
 import WindowFrame from '../../components/WindowFrame';
 
 export default function RisPage() {
   const navigate = useNavigate();
-  const [orders, setOrders] = useState([]);
+  const { showToast } = useToast();
+  const [reports, setReports] = useState([]);
+  const [search, setSearch] = useState('');
 
-  useEffect(() => {
-    apiFetch('/api/ris/orders').then((res) => {
-      if (res.success) setOrders(res.orders || res.data || []);
-    });
-  }, []);
+  const loadReports = async () => {
+    try {
+      const params = new URLSearchParams({ search: search.trim() });
+      const res = await apiFetch(`/api/ris/reports?${params.toString()}`);
+      if (!res.success) {
+        showToast(res.message || 'Could not load radiology reports.', 'error');
+        return;
+      }
+      setReports(res.reports || []);
+    } catch {
+      showToast('Could not connect to radiology services.', 'error');
+    }
+  };
+
+  useEffect(() => { loadReports(); }, []);
 
   return (
     <div className="hims-shell">
@@ -23,25 +36,29 @@ export default function RisPage() {
       </div>
       <div className="hims-workspace">
         <WindowFrame title="Radiology Information System (RIS)" iconClass="fa-solid fa-x-ray">
+          <form onSubmit={(event) => { event.preventDefault(); loadReports(); }} style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search report, patient, UHID, or IPD..." style={{ flex: 1, padding: '6px 8px' }} />
+            <button type="submit" style={{ padding: '5px 14px', background: '#1565c0', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>Search</button>
+          </form>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
             <thead>
               <tr style={{ background: '#e2e8f0', textAlign: 'left' }}>
-                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Order / Bill No</th>
+                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Report No.</th>
                 <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Patient</th>
-                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Study</th>
+                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Modality / Study</th>
                 <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Status</th>
               </tr>
             </thead>
             <tbody>
-              {orders.length === 0 ? (
+              {reports.length === 0 ? (
                 <tr><td colSpan={4} style={{ textAlign: 'center', padding: '16px', color: '#64748b' }}>No RIS orders found.</td></tr>
               ) : (
-                orders.map((o, i) => (
-                  <tr key={o.id || i}>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{o.bill_number || o.rad_order_no || o.id}</td>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{o.patient_name || '-'}</td>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{o.study_name || o.test_name || '-'}</td>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{o.status || '-'}</td>
+                reports.map((report) => (
+                  <tr key={report.id}>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{report.report_no}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{report.patient_name || '-'}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{report.modality || '-'} / {report.study_name || '-'}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{report.status || '-'}</td>
                   </tr>
                 ))
               )}

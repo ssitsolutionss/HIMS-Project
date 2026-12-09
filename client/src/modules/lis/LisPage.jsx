@@ -1,17 +1,34 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
+import { useToast } from '../../context/ToastContext';
 import WindowFrame from '../../components/WindowFrame';
 
 export default function LisPage() {
   const navigate = useNavigate();
-  const [samples, setSamples] = useState([]);
+  const { showToast } = useToast();
+  const [orders, setOrders] = useState([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    apiFetch('/api/lis/orders').then((res) => {
-      if (res.success) setSamples(res.orders || res.data || []);
-    });
-  }, []);
+  const loadOrders = async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ search: search.trim() });
+      const res = await apiFetch(`/api/lis/orders?${params.toString()}`);
+      if (!res.success) {
+        showToast(res.message || 'Could not load billed laboratory orders.', 'error');
+        return;
+      }
+      setOrders(res.orders || []);
+    } catch {
+      showToast('Could not connect to laboratory services.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadOrders(); }, []);
 
   return (
     <div className="hims-shell">
@@ -23,25 +40,31 @@ export default function LisPage() {
       </div>
       <div className="hims-workspace">
         <WindowFrame title="Laboratory Information System (LIS)" iconClass="fa-solid fa-vial">
+          <form onSubmit={(event) => { event.preventDefault(); loadOrders(); }} style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, patient, UHID, OPD, or IPD..." style={{ flex: 1, padding: '6px 8px' }} />
+            <button type="submit" disabled={loading} style={{ padding: '5px 14px', background: '#1565c0', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>{loading ? 'Loading...' : 'Search'}</button>
+          </form>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
             <thead>
               <tr style={{ background: '#e2e8f0', textAlign: 'left' }}>
-                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Order / Barcode</th>
+                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Order No.</th>
                 <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Patient</th>
-                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Test</th>
+                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Billed Tests</th>
+                <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Encounter</th>
                 <th style={{ padding: '5px', border: '1px solid #cbd5e1' }}>Status</th>
               </tr>
             </thead>
             <tbody>
-              {samples.length === 0 ? (
-                <tr><td colSpan={4} style={{ textAlign: 'center', padding: '16px', color: '#64748b' }}>No LIS orders found.</td></tr>
+              {orders.length === 0 ? (
+                <tr><td colSpan={5} style={{ textAlign: 'center', padding: '16px', color: '#64748b' }}>{loading ? 'Loading laboratory orders...' : 'No billed laboratory orders found.'}</td></tr>
               ) : (
-                samples.map((s, i) => (
-                  <tr key={s.id || i}>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{s.sample_barcode || s.order_number || s.id}</td>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{s.patient_name || '-'}</td>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{s.test_name || '-'}</td>
-                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{s.status || '-'}</td>
+                orders.map((order) => (
+                  <tr key={order.id}>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{order.order_number}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{order.patient_name} ({order.uhid})</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{order.test_names || `${order.billed_tests} tests`}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{order.ipd_number || order.opd_number || order.encounter_type}</td>
+                    <td style={{ padding: '5px', border: '1px solid #cbd5e1' }}>{order.status || '-'}</td>
                   </tr>
                 ))
               )}

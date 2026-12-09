@@ -12,7 +12,7 @@ Complete the migration from legacy HTML/vanilla JavaScript screens to a React fr
 - React uses active Node APIs for persisted reads/writes; route paths, payloads, validation, authorization, errors, and returned shapes agree.
 - Preserve existing workflows and business rules for Billing/Final Bill, OPD/IPD, Doctor, Nursing, Pharmacy, OT, RIS/LIS, EMR/MRD, Admin, Dashboard/Login, Mail, and Helpdesk.
 - Preserve search, filters, keyboard flows, modal/window behavior, read-only fields, discount/tax/payment calculations, patient lifecycle and authorization, and safe printing/reprinting.
-- Keep the working single-service deployment: root build/start scripts, `PORT` binding on `0.0.0.0`, React static/SPА fallback, and `/api` passthrough.
+- Keep the working single-service deployment: root build/start scripts, `PORT` binding on `0.0.0.0`, React static/SPA fallback, and `/api` passthrough.
 - Ignore dependency folders, build outputs, environment files, and temp files; do not delete user data or local build files when untracking generated output.
 - Add or update focused regressions and run build, backend checks, API tests, and UI smoke checks for changed slices.
 

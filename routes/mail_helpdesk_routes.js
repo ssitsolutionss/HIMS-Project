@@ -107,6 +107,7 @@ function initMailHelpdeskRoutes(app, getDb) {
         if (!database) return null;
 
         let rawUser = null;
+        const allowDevelopmentIdentityFallback = process.env.NODE_ENV !== 'production';
         const headerUsername = req.headers['x-hims-username'] || req.headers['x-user'] || req.query.auth_user || (req.body && req.body.auth_username);
 
         // 1. Authoritative check via active database session
@@ -144,7 +145,7 @@ function initMailHelpdeskRoutes(app, getDb) {
         }
 
         // 2. Header-based or body-based fallback for Development Mode / Testing
-        if (!rawUser) {
+        if (!rawUser && allowDevelopmentIdentityFallback) {
             if (headerUsername) {
                 const user = await database.get(`
                     SELECT u.id, u.username, u.authentication, u.user_level, u.user_type, u.department_id, d.name as department_name
@@ -176,7 +177,7 @@ function initMailHelpdeskRoutes(app, getDb) {
         }
 
         // 3. Fallback to default admin user in local development mode
-        if (!rawUser) {
+        if (!rawUser && allowDevelopmentIdentityFallback) {
             const fallback = await database.get(`
                 SELECT u.id, u.username, u.authentication, u.user_level, u.user_type, u.department_id, d.name as department_name
                 FROM users u

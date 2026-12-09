@@ -305,6 +305,9 @@ initNursingRoutes(app, () => db);
 const { initDoctorRoutes } = require('./routes/doctor_routes');
 initDoctorRoutes(app, () => db);
 
+const { initLisRoutes } = require('./routes/lis_routes');
+initLisRoutes(app, () => db);
+
 // Initialize Billing Module API Routes (Investigation Bills & Doctor Orders)
 const { initBillingRoutes } = require('./routes/billing_routes');
 initBillingRoutes(app, () => db);
