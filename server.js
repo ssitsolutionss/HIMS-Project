@@ -53,14 +53,13 @@ const xlsx = require('xlsx');
 const { initDB } = require('./database/database');
 
 let db;
-initDB().then(database => {
+const dbInitialization = initDB().then(database => {
     db = database;
-}).catch(err => {
-    console.error("Failed to initialize DB:", err);
+    return database;
 });
 
 const app = express();
-const PORT = process.env.PORT || 8080;
+const PORT = Number.parseInt(process.env.PORT, 10) || 3000;
 
 // Middleware
 app.use(cors());
@@ -188,6 +187,23 @@ const LEGACY_PATH_MAP = {
     '/images/ot-bg.jpg': '/OT/assets/ot-bg.jpg'
 };
 
+const CLIENT_DIST_DIR = path.join(__dirname, 'client', 'dist');
+const REACT_SPA_ROUTES = [
+    '/', '/login', '/dashboard', '/billing', '/doctor', '/opd', '/ipd',
+    '/nursing', '/pharmacy', '/ot', '/ris', '/lis', '/emr', '/admin', '/mail-helpdesk'
+];
+
+app.use(express.static(CLIENT_DIST_DIR));
+app.get(REACT_SPA_ROUTES, (req, res, next) => {
+    const indexFile = path.join(CLIENT_DIST_DIR, 'index.html');
+    if (fs.existsSync(indexFile)) return res.sendFile(indexFile);
+    next();
+});
+
+app.get('/api/health', (req, res) => {
+    res.json({ success: true, status: 'ok', database: db ? 'ready' : 'unavailable' });
+});
+
 // Page Gate Middleware: intercepts .html requests and denies unpermitted direct URL access
 app.use(createPageGateMiddleware(() => db));
 
@@ -258,9 +274,6 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
-if (fs.existsSync(path.join(__dirname, 'client', 'dist'))) {
-    app.use(express.static(path.join(__dirname, 'client', 'dist')));
-}
 
 // Dummy user permission mapping by user ID.
 const users = {
@@ -5770,15 +5783,6 @@ app.get('/api/dashboard/stats', async (req, res) => {
 
 // (RIS Radiology & Ultrasound API routes are defined in the canonical section below)
 
-// Start Server
-
-app.listen(PORT, () => {
-    console.log(`\n=================================================`);
-    console.log(`🚀 HIMS Server is running on http://localhost:${PORT}`);
-    console.log(`=================================================\n`);
-});
-
-
 // ============================================================
 // IPD BULK JOB APIs
 // ============================================================
@@ -6838,16 +6842,35 @@ app.get('/api/ris/test-status', async (req, res) => {
     }
 });
 
-// React SPA routes (falls back to client/dist/index.html when built)
-const REACT_SPA_ROUTES = [
-    '/login', '/dashboard', '/billing', '/doctor', '/opd', '/ipd',
-    '/nursing', '/pharmacy', '/ot', '/ris', '/lis', '/emr', '/admin', '/mail-helpdesk'
-];
-app.get(REACT_SPA_ROUTES, (req, res, next) => {
-    const indexFile = path.join(__dirname, 'client', 'dist', 'index.html');
-    if (fs.existsSync(indexFile)) {
-        return res.sendFile(indexFile);
-    }
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+    if (path.extname(req.path)) return next();
+
+    const indexFile = path.join(CLIENT_DIST_DIR, 'index.html');
+    if (fs.existsSync(indexFile)) return res.sendFile(indexFile);
     next();
 });
+
+async function startServer() {
+    try {
+        await dbInitialization;
+    } catch (error) {
+        console.error('SQLite initialization failed. Check HIMS_DB_PATH and filesystem permissions.', error);
+        process.exit(1);
+    }
+
+    const server = app.listen(PORT, '0.0.0.0', () => {
+        console.log(`HIMS server listening on 0.0.0.0:${PORT}`);
+        if (!fs.existsSync(path.join(CLIENT_DIST_DIR, 'index.html'))) {
+            console.warn('React build not found. Run npm run build before production deployment.');
+        }
+    });
+    server.on('error', error => {
+        console.error(`Failed to bind HIMS server on 0.0.0.0:${PORT}.`, error);
+        process.exit(1);
+    });
+}
+
+startServer();
 
