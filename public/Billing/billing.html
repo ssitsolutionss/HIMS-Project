@@ -7887,4 +7887,99 @@
                         <option value="Partially Paid">Partially Paid</option>
                         <option value="Paid">Paid</option>
                         <option value="Outstanding">Outstanding</option>
-... [truncated for diff preview]
+                        <option value="Cancelled">Cancelled</option>
+                        <option value="Refunded">Refunded</option>
+                    </select>
+                    <select id="bsDataSource" style="padding:3px 6px; border:1px solid #94a3b8; border-radius:3px; font-size:11.5px;"></select>
+                    <button type="button" class="proc-btn" onclick="bsRunSearch(this)" style="background:#1d4ed8; color:#fff; border-color:#1e40af; padding:4px 12px;">
+                        <i class="fa-solid fa-magnifying-glass"></i> Search
+                    </button>
+                </div>
+                <div style="flex:1; overflow:auto; border:1px solid #cbd5e1; border-radius:4px; background:#fff;">
+                    <table class="proc-items-table" style="width:100%; border-collapse:collapse; font-size:11.5px;">
+                        <thead>
+                            <tr>
+                                <th>Ref No</th>
+                                <th>Type</th>
+                                <th>Date</th>
+                                <th>UHID</th>
+                                <th>Patient</th>
+                                <th>Gross</th>
+                                <th>Disc</th>
+                                <th>Tax</th>
+                                <th>Net</th>
+                                <th>Paid</th>
+                                <th>Balance</th>
+                                <th>Status</th>
+                                <th>Location</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bsSearchTableBody">
+                            <tr><td colspan="14" style="text-align:center; padding:18px; color:#64748b;">Enter search criteria and click Search.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- PANE 2: 15 BILLING REPORTS -->
+            <div id="bsPaneReports" style="display:none; flex-direction:column; gap:8px; flex:1;">
+                <div class="proc-sub-bar" style="flex-wrap:wrap; gap:6px; padding:7px 10px;">
+                    <select id="repType" style="padding:3px 6px; border:1px solid #94a3b8; border-radius:3px; font-size:11.5px;">
+                        <option value="daily_billing">1. Daily Billing Report</option>
+                        <option value="monthly_billing">2. Monthly Billing Report</option>
+                        <option value="opd_billing">3. OPD Billing Report</option>
+                        <option value="ipd_billing">4. IPD Billing Report</option>
+                        <option value="department_wise">5. Department-wise Billing</option>
+                        <option value="investigation_billing">6. Investigation Billing Report</option>
+                        <option value="radiology_billing">7. Radiology Billing Report</option>
+                        <option value="ot_billing">8. OT Billing Report</option>
+                        <option value="pharmacy_billing">9. Pharmacy Billing Report</option>
+                        <option value="daily_collection">10. Daily Collection Report</option>
+                        <option value="outstanding">11. Outstanding Report</option>
+                        <option value="discount">12. Discount Report</option>
+                        <option value="refund">13. Refund Report</option>
+                        <option value="payment_mode">14. Payment Mode Report</option>
+                        <option value="advance_deposit">15. Advance Deposit Report</option>
+                    </select>
+                    <input type="date" id="repFromDate" title="From Date" style="padding:3px 5px; border:1px solid #94a3b8; border-radius:3px; font-size:11.5px;">
+                    <input type="date" id="repToDate" title="To Date" style="padding:3px 5px; border:1px solid #94a3b8; border-radius:3px; font-size:11.5px;">
+                    <select id="repDataSource" style="padding:3px 6px; border:1px solid #94a3b8; border-radius:3px; font-size:11.5px;"></select>
+                    <button type="button" class="proc-btn" onclick="bsRunReport(this)" style="background:#1d4ed8; color:#fff; border-color:#1e40af; padding:4px 12px;">
+                        <i class="fa-solid fa-play"></i> Generate
+                    </button>
+                </div>
+                <div id="repSummaryBar" style="display:flex; flex-wrap:wrap; gap:10px; font-size:11.5px; font-weight:600;"></div>
+                <div style="flex:1; overflow:auto; border:1px solid #cbd5e1; border-radius:4px; background:#fff;">
+                    <table class="proc-items-table" style="width:100%; border-collapse:collapse; font-size:11.5px;">
+                        <thead id="repTableHead"></thead>
+                        <tbody id="repTableBody">
+                            <tr><td style="text-align:center; padding:18px; color:#64748b;">Select a report and click Generate.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Status Bar -->
+    <div class="status-bar">
+        <div id="billingStatusBarTitle"><i class="fa-solid fa-file-invoice"></i> Billing Module — Procedure Receipt Counter</div>
+        <div style="display:flex; gap:20px; align-items:center;">
+            <span>Operator: <strong id="current_username">ADMIN</strong></span>
+            <div id="clock">00:00:00</div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/hims_window_manager.js"></script>
+    <script src="js/hims_state_manager.js"></script>
+    <script src="js/global_location.js"></script>
+    <script src="js/global_date.js"></script>
+    <script src="js/billing.js"></script>
+    <script src="/Billing/final_bill.js"></script>
+</body>
+</html>
