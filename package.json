@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "build": "node -c server.js",
+    "build": "npm --prefix client install && npm --prefix client run build && node -c server.js",
     "test": "node -c server.js"
   },
   "keywords": [],

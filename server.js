@@ -258,6 +258,9 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
+if (fs.existsSync(path.join(__dirname, 'client', 'dist'))) {
+    app.use(express.static(path.join(__dirname, 'client', 'dist')));
+}
 
 // Dummy user permission mapping by user ID.
 const users = {
@@ -6833,5 +6836,18 @@ app.get('/api/ris/test-status', async (req, res) => {
         console.error("Error fetching RIS test status:", err);
         res.status(500).json({ success: false, message: err.message });
     }
+});
+
+// React SPA routes (falls back to client/dist/index.html when built)
+const REACT_SPA_ROUTES = [
+    '/login', '/dashboard', '/billing', '/doctor', '/opd', '/ipd',
+    '/nursing', '/pharmacy', '/ot', '/ris', '/lis', '/emr', '/admin', '/mail-helpdesk'
+];
+app.get(REACT_SPA_ROUTES, (req, res, next) => {
+    const indexFile = path.join(__dirname, 'client', 'dist', 'index.html');
+    if (fs.existsSync(indexFile)) {
+        return res.sendFile(indexFile);
+    }
+    next();
 });
 
