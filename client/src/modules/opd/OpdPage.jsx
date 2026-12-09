@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import WindowFrame from '../../components/WindowFrame';
+import OpdWorkflowPanel from './OpdWorkflowPanel';
 
 export default function OpdPage() {
   const navigate = useNavigate();
@@ -156,13 +157,18 @@ export default function OpdPage() {
   return (
     <div className="hims-shell">
       <div className="hims-topbar">
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button type="button" onClick={() => setTab('register')} style={{ padding: '4px 12px', background: tab === 'register' ? '#1565c0' : '#e2e8f0', color: tab === 'register' ? '#fff' : '#0f172a', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 700 }}>
             OPD Registration
           </button>
           <button type="button" onClick={() => setTab('bulk')} style={{ padding: '4px 12px', background: tab === 'bulk' ? '#1565c0' : '#e2e8f0', color: tab === 'bulk' ? '#fff' : '#0f172a', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 700 }}>
             OPD Bulk Automation
           </button>
+          <button type="button" onClick={() => setTab('revisit')}>Revisit</button>
+          <button type="button" onClick={() => setTab('edit')}>Edit Patient</button>
+          <button type="button" onClick={() => setTab('death')}>Death Registration</button>
+          <button type="button" onClick={() => setTab('search')}>Visit Search</button>
+          <button type="button" onClick={() => setTab('reports')}>Reports</button>
         </div>
         <button type="button" onClick={() => navigate('/dashboard')} style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 12px', cursor: 'pointer', fontWeight: 700 }}>
           <i className="fa-solid fa-xmark" /> Close
@@ -194,7 +200,7 @@ export default function OpdPage() {
               </div>
             </form>
           </WindowFrame>
-        ) : (
+        ) : tab === 'bulk' ? (
           <WindowFrame title="OPD Bulk Entry Automation" iconClass="fa-solid fa-robot">
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px', fontSize: '12px', alignItems: 'center' }}>
               <select value={bulkDeptId} onChange={(e) => setBulkDeptId(e.target.value)} style={{ padding: '5px 8px' }}>
@@ -247,7 +253,7 @@ export default function OpdPage() {
               <button type="button" onClick={resetBulk} style={{ padding: '6px 20px', background: '#e2e8f0', color: '#0f172a', border: 'none', borderRadius: '4px', fontWeight: 700, cursor: 'pointer' }}>RESET QUEUE</button>
             </div>
           </WindowFrame>
-        )}
+        ) : <OpdWorkflowPanel mode={tab} departments={departments} />}
       </div>
 
       <div className="hims-statusbar">
