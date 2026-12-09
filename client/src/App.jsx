@@ -8,6 +8,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import BillingPage from './modules/billing/BillingPage';
 import DoctorDeskPage from './modules/doctor/DoctorDeskPage';
+import DischargeSummaryPage from './modules/doctor/DischargeSummaryPage';
 import OpdPage from './modules/opd/OpdPage';
 import IpdPage from './modules/ipd/IpdPage';
 import NursingPage from './modules/nursing/NursingPage';
@@ -57,6 +58,8 @@ export default function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route path="/discharge-summary" element={<ProtectedRoute><DischargeSummaryPage /></ProtectedRoute>} />
+              <Route path="/discharge_summary" element={<ProtectedRoute><DischargeSummaryPage /></ProtectedRoute>} />
               <Route
                 path="/opd"
                 element={

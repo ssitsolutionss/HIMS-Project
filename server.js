@@ -190,7 +190,8 @@ const LEGACY_PATH_MAP = {
 const CLIENT_DIST_DIR = path.join(__dirname, 'client', 'dist');
 const REACT_SPA_ROUTES = [
     '/', '/login', '/dashboard', '/billing', '/doctor', '/opd', '/ipd',
-    '/nursing', '/pharmacy', '/ot', '/ris', '/lis', '/emr', '/admin', '/mail-helpdesk'
+    '/discharge-summary', '/discharge_summary', '/nursing', '/pharmacy', '/ot',
+    '/ris', '/lis', '/emr', '/admin', '/mail-helpdesk'
 ];
 
 app.use(express.static(CLIENT_DIST_DIR));
@@ -903,9 +904,9 @@ app.get('/api/admin/login-info', async (req, res) => {
         records = records.map(r => {
             const formatDDMMYYYY = (yyyyMMdd) => {
                 if (!yyyyMMdd) return '--';
-                const parts = yyyMMdd.split('-');
+                const parts = yyyyMMdd.split('-');
                 if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-                return yyyMMdd;
+                return yyyyMMdd;
             };
             return {
                 ...r,
