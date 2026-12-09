@@ -51,10 +51,22 @@ async function rollbackTx() {
 
 const xlsx = require('xlsx');
 const { initDB } = require('./database/database');
+const { createOpdSimulationEngine } = require('./services/opd_sim_engine');
+const { initOpdSimulationRoutes } = require('./routes/opd_sim_routes');
 
 let db;
+const opdSimEngine = createOpdSimulationEngine({
+    getDb: () => db,
+    beginTx,
+    commitTx,
+    rollbackTx,
+    getNextUhidNumber: () => getNextUhidNumber(),
+    getNextOpdNumber: (d) => getNextOpdNumber(d)
+});
+
 initDB().then(database => {
     db = database;
+    opdSimEngine.startWorker();
 }).catch(err => {
     console.error("Failed to initialize DB:", err);
 });
@@ -159,6 +171,7 @@ const LEGACY_PATH_MAP = {
 
     // Module scripts (legacy flat /js/... paths)
     '/js/opd.js': '/OPD/opd.js',
+    '/js/opd_sim.js': '/OPD/opd_sim.js',
     '/js/edit_opd.js': '/OPD/edit_opd.js',
     '/js/billing.js': '/Billing/billing.js',
     '/js/ipd.js': '/IPD/ipd.js',
@@ -295,6 +308,9 @@ initBillingRoutes(app, () => db);
 // Initialize Mail & Helpdesk Module API Routes
 const { initMailHelpdeskRoutes } = require('./routes/mail_helpdesk_routes');
 initMailHelpdeskRoutes(app, () => db);
+
+// Initialize OPD Complete Simulation Engine API Routes
+initOpdSimulationRoutes(app, { getDb: () => db, engine: opdSimEngine });
 
 // Auth Middleware & Role Guards for IPD Discharge
 const authenticateSession = createAuthMiddleware(() => db);
@@ -1113,10 +1129,10 @@ app.get('/api/bulk_entry_summary', async (req, res) => {
             SELECT 
                 d.name as department_name,
                 v.unit,
-                SUM(CASE WHEN p.patient_type = 'New' AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
-                SUM(CASE WHEN p.patient_type = 'New' AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
-                SUM(CASE WHEN p.patient_type != 'New' AND p.gender = 'Male' THEN 1 ELSE 0 END) as revisit_male,
-                SUM(CASE WHEN p.patient_type != 'New' AND p.gender = 'Female' THEN 1 ELSE 0 END) as revisit_female,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'NEW' OR (v.visit_type IS NULL AND p.patient_type = 'New')) AND p.gender = 'Male' THEN 1 ELSE 0 END) as new_male,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'NEW' OR (v.visit_type IS NULL AND p.patient_type = 'New')) AND p.gender = 'Female' THEN 1 ELSE 0 END) as new_female,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'REVISIT' OR (v.visit_type IS NULL AND p.patient_type != 'New')) AND p.gender = 'Male' THEN 1 ELSE 0 END) as revisit_male,
+                SUM(CASE WHEN (UPPER(COALESCE(v.visit_type, '')) = 'REVISIT' OR (v.visit_type IS NULL AND p.patient_type != 'New')) AND p.gender = 'Female' THEN 1 ELSE 0 END) as revisit_female,
                 COUNT(v.opd_number) as total
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
@@ -1653,7 +1669,7 @@ app.get('/api/next_uhid', async (req, res) => {
 app.post('/api/register_visit', async (req, res) => {
     try {
         const p = req.body;
-        const locId = getReqLocationId(req);
+        let locId = getReqLocationId(req);
 
         // Pediatrics Age Restriction: ONLY patients below 18 years of age are allowed
         let dept = null;
@@ -1709,6 +1725,8 @@ app.post('/api/register_visit', async (req, res) => {
         let uhid = p.uhid;
         let isNewPatient = false;
 
+        await beginTx();
+
         let existingPatient = null;
         if (uhid && uhid.trim() !== '') {
             existingPatient = await db.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [uhid.trim()]);
@@ -1721,7 +1739,7 @@ app.post('/api/register_visit', async (req, res) => {
         }
 
         // If patient does not exist in DB, treat as New Registration
-        const locId = resolveWriteLocationId(req, existingPatient && existingPatient.location_id);
+        locId = resolveWriteLocationId(req, existingPatient && existingPatient.location_id);
         if (!existingPatient) {
             isNewPatient = true;
 
@@ -1744,7 +1762,7 @@ app.post('/api/register_visit', async (req, res) => {
             ]);
         }
 
-        // Generate OPD Number (Terminal Digit Filing Format: XXXXXX - Strictly Sequential & Unified)
+        // Generate OPD Number (DDMMYY + Daily Serial)
         const opdNumber = await getNextOpdNumber();
 
         // Get token number within Location
@@ -4401,7 +4419,166 @@ app.get('/api/ipd/reports/old-admit-report', async (req, res) => {
 // IPD BULK ENTRY AUTOMATION API
 // ==========================================
 
-// Get eligible OPD patients for IPD bulk admission
+function getHospitalLocalToday(now = new Date()) {
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const yy = String(yyyy).slice(-2);
+    return {
+        isoDate: `${yyyy}-${mm}-${dd}`,
+        opdPrefix: `${dd}${mm}${yy}`
+    };
+}
+
+function buildTodayDummyOpdEligibilityClause(todayCtx, options = {}) {
+    const opdLike = `${todayCtx.opdPrefix}%`;
+    const allowJobId = options.allowJobId || null;
+    const allowItemId = options.allowItemId || null;
+
+    let queueExcludeSql = `
+        NOT EXISTS (
+            SELECT 1 FROM ipd_bulk_queue_items ibq
+            JOIN ipd_bulk_jobs ibj ON ibq.job_id = ibj.id
+            WHERE (ibq.opd_number = v.opd_number OR ibq.uhid = v.uhid)
+              AND ibj.status != 'Archived'
+              AND (
+                  ibq.status IN ('Processing', 'Completed')
+                  OR (ibq.status = 'Pending' AND ibj.status = 'Running')
+              )
+    `;
+    const params = [todayCtx.isoDate, todayCtx.isoDate, opdLike];
+    if (allowItemId) {
+        queueExcludeSql += ` AND ibq.id != ?`;
+        params.push(allowItemId);
+    }
+    if (allowJobId) {
+        queueExcludeSql += ` AND ibq.job_id != ?`;
+        params.push(allowJobId);
+    }
+    queueExcludeSql += `)`;
+
+    const sql = `
+        date(v.visit_date) = ?
+        AND (p.created_at IS NULL OR date(p.created_at, 'localtime') = ?)
+        AND v.opd_number IS NOT NULL
+        AND TRIM(v.opd_number) != ''
+        AND v.opd_number LIKE ?
+        AND LENGTH(v.opd_number) > 6
+        AND SUBSTR(v.opd_number, 7) GLOB '[0-9]*'
+        AND CAST(SUBSTR(v.opd_number, 7) AS INTEGER) >= 1
+        AND (v.source_type IN ('EXCEL_BULK', 'OPD_SIMULATION') OR COALESCE(v.is_simulated, 0) = 1)
+        AND NOT (COALESCE(v.source_type, 'MANUAL') = 'MANUAL' AND COALESCE(v.is_simulated, 0) = 0)
+        AND p.patient_name NOT LIKE 'IPD Auto%'
+        AND NOT EXISTS (
+            SELECT 1 FROM opd_bulk_queue_items obq
+            WHERE obq.result_opd_number = v.opd_number
+              AND obq.status != 'Completed'
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM opd_sim_patients osp
+            WHERE osp.opd_number = v.opd_number
+              AND osp.status != 'Registered'
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM ipd_admissions ia
+            WHERE ia.uhid = v.uhid OR ia.opd_number = v.opd_number
+        )
+        AND ${queueExcludeSql}
+    `;
+
+    return { sql, params };
+}
+
+async function validateTodayDummyOpdForIpd({ opdNumber, uhid, allowItemId = null, allowJobId = null }) {
+    const todayCtx = getHospitalLocalToday();
+    const trimmedOpd = opdNumber ? String(opdNumber).trim() : '';
+    const trimmedUhid = uhid ? String(uhid).trim() : '';
+
+    if (!trimmedOpd || !trimmedUhid) {
+        return { valid: false, reason: 'Missing UHID or OPD Registration Number.' };
+    }
+
+    if (!trimmedOpd.startsWith(todayCtx.opdPrefix) || !/^\d+$/.test(trimmedOpd.slice(6))) {
+        return {
+            valid: false,
+            reason: `OPD Number '${trimmedOpd}' is not a valid today OPD Registration Number (expected prefix ${todayCtx.opdPrefix}).`
+        };
+    }
+
+    const row = await db.get(`
+        SELECT v.opd_number, v.uhid, v.visit_date, v.department_id, v.unit, v.doctor_id,
+               v.source_type, COALESCE(v.is_simulated, 0) as v_is_sim,
+               p.patient_name, p.gender, p.age, p.age_unit, p.created_at,
+               COALESCE(p.is_simulated, 0) as p_is_sim,
+               date(p.created_at, 'localtime') as patient_created_local
+        FROM opd_visits v
+        JOIN patients p ON v.uhid = p.uhid
+        WHERE v.opd_number = ? AND v.uhid = ?
+        LIMIT 1
+    `, [trimmedOpd, trimmedUhid]);
+
+    if (!row) {
+        return { valid: false, reason: `OPD Registration '${trimmedOpd}' for UHID '${trimmedUhid}' does not exist.` };
+    }
+
+    if (String(row.visit_date || '').slice(0, 10) !== todayCtx.isoDate) {
+        return { valid: false, reason: `OPD Registration '${trimmedOpd}' is from ${row.visit_date}, not today (${todayCtx.isoDate}).` };
+    }
+
+    if (row.patient_created_local && row.patient_created_local !== todayCtx.isoDate) {
+        return { valid: false, reason: `Patient '${trimmedUhid}' is a historical patient (created ${row.patient_created_local}) and cannot enter IPD simulation.` };
+    }
+
+    const isDummyVisit = ['EXCEL_BULK', 'OPD_SIMULATION'].includes(row.source_type) || Number(row.v_is_sim) === 1;
+    if (!isDummyVisit) {
+        return { valid: false, reason: `OPD Registration '${trimmedOpd}' belongs to real patient workflow and is excluded from IPD simulation.` };
+    }
+
+    const incompleteBulk = await db.get(
+        `SELECT id FROM opd_bulk_queue_items WHERE result_opd_number = ? AND status != 'Completed' LIMIT 1`,
+        [trimmedOpd]
+    );
+    const incompleteSim = await db.get(
+        `SELECT id FROM opd_sim_patients WHERE opd_number = ? AND status != 'Registered' LIMIT 1`,
+        [trimmedOpd]
+    );
+    if (incompleteBulk || incompleteSim) {
+        return { valid: false, reason: `OPD Registration '${trimmedOpd}' has not completed OPD registration.` };
+    }
+
+    const existingIpd = await db.get(
+        `SELECT ipd_number FROM ipd_admissions WHERE uhid = ? OR opd_number = ? LIMIT 1`,
+        [trimmedUhid, trimmedOpd]
+    );
+    if (existingIpd) {
+        return { valid: false, reason: `Patient '${trimmedUhid}' / OPD '${trimmedOpd}' already has IPD admission (${existingIpd.ipd_number}).` };
+    }
+
+    let dupQueueSql = `
+        SELECT ibq.id, ibq.job_id FROM ipd_bulk_queue_items ibq
+        JOIN ipd_bulk_jobs ibj ON ibq.job_id = ibj.id
+        WHERE (ibq.opd_number = ? OR ibq.uhid = ?)
+          AND ibj.status != 'Archived'
+          AND (ibq.status IN ('Processing', 'Completed') OR (ibq.status = 'Pending' AND ibj.status = 'Running'))
+    `;
+    const dupParams = [trimmedOpd, trimmedUhid];
+    if (allowItemId) {
+        dupQueueSql += ` AND ibq.id != ?`;
+        dupParams.push(allowItemId);
+    }
+    if (allowJobId) {
+        dupQueueSql += ` AND ibq.job_id != ?`;
+        dupParams.push(allowJobId);
+    }
+    const dupQueue = await db.get(dupQueueSql + ` LIMIT 1`, dupParams);
+    if (dupQueue) {
+        return { valid: false, reason: `OPD '${trimmedOpd}' / UHID '${trimmedUhid}' is already queued in IPD simulation job #${dupQueue.job_id}.` };
+    }
+
+    return { valid: true, record: row, todayCtx };
+}
+
+// Get eligible TODAY's simulated OPD patients for IPD bulk admission
 app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
     try {
         const locId = getReqLocationId(req);
@@ -4418,9 +4595,13 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
         }
 
         const maxCount = parseInt(limit) || 10;
-        let excludedList = [];
+        let excludedUhids = [];
         if (exclude_uhids) {
-            excludedList = String(exclude_uhids).split(',').map(s => s.trim()).filter(Boolean);
+            excludedUhids = String(exclude_uhids).split(',').map(s => s.trim()).filter(Boolean);
+        }
+        let excludedOpds = [];
+        if (exclude_opd_numbers) {
+            excludedOpds = String(exclude_opd_numbers).split(',').map(s => s.trim()).filter(Boolean);
         }
 
         // Department check
@@ -4445,45 +4626,52 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
               AND v.department_id = ?
               AND p.gender = ?
         `;
-        let params = [department_id, gender];
+        let params = [...elig.params, department_id, gender];
 
         if (isPediatrics) {
             baseWhere += ` AND (p.age_unit != 'Years' OR CAST(p.age AS INTEGER) < 18)`;
         }
 
-        if (excludedList.length > 0) {
-            baseWhere += ` AND p.uhid NOT IN (${excludedList.map(() => '?').join(',')})`;
-            params.push(...excludedList);
+        if (excludedUhids.length > 0) {
+            baseWhere += ` AND p.uhid NOT IN (${excludedUhids.map(() => '?').join(',')})`;
+            params.push(...excludedUhids);
+        }
+        if (excludedOpds.length > 0) {
+            baseWhere += ` AND v.opd_number NOT IN (${excludedOpds.map(() => '?').join(',')})`;
+            params.push(...excludedOpds);
         }
 
-        // Try with unit match first if unit is provided
+        // Try with exact unit match first if unit is provided
         let patients = [];
         if (unit) {
             let unitWhere = baseWhere + ` AND v.unit = ?`;
             let unitParams = [...params, unit];
             patients = await db.all(`
-                SELECT DISTINCT 
-                    p.uhid, 
-                    p.patient_name, 
-                    p.gender, 
-                    p.age, 
-                    p.age_unit, 
+                SELECT
+                    v.opd_number,
+                    v.visit_date,
+                    v.source_type as opd_source_type,
+                    p.uhid,
+                    p.patient_name,
+                    p.gender,
+                    p.age,
+                    p.age_unit,
                     p.guardian_relation,
-                    p.guardian_name, 
-                    p.address, 
-                    p.city, 
-                    p.state, 
+                    p.guardian_name,
+                    p.address,
+                    p.city,
+                    p.state,
                     p.phone,
-                    v.department_id, 
-                    d.name as department_name, 
-                    v.unit, 
-                    v.doctor_id,
-                    v.visit_date
+                    v.department_id,
+                    d.name as department_name,
+                    v.unit,
+                    v.doctor_id
                 FROM opd_visits v
                 JOIN patients p ON v.uhid = p.uhid
                 JOIN departments d ON v.department_id = d.id
                 ${unitWhere}
-                ORDER BY v.visit_date DESC, v.opd_number DESC
+                GROUP BY p.uhid
+                ORDER BY v.visit_time DESC, v.opd_number DESC
                 LIMIT ?
             `, [...unitParams, maxCount]);
         }
@@ -4491,7 +4679,9 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
         // If we still need more patients, fetch from same-day Location 2 OPD without strict unit match
         if (patients.length < maxCount) {
             const needed = maxCount - patients.length;
-            const currentUhidList = [...excludedList, ...patients.map(p => p.uhid)];
+            const currentUhidList = [...excludedUhids, ...patients.map(p => p.uhid)];
+            const currentOpdList = [...excludedOpds, ...patients.map(p => p.opd_number)];
+
             let fallbackWhere = `
                 WHERE v.location_id = 2
                   AND p.location_id = 2
@@ -4503,7 +4693,7 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
                   AND v.department_id = ?
                   AND p.gender = ?
             `;
-            let fallbackParams = [department_id, gender];
+            let fallbackParams = [...elig.params, department_id, gender];
 
             if (isPediatrics) {
                 fallbackWhere += ` AND (p.age_unit != 'Years' OR CAST(p.age AS INTEGER) < 18)`;
@@ -4513,37 +4703,44 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
                 fallbackWhere += ` AND p.uhid NOT IN (${currentUhidList.map(() => '?').join(',')})`;
                 fallbackParams.push(...currentUhidList);
             }
+            if (currentOpdList.length > 0) {
+                fallbackWhere += ` AND v.opd_number NOT IN (${currentOpdList.map(() => '?').join(',')})`;
+                fallbackParams.push(...currentOpdList);
+            }
 
             const extra = await db.all(`
-                SELECT DISTINCT 
-                    p.uhid, 
-                    p.patient_name, 
-                    p.gender, 
-                    p.age, 
-                    p.age_unit, 
+                SELECT
+                    v.opd_number,
+                    v.visit_date,
+                    v.source_type as opd_source_type,
+                    p.uhid,
+                    p.patient_name,
+                    p.gender,
+                    p.age,
+                    p.age_unit,
                     p.guardian_relation,
-                    p.guardian_name, 
-                    p.address, 
-                    p.city, 
-                    p.state, 
+                    p.guardian_name,
+                    p.address,
+                    p.city,
+                    p.state,
                     p.phone,
-                    v.department_id, 
-                    d.name as department_name, 
-                    v.unit, 
-                    v.doctor_id,
-                    v.visit_date
+                    v.department_id,
+                    d.name as department_name,
+                    v.unit,
+                    v.doctor_id
                 FROM opd_visits v
                 JOIN patients p ON v.uhid = p.uhid
                 JOIN departments d ON v.department_id = d.id
                 ${fallbackWhere}
-                ORDER BY v.visit_date DESC, v.opd_number DESC
+                GROUP BY p.uhid
+                ORDER BY v.visit_time DESC, v.opd_number DESC
                 LIMIT ?
             `, [...fallbackParams, needed]);
 
             patients.push(...extra);
         }
 
-        res.json({ success: true, data: patients });
+        res.json({ success: true, data: patients, today: todayCtx.isoDate });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4818,7 +5015,7 @@ app.get('/api/bulk/excel_status', async (req, res) => {
     }
 });
 
-// Get Available Excel Patients for Queue
+// Get Available Excel Patients (with Synthetic Master fallback) for Queue
 app.get('/api/bulk/available_excel_patients', async (req, res) => {
     try {
         const locId = getReqLocationId(req);
@@ -4850,7 +5047,7 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
 
         const patients = await db.all(query, params);
 
-        // Apply controlled randomization for OPD Bulk Entry
+        // Apply controlled randomization for OPD Bulk Entry excel pool
         const MALE_NAMES = ["MANISH", "ROHIT", "ARJUN", "RAHUL", "AMIT", "SURESH", "RAJESH", "VIKAS", "DEEPAK", "SANDEEP", "ANIL", "SUNIL", "VIJAY", "AJAY", "RAMESH", "MAHESH", "DINESH", "PRAKASH", "RAVI", "MUKESH", "ASHOK", "SANJAY", "RAJU", "VINOD", "PRAMOD", "SANTOSH", "SACHIN"];
         const FEMALE_NAMES = ["POOJA", "NEHA", "PRIYA", "KAVITA", "SUNITA", "ANITA", "REKHA", "MEENA", "GAYATRI", "URMILA", "RITA", "SITA", "GEETA", "LATA", "ASHA", "USHA", "MAMTA", "SAROJ", "KAMLA", "VIMLA", "KIRAN", "SUMAN", "POONAM", "SEEMA", "MEENAKSHI", "SUSHMA", "ARTI"];
         const GUARDIAN_NAMES = ["PANNALAL", "RAJESH", "MAHENDRA", "SURESH", "RAMESH", "RAM SWARUP", "SHYAM LAL", "ISHWAR SINGH", "RAJESH SHARMA", "MOHAN", "SOHAN", "GOVIND", "GOPAL", "HARI", "KISHAN", "OM PRAKASH", "SHIV", "SHANKAR", "BHAGWAN", "NARAYAN", "KRISHNA", "RAM", "LAKSHMAN", "BHARAT"];
@@ -4882,13 +5079,54 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
             return rp;
         });
 
+        // If Excel pool has fewer rows than requested, seamlessly draw synthetic profiles from synthetic_patient_master
+        if (randomizedPatients.length < limit) {
+            const needed = limit - randomizedPatients.length;
+            let synSql = `
+                SELECT name_title, patient_name, age, age_unit, gender,
+                       guardian_relation, guardian_name, address, city, state, phone
+                FROM synthetic_patient_master
+                WHERE gender = ?
+            `;
+            const synParams = [gender];
+            if (req.query.max_age !== undefined && req.query.max_age !== '') {
+                synSql += ` AND age <= ?`;
+                synParams.push(parseInt(req.query.max_age));
+            }
+            if (req.query.min_age !== undefined && req.query.min_age !== '') {
+                synSql += ` AND age >= ?`;
+                synParams.push(parseInt(req.query.min_age));
+            }
+            synSql += ` ORDER BY RANDOM() LIMIT ?`;
+            synParams.push(needed);
+
+            const synRows = await db.all(synSql, synParams);
+            for (const sp of synRows) {
+                randomizedPatients.push({
+                    id: null,
+                    source_excel_sno: null,
+                    name_title: sp.name_title,
+                    patient_name: sp.patient_name,
+                    age: sp.age,
+                    age_unit: sp.age_unit || 'Years',
+                    gender: sp.gender,
+                    guardian_relation: sp.guardian_relation,
+                    guardian_name: sp.guardian_name,
+                    address: sp.address,
+                    city: sp.city || 'Bhopal',
+                    state: sp.state || 'MADHYA PRADESH',
+                    phone: sp.phone || ''
+                });
+            }
+        }
+
         res.json({ success: true, data: randomizedPatients });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
-// Get OPD Bulk Configuration (Diagnosis & Investigation per Dept/Unit)
+// Get OPD Bulk Configuration (Department-wise Diagnosis & Mapped Investigations)
 app.get('/api/opd/bulk/config', async (req, res) => {
     try {
         const { department_id, unit } = req.query;
@@ -4896,32 +5134,51 @@ app.get('/api/opd/bulk/config', async (req, res) => {
             return res.json({ success: false, error: "Missing department_id" });
         }
 
-        // Try exact match with unit
         let config = null;
         if (unit) {
             config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM opd_bulk_config WHERE department_id = ? AND unit = ?`, [department_id, unit]);
         }
-        // Fallback to department first config if unit not mapped
         if (!config) {
             config = await db.get(`SELECT diagnosis, investigation_name, default_amount FROM opd_bulk_config WHERE department_id = ? LIMIT 1`, [department_id]);
         }
 
-        if (config) {
-            res.json({
-                success: true,
-                diagnosis: config.diagnosis,
-                investigation: config.investigation_name,
-                amount: config.default_amount
-            });
-        } else {
-            // General Clinical Fallback
-            res.json({
-                success: true,
-                diagnosis: 'General Clinical Evaluation',
-                investigation: 'Complete Blood Count (CBC)',
-                amount: 350
-            });
-        }
+        const deptInvs = await db.all(`
+            SELECT di.investigation_id, di.selection_percentage, di.classification,
+                   COALESCE(di.custom_charge, im.standard_rate, 300) as charge,
+                   im.test_code, im.test_name, im.category, im.sub_category, im.sample_type
+            FROM opd_sim_dept_investigations di
+            JOIN investigation_master im ON di.investigation_id = im.id
+            WHERE di.department_id = ? AND di.enabled = 1 AND im.status = 'Active'
+            ORDER BY di.selection_percentage DESC, im.id ASC
+        `, [department_id]);
+
+        const primaryInv = deptInvs.length > 0 ? deptInvs[0] : null;
+        const diagnosis = (config && config.diagnosis) || 'General Clinical Evaluation';
+        const investigationName = primaryInv
+            ? primaryInv.test_name
+            : ((config && config.investigation_name) || 'Complete Blood Count (CBC)');
+        const testCode = primaryInv ? primaryInv.test_code : 'LAB-001';
+        const amount = primaryInv
+            ? primaryInv.charge
+            : ((config && config.default_amount) || 350);
+
+        const payloadData = {
+            diagnosis,
+            investigation_name: investigationName,
+            inv_test_code: testCode,
+            default_amount: amount,
+            inv_amount: amount,
+            investigations: deptInvs
+        };
+
+        res.json({
+            success: true,
+            diagnosis,
+            investigation: investigationName,
+            amount,
+            investigations: deptInvs,
+            data: payloadData
+        });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -5026,6 +5283,10 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
         `);
 
         for (const item of items) {
+            const invFlag = (item.inv_enabled === false || item.inv_enabled === 0) ? 0 : 1;
+            const invTestsJson = typeof item.inv_tests_json === 'string'
+                ? item.inv_tests_json
+                : JSON.stringify(Array.isArray(item.inv_tests) ? item.inv_tests : []);
             await stmt.run([
                 jobId, item.sno, item.patient_name, item.age, item.gender,
                 item.guardian_name || '', item.guardian_relation || '',
@@ -5045,6 +5306,51 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
         res.json({ success: true, job_id: jobId, total_items: items.length });
     } catch (e) {
         console.error('Error creating bulk job:', e);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// POST /api/opd/bulk_job/update_item_selection — Sync investigation checkbox or row selection with backend
+app.post('/api/opd/bulk_job/update_item_selection', async (req, res) => {
+    try {
+        const { item_id, job_id, sno, inv_enabled, selected } = req.body;
+        let targetJobId = job_id;
+        if (!item_id && !targetJobId) {
+            const latestJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
+            targetJobId = latestJob ? latestJob.id : null;
+        }
+        if (!item_id && (!targetJobId || sno === undefined)) {
+            return res.status(400).json({ success: false, message: 'Missing item_id or sno' });
+        }
+
+        const updates = [];
+        const params = [];
+        if (inv_enabled !== undefined) {
+            const flag = (inv_enabled === true || inv_enabled === 1 || inv_enabled === '1') ? 1 : 0;
+            updates.push('inv_enabled = ?', 'diag_enabled = ?');
+            params.push(flag, flag);
+        }
+        if (selected !== undefined) {
+            const selFlag = (selected === true || selected === 1 || selected === '1') ? 1 : 0;
+            updates.push('selected = ?');
+            params.push(selFlag);
+        }
+        if (updates.length === 0) {
+            return res.json({ success: true, changes: 0 });
+        }
+
+        updates.push(`updated_at = datetime('now')`);
+        let sql = `UPDATE opd_bulk_queue_items SET ${updates.join(', ')} WHERE status = 'Pending' AND `;
+        if (item_id) {
+            sql += `id = ?`;
+            params.push(item_id);
+        } else {
+            sql += `job_id = ? AND sno = ?`;
+            params.push(targetJobId, sno);
+        }
+        const r = await db.run(sql, params);
+        res.json({ success: true, changes: r.changes });
+    } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
@@ -5256,6 +5562,11 @@ setInterval(async () => {
             // --- Generate OPD Number ---
             const opdNumber = await getNextOpdNumber();
 
+            const invEnabled = claimed.inv_enabled !== undefined && claimed.inv_enabled !== null
+                ? Number(claimed.inv_enabled) === 1
+                : (claimed.diag_enabled !== undefined ? Number(claimed.diag_enabled) === 1 : true);
+            const visitInvText = invEnabled ? (claimed.investigation || '') : '';
+
             await db.run(`
                 INSERT INTO opd_visits (
                     opd_number, uhid, is_mlc, department_id, unit, doctor_id,
@@ -5288,8 +5599,9 @@ setInterval(async () => {
             await db.run(`UPDATE opd_bulk_queue_items SET status='Completed', result_uhid=?, result_opd_number=?, updated_at=datetime('now') WHERE id=?`,
                 [uhid, opdNumber, claimed.id]);
 
-            // Auto-schedule investigation billing (30–90 min delay)
-            if (claimed.investigation && claimed.investigation !== '-' && claimed.investigation.trim() !== '') {
+            // Trigger full simulation investigation pipeline (Billing -> Sample Collection -> Receiving -> Lab/Radiology Report)
+            // ONLY if the queue item's Investigation checkbox is checked
+            if (invEnabled && claimed.investigation && claimed.investigation !== '-' && claimed.investigation.trim() !== '') {
                 try {
                     const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
                     const scheduledTime = new Date(Date.now() + delayMs).toISOString();
@@ -5786,26 +6098,33 @@ app.post('/api/ipd/bulk_job/create', async (req, res) => {
             return res.status(403).json({ success: false, message: 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.' });
         }
         const { items } = req.body;
-        if (!items || items.length === 0) {
+        if (!items || !Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ success: false, message: 'No items to process' });
         }
+
+        const activeJob = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        if (activeJob) {
+            return res.status(400).json({ success: false, message: 'An IPD bulk job is currently running. Please stop it before creating a new queue.' });
+        }
+
         await beginTx();
         const jobRes = await db.run(`INSERT INTO ipd_bulk_jobs (status, location_id) VALUES ('Pending', ?)`, [locId]);
         const jobId = jobRes.lastID;
 
-        for (const item of items) {
+        for (const item of validatedItems) {
             await db.run(`
                 INSERT INTO ipd_bulk_queue_items 
                 (job_id, sno, patient_name, age, gender, dept_id, dept_name, unit, uhid, doctor_id, diagnosis, investigation, diag_enabled, inv_enabled, selected, status, location_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
-                jobId, item.sno, item.patient_name, item.age, item.gender, item.dept_id, item.dept_name, item.unit, item.uhid,
+                jobId, item.sno, item.patient_name, item.age, item.gender, item.dept_id, item.dept_name, item.unit,
+                item.uhid, item.opd_number, item.opd_visit_date,
                 item.doctor_id, item.diagnosis, item.investigation, item.diag_enabled ? 1 : 0, item.inv_enabled ? 1 : 0,
                 item.selected ? 1 : 0, item.selected ? 'Pending' : 'Skipped', locId
             ]);
         }
         await commitTx();
-        res.json({ success: true, job_id: jobId, total_items: items.length });
+        res.json({ success: true, job_id: jobId, total_items: validatedItems.length });
     } catch (e) {
         await rollbackTx();
         res.status(500).json({ success: false, error: e.message });

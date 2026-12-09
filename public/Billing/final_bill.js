@@ -1565,8 +1565,8 @@ async function initBillingSearchWindow(ctx, options = {}) {
         if (metaRes.success && metaRes.location) {
             ctx.bsState.meta = metaRes;
             const locInfo = metaRes.location;
-            const defaultDs = Number(locInfo.location_id) === 2 ? 'SIMULATION' : 'REAL';
             const canAll = Boolean(locInfo.can_view_all_locations);
+            const defaultDs = (canAll && locInfo.is_all_locations) ? 'ALL' : (Number(locInfo.location_id) === 2 ? 'SIMULATION' : 'REAL');
             ['bsDataSource', 'repDataSource'].forEach(id => {
                 const sel = ctx.get(id);
                 if (!sel) return;

@@ -202,7 +202,6 @@ function initBillingRoutes(app, getDb) {
             try { await d.run("ALTER TABLE billing_investigation_receipts ADD COLUMN order_id INTEGER"); } catch(e) {}
             try { await d.run("ALTER TABLE billing_investigation_receipts ADD COLUMN order_number TEXT"); } catch(e) {}
 
-            const locId = getReqLocationId(req);
             const allLoc = isAllLocationMode(req);
             const admJoinSql = allLoc
                 ? `LEFT JOIN ipd_admissions adm ON (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted'))`
@@ -385,7 +384,6 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-orders', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
             const allLoc = isAllLocationMode(req);
             const locPlain = sqlLocWhere(req);
             const locV = sqlLocWhere(req, 'v');
@@ -925,7 +923,6 @@ function initBillingRoutes(app, getDb) {
     router.get('/procedure-advices', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
             const allLoc = isAllLocationMode(req);
             const {
                 search,
@@ -1348,7 +1345,6 @@ function initBillingRoutes(app, getDb) {
     router.get('/procedure-patient-profile', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
             const allLoc = isAllLocationMode(req);
             const { query, patient_from } = req.query;
             if (!query) {
@@ -1407,7 +1403,6 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-patient-profile', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
             const allLoc = isAllLocationMode(req);
             const { query, patient_from } = req.query;
             if (!query) {

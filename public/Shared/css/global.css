@@ -229,6 +229,18 @@ a, small, blockquote, q, cite {
     background: #f59e0b;
 }
 
+.hims-loc-filter-wrap--all .hims-loc-dot {
+    background: #3b82f6;
+}
+
+.hims-loc-filter-wrap--all {
+    border-color: #3b82f6;
+}
+
+.hims-loc-filter-wrap--dark.hims-loc-filter-wrap--all {
+    border-color: rgba(96, 165, 250, 0.78);
+}
+
 .hims-loc-label {
     font-size: 10.5px;
     font-weight: 700;

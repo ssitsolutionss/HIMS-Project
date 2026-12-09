@@ -2237,14 +2237,889 @@ function openStockLedgerModal() {
     openReportsModal();
 }
 
-function openSalesReturnModal() {
-    document.getElementById('reportTypeSelect').value = 'sales-returns';
-    openReportsModal();
+// =========================================================================
+// 8.B DEDICATED CANCELLED BILLS MODULE
+// =========================================================================
+
+let currentCbBill = null;
+let currentCbItems = [];
+
+/**
+ * Opens dedicated Cancelled Bills module
+ */
+function openCancelledBillsModal() {
+    openModal('cancelledBillsModal');
+    resetCancelBillSearch();
+
+    // Default dates to current month/today
+    const todayStr = (typeof getHimsCurrentDate === 'function' ? getHimsCurrentDate() : new Date().toISOString().split('T')[0]);
+    const startInput = document.getElementById('cbHistoryStartDate');
+    const endInput = document.getElementById('cbHistoryEndDate');
+    if (startInput && !startInput.value) {
+        const d = new Date(todayStr);
+        d.setDate(d.getDate() - 30);
+        startInput.value = d.toISOString().split('T')[0];
+    }
+    if (endInput && !endInput.value) {
+        endInput.value = todayStr;
+    }
+
+    fetchCancelledBillsHistory();
 }
 
-function openCancelledBillsModal() {
-    document.getElementById('reportTypeSelect').value = 'cancelled-bills';
-    openReportsModal();
+/**
+ * Searches an existing bill by its bill/invoice number for cancellation
+ */
+async function searchBillForCancellation(specificBillNo = null) {
+    const input = document.getElementById('cancelBillSearchInput');
+    const billNo = (specificBillNo || (input ? input.value : '')).trim();
+
+    if (!billNo) {
+        alert("Please enter a Bill / Invoice Number to search.");
+        if (input) input.focus();
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${encodeURIComponent(billNo)}`);
+        const data = await res.json();
+
+        if (!data.success || !data.sale) {
+            alert(data.message || `Bill #${billNo} not found in pharmacy sales records.`);
+            document.getElementById('cancelBillDetailsContainer').style.display = 'none';
+            currentCbBill = null;
+            currentCbItems = [];
+            return;
+        }
+
+        currentCbBill = data.sale;
+        currentCbItems = data.items || [];
+
+        // Render Bill Info
+        document.getElementById('cbBillNumberDisplay').innerText = currentCbBill.invoice_number;
+        document.getElementById('cbBillDateDisplay').innerText = formatDateStr(currentCbBill.sale_date);
+        document.getElementById('cbPatientNameDisplay').innerText = currentCbBill.patient_name || 'Walk-in Customer';
+        document.getElementById('cbUhidDisplay').innerText = currentCbBill.uhid || currentCbBill.ipd_number || '-';
+        document.getElementById('cbNetAmountDisplay').innerText = `₹${parseFloat(currentCbBill.net_amount || 0).toFixed(2)}`;
+        document.getElementById('cbPaidAmountDisplay').innerText = `₹${parseFloat(currentCbBill.paid_amount || 0).toFixed(2)}`;
+        document.getElementById('cbBalanceAmountDisplay').innerText = `₹${parseFloat(currentCbBill.balance_amount || 0).toFixed(2)}`;
+        document.getElementById('cbPaymentModeDisplay').innerText = currentCbBill.payment_mode || 'Cash';
+        document.getElementById('cbBilledByDisplay').innerText = currentCbBill.billed_by || 'PHARMACIST';
+
+        // Status Badge
+        const statusBadge = document.getElementById('cbBillStatusBadge');
+        if (currentCbBill.status === 'Completed') {
+            statusBadge.className = 'badge badge-success';
+            statusBadge.innerText = 'Completed';
+        } else if (currentCbBill.status === 'Cancelled') {
+            statusBadge.className = 'badge badge-danger';
+            statusBadge.innerText = 'Cancelled';
+        } else {
+            statusBadge.className = 'badge badge-warning';
+            statusBadge.innerText = currentCbBill.status;
+        }
+
+        // Render Medicines Table
+        const tbody = document.getElementById('cbItemsTableBody');
+        tbody.innerHTML = '';
+        if (currentCbItems.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align: center; color: #94a3b8; padding: 10px;">No medicine items in this bill.</td></tr>';
+        } else {
+            currentCbItems.forEach((it, idx) => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${idx + 1}</td>
+                    <td><strong>${escapeHtml(it.medicine_name)}</strong> ${it.medicine_code ? `<small style="color:#64748b;">(${escapeHtml(it.medicine_code)})</small>` : ''}</td>
+                    <td><code>${escapeHtml(it.batch_number || '-')}</code></td>
+                    <td>${escapeHtml(formatDateStr(it.expiry_date) || '-')}</td>
+                    <td style="font-weight: 700;">${it.quantity} ${escapeHtml(it.unit || '')}</td>
+                    <td>₹${parseFloat(it.rate || 0).toFixed(2)}</td>
+                    <td>${it.discount_percent > 0 ? `${it.discount_percent}% (₹${parseFloat(it.discount_amount || 0).toFixed(2)})` : '₹0.00'}</td>
+                    <td>${it.gst_rate || 0}%</td>
+                    <td style="text-align: right; font-weight: 700;">₹${parseFloat(it.line_total || 0).toFixed(2)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // Already Cancelled Handling
+        const alreadyCancelledBanner = document.getElementById('cbAlreadyCancelledBanner');
+        const alreadyCancelledText = document.getElementById('cbAlreadyCancelledText');
+        const actionBox = document.getElementById('cbActionBox');
+
+        if (currentCbBill.status === 'Cancelled') {
+            alreadyCancelledBanner.style.display = 'block';
+            alreadyCancelledText.innerHTML = `This bill was cancelled on <strong>${formatDateStr(currentCbBill.cancelled_at)}</strong> by <strong>${escapeHtml(currentCbBill.cancelled_by || 'ADMIN')}</strong>.<br>Reason: <em>"${escapeHtml(currentCbBill.cancellation_reason || 'N/A')}"</em>`;
+            actionBox.style.display = 'none';
+        } else {
+            alreadyCancelledBanner.style.display = 'none';
+            actionBox.style.display = 'flex';
+            document.getElementById('cbCancellationReasonInput').value = '';
+        }
+
+        document.getElementById('cancelBillDetailsContainer').style.display = 'block';
+    } catch (e) {
+        console.error("Error searching bill for cancellation:", e);
+        alert("Failed to search bill details. Please check connection.");
+    }
+}
+
+/**
+ * Resets search state in Cancelled Bills module
+ */
+function resetCancelBillSearch() {
+    const input = document.getElementById('cancelBillSearchInput');
+    if (input) input.value = '';
+    const container = document.getElementById('cancelBillDetailsContainer');
+    if (container) container.style.display = 'none';
+    currentCbBill = null;
+    currentCbItems = [];
+}
+
+/**
+ * Confirms and executes bill cancellation with stock restoration
+ */
+async function confirmAndExecuteBillCancellation() {
+    if (!currentCbBill) {
+        alert("No bill loaded for cancellation.");
+        return;
+    }
+
+    if (currentCbBill.status === 'Cancelled') {
+        alert("This bill is already cancelled. Duplicate cancellation is prohibited.");
+        return;
+    }
+
+    const reasonInput = document.getElementById('cbCancellationReasonInput');
+    const reason = (reasonInput ? reasonInput.value : '').trim();
+
+    if (!reason) {
+        alert("Please enter a valid cancellation reason. It is mandatory for auditing.");
+        if (reasonInput) reasonInput.focus();
+        return;
+    }
+
+    const confirmMsg = `Are you sure you want to CANCEL Bill #${currentCbBill.invoice_number}?\n\n` +
+        `Patient: ${currentCbBill.patient_name || 'N/A'}\n` +
+        `Total Bill Amount: ₹${parseFloat(currentCbBill.net_amount || 0).toFixed(2)}\n` +
+        `Cancellation Reason: "${reason}"\n\n` +
+        `This will:\n` +
+        `1. Update bill status to 'Cancelled'\n` +
+        `2. Reverse unreturned medicine stock back into inventory batches\n` +
+        `3. Record traceable inventory ledger and audit log entries\n\n` +
+        `Confirm Cancellation?`;
+
+    if (!confirm(confirmMsg)) {
+        return;
+    }
+
+    const btn = document.getElementById('btnExecuteCancellation');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Processing Cancellation...`;
+    }
+
+    try {
+        const username = document.getElementById('currentUsername')?.innerText?.trim() || 'ADMIN';
+        const res = await fetch(`/api/pharmacy/sales/${currentCbBill.id}/cancel`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason, username })
+        });
+        const data = await res.json();
+
+        if (data.success) {
+            alert(`Bill #${currentCbBill.invoice_number} cancelled successfully!\nAll medicine stock has been restored to inventory.`);
+            
+            // Reload the bill to reflect updated Cancelled state
+            await searchBillForCancellation(currentCbBill.invoice_number);
+
+            // Refresh history and stats
+            fetchCancelledBillsHistory();
+            if (typeof loadDashboardStats === 'function') loadDashboardStats();
+            if (typeof loadDashboardCharts === 'function') loadDashboardCharts();
+            if (typeof fetchSalesRegister === 'function') fetchSalesRegister();
+        } else {
+            alert(`Cancellation Failed: ${data.message || 'Unknown error'}`);
+        }
+    } catch (e) {
+        console.error("Error cancelling bill:", e);
+        alert("Failed to execute cancellation due to network error.");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fas fa-ban"></i> Cancel Bill & Reverse Stock`;
+        }
+    }
+}
+
+/**
+ * Fetches and displays cancelled bills history
+ */
+async function fetchCancelledBillsHistory() {
+    const search = (document.getElementById('cbHistorySearchInput')?.value || '').trim();
+    const startDate = document.getElementById('cbHistoryStartDate')?.value || '';
+    const endDate = document.getElementById('cbHistoryEndDate')?.value || '';
+
+    let url = `/api/pharmacy/sales?status=Cancelled&limit=100`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (startDate && endDate) {
+        url += `&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
+    } else if (startDate) {
+        url += `&startDate=${encodeURIComponent(startDate)}`;
+    } else if (endDate) {
+        url += `&endDate=${encodeURIComponent(endDate)}`;
+    }
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const tbody = document.getElementById('cbHistoryTableBody');
+        const badge = document.getElementById('cbHistoryCountBadge');
+
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        if (!data.success || !data.sales || data.sales.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align: center; padding: 25px; color: #94a3b8;">No cancelled bills found for the selected filters.</td></tr>';
+            if (badge) badge.innerText = `0 records`;
+            return;
+        }
+
+        if (badge) badge.innerText = `${data.sales.length} records`;
+
+        data.sales.forEach((s, idx) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${idx + 1}</td>
+                <td><code style="font-weight: 700; color: #991b1b;">${escapeHtml(s.invoice_number)}</code></td>
+                <td>${formatDateStr(s.sale_date)}</td>
+                <td><strong>${escapeHtml(s.patient_name || '-')}</strong> ${s.uhid ? `<br><small style="color:#64748b;">UHID: ${escapeHtml(s.uhid)}</small>` : ''}</td>
+                <td style="font-weight: 700;">₹${parseFloat(s.net_amount || 0).toFixed(2)}</td>
+                <td>${formatDateStr(s.cancelled_at)}</td>
+                <td><span style="color: #991b1b; font-style: italic;">${escapeHtml(s.cancellation_reason || 'N/A')}</span></td>
+                <td><small>${escapeHtml(s.cancelled_by || 'ADMIN')}</small></td>
+                <td><span class="badge badge-danger">Cancelled</span></td>
+                <td style="text-align: center; white-space: nowrap;">
+                    <button class="btn btn-outline" style="padding: 2px 7px; font-size: 11px; margin-right: 4px;" onclick="searchBillForCancellation('${escapeHtml(s.invoice_number)}')" title="View details in search box">
+                        <i class="fas fa-eye"></i> Details
+                    </button>
+                    <button class="btn btn-outline" style="padding: 2px 7px; font-size: 11px;" onclick="printCancellationRecord('${escapeHtml(s.invoice_number)}')" title="Print Cancellation Certificate">
+                        <i class="fas fa-print"></i> Print
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {
+        console.error("Error fetching cancelled bills history:", e);
+    }
+}
+
+/**
+ * Resets filter inputs for Cancelled Bills History
+ */
+function resetCancelledBillsFilters() {
+    const search = document.getElementById('cbHistorySearchInput');
+    const start = document.getElementById('cbHistoryStartDate');
+    const end = document.getElementById('cbHistoryEndDate');
+    if (search) search.value = '';
+    if (start) start.value = '';
+    if (end) end.value = '';
+    fetchCancelledBillsHistory();
+}
+
+/**
+ * Generates and displays printable cancellation certificate
+ */
+async function printCancellationRecord(invoiceNo) {
+    if (!invoiceNo) return;
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${encodeURIComponent(invoiceNo)}`);
+        const data = await res.json();
+        if (!data.success || !data.sale) {
+            alert("Could not load cancellation record.");
+            return;
+        }
+
+        const s = data.sale;
+        const items = data.items || [];
+
+        document.getElementById('prnCbInvoiceNo').innerText = s.invoice_number;
+        document.getElementById('prnCbSaleDate').innerText = formatDateStr(s.sale_date);
+        document.getElementById('prnCbPatientName').innerText = s.patient_name || '-';
+        document.getElementById('prnCbUhid').innerText = s.uhid || s.ipd_number || '-';
+        document.getElementById('prnCbCancelDate').innerText = formatDateStr(s.cancelled_at);
+        document.getElementById('prnCbCancelledBy').innerText = s.cancelled_by || 'ADMIN';
+        document.getElementById('prnCbReason').innerText = s.cancellation_reason || 'N/A';
+        document.getElementById('prnCbTotalAmount').innerText = parseFloat(s.net_amount || 0).toFixed(2);
+
+        const tbody = document.getElementById('prnCbItemsBody');
+        tbody.innerHTML = '';
+        items.forEach((it, i) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${i + 1}</td>
+                <td>${escapeHtml(it.medicine_name)}</td>
+                <td>${escapeHtml(it.batch_number || '-')}</td>
+                <td>${formatDateStr(it.expiry_date)}</td>
+                <td>${it.quantity}</td>
+                <td>₹${parseFloat(it.rate || 0).toFixed(2)}</td>
+                <td>${it.gst_rate || 0}%</td>
+                <td style="text-align: right;">₹${parseFloat(it.line_total || 0).toFixed(2)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        openModal('printCancellationModal');
+    } catch (e) {
+        console.error("Error preparing cancellation print record:", e);
+        alert("Failed to prepare cancellation record print.");
+    }
+}
+
+// =========================================================================
+// 8.C DEDICATED SALES RETURN – MEDICINE RETURN MODULE
+// =========================================================================
+
+let currentSrBill = null;
+let currentSrItems = [];
+
+/**
+ * Opens dedicated Sales Return module
+ */
+function openSalesReturnModal() {
+    openModal('salesReturnModal');
+    resetSalesReturnSearch();
+
+    // Default dates
+    const todayStr = (typeof getHimsCurrentDate === 'function' ? getHimsCurrentDate() : new Date().toISOString().split('T')[0]);
+    const startInput = document.getElementById('srHistoryStartDate');
+    const endInput = document.getElementById('srHistoryEndDate');
+    if (startInput && !startInput.value) {
+        const d = new Date(todayStr);
+        d.setDate(d.getDate() - 30);
+        startInput.value = d.toISOString().split('T')[0];
+    }
+    if (endInput && !endInput.value) {
+        endInput.value = todayStr;
+    }
+
+    fetchSalesReturnHistory();
+}
+
+/**
+ * Searches an existing original sales bill for medicine return
+ */
+async function searchBillForSalesReturn(specificBillNo = null) {
+    const input = document.getElementById('srBillSearchInput');
+    const billNo = (specificBillNo || (input ? input.value : '')).trim();
+
+    if (!billNo) {
+        alert("Please enter an Original Bill / Invoice Number to search.");
+        if (input) input.focus();
+        return;
+    }
+
+    try {
+        const res = await fetch(`/api/pharmacy/sales/${encodeURIComponent(billNo)}`);
+        const data = await res.json();
+
+        if (!data.success || !data.sale) {
+            alert(data.message || `Original sales bill #${billNo} not found.`);
+            document.getElementById('srBillInfoBanner').style.display = 'none';
+            document.getElementById('srItemsContainer').style.display = 'none';
+            currentSrBill = null;
+            currentSrItems = [];
+            return;
+        }
+
+        currentSrBill = data.sale;
+        currentSrItems = data.items || [];
+
+        // Display bill info banner
+        document.getElementById('srBillNumberDisplay').innerText = currentSrBill.invoice_number;
+        document.getElementById('srBillDateDisplay').innerText = formatDateStr(currentSrBill.sale_date);
+        document.getElementById('srPatientNameDisplay').innerText = currentSrBill.patient_name || 'Walk-in Customer';
+        document.getElementById('srUhidDisplay').innerText = currentSrBill.uhid || currentSrBill.ipd_number || '-';
+        document.getElementById('srBillTotalDisplay').innerText = `₹${parseFloat(currentSrBill.net_amount || 0).toFixed(2)}`;
+        document.getElementById('srPaymentModeDisplay').innerText = currentSrBill.payment_mode || 'Cash';
+
+        const statusBadge = document.getElementById('srBillStatusBadge');
+        if (currentSrBill.status === 'Completed') {
+            statusBadge.className = 'badge badge-success';
+            statusBadge.innerText = 'Completed';
+        } else if (currentSrBill.status === 'Cancelled') {
+            statusBadge.className = 'badge badge-danger';
+            statusBadge.innerText = 'Cancelled';
+        } else if (currentSrBill.status === 'Returned') {
+            statusBadge.className = 'badge badge-warning';
+            statusBadge.innerText = 'Returned';
+        } else {
+            statusBadge.className = 'badge badge-info';
+            statusBadge.innerText = currentSrBill.status;
+        }
+
+        document.getElementById('srBillInfoBanner').style.display = 'block';
+
+        // Check if Cancelled -> Disallow returns
+        const cancelledNotice = document.getElementById('srCancelledBillNotice');
+        const allReturnedNotice = document.getElementById('srAllReturnedNotice');
+        const itemsContainer = document.getElementById('srItemsContainer');
+
+        if (currentSrBill.status === 'Cancelled') {
+            cancelledNotice.style.display = 'block';
+            allReturnedNotice.style.display = 'none';
+            itemsContainer.style.display = 'none';
+            return;
+        }
+        cancelledNotice.style.display = 'none';
+
+        // Check remaining returnable quantity across items
+        const returnableItems = currentSrItems.filter(it => (it.quantity - (it.returned_qty || 0)) > 0);
+        if (returnableItems.length === 0) {
+            allReturnedNotice.style.display = 'block';
+            itemsContainer.style.display = 'none';
+            return;
+        }
+        allReturnedNotice.style.display = 'none';
+
+        // Render Returnable Medicines Table
+        const tbody = document.getElementById('srItemsTableBody');
+        tbody.innerHTML = '';
+
+        returnableItems.forEach((it, idx) => {
+            const billedQty = it.quantity;
+            const prevRet = it.returned_qty || 0;
+            const remaining = billedQty - prevRet;
+            const unitLineTotal = billedQty > 0 ? (it.line_total / billedQty) : it.rate;
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td style="text-align: center;">
+                    <input type="checkbox" class="sr-item-select" data-id="${it.id}" onchange="onReturnItemChange(${it.id})">
+                </td>
+                <td>${idx + 1}</td>
+                <td><code>${escapeHtml(it.medicine_code || '-')}</code></td>
+                <td><strong>${escapeHtml(it.medicine_name)}</strong></td>
+                <td><code>${escapeHtml(it.batch_number || '-')}</code></td>
+                <td>${formatDateStr(it.expiry_date)}</td>
+                <td>${billedQty}</td>
+                <td>${prevRet}</td>
+                <td><strong style="color: #0284c7; font-size: 13px;">${remaining}</strong></td>
+                <td>₹${parseFloat(it.rate || 0).toFixed(2)}</td>
+                <td>${it.discount_percent > 0 ? `${it.discount_percent}%` : '₹0'}</td>
+                <td>${it.gst_rate || 0}%</td>
+                <td>
+                    <input type="number" id="srQty_${it.id}" class="sr-qty-input" min="1" max="${remaining}" value="${remaining}" 
+                           style="width: 70px; padding: 4px 6px; font-size: 12px; font-weight: 700; border: 1px solid #cbd5e1; border-radius: 4px;" 
+                           oninput="onReturnQtyInput(${it.id})" disabled>
+                </td>
+                <td style="text-align: right; font-weight: 700; color: #0284c7;">
+                    <span id="srAmt_${it.id}">₹${parseFloat(unitLineTotal * remaining).toFixed(2)}</span>
+                </td>
+                <td>
+                    <input type="text" id="srReason_${it.id}" placeholder="Item return reason..." 
+                           style="width: 140px; padding: 4px 6px; font-size: 11.5px; border: 1px solid #cbd5e1; border-radius: 4px;" disabled>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        // Reset inputs and summary
+        document.getElementById('srSelectAllCheck').checked = false;
+        document.getElementById('srOverallReasonInput').value = '';
+        document.getElementById('srStockActionSelect').value = 'Restock';
+        document.getElementById('srRefundModeSelect').value = 'Credit Note';
+
+        itemsContainer.style.display = 'block';
+        updateReturnSummary();
+    } catch (e) {
+        console.error("Error searching bill for sales return:", e);
+        alert("Failed to search sales bill for return. Please check connection.");
+    }
+}
+
+/**
+ * Resets search state in Sales Return module
+ */
+function resetSalesReturnSearch() {
+    const input = document.getElementById('srBillSearchInput');
+    if (input) input.value = '';
+    const banner = document.getElementById('srBillInfoBanner');
+    if (banner) banner.style.display = 'none';
+    const container = document.getElementById('srItemsContainer');
+    if (container) container.style.display = 'none';
+    currentSrBill = null;
+    currentSrItems = [];
+}
+
+/**
+ * Master checkbox toggle for selecting/deselecting all eligible return items
+ */
+function toggleSelectAllReturnItems(isChecked) {
+    const checkboxes = document.querySelectorAll('.sr-item-select');
+    checkboxes.forEach(cb => {
+        cb.checked = isChecked;
+        const id = cb.dataset.id;
+        const qtyInput = document.getElementById(`srQty_${id}`);
+        const reasonInput = document.getElementById(`srReason_${id}`);
+        if (qtyInput) qtyInput.disabled = !isChecked;
+        if (reasonInput) reasonInput.disabled = !isChecked;
+    });
+    updateReturnSummary();
+}
+
+/**
+ * Handles individual item checkbox toggle
+ */
+function onReturnItemChange(itemId) {
+    const cb = document.querySelector(`.sr-item-select[data-id="${itemId}"]`);
+    const isChecked = cb ? cb.checked : false;
+    const qtyInput = document.getElementById(`srQty_${itemId}`);
+    const reasonInput = document.getElementById(`srReason_${itemId}`);
+
+    if (qtyInput) qtyInput.disabled = !isChecked;
+    if (reasonInput) reasonInput.disabled = !isChecked;
+
+    // Update master checkbox
+    const allCbs = document.querySelectorAll('.sr-item-select');
+    const masterCb = document.getElementById('srSelectAllCheck');
+    if (masterCb) {
+        masterCb.checked = Array.from(allCbs).every(c => c.checked);
+    }
+
+    updateReturnSummary();
+}
+
+/**
+ * Handles quantity change for a return item with boundary validation
+ */
+function onReturnQtyInput(itemId) {
+    const qtyInput = document.getElementById(`srQty_${itemId}`);
+    if (!qtyInput) return;
+
+    let val = parseInt(qtyInput.value, 10);
+    const max = parseInt(qtyInput.max, 10);
+
+    if (isNaN(val) || val <= 0) {
+        val = 1;
+    } else if (val > max) {
+        alert(`Cannot return more than the remaining returnable quantity (${max} units).`);
+        val = max;
+        qtyInput.value = max;
+    }
+
+    // Update line refund amount display
+    const item = currentSrItems.find(it => it.id === itemId);
+    if (item) {
+        const unitLineTotal = item.quantity > 0 ? (item.line_total / item.quantity) : item.rate;
+        const lineRefund = Math.round(unitLineTotal * val * 100) / 100;
+        const amtSpan = document.getElementById(`srAmt_${itemId}`);
+        if (amtSpan) amtSpan.innerText = `₹${lineRefund.toFixed(2)}`;
+    }
+
+    updateReturnSummary();
+}
+
+/**
+ * Recalculates return summary values
+ */
+function updateReturnSummary() {
+    let selectedCount = 0;
+    let totalQty = 0;
+    let totalSubtotal = 0;
+    let totalGst = 0;
+    let totalReturnAmt = 0;
+
+    const checkboxes = document.querySelectorAll('.sr-item-select:checked');
+    checkboxes.forEach(cb => {
+        const id = parseInt(cb.dataset.id, 10);
+        const item = currentSrItems.find(it => it.id === id);
+        const qtyInput = document.getElementById(`srQty_${id}`);
+        const qty = qtyInput ? (parseInt(qtyInput.value, 10) || 0) : 0;
+
+        if (item && qty > 0) {
+            selectedCount++;
+            totalQty += qty;
+
+            const billedQty = item.quantity || 1;
+            const unitTaxable = (item.taxable_amount || 0) / billedQty;
+            const unitTax = ((item.cgst_amount || 0) + (item.sgst_amount || 0) + (item.igst_amount || 0)) / billedQty;
+            const unitLineTotal = (item.line_total || 0) / billedQty;
+
+            totalSubtotal += (unitTaxable * qty);
+            totalGst += (unitTax * qty);
+            totalReturnAmt += (unitLineTotal * qty);
+        }
+    });
+
+    document.getElementById('srSummaryItemCount').innerText = selectedCount;
+    document.getElementById('srSummaryQty').innerText = totalQty;
+    document.getElementById('srSummarySubtotal').innerText = `₹${totalSubtotal.toFixed(2)}`;
+    document.getElementById('srSummaryGst').innerText = `₹${totalGst.toFixed(2)}`;
+    document.getElementById('srSummaryTotal').innerText = `₹${totalReturnAmt.toFixed(2)}`;
+}
+
+/**
+ * Confirms and processes Sales Return
+ */
+async function confirmAndProcessSalesReturn() {
+    if (!currentSrBill) {
+        alert("No bill loaded for return.");
+        return;
+    }
+
+    if (currentSrBill.status === 'Cancelled') {
+        alert("Cancelled bills cannot be returned.");
+        return;
+    }
+
+    const checkedItems = document.querySelectorAll('.sr-item-select:checked');
+    if (checkedItems.length === 0) {
+        alert("Please select at least one medicine item to return.");
+        return;
+    }
+
+    const returnPayloadItems = [];
+    checkedItems.forEach(cb => {
+        const id = parseInt(cb.dataset.id, 10);
+        const qtyInput = document.getElementById(`srQty_${id}`);
+        const qty = qtyInput ? parseInt(qtyInput.value, 10) : 0;
+        const reasonInput = document.getElementById(`srReason_${id}`);
+        const reason = reasonInput ? reasonInput.value.trim() : '';
+
+        if (qty > 0) {
+            returnPayloadItems.push({
+                sale_item_id: id,
+                quantity: qty,
+                reason
+            });
+        }
+    });
+
+    if (returnPayloadItems.length === 0) {
+        alert("Please specify valid return quantities greater than zero.");
+        return;
+    }
+
+    const overallReasonInput = document.getElementById('srOverallReasonInput');
+    const overallReason = (overallReasonInput ? overallReasonInput.value : '').trim();
+    if (!overallReason) {
+        alert("Please enter a return reason. It is mandatory for auditing and documentation.");
+        if (overallReasonInput) overallReasonInput.focus();
+        return;
+    }
+
+    const stockAction = document.getElementById('srStockActionSelect').value;
+    const refundMode = document.getElementById('srRefundModeSelect').value;
+    const returnTotalDisplay = document.getElementById('srSummaryTotal').innerText;
+
+    const confirmMsg = `Confirm Medicine Sales Return for Bill #${currentSrBill.invoice_number}?\n\n` +
+        `Patient: ${currentSrBill.patient_name || 'N/A'}\n` +
+        `Total Returning Items: ${returnPayloadItems.length}\n` +
+        `Total Return / Credit Amount: ${returnTotalDisplay}\n` +
+        `Stock Action: ${stockAction}\n` +
+        `Refund / Credit Mode: ${refundMode}\n` +
+        `Reason: "${overallReason}"\n\n` +
+        `Process this return?`;
+
+    if (!confirm(confirmMsg)) {
+        return;
+    }
+
+    const btn = document.getElementById('btnSubmitSalesReturn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Processing Return...`;
+    }
+
+    try {
+        const username = document.getElementById('currentUsername')?.innerText?.trim() || 'PHARMACIST';
+        const res = await fetch(`/api/pharmacy/sales/return`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sale_id: currentSrBill.id,
+                items: returnPayloadItems,
+                reason: overallReason,
+                stock_action: stockAction,
+                refund_mode: refundMode,
+                username
+            })
+        });
+
+        const data = await res.json();
+        if (data.success) {
+            alert(`Sales Return Processed Successfully!\n\nSales Return No: ${data.return_number}\nReturn Amount: ₹${parseFloat(data.refund_amount || 0).toFixed(2)}\nMode: ${refundMode}`);
+
+            // Refresh original bill view to reflect new remaining quantities
+            await searchBillForSalesReturn(currentSrBill.invoice_number);
+
+            // Refresh history and stats
+            fetchSalesReturnHistory();
+            if (typeof loadDashboardStats === 'function') loadDashboardStats();
+            if (typeof loadDashboardCharts === 'function') loadDashboardCharts();
+            if (typeof fetchSalesRegister === 'function') fetchSalesRegister();
+
+            // Open printable return receipt
+            printSalesReturnReceipt(data.return_number || data.return_id);
+        } else {
+            alert(`Sales Return Failed: ${data.message || 'Unknown error'}`);
+        }
+    } catch (e) {
+        console.error("Error processing sales return:", e);
+        alert("Failed to process sales return due to network error.");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fas fa-check-circle"></i> Process Medicine Return`;
+        }
+    }
+}
+
+/**
+ * Fetches and displays sales return history
+ */
+async function fetchSalesReturnHistory() {
+    const search = (document.getElementById('srHistorySearchInput')?.value || '').trim();
+    const startDate = document.getElementById('srHistoryStartDate')?.value || '';
+    const endDate = document.getElementById('srHistoryEndDate')?.value || '';
+
+    let url = `/api/pharmacy/sales/returns?limit=100`;
+    if (search) url += `&search=${encodeURIComponent(search)}`;
+    if (startDate && endDate) {
+        url += `&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`;
+    } else if (startDate) {
+        url += `&startDate=${encodeURIComponent(startDate)}`;
+    } else if (endDate) {
+        url += `&endDate=${encodeURIComponent(endDate)}`;
+    }
+
+    try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const tbody = document.getElementById('srHistoryTableBody');
+        const badge = document.getElementById('srHistoryCountBadge');
+
+        if (!tbody) return;
+        tbody.innerHTML = '';
+
+        if (!data.success || !data.returns || data.returns.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; padding: 25px; color: #94a3b8;">No sales returns found for the selected filters.</td></tr>';
+            if (badge) badge.innerText = `0 records`;
+            return;
+        }
+
+        if (badge) badge.innerText = `${data.returns.length} records`;
+
+        data.returns.forEach((r, idx) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${idx + 1}</td>
+                <td><code style="font-weight: 700; color: #0284c7;">${escapeHtml(r.return_number)}</code></td>
+                <td><code>${escapeHtml(r.invoice_number)}</code></td>
+                <td>${formatDateStr(r.return_date)}</td>
+                <td><strong>${escapeHtml(r.patient_name || '-')}</strong> ${r.uhid ? `<br><small style="color:#64748b;">UHID: ${escapeHtml(r.uhid)}</small>` : ''}</td>
+                <td><small style="color:#334155;">${escapeHtml(r.items_summary || `${r.item_count || 0} items`)}</small></td>
+                <td style="font-weight: 700;">${r.total_qty || 0}</td>
+                <td style="font-weight: 700; color: #0284c7;">₹${parseFloat(r.refund_amount || 0).toFixed(2)}</td>
+                <td><span class="badge ${r.refund_mode === 'Cash' ? 'badge-success' : 'badge-info'}">${escapeHtml(r.refund_mode || 'Credit Note')}</span></td>
+                <td><small>${escapeHtml(r.created_by || 'PHARMACIST')}</small></td>
+                <td style="text-align: center; white-space: nowrap;">
+                    <button class="btn btn-outline" style="padding: 2px 7px; font-size: 11px; margin-right: 4px;" onclick="searchBillForSalesReturn('${escapeHtml(r.invoice_number)}')" title="View original bill">
+                        <i class="fas fa-file-invoice"></i> Bill
+                    </button>
+                    <button class="btn btn-outline" style="padding: 2px 7px; font-size: 11px;" onclick="printSalesReturnReceipt('${escapeHtml(r.return_number)}')" title="Print Return Receipt / Credit Note">
+                        <i class="fas fa-print"></i> Receipt
+                    </button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {
+        console.error("Error fetching sales return history:", e);
+    }
+}
+
+/**
+ * Resets filter inputs for Sales Return History
+ */
+function resetSalesReturnFilters() {
+    const search = document.getElementById('srHistorySearchInput');
+    const start = document.getElementById('srHistoryStartDate');
+    const end = document.getElementById('srHistoryEndDate');
+    if (search) search.value = '';
+    if (start) start.value = '';
+    if (end) end.value = '';
+    fetchSalesReturnHistory();
+}
+
+/**
+ * Generates and displays printable sales return receipt / credit note
+ */
+async function printSalesReturnReceipt(returnNoOrId) {
+    if (!returnNoOrId) return;
+    try {
+        const res = await fetch(`/api/pharmacy/sales/returns/${encodeURIComponent(returnNoOrId)}`);
+        const data = await res.json();
+        if (!data.success || !data.return_record) {
+            alert("Could not load sales return record.");
+            return;
+        }
+
+        const r = data.return_record;
+        const items = data.items || [];
+
+        document.getElementById('prnSrReturnNo').innerText = r.return_number;
+        document.getElementById('prnSrReturnDate').innerText = formatDateStr(r.return_date);
+        document.getElementById('prnSrInvoiceNo').innerText = r.invoice_number;
+        document.getElementById('prnSrSaleDate').innerText = formatDateStr(r.sale_date);
+        document.getElementById('prnSrPatientName').innerText = r.patient_name || '-';
+        document.getElementById('prnSrUhid').innerText = r.uhid || r.ipd_number || '-';
+        document.getElementById('prnSrRefundMode').innerText = r.refund_mode || 'Credit Note';
+        document.getElementById('prnSrProcessedBy').innerText = r.created_by || 'PHARMACIST';
+        document.getElementById('prnSrReason').innerText = r.reason || 'Patient medicine return';
+        document.getElementById('prnSrTotalAmount').innerText = parseFloat(r.refund_amount || 0).toFixed(2);
+        document.getElementById('prnSrStockAction').innerText = r.stock_action === 'Restock' ? 'Restocked to Active Inventory' : r.stock_action;
+
+        const tbody = document.getElementById('prnSrItemsBody');
+        tbody.innerHTML = '';
+        items.forEach((it, i) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${i + 1}</td>
+                <td><strong>${escapeHtml(it.medicine_name || '-')}</strong> ${it.medicine_code ? `(${escapeHtml(it.medicine_code)})` : ''}</td>
+                <td><code>${escapeHtml(it.batch_number || '-')}</code></td>
+                <td style="font-weight: 700;">${it.quantity}</td>
+                <td>₹${parseFloat(it.refund_rate || 0).toFixed(2)}</td>
+                <td>₹${parseFloat(it.tax_refund || 0).toFixed(2)}</td>
+                <td style="text-align: right; font-weight: 700;">₹${parseFloat(it.total_refund || 0).toFixed(2)}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        openModal('printSalesReturnModal');
+    } catch (e) {
+        console.error("Error preparing sales return receipt:", e);
+        alert("Failed to prepare sales return receipt print.");
+    }
+}
+
+/**
+ * Helper to print an HTML container element cleanly using the isolated print engine
+ */
+function printElementContent(elementId) {
+    const el = document.getElementById(elementId);
+    if (!el) {
+        window.print();
+        return;
+    }
+    if (typeof printHtmlContent === 'function') {
+        printHtmlContent(document.title || "Hospital Document", el.innerHTML);
+    } else {
+        window.print();
+    }
 }
 
 function openIPDIssueModal() {
@@ -2287,7 +3162,7 @@ function openCurrentAdmissionsView() {
     }
 
     document.querySelectorAll('.top-menu-bar .nav-item').forEach(el => el.classList.remove('active'));
-    const ipdNav = document.getElementById('navIpdPharmacy');
+    const ipdNav = document.getElementById('navCurrentAdmissions') || document.getElementById('navIpdPharmacy');
     if (ipdNav) ipdNav.classList.add('active');
 
     loadCurrentAdmissions();

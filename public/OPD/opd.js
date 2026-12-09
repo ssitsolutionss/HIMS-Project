@@ -89,6 +89,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (window.HimsWindowManager && window.HimsWindowManager.activeWindowId) {
                 window.HimsWindowManager.closeActive();
             } else {
+                const bulkWin = document.getElementById('bulkEntryWindow');
+                if (bulkWin && bulkWin.style.display !== 'none') {
+                    closeBulkEntryWindow();
+                    return;
+                }
                 const openWindows = document.querySelectorAll('.modal-overlay:not([style*="display: none"])');
                 if (openWindows.length > 0) {
                     openWindows[openWindows.length - 1].style.display = 'none';
@@ -188,13 +193,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Auto-open OPD Bulk Entry if a backend job is actively Running.
-    // This ensures live progress is visible when navigating back to this page.
+    // Auto-open OPD Bulk Entry ONLY if a backend job is actively Running.
     (async () => {
         try {
-            const r = await fetch('/api/opd/bulk_job/active');
-            const d = await r.json();
-            if (d.success && d.active && d.job && d.job.status === 'Running') {
+            const res = await fetch('/api/opd/bulk_job/active');
+            const data = await res.json();
+            if (data.success && data.active && data.job && data.job.status === 'Running') {
                 openBulkEntryWindow();
             }
         } catch (e) { /* ignore */ }
@@ -1312,8 +1316,10 @@ async function updateExcelStatusBadge() {
         if (data.success) {
             const badge = document.getElementById('excelAvailableBadge');
             if (badge) {
+                const availMale = data.availableMale ?? data.unassigned_male ?? 0;
+                const availFemale = data.availableFemale ?? data.unassigned_female ?? 0;
                 badge.innerText = `${data.unassigned} Avail (${data.total} Total)`;
-                badge.title = `Unassigned: ${data.unassigned} (Male: ${data.unassigned_male}, Female: ${data.unassigned_female}) | Total: ${data.total}`;
+                badge.title = `Unassigned: ${data.unassigned} (Male: ${availMale}, Female: ${availFemale}) | Total: ${data.total}`;
             }
         }
     } catch (e) {
@@ -1328,11 +1334,11 @@ async function triggerExcelImportPrompt() {
         const res = await fetch('/api/bulk/import_excel', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ filePath: 'public/js/OPD bulk entry data.xlsx', limit: 5000 })
+            body: JSON.stringify({ maxRows: 5000 })
         });
         const data = await res.json();
         if (data.success) {
-            alert(`Excel Import Succeeded!\n\nBatch ID: ${data.batch_id}\nTotal Imported in Batch: ${data.imported}\nTotal Pool Records: ${data.total_in_pool}\nAvailable: ${data.available_pool}`);
+            alert(`Excel Import Succeeded!\n\nBatch ID: ${data.batchId || '--'}\nImported: ${data.importedCount ?? 0}\nSkipped: ${data.skippedCount ?? 0}\nTotal Rows in Excel: ${data.totalRowsInExcel ?? 0}`);
             updateExcelStatusBadge();
         } else {
             alert(`Import Failed: ${data.message || data.error}`);
@@ -1549,22 +1555,75 @@ async function generateBulkDataRows() {
             }
         }
 
-        // Fetch department/unit clinical configuration (Diagnosis & Investigation)
-        let config = { diagnosis: 'General Health Checkup', investigation_name: 'Routine Blood Examination', inv_test_code: 'LAB-001', inv_amount: 300 };
+        // Fetch department/unit clinical configuration (Diagnosis & Mapped Investigations)
+        let config = {
+            diagnosis: 'General Health Checkup',
+            investigation_name: 'Complete Blood Count (CBC)',
+            inv_test_code: 'LAB-CBC',
+            inv_amount: 350,
+            investigations: []
+        };
         if (newM > 0 || newF > 0 || revM > 0 || revF > 0) {
             try {
                 const confRes = await fetch(`/api/opd/bulk/config?department_id=${deptId}&unit=${unit}`);
                 const confData = await confRes.json();
-                if (confData.success && confData.data) {
-                    config = confData.data;
+                if (confData.success) {
+                    const src = confData.data || confData;
+                    config = {
+                        diagnosis: src.diagnosis || config.diagnosis,
+                        investigation_name: src.investigation_name || src.investigation || config.investigation_name,
+                        inv_test_code: src.inv_test_code || config.inv_test_code,
+                        inv_amount: src.default_amount || src.inv_amount || src.amount || config.inv_amount,
+                        investigations: Array.isArray(src.investigations) ? src.investigations : (Array.isArray(confData.investigations) ? confData.investigations : [])
+                    };
                 }
             } catch (err) {
                 console.warn("Could not fetch clinical config for dept/unit", err);
             }
         }
 
+        // Helper to pick department-mapped investigation(s) for a patient row
+        const pickDeptInvestigations = () => {
+            const pool = config.investigations || [];
+            if (pool.length === 0) {
+                const fallbackName = config.investigation_name || config.investigation || 'Complete Blood Count (CBC)';
+                return [{
+                    investigation_id: 1,
+                    test_code: config.inv_test_code || 'LAB-CBC',
+                    test_name: fallbackName,
+                    category: /x-?ray|usg|ultrasound|ct |mri/i.test(fallbackName) ? 'Radiology' : 'Laboratory',
+                    sub_category: '',
+                    sample_type: 'Blood',
+                    charge: parseFloat(config.inv_amount || 350) || 350
+                }];
+            }
+            const totalW = pool.reduce((s, t) => s + (parseFloat(t.selection_percentage) || 10), 0);
+            const pickWeighted = (list) => {
+                let r = Math.random() * list.reduce((s, t) => s + (parseFloat(t.selection_percentage) || 10), 0);
+                for (const t of list) {
+                    r -= (parseFloat(t.selection_percentage) || 10);
+                    if (r <= 0) return t;
+                }
+                return list[0];
+            };
+            const first = totalW > 0 ? pickWeighted(pool) : pool[0];
+            const selectedList = [first];
+            if (pool.length >= 2 && Math.random() < 0.25) {
+                const rest = pool.filter(t => t.test_code !== first.test_code);
+                if (rest.length > 0) {
+                    selectedList.push(pickWeighted(rest));
+                }
+            }
+            return selectedList;
+        };
+
         // Helper to append a patient row to the queue
         const appendQueueRow = (p, visitType) => {
+            const assignedTests = pickDeptInvestigations();
+            const invText = assignedTests.map(t => t.test_name).join(', ') || '-';
+            const primaryTest = assignedTests[0] || {};
+            const totalInvAmount = assignedTests.reduce((s, t) => s + (parseFloat(t.charge) || 0), 0) || config.inv_amount || 300;
+
             const tr = document.createElement('tr');
             tr.className = 'queue-row';
             tr.dataset.deptId = deptId;
@@ -1577,18 +1636,17 @@ async function generateBulkDataRows() {
             tr.dataset.address = p.address || '';
             tr.dataset.city = p.city || 'Bhopal';
             tr.dataset.state = p.state || 'MADHYA PRADESH';
-            tr.dataset.mobile = p.mobile || '';
+            tr.dataset.mobile = p.mobile || p.phone || '';
             tr.dataset.guardianRelation = p.guardian_relation || '';
             tr.dataset.guardianName = p.guardian_name || '';
-            tr.dataset.invTestCode = config.inv_test_code || 'LAB-001';
-            tr.dataset.invAmount = config.default_amount || config.inv_amount || 300;
+            tr.dataset.invTestCode = primaryTest.test_code || config.inv_test_code || 'LAB-001';
+            tr.dataset.invAmount = totalInvAmount;
+            tr.dataset.invTestsJson = JSON.stringify(assignedTests);
             tr.dataset.realUhid = p.uhid || '';
 
             const gPrefix = p.guardian_relation ? p.guardian_relation + " " : "";
             const gName = p.guardian_name || "";
             const guardianDisplay = (gPrefix + gName).trim() || "N/A";
-            const diagText = config.diagnosis || '-';
-            const invText = config.investigation_name || config.investigation || '-';
 
             tr.innerHTML = `
                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">${sno++}</td>
@@ -1604,7 +1662,12 @@ async function generateBulkDataRows() {
                     ${deptName} - ${unit}
                     <input type="hidden" class="q-unit" value="${unit}">
                 </td>
-                <td style="padding: 5px; text-align: center; border: 1px solid #ccc; font-size: 10px; color: #555;" class="q-inv-text">${invText}</td>
+                <td style="padding: 5px; text-align: left; border: 1px solid #ccc; font-size: 10.5px; color: #334155;">
+                    <label style="display: inline-flex; align-items: flex-start; gap: 5px; cursor: pointer; margin: 0;">
+                        <input type="checkbox" class="bp-inv-select" checked onchange="syncBulkRowInvSelection(this)" style="margin-top: 2px; cursor: pointer;">
+                        <span class="q-inv-text">${invText}</span>
+                    </label>
+                </td>
                 <td style="padding: 5px; text-align: center; border: 1px solid #ccc;">
                     <span class="q-status-badge" style="font-weight: bold; color: #2563eb;">Pending</span>
                 </td>
@@ -1690,6 +1753,7 @@ async function generateBulkDataRows() {
     bulkBody.innerHTML = '';
     rowsArray.forEach((row, index) => {
         row.children[0].innerText = index + 1; // Update UI sno
+        row.dataset.sno = String(index + 1);
         bulkBody.appendChild(row);
     });
 
@@ -1712,6 +1776,8 @@ async function persistQueueToBackend() {
     rows.forEach(row => {
         const invText = row.querySelector('.q-inv-text')?.innerText || '';
         const selected = row.querySelector('.bp-select')?.checked ? true : false;
+        const invEnabled = row.querySelector('.bp-inv-select')?.checked !== false;
+        row.dataset.sno = String(sno);
         items.push({
             sno: sno++,
             patient_name: row.querySelector('.q-name-text')?.innerText || '',
@@ -1733,6 +1799,8 @@ async function persistQueueToBackend() {
             investigation: invText,
             inv_test_code: row.dataset.invTestCode || 'LAB-001',
             inv_amount: parseFloat(row.dataset.invAmount) || 300,
+            inv_enabled: invEnabled,
+            inv_tests_json: row.dataset.invTestsJson || '[]',
             selected: selected
         });
     });
@@ -1744,6 +1812,7 @@ async function persistQueueToBackend() {
         });
         const data = await res.json();
         if (data.success) {
+            rows.forEach(row => { row.dataset.jobId = String(data.job_id); });
             console.log(`[BulkJob] Queue persisted to backend. Job ID: ${data.job_id}, Items: ${data.total_items}`);
         } else {
             console.warn('[BulkJob] Failed to persist queue:', data.message || data.error);
@@ -1751,6 +1820,30 @@ async function persistQueueToBackend() {
         }
     } catch (e) {
         console.error('[BulkJob] Failed to persist queue to backend:', e);
+    }
+}
+
+// Synchronize individual investigation checkbox toggle with backend immediately
+async function syncBulkRowInvSelection(checkbox) {
+    const row = checkbox.closest('tr');
+    if (!row) return;
+    if (row.dataset.status !== 'Pending') {
+        checkbox.checked = !checkbox.checked;
+        return;
+    }
+    try {
+        await fetch('/api/opd/bulk_job/update_item_selection', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                item_id: row.dataset.itemId ? parseInt(row.dataset.itemId) : undefined,
+                job_id: row.dataset.jobId ? parseInt(row.dataset.jobId) : undefined,
+                sno: parseInt(row.dataset.sno || row.children[0]?.innerText) || undefined,
+                inv_enabled: checkbox.checked
+            })
+        });
+    } catch (e) {
+        console.warn('[BulkJob] Failed to sync investigation checkbox:', e);
     }
 }
 
@@ -1809,9 +1902,12 @@ async function startAutomation() {
     }
 
     try {
-        // Update diag_enabled for each row based on current checkbox state before running
-        // (re-persist to backend to capture user's checkbox choices)
-        await persistQueueToBackend();
+        const allRows = Array.from(document.querySelectorAll('.queue-row'));
+        const hasCompletedRows = allRows.some(r => r.dataset.status === 'Completed');
+        // Only recreate backend job when starting a fresh queue; resuming a Stopped job preserves completed items
+        if (!hasCompletedRows) {
+            await persistQueueToBackend();
+        }
 
         const res = await fetch('/api/opd/bulk_job/run', { method: 'POST' });
         const data = await res.json();
@@ -1823,8 +1919,11 @@ async function startAutomation() {
         automationStopRequested = false;
         document.getElementById('btnRunBulk').disabled = true;
         document.getElementById('btnStopBulk').disabled = false;
+        document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+        const resetBtn = document.getElementById('btnResetBulk');
+        if (resetBtn) resetBtn.disabled = true;
         document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = true);
-        document.querySelectorAll('.bp-select').forEach(el => el.disabled = true);
+        document.querySelectorAll('.bp-select, .bp-inv-select').forEach(el => el.disabled = true);
         document.getElementById('bulkSelectAll').disabled = true;
         updateProgress();
         startPolling();
@@ -1835,12 +1934,36 @@ async function startAutomation() {
 
 async function stopAutomation() {
     if (!automationRunning) return;
+    const stopBtn = document.getElementById('btnStopBulk');
     try {
-        document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> Stopping...';
-        await fetch('/api/opd/bulk_job/stop', { method: 'POST' });
-        // UI will unlock when polling sees 'Stopped' status
+        if (stopBtn) {
+            stopBtn.disabled = true;
+            stopBtn.innerHTML = '<i class="fa-solid fa-stop"></i> Stopping...';
+        }
+        const res = await fetch('/api/opd/bulk_job/stop', { method: 'POST' });
+        const data = await res.json();
+        if (!data.success) {
+            alert('Could not stop job: ' + (data.message || data.error || 'Unknown error'));
+            if (stopBtn) {
+                stopBtn.disabled = false;
+                stopBtn.innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+            }
+            return;
+        }
+        stopPolling();
+        await restoreActiveJobIfAny();
+        unlockUI();
+        const progressEl = document.getElementById('bulkProgressText');
+        if (progressEl) {
+            progressEl.innerText = progressEl.innerText.replace('Automation Ready', 'Automation Stopped').replace('Automation Running', 'Automation Stopped');
+        }
     } catch (e) {
         console.error('Failed to stop job:', e);
+        if (stopBtn) {
+            stopBtn.disabled = false;
+            stopBtn.innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+        }
+        alert('Failed to stop job: ' + e.message);
     }
 }
 
@@ -1851,7 +1974,12 @@ async function resetQueue() {
     }
     if (confirm('Are you sure you want to clear the generated OPD queue?')) {
         try {
-            await fetch('/api/opd/bulk_job/reset', { method: 'POST' });
+            const res = await fetch('/api/opd/bulk_job/reset', { method: 'POST' });
+            const data = await res.json();
+            if (!data.success) {
+                alert('Could not reset queue: ' + (data.message || data.error || 'Unknown error'));
+                return;
+            }
         } catch (e) {
             console.warn('Could not reset backend job:', e);
         }
@@ -1859,9 +1987,20 @@ async function resetQueue() {
         updateProgress();
         document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = false);
         document.querySelectorAll('.bp-select').forEach(el => el.disabled = false);
-        document.getElementById('bulkSelectAll').disabled = false;
+        const selectAll = document.getElementById('bulkSelectAll');
+        if (selectAll) {
+            selectAll.disabled = false;
+            selectAll.checked = true;
+            selectAll.indeterminate = false;
+        }
+        document.getElementById('btnRunBulk').disabled = false;
+        document.getElementById('btnStopBulk').disabled = true;
+        document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+        const resetBtn = document.getElementById('btnResetBulk');
+        if (resetBtn) resetBtn.disabled = false;
         const el = document.getElementById('bulkProgressText');
         if (el) el.innerText = 'Automation Ready | Processed: 0 / 0 | Remaining: 0';
+        updateOpdNextRegistrationId();
     }
 }
 
@@ -1870,8 +2009,16 @@ function unlockUI() {
     document.getElementById('btnRunBulk').disabled = false;
     document.getElementById('btnStopBulk').disabled = true;
     document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+    const resetBtn = document.getElementById('btnResetBulk');
+    if (resetBtn) resetBtn.disabled = false;
     document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = false);
-    document.querySelectorAll('.bp-select').forEach(el => el.disabled = false);
+    document.querySelectorAll('.queue-row').forEach(r => {
+        const isPending = r.dataset.status === 'Pending';
+        const selCb = r.querySelector('.bp-select');
+        const invCb = r.querySelector('.bp-inv-select');
+        if (selCb) selCb.disabled = !isPending;
+        if (invCb) invCb.disabled = !isPending;
+    });
     document.getElementById('bulkSelectAll').disabled = false;
     updateProgress();
     updateOpdNextRegistrationId();
@@ -1905,6 +2052,12 @@ function startPolling() {
                     badge.style.color = statusText === 'Completed' ? 'green' :
                                         statusText === 'Failed' ? 'red' :
                                         statusText === 'Processing' ? 'orange' : '#2563eb';
+                }
+                if (statusText !== 'Pending') {
+                    const invCb = row.querySelector('.bp-inv-select');
+                    const selCb = row.querySelector('.bp-select');
+                    if (invCb) invCb.disabled = true;
+                    if (selCb) selCb.disabled = true;
                 }
                 if (item.result_opd_number) {
                     const uhidSpan = row.querySelector('.q-uhid');
@@ -1947,12 +2100,9 @@ function startPolling() {
                             progressEl.innerText = `Automation Completed | Processed: ${stats.total} / ${stats.total} | Remaining: 0`;
                         }
                         
-                        const cpEl = document.getElementById('bulkCurrentPatientText');
-                        if (cpEl) {
-                            cpEl.innerText = 'Next Registration ID: --';
-                        }
-                        
-                        const selectAllCb = document.getElementById('bulkBottomSelectAll');
+                        updateOpdNextRegistrationId();
+
+                        const selectAllCb = document.getElementById('bulkSelectAll');
                         if (selectAllCb) {
                             selectAllCb.checked = false;
                             selectAllCb.disabled = true;
@@ -1997,6 +2147,9 @@ async function restoreActiveJobIfAny() {
                                 item.status === 'Processing' ? 'orange' : '#2563eb';
             const tr = document.createElement('tr');
             tr.className = 'queue-row';
+            tr.dataset.itemId = item.id || '';
+            tr.dataset.jobId = item.job_id || job.id || '';
+            tr.dataset.sno = item.sno || '';
             tr.dataset.deptId = item.dept_id;
             tr.dataset.deptName = item.dept_name;
             tr.dataset.unit = item.unit;
@@ -2012,9 +2165,12 @@ async function restoreActiveJobIfAny() {
             tr.dataset.guardianName = item.guardian_name || '';
             tr.dataset.invTestCode = item.inv_test_code || 'LAB-001';
             tr.dataset.invAmount = item.inv_amount || 300;
+            tr.dataset.invTestsJson = item.inv_tests_json || '[]';
             tr.dataset.realUhid = item.real_uhid || '';
-            const diagText = item.diagnosis || '-';
             const invText = item.investigation || '-';
+            const invChecked = (item.inv_enabled === undefined || item.inv_enabled === null)
+                ? true
+                : (Number(item.inv_enabled) === 1);
             const isCompleted = item.status === 'Completed' || item.status === 'Failed';
             const displayStatus = item.status === 'Failed' && item.error_message ? `Failed: ${item.error_message}` : item.status;
             tr.innerHTML = `
@@ -2031,7 +2187,12 @@ async function restoreActiveJobIfAny() {
                     ${item.dept_name} - ${item.unit}
                     <input type="hidden" class="q-unit" value="${item.unit}">
                 </td>
-                <td style="padding:5px;text-align:center;border:1px solid #ccc;font-size:10px;color:#555;" class="q-inv-text">${invText}</td>
+                <td style="padding:5px;text-align:left;border:1px solid #ccc;font-size:10.5px;color:#334155;">
+                    <label style="display:inline-flex;align-items:flex-start;gap:5px;cursor:pointer;margin:0;">
+                        <input type="checkbox" class="bp-inv-select" ${invChecked ? 'checked' : ''} ${isCompleted ? 'disabled' : ''} onchange="syncBulkRowInvSelection(this)" style="margin-top:2px;cursor:pointer;">
+                        <span class="q-inv-text">${invText}</span>
+                    </label>
+                </td>
                 <td style="padding:5px;text-align:center;border:1px solid #ccc;">
                     <span class="q-status-badge" style="font-weight:bold;color:${statusColor};">${displayStatus}</span>
                 </td>
@@ -2066,13 +2227,28 @@ async function restoreActiveJobIfAny() {
             automationRunning = true;
             document.getElementById('btnRunBulk').disabled = true;
             document.getElementById('btnStopBulk').disabled = false;
+            document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+            const resetBtn = document.getElementById('btnResetBulk');
+            if (resetBtn) resetBtn.disabled = true;
             document.querySelectorAll('#bulkSummaryTableLeft input, #bulkSummaryTableLeft select').forEach(el => el.disabled = true);
-            document.querySelectorAll('.bp-select').forEach(el => el.disabled = true);
+            document.querySelectorAll('.bp-select, .bp-inv-select').forEach(el => el.disabled = true);
             document.getElementById('bulkSelectAll').disabled = true;
             startPolling();
         } else if (job.status === 'Completed' || job.status === 'Stopped') {
             // Already done — just show final state, no polling needed
             automationRunning = false;
+            document.getElementById('btnRunBulk').disabled = false;
+            document.getElementById('btnStopBulk').disabled = true;
+            document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+            const resetBtn = document.getElementById('btnResetBulk');
+            if (resetBtn) resetBtn.disabled = false;
+        } else {
+            automationRunning = false;
+            document.getElementById('btnRunBulk').disabled = false;
+            document.getElementById('btnStopBulk').disabled = true;
+            document.getElementById('btnStopBulk').innerHTML = '<i class="fa-solid fa-stop"></i> STOP';
+            const resetBtn = document.getElementById('btnResetBulk');
+            if (resetBtn) resetBtn.disabled = false;
         }
     } catch (e) {
         console.warn('[BulkJob] Could not restore active job:', e);

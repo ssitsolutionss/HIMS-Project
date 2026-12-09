@@ -1,7 +1,7 @@
 const express = require('express');
 const { getPatientClinicalSummary } = require('../services/clinical_summary_service');
 const { requirePermission } = require('../middleware/auth_middleware');
-const { getReqLocationId, buildReportLocationFilter, isSameLocationRecord } = require('../middleware/location_helper');
+const { getReqLocationId, isAllLocationMode, resolveWriteLocationId, sqlLocWhere, buildReportLocationFilter, isSameLocationRecord } = require('../middleware/location_helper');
 
 function initNursingRoutes(app, getDb) {
     const router = express.Router();
@@ -243,7 +243,8 @@ function initNursingRoutes(app, getDb) {
     router.get('/dashboard/stats', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
+            const locPlain = sqlLocWhere(req);
+            const locA = sqlLocWhere(req, 'a');
             const nurseName = req.query.nurse_name || 'NURSE';
 
             const targetDateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
@@ -259,43 +260,43 @@ function initNursingRoutes(app, getDb) {
             const admRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM ipd_admissions 
-                WHERE location_id = ?
+                WHERE 1=1 ${locPlain.clause}
                   AND status = 'Admitted'
                   AND (discharge_date IS NULL OR discharge_date = '')
                   AND bed_number IS NOT NULL AND TRIM(bed_number) != '' AND TRIM(bed_number) != '--'
-            `, [locId]);
+            `, locPlain.params);
             const totalAdmitted = admRes ? admRes.c : 0;
 
             const assignRes = await d.get(`
                 SELECT COUNT(DISTINCT npa.ipd_number) as c 
                 FROM nursing_patient_assignments npa
                 JOIN ipd_admissions a ON npa.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND npa.status = 'Active' 
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
                   AND (npa.nurse_name = ? OR npa.nurse_name LIKE ?)
-            `, [locId, nurseName, `%${nurseName}%`]);
+            `, [...locA.params, nurseName, `%${nurseName}%`]);
             const myAssigned = assignRes && assignRes.c > 0 ? assignRes.c : (totalAdmitted > 0 ? Math.min(totalAdmitted, 8) : 0);
 
             const wardBreakdown = await d.all(`
                 SELECT TRIM(COALESCE(ward, 'General Ward')) as ward, COUNT(*) as count 
                 FROM ipd_admissions 
-                WHERE location_id = ?
+                WHERE 1=1 ${locPlain.clause}
                   AND status = 'Admitted'
                   AND (discharge_date IS NULL OR discharge_date = '')
                   AND bed_number IS NOT NULL AND TRIM(bed_number) != '' AND TRIM(bed_number) != '--'
                   AND ward IS NOT NULL AND TRIM(ward) != ''
                 GROUP BY TRIM(COALESCE(ward, 'General Ward')) 
                 ORDER BY count DESC LIMIT 6
-            `, [locId]);
+            `, locPlain.params);
 
             const todayAsmRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_assessments asm
                 JOIN ipd_admissions a ON asm.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -303,13 +304,13 @@ function initNursingRoutes(app, getDb) {
                       asm.assessment_date = ? 
                       OR (asm.created_at >= ? AND asm.created_at < ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
             const todayAssessments = todayAsmRes ? todayAsmRes.c : 0;
 
             const pendingAsmRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM ipd_admissions a
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -319,14 +320,14 @@ function initNursingRoutes(app, getDb) {
                       WHERE asm.assessment_date = ? 
                          OR (asm.created_at >= ? AND asm.created_at < ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
             const pendingAssessments = pendingAsmRes ? pendingAsmRes.c : Math.max(0, totalAdmitted - todayAssessments);
 
             const pendingTasksRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_tasks t
                 JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted' 
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -335,14 +336,14 @@ function initNursingRoutes(app, getDb) {
                       t.due_date = ? 
                       OR (t.due_date IS NULL AND t.created_at >= ? AND t.created_at < ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
             const pendingTasks = pendingTasksRes ? pendingTasksRes.c : 0;
 
             const completedTasksRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_tasks t
                 JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted' 
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -351,14 +352,14 @@ function initNursingRoutes(app, getDb) {
                       (t.completed_at IS NOT NULL AND (DATE(t.completed_at) = ? OR (t.completed_at >= ? AND t.completed_at < ?)))
                       OR (t.completed_at IS NULL AND t.due_date = ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay, targetDateStr]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay, targetDateStr]);
             const completedTasks = completedTasksRes ? completedTasksRes.c : 0;
 
             const medReqRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_medicine_requests r
                 JOIN ipd_admissions a ON r.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -367,14 +368,14 @@ function initNursingRoutes(app, getDb) {
                       r.request_date = ?
                       OR (r.created_at >= ? AND r.created_at < ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
             const pendingMedRequests = medReqRes ? medReqRes.c : 0;
 
             const docRevRes = await d.get(`
                 SELECT COUNT(*) as c 
                 FROM nursing_doctor_review_requests dr
                 JOIN ipd_admissions a ON dr.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -383,7 +384,7 @@ function initNursingRoutes(app, getDb) {
                       DATE(dr.requested_at) = ?
                       OR (dr.requested_at >= ? AND dr.requested_at < ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
             const pendingDoctorReviews = docRevRes ? docRevRes.c : 0;
 
             const todayVitals = await d.all(`
@@ -391,7 +392,7 @@ function initNursingRoutes(app, getDb) {
                 FROM nursing_vital_signs v
                 JOIN patients p ON v.uhid = p.uhid
                 JOIN ipd_admissions a ON v.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -400,13 +401,13 @@ function initNursingRoutes(app, getDb) {
                       OR (v.created_at >= ? AND v.created_at < ?)
                   )
                 ORDER BY v.id DESC LIMIT 10
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
 
             const todayVitalsCountRes = await d.get(`
                 SELECT COUNT(*) as c
                 FROM nursing_vital_signs v
                 JOIN ipd_admissions a ON v.ipd_number = a.ipd_number
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
                   AND a.status = 'Admitted'
                   AND (a.discharge_date IS NULL OR a.discharge_date = '')
                   AND a.bed_number IS NOT NULL AND TRIM(a.bed_number) != '' AND TRIM(a.bed_number) != '--'
@@ -414,7 +415,7 @@ function initNursingRoutes(app, getDb) {
                       v.reading_date = ? 
                       OR (v.created_at >= ? AND v.created_at < ?)
                   )
-            `, [locId, targetDateStr, startOfToday, startOfNextDay]);
+            `, [...locA.params, targetDateStr, startOfToday, startOfNextDay]);
             const recentObservationsCount = todayVitalsCountRes ? todayVitalsCountRes.c : 0;
 
             res.json({
@@ -447,7 +448,7 @@ function initNursingRoutes(app, getDb) {
     router.get('/dashboard/charts', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
+            const locPlain = sqlLocWhere(req);
             const targetDateStr = (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date))
                 ? req.query.date
                 : getHospitalLocalDate(new Date());
@@ -458,14 +459,14 @@ function initNursingRoutes(app, getDb) {
             const nextDayStr = getHospitalLocalDate(nextDayObj);
             const startOfNextDay = `${nextDayStr} 00:00:00`;
 
-            // 1. Ward-wise Admitted Patients in caller's location
+            // 1. Ward-wise Admitted Patients in authorized scope
             const wardRows = await d.all(`
                 SELECT TRIM(COALESCE(ward, 'General Ward')) as ward,
                        TRIM(COALESCE(ward, 'General Ward')) as label,
                        COUNT(*) as patient_count,
                        COUNT(*) as count 
                 FROM ipd_admissions 
-                WHERE location_id = ?
+                WHERE 1=1 ${locPlain.clause}
                   AND status = 'Admitted'
                   AND (discharge_date IS NULL OR discharge_date = '')
                   AND bed_number IS NOT NULL AND TRIM(bed_number) != '' AND TRIM(bed_number) != '--'
@@ -473,31 +474,31 @@ function initNursingRoutes(app, getDb) {
                 GROUP BY TRIM(COALESCE(ward, 'General Ward'))
                 HAVING TRIM(COALESCE(ward, 'General Ward')) != ''
                 ORDER BY count DESC LIMIT 8
-            `, [locId]);
+            `, locPlain.params);
 
             // 2. Task Status Distribution
             const taskRows = await d.all(`
                 SELECT status as label, COUNT(*) as count 
                 FROM nursing_tasks 
-                WHERE location_id = ?
+                WHERE 1=1 ${locPlain.clause}
                 GROUP BY status
-            `, [locId]);
+            `, locPlain.params);
 
             // 3. Vitals Trends
             const vitalsRows = await d.all(`
                 SELECT reading_time, blood_pressure_systolic, pulse_rate, spo2 
                 FROM nursing_vital_signs 
-                WHERE location_id = ?
+                WHERE 1=1 ${locPlain.clause}
                 ORDER BY id DESC LIMIT 10
-            `, [locId]);
+            `, locPlain.params);
 
             // 4. Assessment Types
             const asmTypeRows = await d.all(`
                 SELECT assessment_type as label, COUNT(*) as count 
                 FROM nursing_assessments 
-                WHERE location_id = ?
+                WHERE 1=1 ${locPlain.clause}
                 GROUP BY assessment_type
-            `, [locId]);
+            `, locPlain.params);
 
             res.json({
                 success: true,
@@ -587,12 +588,12 @@ function initNursingRoutes(app, getDb) {
     router.get('/patients', async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
+            const locA = sqlLocWhere(req, 'a');
             const { search, ward, department_id, department, status = 'Admitted', page = 1, limit = 100 } = req.query;
 
             let query = `
                 SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status as admission_status,
-                       a.doctor_id, a.department_id,
+                       a.doctor_id, a.department_id, a.location_id,
                        p.patient_name, p.gender, p.age, p.age_unit, p.phone,
                        d.name as department_name, d.name as department,
                        doc.name as doctor_name, doc.name as attending_doctor,
@@ -602,9 +603,9 @@ function initNursingRoutes(app, getDb) {
                 LEFT JOIN departments d ON a.department_id = d.id
                 LEFT JOIN doctors doc ON a.doctor_id = doc.id
                 LEFT JOIN nursing_patient_assignments npa ON a.ipd_number = npa.ipd_number AND npa.status = 'Active'
-                WHERE a.location_id = ?
+                WHERE 1=1 ${locA.clause}
             `;
-            const params = [locId];
+            const params = [...locA.params];
 
             if (status && status !== 'All') {
                 query += ` AND a.status = ?`;
@@ -645,7 +646,7 @@ function initNursingRoutes(app, getDb) {
     const handlePatientLookup = async (req, res) => {
         try {
             const d = db();
-            const locId = getReqLocationId(req);
+            const locA = sqlLocWhere(req, 'a');
             const rawQuery = (req.query.ipd_number || req.query.ipd || req.query.uhid || req.query.q || req.query.search || '').trim();
             if (!rawQuery) {
                 return res.status(400).json({ success: false, message: 'Please enter an IPD Number to search.' });
@@ -655,33 +656,32 @@ function initNursingRoutes(app, getDb) {
 
             let patient = await d.get(`
                 SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status as admission_status,
-                       a.doctor_id, a.department_id,
+                       a.doctor_id, a.department_id, a.location_id,
                        p.patient_name, p.gender, p.age, p.age_unit, p.phone, p.address,
                        d.name as department_name, doc.name as doctor_name
                 FROM ipd_admissions a
                 JOIN patients p ON a.uhid = p.uhid
                 LEFT JOIN departments d ON a.department_id = d.id
                 LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                WHERE a.location_id = ?
-                  AND (UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) OR UPPER(TRIM(a.uhid)) = UPPER(TRIM(?)))
+                WHERE (UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) OR UPPER(TRIM(a.uhid)) = UPPER(TRIM(?))) ${locA.clause}
                 ORDER BY CASE WHEN UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) THEN 1 ELSE 2 END, a.admission_date DESC
                 LIMIT 1
-            `, [locId, cleanQuery, cleanQuery, cleanQuery]);
+            `, [cleanQuery, cleanQuery, ...locA.params, cleanQuery]);
 
             if (!patient && cleanQuery.length >= 3) {
                 patient = await d.get(`
                     SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status as admission_status,
-                           a.doctor_id, a.department_id,
+                           a.doctor_id, a.department_id, a.location_id,
                            p.patient_name, p.gender, p.age, p.age_unit, p.phone, p.address,
                            d.name as department_name, doc.name as doctor_name
                     FROM ipd_admissions a
                     JOIN patients p ON a.uhid = p.uhid
                     LEFT JOIN departments d ON a.department_id = d.id
                     LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                    WHERE a.location_id = ? AND (a.ipd_number LIKE ? OR a.uhid LIKE ?)
+                    WHERE (a.ipd_number LIKE ? OR a.uhid LIKE ?) ${locA.clause}
                     ORDER BY a.admission_date DESC
                     LIMIT 1
-                `, [locId, `%${cleanQuery}%`, `%${cleanQuery}%`]);
+                `, [`%${cleanQuery}%`, `%${cleanQuery}%`, ...locA.params]);
             }
 
             if (!patient) {
@@ -767,13 +767,14 @@ function initNursingRoutes(app, getDb) {
             if (!isSameLocationRecord(req, patient.location_id)) {
                 return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to another hospital location.' });
             }
+            const patLocId = patient.location_id || getReqLocationId(req);
 
             // Fetch latest vitals, care plan, tasks, assessments
-            const vitals = await d.all(`SELECT * FROM nursing_vital_signs WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC LIMIT 10`, [ipdNo, locId]);
-            const assessments = await d.all(`SELECT * FROM nursing_assessments WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC LIMIT 5`, [ipdNo, locId]);
-            const carePlans = await d.all(`SELECT * FROM nursing_care_plans WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC`, [ipdNo, locId]);
-            const tasks = await d.all(`SELECT * FROM nursing_tasks WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC`, [ipdNo, locId]);
-            const medRequests = await d.all(`SELECT * FROM nursing_medicine_requests WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC`, [ipdNo, locId]);
+            const vitals = await d.all(`SELECT * FROM nursing_vital_signs WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC LIMIT 10`, [ipdNo, patLocId]);
+            const assessments = await d.all(`SELECT * FROM nursing_assessments WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC LIMIT 5`, [ipdNo, patLocId]);
+            const carePlans = await d.all(`SELECT * FROM nursing_care_plans WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC`, [ipdNo, patLocId]);
+            const tasks = await d.all(`SELECT * FROM nursing_tasks WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC`, [ipdNo, patLocId]);
+            const medRequests = await d.all(`SELECT * FROM nursing_medicine_requests WHERE ipd_number = ? AND location_id = ? ORDER BY id DESC`, [ipdNo, patLocId]);
 
             res.json({
                 success: true,
@@ -2081,23 +2082,23 @@ function initNursingRoutes(app, getDb) {
             const computedFrom = dateRange.from;
             const computedTo = dateRange.to;
 
-            const locId = getReqLocationId(req);
-            let query = `SELECT * FROM nursing_shift_handovers WHERE location_id = ?`;
-            const params = [locId];
+            const locWhere = sqlLocWhere(req);
+            let query = `SELECT * FROM nursing_shift_handovers WHERE 1=1 ${locWhere.clause}`;
+            const params = [...locWhere.params];
 
             const deptParam = (department_id || department || '').trim();
             if (deptParam && deptParam !== 'All Departments' && deptParam !== 'ALL' && deptParam !== '') {
                 query += ` AND ward IN (
                     SELECT DISTINCT w.ward
                     FROM (
-                        SELECT department_id, ward FROM ipd_admissions WHERE location_id = ? AND ward IS NOT NULL AND TRIM(ward) != ''
+                        SELECT department_id, ward FROM ipd_admissions WHERE ward IS NOT NULL AND TRIM(ward) != '' ${locWhere.clause}
                         UNION
-                        SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE location_id = ? AND new_ward IS NOT NULL AND TRIM(new_ward) != ''
+                        SELECT new_department_id as department_id, new_ward as ward FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND TRIM(new_ward) != '' ${locWhere.clause}
                     ) w
                     LEFT JOIN departments d ON w.department_id = d.id
                     WHERE (w.department_id = ? OR d.name = ?)
                 )`;
-                params.push(locId, locId, deptParam, deptParam);
+                params.push(...locWhere.params, ...locWhere.params, deptParam, deptParam);
             }
 
             // Ward filter

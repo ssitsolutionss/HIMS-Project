@@ -1,8 +1,9 @@
 /**
  * HIMS Global L1 / L2 Location Filter & Session Synchronization Controller
  * Reuses existing users.user_loc ('Location 1' = L1 REAL, 'Location 2' = L2 DUMMY).
- * Mounts consistently on the right side of every active HIMS page header and keeps
- * frontend UI, API headers, and authoritative backend session in sync.
+ * - Authorized Multi-Location Admins default to 'ALL LOCATIONS' (L1 + L2 combined)
+ *   and can filter to 'L1 – REAL' or 'L2 – DUMMY' on demand.
+ * - Single-location users are strictly locked to their assigned location (1 or 2).
  */
 (function () {
     'use strict';
@@ -15,6 +16,7 @@
 
     const state = {
         initialized: false,
+        locationFilter: '1', // 'ALL' | '1' | '2'
         locationId: 1,
         assignedLocationId: 1,
         userLoc: 'Location 1',
@@ -33,15 +35,27 @@
         if (val === 2 || val === '2') return 2;
         if (typeof val === 'string') {
             const s = val.trim().toLowerCase();
-            if (s === 'location 2' || s === 'loc 2' || s === 'loc2' || s === 'dummy' || s === 'simulation') {
+            if (s === 'location 2' || s === 'loc 2' || s === 'loc2' || s === 'dummy' || s === 'simulation' || s === 'l2') {
                 return 2;
             }
         }
         return 1;
     }
 
-    function getDisplayLabel(locId) {
-        return Number(locId) === 2 ? 'L2 – DUMMY' : 'L1 – REAL';
+    function normalizeFilterValue(val, canSwitch, assignedId) {
+        const s = String(val === null || val === undefined ? '' : val).trim().toUpperCase();
+        if (canSwitch) {
+            if (s === 'ALL' || s === '0' || s === 'ALL LOCATIONS' || s === 'COMBINED') return 'ALL';
+            if (s === '2' || s === 'LOCATION 2' || s === 'DUMMY' || s === 'SIMULATION' || s === 'L2') return '2';
+            if (s === '1' || s === 'LOCATION 1' || s === 'REAL' || s === 'L1') return '1';
+            return 'ALL';
+        }
+        return Number(assignedId) === 2 ? '2' : '1';
+    }
+
+    function getDisplayLabel(filterVal) {
+        if (filterVal === 'ALL') return 'ALL LOCATIONS';
+        return String(filterVal) === '2' ? 'L2 – DUMMY' : 'L1 – REAL';
     }
 
     function getStoredUser() {
@@ -55,13 +69,21 @@
 
     function applyUserObjectToState(user) {
         if (!user || typeof user !== 'object') return;
-        const activeId = normalizeLocId(user.location_id !== undefined ? user.location_id : user.user_loc);
-        const assignedRaw = user.assigned_location_id !== undefined ? user.assigned_location_id : activeId;
+        const canSwitch = Boolean(user.canSwitchLocation || user.canViewAllLocations);
+        const assignedRaw = user.assigned_location_id !== undefined ? user.assigned_location_id : user.location_id;
+        const assignedId = normalizeLocId(assignedRaw);
+        const rawFilter = user.location_filter !== undefined
+            ? user.location_filter
+            : (canSwitch ? (user.user_loc === 'ALL' ? 'ALL' : user.location_id) : assignedId);
+        const filterVal = normalizeFilterValue(rawFilter, canSwitch, assignedId);
+        const activeId = filterVal === '2' ? 2 : (filterVal === '1' ? 1 : assignedId);
+
+        state.canSwitchLocation = canSwitch;
+        state.assignedLocationId = assignedId;
+        state.locationFilter = filterVal;
         state.locationId = activeId;
-        state.assignedLocationId = normalizeLocId(assignedRaw);
-        state.userLoc = activeId === 2 ? 'Location 2' : 'Location 1';
-        state.locationEnv = activeId === 2 ? 'DUMMY' : 'REAL';
-        state.canSwitchLocation = Boolean(user.canSwitchLocation || user.canViewAllLocations);
+        state.userLoc = filterVal === 'ALL' ? 'ALL' : (activeId === 2 ? 'Location 2' : 'Location 1');
+        state.locationEnv = filterVal === 'ALL' ? 'ALL' : (activeId === 2 ? 'DUMMY' : 'REAL');
         state.username = user.username || state.username || '';
     }
 
@@ -76,6 +98,8 @@
                 role: serverUser.role ?? existing.role,
                 assigned_location_id: serverUser.assigned_location_id ?? existing.assigned_location_id ?? state.assignedLocationId,
                 assigned_user_loc: serverUser.assigned_user_loc ?? existing.assigned_user_loc,
+                location_filter: serverUser.location_filter || state.locationFilter,
+                is_all_locations: Boolean(serverUser.is_all_locations !== undefined ? serverUser.is_all_locations : (state.locationFilter === 'ALL')),
                 user_loc: serverUser.user_loc || state.userLoc,
                 location_id: normalizeLocId(serverUser.location_id ?? state.locationId),
                 location_env: serverUser.location_env || state.locationEnv,
@@ -86,28 +110,27 @@
                 mailHelpdesk: serverUser.mailHelpdesk || existing.mailHelpdesk
             });
             localStorage.setItem('himsUser', JSON.stringify(merged));
-        } catch (e) {
-            // Ignore storage quota errors
-        }
+        } catch (e) {}
     }
 
     function syncLegacyBadges() {
         try {
-            const isDummy = state.locationId === 2;
-            const locText = isDummy ? 'Location 2 (DUMMY)' : 'Location 1 (REAL)';
+            const isAll = state.locationFilter === 'ALL';
+            const isDummy = state.locationFilter === '2';
+            const locText = isAll ? 'ALL LOCATIONS (L1 + L2)' : (isDummy ? 'Location 2 (DUMMY)' : 'Location 1 (REAL)');
 
             const footerBadge = document.getElementById('footerLocationBadge');
             if (footerBadge) {
                 footerBadge.style.display = 'inline-block';
                 footerBadge.textContent = locText;
-                footerBadge.style.background = isDummy ? '#fef3c7' : '#dcfce7';
-                footerBadge.style.color = isDummy ? '#92400e' : '#166534';
-                footerBadge.style.border = isDummy ? '1px solid #f59e0b' : '1px solid #22c55e';
+                footerBadge.style.background = isAll ? '#dbeafe' : (isDummy ? '#fef3c7' : '#dcfce7');
+                footerBadge.style.color = isAll ? '#1e40af' : (isDummy ? '#92400e' : '#166534');
+                footerBadge.style.border = isAll ? '1px solid #60a5fa' : (isDummy ? '1px solid #f59e0b' : '1px solid #22c55e');
             }
 
             const phNameEl = document.getElementById('currentUsername');
-            if (phNameEl && phNameEl.innerText && phNameEl.innerText.includes('[Location')) {
-                const base = phNameEl.innerText.replace(/\s*\[Location[^\]]*\]/i, '').trim();
+            if (phNameEl && phNameEl.innerText && (phNameEl.innerText.includes('[Location') || phNameEl.innerText.includes('[ALL'))) {
+                const base = phNameEl.innerText.replace(/\s*\[(Location|ALL)[^\]]*\]/i, '').trim();
                 phNameEl.innerText = `${base} [${locText}]`;
             }
         } catch (e) {}
@@ -130,7 +153,7 @@
         const wrappedFetch = function (input, init) {
             try {
                 const reqUrl = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
-                if (isSameOriginApiUrl(reqUrl) && state.canSwitchLocation && (state.locationId === 1 || state.locationId === 2)) {
+                if (isSameOriginApiUrl(reqUrl) && state.canSwitchLocation && state.locationFilter) {
                     const nextInit = init ? Object.assign({}, init) : {};
                     const headers = new Headers(
                         nextInit.headers ||
@@ -138,14 +161,12 @@
                         {}
                     );
                     if (!headers.has('X-HIMS-Location')) {
-                        headers.set('X-HIMS-Location', String(state.locationId));
+                        headers.set('X-HIMS-Location', String(state.locationFilter));
                     }
                     nextInit.headers = headers;
                     return nativeFetch(input, nextInit);
                 }
-            } catch (e) {
-                // Fall through safely to nativeFetch
-            }
+            } catch (e) {}
             return nativeFetch(input, init);
         };
         wrappedFetch.__himsLocWrapped = true;
@@ -195,24 +216,44 @@
         return null;
     }
 
+    function renderSelectOptions(sel) {
+        if (!sel) return;
+        const desired = state.canSwitchLocation
+            ? '<option value="ALL">ALL LOCATIONS</option><option value="1">L1 – REAL</option><option value="2">L2 – DUMMY</option>'
+            : (state.assignedLocationId === 2
+                ? '<option value="2">L2 – DUMMY</option>'
+                : '<option value="1">L1 – REAL</option>');
+        if (sel.getAttribute('data-hims-opts') !== (state.canSwitchLocation ? 'ALL' : String(state.assignedLocationId))) {
+            sel.innerHTML = desired;
+            sel.setAttribute('data-hims-opts', state.canSwitchLocation ? 'ALL' : String(state.assignedLocationId));
+        }
+    }
+
     function updateControlUI() {
         const wrap = document.getElementById('himsGlobalLocationWrap');
         const sel = document.getElementById('himsGlobalLocationSelect');
         const lockEl = document.getElementById('himsGlobalLocationLock');
         if (!wrap || !sel) return;
 
-        const isDummy = state.locationId === 2;
-        wrap.classList.remove('hims-loc-filter-wrap--loc1', 'hims-loc-filter-wrap--loc2');
-        wrap.classList.add(isDummy ? 'hims-loc-filter-wrap--loc2' : 'hims-loc-filter-wrap--loc1');
+        renderSelectOptions(sel);
 
-        sel.value = String(state.locationId);
+        wrap.classList.remove('hims-loc-filter-wrap--loc1', 'hims-loc-filter-wrap--loc2', 'hims-loc-filter-wrap--all');
+        if (state.locationFilter === 'ALL') {
+            wrap.classList.add('hims-loc-filter-wrap--all');
+        } else if (state.locationFilter === '2') {
+            wrap.classList.add('hims-loc-filter-wrap--loc2');
+        } else {
+            wrap.classList.add('hims-loc-filter-wrap--loc1');
+        }
+
+        sel.value = String(state.locationFilter);
         sel.disabled = !state.canSwitchLocation || state.isSwitching;
 
         if (state.canSwitchLocation) {
-            wrap.title = 'Authorized Multi-Location Filter: switch between L1 – REAL and L2 – DUMMY';
+            wrap.title = 'Global Location Filter: ALL LOCATIONS, L1 – REAL, or L2 – DUMMY';
             if (lockEl) lockEl.style.display = 'none';
         } else {
-            wrap.title = `Locked to your assigned location: ${getDisplayLabel(state.assignedLocationId)}`;
+            wrap.title = `Locked to your assigned location: ${getDisplayLabel(String(state.assignedLocationId))}`;
             if (lockEl) lockEl.style.display = 'inline-flex';
         }
         syncLegacyBadges();
@@ -240,6 +281,7 @@
             '<span class="hims-loc-dot" aria-hidden="true"></span>' +
             '<span class="hims-loc-label">LOC</span>' +
             '<select id="himsGlobalLocationSelect" class="hims-loc-select" aria-label="HIMS Environment Location Filter">' +
+                '<option value="ALL">ALL LOCATIONS</option>' +
                 '<option value="1">L1 – REAL</option>' +
                 '<option value="2">L2 – DUMMY</option>' +
             '</select>' +
@@ -252,12 +294,12 @@
 
         const sel = wrap.querySelector('#himsGlobalLocationSelect');
         sel.addEventListener('change', function (e) {
-            const targetId = normalizeLocId(e.target.value);
+            const targetFilter = normalizeFilterValue(e.target.value, state.canSwitchLocation, state.assignedLocationId);
             if (!state.canSwitchLocation) {
-                e.target.value = String(state.locationId);
+                e.target.value = String(state.locationFilter);
                 return;
             }
-            switchLocation(targetId);
+            switchLocation(targetFilter);
         });
 
         if (target.mode === 'header-right') {
@@ -270,13 +312,13 @@
         return wrap;
     }
 
-    async function switchLocation(targetLocId) {
-        const nextId = normalizeLocId(targetLocId);
+    async function switchLocation(targetFilter) {
+        const nextFilter = normalizeFilterValue(targetFilter, state.canSwitchLocation, state.assignedLocationId);
         if (!state.canSwitchLocation) {
             updateControlUI();
             return false;
         }
-        if (nextId === state.locationId || state.isSwitching) {
+        if (nextFilter === state.locationFilter || state.isSwitching) {
             updateControlUI();
             return true;
         }
@@ -288,7 +330,7 @@
             const res = await nativeFetch('/api/user/active-location', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ location_id: nextId })
+                body: JSON.stringify({ location_filter: nextFilter })
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success || !data.location) {
@@ -298,12 +340,15 @@
                 return false;
             }
 
+            state.locationFilter = data.location.location_filter || nextFilter;
             state.locationId = normalizeLocId(data.location.location_id);
-            state.userLoc = data.location.user_loc || (state.locationId === 2 ? 'Location 2' : 'Location 1');
-            state.locationEnv = data.location.location_env || (state.locationId === 2 ? 'DUMMY' : 'REAL');
+            state.userLoc = data.location.user_loc || (state.locationFilter === 'ALL' ? 'ALL' : (state.locationId === 2 ? 'Location 2' : 'Location 1'));
+            state.locationEnv = data.location.location_env || (state.locationFilter === 'ALL' ? 'ALL' : (state.locationId === 2 ? 'DUMMY' : 'REAL'));
             state.canSwitchLocation = Boolean(data.location.canSwitchLocation || data.location.canViewAllLocations);
 
             syncLocalUserCache({
+                location_filter: state.locationFilter,
+                is_all_locations: state.locationFilter === 'ALL',
                 location_id: state.locationId,
                 user_loc: state.userLoc,
                 location_env: state.locationEnv,
@@ -317,7 +362,7 @@
 
             try {
                 localStorage.setItem(SYNC_KEY, JSON.stringify({
-                    location_id: state.locationId,
+                    location_filter: state.locationFilter,
                     ts: Date.now()
                 }));
             } catch (e) {}
@@ -328,10 +373,11 @@
             const ev = new CustomEvent('hims:location-changed', {
                 cancelable: true,
                 detail: {
+                    locationFilter: state.locationFilter,
                     locationId: state.locationId,
                     userLoc: state.userLoc,
                     locationEnv: state.locationEnv,
-                    label: getDisplayLabel(state.locationId)
+                    label: getDisplayLabel(state.locationFilter)
                 }
             });
             const notCanceled = window.dispatchEvent(ev);
@@ -359,9 +405,7 @@
                 mount();
                 updateControlUI();
             }
-        } catch (e) {
-            // Keep graceful cached display on transient failure
-        }
+        } catch (e) {}
     }
 
     function init() {
@@ -388,13 +432,11 @@
             if (e.key === SYNC_KEY && e.newValue) {
                 try {
                     const payload = JSON.parse(e.newValue);
-                    if (payload && Number(payload.location_id) !== Number(state.locationId) && state.canSwitchLocation) {
+                    if (payload && String(payload.location_filter) !== String(state.locationFilter) && state.canSwitchLocation) {
                         clearLocationSensitiveState();
                         window.location.reload();
                     }
                 } catch (err) {}
-            } else if (e.key === 'himsUser' && !e.newValue) {
-                // Logged out in another tab
             }
         });
 
@@ -406,9 +448,10 @@
         mount,
         syncFromServer,
         switchLocation,
+        getLocationFilter: () => state.locationFilter,
         getLocationId: () => state.locationId,
         getUserLoc: () => state.userLoc,
-        getLabel: () => getDisplayLabel(state.locationId),
+        getLabel: () => getDisplayLabel(state.locationFilter),
         canSwitch: () => state.canSwitchLocation
     };
 

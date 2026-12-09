@@ -1,155 +1,165 @@
 // OT JS Logic
 
+if (window.HimsWindowManager) {
+    window.HimsWindowManager.enableTabBar = false;
+    window.HimsWindowManager.disableAutoRestore = true;
+    window.HimsWindowManager.init({ enableTabBar: false, disableAutoRestore: true });
+}
+
 function openWindow(id, title) {
+    if (id === 'otReportWindow') {
+        if (typeof openOperationDetailReport === 'function') {
+            openOperationDetailReport();
+        }
+        return;
+    }
+
     const win = document.getElementById(id);
-    if (!win) return;
-    
-    // Multi-Window Architecture: Do not close existing windows!
+    if (!win) {
+        alert("Module " + (title || id) + " is under construction.");
+        return;
+    }
+
+    // Multi-Window Architecture: Open without internal tab bar
     if (window.HimsWindowManager) {
+        window.HimsWindowManager.enableTabBar = false;
         window.HimsWindowManager.open(id, {
             title: title || (win.querySelector('.title, .window-title') ? win.querySelector('.title, .window-title').innerText.trim() : id),
             defaultWidth: 920,
-            defaultHeight: 560
+            defaultHeight: 560,
+            showTabBar: false
         });
     } else {
         win.style.display = 'flex';
     }
-        if (title) {
-            if (id === 'otRegistrationWindow' && document.getElementById('otRegWindowTitle')) {
-                document.getElementById('otRegWindowTitle').innerText = title;
-            } else if (id === 'deliveryEntryWindow' && document.getElementById('deliveryWindowTitle')) {
-                document.getElementById('deliveryWindowTitle').innerText = title;
-                const saveBtn = document.getElementById('delSaveBtn');
-                if (saveBtn) {
-                    if (title === 'Edit Delivery') {
-                        saveBtn.innerHTML = '<i class="fa-solid fa-edit"></i> Update';
-                    } else {
-                        saveBtn.innerHTML = '<i class="fa-solid fa-save"></i> Save';
-                    }
+
+    if (title) {
+        if (id === 'otRegistrationWindow' && document.getElementById('otRegWindowTitle')) {
+            document.getElementById('otRegWindowTitle').innerText = title;
+        } else if (id === 'deliveryEntryWindow' && document.getElementById('deliveryWindowTitle')) {
+            document.getElementById('deliveryWindowTitle').innerText = title;
+            const saveBtn = document.getElementById('delSaveBtn');
+            if (saveBtn) {
+                if (title === 'Edit Delivery') {
+                    saveBtn.innerHTML = '<i class="fa-solid fa-edit"></i> Update';
+                } else {
+                    saveBtn.innerHTML = '<i class="fa-solid fa-save"></i> Save';
                 }
             }
         }
-        // Auto focus search box if OT registration
-        if (id === 'otRegistrationWindow') {
-            const modalHeight = Math.floor(window.innerHeight * 0.85);
-            const topPos = Math.max(50, Math.floor((window.innerHeight - modalHeight) / 2));
-            const leftPos = Math.max(10, Math.floor((window.innerWidth - 850) / 2));
-            
-            win.style.position = 'fixed';
-            win.style.width = '850px';
-            win.style.height = '85vh';
-            win.style.maxHeight = '90vh';
-            win.style.top = topPos + 'px';
-            win.style.left = leftPos + 'px';
-            win.style.transform = 'none';
-            win.style.margin = '0';
-            win.style.right = 'auto';
-            win.style.bottom = 'auto';
+    }
 
-            setTimeout(() => {
-                const searchBox = document.getElementById('otSearchRegNo');
-                if (searchBox) searchBox.focus();
-            }, 100);
-            
-            // Set today's date
-            const today = new Date().toISOString().split('T')[0];
-            document.getElementById('ot_op_date').value = today;
-        } else if (id === 'otUpdateWindow') {
-            const modalHeight = Math.floor(window.innerHeight * 0.85);
-            const topPos = Math.max(50, Math.floor((window.innerHeight - modalHeight) / 2));
-            const leftPos = Math.max(10, Math.floor((window.innerWidth - 850) / 2));
-            
-            win.style.position = 'fixed';
-            win.style.width = '850px';
-            win.style.height = '85vh';
-            win.style.maxHeight = '90vh';
-            win.style.top = topPos + 'px';
-            win.style.left = leftPos + 'px';
-            win.style.transform = 'none';
-            win.style.margin = '0';
-            win.style.right = 'auto';
-            win.style.bottom = 'auto';
+    // Auto focus search box if OT registration
+    if (id === 'otRegistrationWindow') {
+        const modalHeight = Math.floor(window.innerHeight * 0.85);
+        const topPos = Math.max(50, Math.floor((window.innerHeight - modalHeight) / 2));
+        const leftPos = Math.max(10, Math.floor((window.innerWidth - 850) / 2));
 
-            setTimeout(() => {
-                const searchBox = document.getElementById('edit_opd_search_reg');
-                if (searchBox) searchBox.focus();
-            }, 100);
-        } else if (id === 'deliveryEntryWindow') {
-            // Position Delivery Entry modal safely below header, centered horizontally
-            const modalWidth = Math.min(880, Math.floor(window.innerWidth * 0.9));
-            win.style.position = 'fixed';
-            win.style.width = modalWidth + 'px';
-            win.style.maxWidth = '90vw';
-            win.style.maxHeight = '88vh';
-            win.style.top = '70px';
-            win.style.left = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2)) + 'px';
-            win.style.transform = 'none';
-            win.style.margin = '0';
-            win.style.right = 'auto';
-            win.style.bottom = 'auto';
-            
-            // Auto focus IPD search box
-            setTimeout(() => {
-                const searchBox = document.getElementById('del_search_ipd');
-                if (searchBox) searchBox.focus();
-            }, 100);
-            
-            // Ensure delivery date is set to today if blank
-            const dateInput = document.getElementById('del_date');
-            if (dateInput && !dateInput.value) {
-                dateInput.value = new Date().toISOString().split('T')[0];
-            }
-        } else if (id === 'operationDetailReportWindow') {
-            const modalWidth = Math.min(1320, Math.floor(window.innerWidth * 0.96));
-            const modalHeight = Math.floor(window.innerHeight * 0.88);
-            const topPos = Math.max(35, Math.floor((window.innerHeight - modalHeight) / 2));
-            const leftPos = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2));
-            win.style.position = 'fixed';
-            win.style.width = modalWidth + 'px';
-            win.style.maxWidth = '96vw';
-            win.style.height = '88vh';
-            win.style.maxHeight = '92vh';
-            win.style.top = topPos + 'px';
-            win.style.left = leftPos + 'px';
-            win.style.transform = 'none';
-            win.style.margin = '0';
-            win.style.right = 'auto';
-            win.style.bottom = 'auto';
-        } else if (id === 'operationCensusReportWindow') {
-            const modalWidth = Math.min(1080, Math.floor(window.innerWidth * 0.95));
-            const modalHeight = Math.floor(window.innerHeight * 0.86);
-            const topPos = Math.max(35, Math.floor((window.innerHeight - modalHeight) / 2));
-            const leftPos = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2));
-            win.style.position = 'fixed';
-            win.style.width = modalWidth + 'px';
-            win.style.maxWidth = '95vw';
-            win.style.height = '86vh';
-            win.style.maxHeight = '90vh';
-            win.style.top = topPos + 'px';
-            win.style.left = leftPos + 'px';
-            win.style.transform = 'none';
-            win.style.margin = '0';
-            win.style.right = 'auto';
-            win.style.bottom = 'auto';
-        } else if (id.toLowerCase().includes('reportwindow')) {
-            const modalWidth = Math.min(980, Math.floor(window.innerWidth * 0.95));
-            win.style.position = 'fixed';
-            win.style.width = modalWidth + 'px';
-            win.style.maxWidth = '95vw';
-            win.style.maxHeight = '88vh';
-            win.style.top = '55px';
-            win.style.left = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2)) + 'px';
-            win.style.transform = 'none';
-            win.style.margin = '0';
-            win.style.right = 'auto';
-            win.style.bottom = 'auto';
+        win.style.position = 'fixed';
+        win.style.width = '850px';
+        win.style.height = '85vh';
+        win.style.maxHeight = '90vh';
+        win.style.top = topPos + 'px';
+        win.style.left = leftPos + 'px';
+        win.style.transform = 'none';
+        win.style.margin = '0';
+        win.style.right = 'auto';
+        win.style.bottom = 'auto';
+
+        setTimeout(() => {
+            const searchBox = document.getElementById('otSearchRegNo');
+            if (searchBox) searchBox.focus();
+        }, 100);
+
+        const today = new Date().toISOString().split('T')[0];
+        const opDateEl = document.getElementById('ot_op_date');
+        if (opDateEl) opDateEl.value = today;
+    } else if (id === 'otUpdateWindow') {
+        const modalHeight = Math.floor(window.innerHeight * 0.85);
+        const topPos = Math.max(50, Math.floor((window.innerHeight - modalHeight) / 2));
+        const leftPos = Math.max(10, Math.floor((window.innerWidth - 850) / 2));
+
+        win.style.position = 'fixed';
+        win.style.width = '850px';
+        win.style.height = '85vh';
+        win.style.maxHeight = '90vh';
+        win.style.top = topPos + 'px';
+        win.style.left = leftPos + 'px';
+        win.style.transform = 'none';
+        win.style.margin = '0';
+        win.style.right = 'auto';
+        win.style.bottom = 'auto';
+
+        setTimeout(() => {
+            const searchBox = document.getElementById('edit_opd_search_reg');
+            if (searchBox) searchBox.focus();
+        }, 100);
+    } else if (id === 'deliveryEntryWindow') {
+        const modalWidth = Math.min(880, Math.floor(window.innerWidth * 0.9));
+        win.style.position = 'fixed';
+        win.style.width = modalWidth + 'px';
+        win.style.maxWidth = '90vw';
+        win.style.maxHeight = '88vh';
+        win.style.top = '70px';
+        win.style.left = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2)) + 'px';
+        win.style.transform = 'none';
+        win.style.margin = '0';
+        win.style.right = 'auto';
+        win.style.bottom = 'auto';
+
+        setTimeout(() => {
+            const searchBox = document.getElementById('del_search_ipd');
+            if (searchBox) searchBox.focus();
+        }, 100);
+
+        const dateInput = document.getElementById('del_date');
+        if (dateInput && !dateInput.value) {
+            dateInput.value = new Date().toISOString().split('T')[0];
         }
-    } else if (id === 'otReportWindow') {
-        if (typeof openOperationDetailReport === 'function') {
-            openOperationDetailReport();
-        }
-    } else {
-        alert("Module " + title + " is under construction.");
+    } else if (id === 'operationDetailReportWindow') {
+        const modalWidth = Math.min(1320, Math.floor(window.innerWidth * 0.96));
+        const modalHeight = Math.floor(window.innerHeight * 0.88);
+        const topPos = Math.max(35, Math.floor((window.innerHeight - modalHeight) / 2));
+        const leftPos = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2));
+        win.style.position = 'fixed';
+        win.style.width = modalWidth + 'px';
+        win.style.maxWidth = '96vw';
+        win.style.height = '88vh';
+        win.style.maxHeight = '92vh';
+        win.style.top = topPos + 'px';
+        win.style.left = leftPos + 'px';
+        win.style.transform = 'none';
+        win.style.margin = '0';
+        win.style.right = 'auto';
+        win.style.bottom = 'auto';
+    } else if (id === 'operationCensusReportWindow') {
+        const modalWidth = Math.min(1080, Math.floor(window.innerWidth * 0.95));
+        const modalHeight = Math.floor(window.innerHeight * 0.86);
+        const topPos = Math.max(35, Math.floor((window.innerHeight - modalHeight) / 2));
+        const leftPos = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2));
+        win.style.position = 'fixed';
+        win.style.width = modalWidth + 'px';
+        win.style.maxWidth = '95vw';
+        win.style.height = '86vh';
+        win.style.maxHeight = '90vh';
+        win.style.top = topPos + 'px';
+        win.style.left = leftPos + 'px';
+        win.style.transform = 'none';
+        win.style.margin = '0';
+        win.style.right = 'auto';
+        win.style.bottom = 'auto';
+    } else if (id.toLowerCase().includes('reportwindow')) {
+        const modalWidth = Math.min(980, Math.floor(window.innerWidth * 0.95));
+        win.style.position = 'fixed';
+        win.style.width = modalWidth + 'px';
+        win.style.maxWidth = '95vw';
+        win.style.maxHeight = '88vh';
+        win.style.top = '55px';
+        win.style.left = Math.max(10, Math.floor((window.innerWidth - modalWidth) / 2)) + 'px';
+        win.style.transform = 'none';
+        win.style.margin = '0';
+        win.style.right = 'auto';
+        win.style.bottom = 'auto';
     }
 }
 
@@ -282,7 +292,7 @@ async function saveOrUpdateOTRegistration() {
             clearOTForm();
             closeWindow('otRegistrationWindow');
             if (editId && document.getElementById('otUpdateWindow').style.display === 'flex') {
-                searchEditOTRegistrations();
+                searchForEditOT();
             }
         } else if (data.duplicate) {
             if (confirm("OT registration already exists for this patient and operation date.\\nDo you want to edit the existing record?")) {
@@ -453,17 +463,23 @@ function populateEditOTForm(record) {
         fetch('/api/patient/search_reg_for_ot?regNo=' + encodeURIComponent(record.reg_no))
         .then(res => res.json())
         .then(pdata => {
-            if (pdata.success) {
-                document.getElementById('edit_ot_age').value = pdata.data.age || '';
-                document.getElementById('edit_ot_sex').value = pdata.data.sex || '';
-                document.getElementById('edit_ot_address').value = pdata.data.address || '';
-                document.getElementById('edit_ot_guardian').value = pdata.data.guardian_name || '';
-                document.getElementById('edit_ot_patient_dept').value = pdata.data.department_name || '';
-                document.getElementById('edit_ot_patient_type').value = pdata.data.pi_no ? 'IPD' : 'OPD';
-                if(document.getElementById('edit_ot_consultant')) document.getElementById('edit_ot_consultant').value = pdata.data.doctor_name || '';
-                if(document.getElementById('edit_ot_adm_date')) document.getElementById('edit_ot_adm_date').value = pdata.data.mlc_date || pdata.data.created_at || '';
+            const pd = pdata.data || pdata.patient;
+            if (pdata.success && pd) {
+                document.getElementById('edit_ot_age').value = pd.age || '';
+                document.getElementById('edit_ot_sex').value = pd.sex || pd.gender || '';
+                document.getElementById('edit_ot_address').value = pd.address || '';
+                if (document.getElementById('edit_ot_city_state')) {
+                    document.getElementById('edit_ot_city_state').value = (pd.city || '') + (pd.state ? ', ' + pd.state : '');
+                }
+                document.getElementById('edit_ot_guardian').value = pd.guardian_name || '';
+                document.getElementById('edit_ot_patient_dept').value = pd.department_name || pd.department || '';
+                if (document.getElementById('edit_ot_patient_unit')) document.getElementById('edit_ot_patient_unit').value = pd.unit || '';
+                document.getElementById('edit_ot_patient_type').value = pd.pi_no ? 'IPD' : (pd.patient_type || 'OPD');
+                if (document.getElementById('edit_ot_consultant')) document.getElementById('edit_ot_consultant').value = pd.doctor_name || pd.consultant || '';
+                if (document.getElementById('edit_ot_adm_date')) document.getElementById('edit_ot_adm_date').value = pd.admission_date || pd.registration_date || pd.created_at || '';
+                if (document.getElementById('edit_ot_bed_ward')) document.getElementById('edit_ot_bed_ward').value = (pd.ward || '') + (pd.bed_no ? ' / ' + pd.bed_no : '');
             }
-        });
+        }).catch(err => console.warn('Could not load extended OT patient details:', err));
     } else {
         document.getElementById('edit_ot_age').value = record.age || '';
         document.getElementById('edit_ot_sex').value = record.sex || '';
@@ -563,8 +579,30 @@ function clearEditOTForm() {
     });
 }
 
-// --- OT Patient Search Module ---
+// --- OT Patient Search Module & Status Bar Init ---
 document.addEventListener('DOMContentLoaded', () => {
+    // Status Bar Clock & User
+    const updateOtClock = () => {
+        const now = new Date();
+        const options = { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+        const dayStr = now.toLocaleDateString('en-US', { weekday: 'long' });
+        const statusEl = document.getElementById('statusDateTime');
+        if (statusEl) {
+            statusEl.innerText = `Date/Time :- ${now.toLocaleString('en-IN', options)} | Day :- ${dayStr} |`;
+        }
+    };
+    setInterval(updateOtClock, 1000);
+    updateOtClock();
+
+    const userDataStr = localStorage.getItem('himsUser');
+    if (userDataStr) {
+        try {
+            const user = JSON.parse(userDataStr);
+            const uEl = document.getElementById('displayUser');
+            if (uEl && user.username) uEl.innerText = user.username;
+        } catch (e) {}
+    }
+
     // Populate departments on load
     fetch('/api/departments')
         .then(res => res.json())
@@ -590,50 +628,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Make OT Search Window Draggable
     makeDraggable('otSearchWindow', 'otSearchWindowHeader');
 });
-
-function makeDraggable(modalId, headerId) {
-    const modal = document.getElementById(modalId);
-    const header = document.getElementById(headerId);
-    if(!modal || !header) return;
-    
-    let isDragging = false;
-    let startX, startY, initialLeft, initialTop;
-
-    header.onmousedown = function(e) {
-        if(e.target.tagName === 'BUTTON' || e.target.closest('button')) return; // ignore clicks on buttons
-        isDragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
-        
-        const rect = modal.getBoundingClientRect();
-        initialLeft = rect.left;
-        initialTop = rect.top;
-        
-        modal.style.transition = 'none';
-        modal.style.transform = 'none';
-        modal.style.left = initialLeft + 'px';
-        modal.style.top = initialTop + 'px';
-        modal.style.margin = '0';
-        
-        document.onmousemove = mouseMove;
-        document.onmouseup = mouseUp;
-    };
-
-    function mouseMove(e) {
-        if (!isDragging) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        
-        modal.style.left = (initialLeft + dx) + 'px';
-        modal.style.top = (initialTop + dy) + 'px';
-    }
-
-    function mouseUp() {
-        isDragging = false;
-        document.onmousemove = null;
-        document.onmouseup = null;
-    }
-}
 
 async function searchOTPatients() {
     const fromDate = document.getElementById('search_from_date').value;
@@ -675,9 +669,9 @@ async function searchOTPatients() {
                 
                 // Double click to edit
                 tr.ondblclick = () => {
-                    openWindow('editOTRegistrationWindow', 'Edit OT Registration');
+                    openWindow('otUpdateWindow', 'Edit Registration');
                     document.getElementById('edit_opd_search_reg').value = row.reg_no || row.uhid;
-                    searchEditOTPatient(); // Trigger the search in the edit module
+                    searchForEditOT(); // Trigger the search in the edit module
                 };
                 
                 const formattedDate = row.op_date ? row.op_date.split('-').reverse().join('-') : '-';
