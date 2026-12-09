@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import WindowFrame from '../../components/WindowFrame';
-import IpdWorkflowPanel from './IpdWorkflowPanel';
 
 export default function IpdPage() {
   const navigate = useNavigate();
@@ -72,15 +71,10 @@ export default function IpdPage() {
   return (
     <div className="hims-shell">
       <div className="hims-topbar">
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px' }}>
           <button type="button" onClick={() => setTab('admissions')} style={{ padding: '4px 12px', background: tab === 'admissions' ? '#1565c0' : '#e2e8f0', color: tab === 'admissions' ? '#fff' : '#0f172a', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 700 }}>
             Current Admissions ({admissions.length})
           </button>
-          <button type="button" onClick={() => setTab('admit')}>New Admission</button>
-          <button type="button" onClick={() => setTab('advice')}>Admission Advice</button>
-          <button type="button" onClick={() => setTab('edit')}>Edit Admission</button>
-          <button type="button" onClick={() => setTab('transfer')}>Transfer</button>
-          <button type="button" onClick={() => setTab('discharge')}>Discharge</button>
           <button type="button" onClick={() => setTab('bulk')} style={{ padding: '4px 12px', background: tab === 'bulk' ? '#1565c0' : '#e2e8f0', color: tab === 'bulk' ? '#fff' : '#0f172a', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 700 }}>
             IPD Bulk Simulation
           </button>
@@ -91,9 +85,7 @@ export default function IpdPage() {
       </div>
 
       <div className="hims-workspace">
-        {['admit', 'advice', 'edit', 'transfer', 'discharge'].includes(tab) ? (
-          <IpdWorkflowPanel mode={tab} departments={departments} onRefresh={loadAdmissions} onSelectTab={setTab} />
-        ) : tab === 'admissions' ? (
+        {tab === 'admissions' ? (
           <WindowFrame title="Current IPD Admissions" iconClass="fa-solid fa-bed-pulse">
             <div style={{ maxHeight: '480px', overflowY: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
