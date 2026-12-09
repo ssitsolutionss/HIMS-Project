@@ -1619,7 +1619,7 @@ async function generateBulkDataRows() {
         const isPediatrics = (deptName && (deptName.toLowerCase().includes('paediatric') || deptName.toLowerCase().includes('pediatric'))) || String(deptId) === '3';
 
         const fetchNewExcelPatients = async (count, gender) => {
-            if (count === 0) return;
+            if (count === 0 || hasValidationErrors) return;
             try {
                 let url = `/api/bulk/available_excel_patients?gender=${gender}&limit=${count}`;
                 if (isPediatrics) {
@@ -1627,6 +1627,11 @@ async function generateBulkDataRows() {
                 }
                 const res = await fetch(url);
                 const data = await res.json();
+                if (res.status === 403 || !data.success) {
+                    alert(data.message || 'OPD Bulk Simulation is restricted to Location 2 (DUMMY) users.');
+                    hasValidationErrors = true;
+                    return;
+                }
                 if (data.success && data.data) {
                     if (data.data.length < count) {
                         if (isPediatrics) {
@@ -1647,10 +1652,15 @@ async function generateBulkDataRows() {
 
         // Fetch REVISIT patients
         const fetchRevisit = async (count, gender) => {
-            if (count === 0) return;
+            if (count === 0 || hasValidationErrors) return;
             try {
                 const res = await fetch(`/api/bulk/eligible_revisits?department_id=${deptId}&unit=${unit}&from_date=${dateFrom}&to_date=${dateTo}&gender=${gender}&limit=${count}`);
                 const data = await res.json();
+                if (res.status === 403 || !data.success) {
+                    alert(data.message || 'OPD Bulk Simulation is restricted to Location 2 (DUMMY) users.');
+                    hasValidationErrors = true;
+                    return;
+                }
                 if (data.success && data.data) {
                     if (data.data.length < count) {
                         alert(`Only ${data.data.length} eligible ${gender} revisit patients are available for ${deptName} / ${unit} in the selected date range. Required: ${count}. Processing available ones...`);
@@ -1737,6 +1747,7 @@ async function persistQueueToBackend() {
             console.log(`[BulkJob] Queue persisted to backend. Job ID: ${data.job_id}, Items: ${data.total_items}`);
         } else {
             console.warn('[BulkJob] Failed to persist queue:', data.message || data.error);
+            if (res.status === 403) alert(data.message || 'OPD Bulk Simulation is restricted to Location 2 (DUMMY) users.');
         }
     } catch (e) {
         console.error('[BulkJob] Failed to persist queue to backend:', e);

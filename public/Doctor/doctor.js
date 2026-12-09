@@ -131,8 +131,14 @@ function openModal(id) {
     try {
         sessionStorage.setItem('hims_doctor_active_modal', id);
     } catch(e) {}
-    if (id === 'prescriptionModal' && typeof initRxKeyboardNavigation === 'function') {
-        initRxKeyboardNavigation();
+    if (id === 'prescriptionModal') {
+        if (typeof initRxKeyboardNavigation === 'function') {
+            initRxKeyboardNavigation();
+        }
+        const tbody = document.getElementById('rxItemsTableBody');
+        if (tbody && tbody.children.length === 0 && typeof addRxItemRow === 'function') {
+            addRxItemRow('', 'Tablet', '', 'Oral', 'TDS', '5 Days', '', '', null, null, 'Tablet', '', '', '', true);
+        }
     }
 }
 function closeModal(id) {
@@ -144,8 +150,12 @@ function closeModal(id) {
             sessionStorage.removeItem('hims_doctor_active_modal');
         }
     } catch(e) {}
-    if (id === 'prescriptionModal' && typeof closeDocMedDropdown === 'function') {
-        closeDocMedDropdown();
+    if (id === 'prescriptionModal') {
+        if (typeof resetPrescriptionModalForm === 'function') {
+            resetPrescriptionModalForm(false);
+        } else if (typeof closeDocMedDropdown === 'function') {
+            closeDocMedDropdown();
+        }
     }
     if (id === 'consultationModal') {
         const f = document.getElementById('consultationForm');
@@ -2942,7 +2952,20 @@ function scrollDocHighlightedIntoView() {
 
 function handleDocMedKeydown(e) {
     if (!docMedAutocompleteEl || docMedAutocompleteEl.style.display !== 'block' || currentDocSuggestions.length === 0) {
-        if (e.key === 'Escape') closeDocMedDropdown();
+        if (e.key === 'Escape') {
+            closeDocMedDropdown();
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.target && e.target.value && e.target.value.trim()) {
+                const tr = e.target.closest('tr');
+                const qtyInput = tr ? tr.querySelector('.rx-qty') : null;
+                if (qtyInput) {
+                    qtyInput.focus();
+                    if (typeof qtyInput.select === 'function') qtyInput.select();
+                }
+            }
+        }
         return;
     }
 
@@ -3113,6 +3136,33 @@ function handleRxQtyKeydown(e) {
     // Prevent typing exponent, negative sign, plus sign, or decimals
     if (e.key === '-' || e.key === '+' || e.key === 'e' || e.key === 'E' || e.key === '.') {
         e.preventDefault();
+        return;
+    }
+
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        const tr = e.target ? e.target.closest('tr') : null;
+        const instInput = tr ? tr.querySelector('.rx-inst') : null;
+        if (instInput) {
+            instInput.focus();
+            if (typeof instInput.select === 'function') instInput.select();
+        }
+    }
+}
+
+function resetPrescriptionModalForm(seedEmptyRow = true) {
+    const diagEl = document.getElementById('rxDiagnosis');
+    const advEl = document.getElementById('rxAdvice');
+    const tbody = document.getElementById('rxItemsTableBody');
+    if (diagEl) diagEl.value = '';
+    if (advEl) advEl.value = '';
+    if (tbody) tbody.innerHTML = '';
+    if (typeof closeDocMedDropdown === 'function') {
+        closeDocMedDropdown();
+    }
+    if (seedEmptyRow && tbody) {
+        addRxItemRow('', 'Tablet', '', 'Oral', 'TDS', '5 Days', '', '', null, null, 'Tablet', '', '', '', true);
     }
 }
 
@@ -3124,10 +3174,8 @@ function selectOpdForPrescription(opdNo, uhid, patientName) {
     document.getElementById('rxPatUHID').innerText = uhid;
     document.getElementById('rxPatEncounter').innerText = `OPD: ${opdNo}`;
 
-    document.getElementById('rxItemsTableBody').innerHTML = '';
-    addRxItemRow('Amoxicillin 500mg', 'Tablet', '500 mg', 'Oral', 'TDS', '5 Days', 15, 'After meals');
-
     openModal('prescriptionModal');
+    resetPrescriptionModalForm(true);
     initRxKeyboardNavigation();
 }
 
@@ -3139,10 +3187,8 @@ function selectIpdForPrescription(ipdNo, uhid, patientName) {
     document.getElementById('rxPatUHID').innerText = uhid;
     document.getElementById('rxPatEncounter').innerText = `IPD: ${ipdNo}`;
 
-    document.getElementById('rxItemsTableBody').innerHTML = '';
-    addRxItemRow('Pantoprazole 40mg', 'Injection', '40 mg', 'IV', 'OD', '3 Days', 3, 'Slow IV push in morning');
-
     openModal('prescriptionModal');
+    resetPrescriptionModalForm(true);
     initRxKeyboardNavigation();
 }
 
@@ -3155,33 +3201,31 @@ function openNewPrescriptionModal() {
         return;
     }
     openModal('prescriptionModal');
+    const tbody = document.getElementById('rxItemsTableBody');
+    if (tbody && tbody.children.length === 0) {
+        resetPrescriptionModalForm(true);
+    }
     initRxKeyboardNavigation();
 }
 
 // --- Doctor Prescription Keyboard Navigation ---
 let isAddingRxRow = false;
-let rxEnterJustFocusedAddBtn = false;
-let rxEnterJustFocusedTimer = null;
 
 function handleAddRxMedicineAction() {
     if (isAddingRxRow) return;
     isAddingRxRow = true;
     setTimeout(() => {
         isAddingRxRow = false;
-    }, 250);
+    }, 80);
 
-    // Adds exactly one new medicine row at the bottom and focuses its Medicine Name field
-    addRxItemRow('', 'Tablet', '', 'Oral', 'TDS', '5 Days', 10, 'After food', null, null, 'Tablet', '', '', '', true);
+    // Adds exactly one clean empty medicine row at the bottom and focuses its Medicine Name field
+    addRxItemRow('', 'Tablet', '', 'Oral', 'TDS', '5 Days', '', '', null, null, 'Tablet', '', '', '', true);
 }
 
 function handleAddRxMedicineBtnClick(e) {
     if (e) {
         e.preventDefault();
         e.stopPropagation();
-    }
-    // Block if this was a synthetic activation from pressing Enter while in Instructions
-    if (rxEnterJustFocusedAddBtn) {
-        return;
     }
     handleAddRxMedicineAction();
 }
@@ -3192,32 +3236,9 @@ function handleRxInstKeydown(e) {
         e.stopPropagation();
         if (e.repeat) return;
 
-        focusAddRxMedicineButton(true);
+        // Pressing Enter inside Instructions adds a new medicine row and focuses its Medicine Name
+        handleAddRxMedicineAction();
     }
-}
-
-function focusAddRxMedicineButton(fromInstructions = false) {
-    const addBtn = document.getElementById('btnAddRxMedicine') || document.querySelector('#prescriptionModal button[onclick*="addRxItemRow"], #prescriptionModal button[onclick*="handleAddRxMedicineBtnClick"]');
-    if (!addBtn) return;
-
-    if (fromInstructions) {
-        // Arm the guard so the current Enter keypress or key-release CANNOT trigger row addition
-        rxEnterJustFocusedAddBtn = true;
-        if (rxEnterJustFocusedTimer) clearTimeout(rxEnterJustFocusedTimer);
-        rxEnterJustFocusedTimer = setTimeout(() => {
-            rxEnterJustFocusedAddBtn = false;
-        }, 350);
-    }
-
-    addBtn.focus();
-    try {
-        addBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    } catch (_) {}
-    setTimeout(() => {
-        if (document.activeElement !== addBtn) {
-            addBtn.focus();
-        }
-    }, 20);
 }
 
 function initRxKeyboardNavigation() {
@@ -3225,24 +3246,15 @@ function initRxKeyboardNavigation() {
     if (modal && !modal._rxModalNavAttached) {
         modal._rxModalNavAttached = true;
 
-        // Reset the guard flag whenever Enter is released
-        modal.addEventListener('keyup', (e) => {
-            if (e.key === 'Enter') {
-                setTimeout(() => {
-                    rxEnterJustFocusedAddBtn = false;
-                }, 40);
-            }
-        });
-
         modal.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
-                // 1. Enter inside Instructions input -> only move focus to Add Medicine button, DO NOT add row
+                // 1. Enter inside Instructions input -> add new row and focus its Medicine Name
                 if (e.target && e.target.classList && e.target.classList.contains('rx-inst')) {
                     e.preventDefault();
                     e.stopPropagation();
                     if (e.repeat) return;
 
-                    focusAddRxMedicineButton(true);
+                    handleAddRxMedicineAction();
                     return;
                 }
 
@@ -3251,11 +3263,6 @@ function initRxKeyboardNavigation() {
                     e.preventDefault();
                     e.stopPropagation();
                     if (e.repeat) return;
-
-                    // If focus was just moved here from Instructions on this same Enter key sequence, ignore
-                    if (rxEnterJustFocusedAddBtn) {
-                        return;
-                    }
 
                     handleAddRxMedicineAction();
                     return;
@@ -3272,17 +3279,7 @@ function initRxKeyboardNavigation() {
                 e.preventDefault();
                 e.stopPropagation();
                 if (e.repeat) return;
-                if (rxEnterJustFocusedAddBtn) {
-                    return;
-                }
                 handleAddRxMedicineAction();
-            }
-        });
-        addBtn.addEventListener('keyup', (e) => {
-            if (e.key === 'Enter') {
-                setTimeout(() => {
-                    rxEnterJustFocusedAddBtn = false;
-                }, 40);
             }
         });
     }
@@ -3294,7 +3291,7 @@ if (document.readyState === 'loading') {
     initRxKeyboardNavigation();
 }
 
-function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', freq = 'TDS', dur = '5 Days', qty = 10, inst = 'After food', medId = null, availableStock = null, unit = 'Tablet', code = '', generic = '', strength = '', shouldFocusName = false) {
+function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', freq = 'TDS', dur = '5 Days', qty = '', inst = '', medId = null, availableStock = null, unit = 'Tablet', code = '', generic = '', strength = '', shouldFocusName = false) {
     const tbody = document.getElementById('rxItemsTableBody');
     const row = document.createElement('tr');
     row.className = 'rx-item-row';
@@ -3305,6 +3302,10 @@ function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', fre
     const badgeClass = availableStock !== null
         ? (availableStock > 0 ? (qty > availableStock ? 'stock-badge-low' : 'stock-badge-available') : 'stock-badge-out')
         : 'stock-badge-unselected';
+
+    const doseVal = dose || strength || '';
+    const qtyVal = (qty !== null && qty !== undefined && qty !== '') ? qty : '';
+    const instVal = inst || '';
 
     row.innerHTML = `
         <td style="position: relative; min-width: 200px;">
@@ -3328,7 +3329,7 @@ function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', fre
                 <option value="Suspension" ${form === 'Suspension' ? 'selected' : ''}>Suspension</option>
             </select>
         </td>
-        <td><input type="text" class="rx-dose" value="${sanitizeHtml(dose || strength || '1 Tablet')}" style="width:100%; min-width:75px; padding:5px 6px; font-size:12.5px;" placeholder="e.g. 500mg"></td>
+        <td><input type="text" class="rx-dose" value="${sanitizeHtml(doseVal)}" style="width:100%; min-width:75px; padding:5px 6px; font-size:12.5px;" placeholder="e.g. 500mg"></td>
         <td>
             <select class="rx-route" style="width:100%; min-width:75px; padding:5px 6px; font-size:12.5px;">
                 <option value="Oral" ${route === 'Oral' ? 'selected' : ''}>Oral</option>
@@ -3363,9 +3364,9 @@ function addRxItemRow(name = '', form = 'Tablet', dose = '', route = 'Oral', fre
             </div>
         </td>
         <td style="min-width:65px;">
-            <input type="number" class="rx-qty" value="${qty}" min="1" step="1" style="width:100%; padding:5px 6px; font-size:12.5px; text-align:center;" required autocomplete="off">
+            <input type="number" class="rx-qty" value="${sanitizeHtml(String(qtyVal))}" min="1" step="1" placeholder="Qty" style="width:100%; padding:5px 6px; font-size:12.5px; text-align:center;" required autocomplete="off">
         </td>
-        <td><input type="text" class="rx-inst" value="${sanitizeHtml(inst)}" style="width:100%; min-width:110px; padding:5px 6px; font-size:12.5px;" placeholder="Instructions"></td>
+        <td><input type="text" class="rx-inst" value="${sanitizeHtml(instVal)}" style="width:100%; min-width:110px; padding:5px 6px; font-size:12.5px;" placeholder="Instructions"></td>
         <td style="text-align:center;"><button type="button" class="btn-action btn-danger" style="padding:4px 8px; font-size:12px;" onclick="removeRxRow(this)" title="Remove item"><i class="fas fa-trash"></i></button></td>
     `;
 

@@ -1,5 +1,6 @@
 const express = require('express');
 const { createAuthMiddleware, requireRole, requirePermission, resolveUserAndPermissions } = require('../middleware/auth_middleware');
+const { resolveUserLocation, getReqLocationId, isAllLocationMode, resolveWriteLocationId, sqlLocWhere, isSameLocationRecord } = require('../middleware/location_helper');
 
 function initBillingRoutes(app, getDb) {
     const router = express.Router();
@@ -14,11 +15,12 @@ function initBillingRoutes(app, getDb) {
                 // Check fallback username header (e.g. from frontend localStorage) or dev admin fallback
                 const uName = (req.headers && (req.headers['x-hims-username'] || req.headers['x-user'])) || req.query.auth_user;
                 if (uName) {
-                    const uRec = await d.get(`SELECT id, username, authentication, user_level, user_type, department_id FROM users WHERE LOWER(username) = LOWER(?)`, [uName]);
+                    const uRec = await d.get(`SELECT id, username, authentication, user_level, user_type, department_id, user_loc, location_id FROM users WHERE LOWER(username) = LOWER(?)`, [uName]);
                     if (uRec) {
                         const role = uRec.authentication || 'User';
                         const normRole = role.toLowerCase();
                         const isAdmin = normRole.includes('admin') || normRole.includes('management');
+                        const loc = resolveUserLocation({ user_loc: uRec.user_loc, location_id: uRec.location_id });
                         req.user = {
                             id: uRec.id,
                             userId: uRec.id,
@@ -26,6 +28,13 @@ function initBillingRoutes(app, getDb) {
                             role: role,
                             normalizedRole: normRole,
                             isAdmin: isAdmin,
+                            user_loc: loc.user_loc,
+                            userLoc: loc.user_loc,
+                            location_id: loc.location_id,
+                            locationId: loc.location_id,
+                            location_env: loc.location_env,
+                            locationEnv: loc.location_env,
+                            canViewAllLocations: false,
                             permissions: { Billing: true }
                         };
                         return next();
@@ -33,13 +42,17 @@ function initBillingRoutes(app, getDb) {
                 }
 
                 // Check active logged-in session or admin fallback for local hospital counter
-                const latestSession = await d.get(`SELECT username FROM user_login_sessions WHERE logout_date IS NULL ORDER BY id DESC LIMIT 1`);
+                const latestSession = await d.get(`SELECT username, user_loc, location_id FROM user_login_sessions WHERE logout_date IS NULL ORDER BY id DESC LIMIT 1`);
                 const fallbackUsername = (latestSession && latestSession.username) || 'admin';
-                const uRec = await d.get(`SELECT id, username, authentication, user_level, user_type, department_id FROM users WHERE LOWER(username) = LOWER(?)`, [fallbackUsername]);
+                const uRec = await d.get(`SELECT id, username, authentication, user_level, user_type, department_id, user_loc, location_id FROM users WHERE LOWER(username) = LOWER(?)`, [fallbackUsername]);
                 if (uRec) {
                     const role = uRec.authentication || 'Administrator';
                     const normRole = role.toLowerCase();
                     const isAdmin = normRole.includes('admin') || normRole.includes('management');
+                    const loc = resolveUserLocation({
+                        user_loc: uRec.user_loc || (latestSession && latestSession.user_loc),
+                        location_id: uRec.location_id ?? (latestSession && latestSession.location_id)
+                    });
                     req.user = {
                         id: uRec.id,
                         userId: uRec.id,
@@ -47,6 +60,13 @@ function initBillingRoutes(app, getDb) {
                         role: role,
                         normalizedRole: normRole,
                         isAdmin: isAdmin,
+                        user_loc: loc.user_loc,
+                        userLoc: loc.user_loc,
+                        location_id: loc.location_id,
+                        locationId: loc.location_id,
+                        location_env: loc.location_env,
+                        locationEnv: loc.location_env,
+                        canViewAllLocations: false,
                         permissions: { Billing: true }
                     };
                     return next();
@@ -166,6 +186,7 @@ function initBillingRoutes(app, getDb) {
     async function fetchInvestigationAdvicesData(req, res) {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const {
                 search,
                 startDate,
@@ -181,8 +202,16 @@ function initBillingRoutes(app, getDb) {
             try { await d.run("ALTER TABLE billing_investigation_receipts ADD COLUMN order_id INTEGER"); } catch(e) {}
             try { await d.run("ALTER TABLE billing_investigation_receipts ADD COLUMN order_number TEXT"); } catch(e) {}
 
+            const locId = getReqLocationId(req);
+            const allLoc = isAllLocationMode(req);
+            const admJoinSql = allLoc
+                ? `LEFT JOIN ipd_admissions adm ON (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted'))`
+                : `LEFT JOIN ipd_admissions adm ON (adm.location_id = ? AND (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted')))`;
+            const whereLocSql = allLoc ? '' : ' AND COALESCE(dto.location_id, pat.location_id) = ?';
+
             let query = `
                 SELECT dto.*,
+                       COALESCE(dto.location_id, pat.location_id, 1) as effective_location_id,
                        adm.ward,
                        adm.bed_number,
                        COUNT(dto_items.id) as investigation_items_count,
@@ -190,10 +219,11 @@ function initBillingRoutes(app, getDb) {
                 FROM doctor_test_orders dto
                 JOIN doctor_test_order_items dto_items ON dto.id = dto_items.order_id 
                      AND (dto_items.category IS NULL OR (LOWER(dto_items.category) != 'procedure' AND dto_items.category NOT LIKE '%proc%'))
-                LEFT JOIN ipd_admissions adm ON (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted'))
-                WHERE dto.status != 'Cancelled'
+                LEFT JOIN patients pat ON dto.uhid = pat.uhid
+                ${admJoinSql}
+                WHERE dto.status != 'Cancelled'${whereLocSql}
             `;
-            const params = [];
+            const params = allLoc ? [] : [locId, locId];
 
             if (search) {
                 query += ` AND (dto.patient_name LIKE ? OR dto.uhid LIKE ? OR dto.opd_number LIKE ? OR dto.ipd_number LIKE ? OR dto.order_number LIKE ?)`;
@@ -355,6 +385,10 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-orders', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
+            const allLoc = isAllLocationMode(req);
+            const locPlain = sqlLocWhere(req);
+            const locV = sqlLocWhere(req, 'v');
             const queryParam = (req.query.query || req.query.uhid || '').trim();
             if (!queryParam || req.query.action === 'advices') {
                 return fetchInvestigationAdvicesData(req, res);
@@ -362,25 +396,25 @@ function initBillingRoutes(app, getDb) {
 
             // A. Locate patient record
             let patient = await d.get(`
-                SELECT uhid, patient_name, age, gender as sex, phone as contact, guardian_name, address
+                SELECT uhid, patient_name, age, gender as sex, phone as contact, guardian_name, address, location_id
                 FROM patients
-                WHERE uhid = ? OR uhid = UPPER(?) OR phone = ?
+                WHERE (uhid = ? OR uhid = UPPER(?) OR phone = ?)${locPlain.clause}
                 LIMIT 1
-            `, [queryParam, queryParam, queryParam]);
+            `, [queryParam, queryParam, queryParam, ...locPlain.params]);
 
             // If not found by exact UHID/phone, search opd_visits
             let latestOpd = null;
             if (!patient) {
                 latestOpd = await d.get(`
-                    SELECT v.opd_number, v.uhid, v.created_at, d.name as dept_name, doc.name as doctor_name,
+                    SELECT v.opd_number, v.uhid, v.created_at, v.location_id, d.name as dept_name, doc.name as doctor_name,
                            p.patient_name, p.age, p.gender as sex, p.phone as contact, p.address
                     FROM opd_visits v
                     LEFT JOIN patients p ON v.uhid = p.uhid
                     LEFT JOIN departments d ON v.department_id = d.id
                     LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                    WHERE v.opd_number = ? OR v.uhid = ?
+                    WHERE (v.opd_number = ? OR v.uhid = ?)${locV.clause}
                     ORDER BY v.created_at DESC LIMIT 1
-                `, [queryParam, queryParam]);
+                `, [queryParam, queryParam, ...locV.params]);
 
                 if (latestOpd) {
                     patient = {
@@ -389,7 +423,8 @@ function initBillingRoutes(app, getDb) {
                         age: latestOpd.age,
                         sex: latestOpd.sex,
                         contact: latestOpd.contact,
-                        address: latestOpd.address
+                        address: latestOpd.address,
+                        location_id: latestOpd.location_id
                     };
                 }
             }
@@ -398,11 +433,13 @@ function initBillingRoutes(app, getDb) {
             let testOrderRecord = null;
             if (!patient) {
                 testOrderRecord = await d.get(`
-                    SELECT uhid, opd_number, patient_name, age, gender, department_name, doctor_name
-                    FROM doctor_test_orders
-                    WHERE uhid = ? OR opd_number = ? OR order_number = ? OR patient_name LIKE ?
-                    ORDER BY id DESC LIMIT 1
-                `, [queryParam, queryParam, queryParam, `%${queryParam}%`]);
+                    SELECT dto.uhid, dto.opd_number, dto.patient_name, dto.age, dto.gender, dto.department_name, dto.doctor_name, COALESCE(dto.location_id, pat.location_id) as location_id
+                    FROM doctor_test_orders dto
+                    LEFT JOIN patients pat ON dto.uhid = pat.uhid
+                    WHERE (dto.uhid = ? OR dto.opd_number = ? OR dto.order_number = ? OR dto.patient_name LIKE ?)
+                      ${allLoc ? '' : 'AND COALESCE(dto.location_id, pat.location_id) = ?'}
+                    ORDER BY dto.id DESC LIMIT 1
+                `, allLoc ? [queryParam, queryParam, queryParam, `%${queryParam}%`] : [queryParam, queryParam, queryParam, `%${queryParam}%`, locId]);
 
                 if (testOrderRecord) {
                     patient = {
@@ -411,7 +448,8 @@ function initBillingRoutes(app, getDb) {
                         age: testOrderRecord.age,
                         sex: testOrderRecord.gender,
                         contact: '',
-                        address: ''
+                        address: '',
+                        location_id: testOrderRecord.location_id
                     };
                 }
             }
@@ -419,11 +457,11 @@ function initBillingRoutes(app, getDb) {
             // If still not found, try fuzzy match on patient name
             if (!patient) {
                 patient = await d.get(`
-                    SELECT uhid, patient_name, age, gender as sex, phone as contact, guardian_name, address
+                    SELECT uhid, patient_name, age, gender as sex, phone as contact, guardian_name, address, location_id
                     FROM patients
-                    WHERE patient_name LIKE ?
+                    WHERE patient_name LIKE ?${locPlain.clause}
                     ORDER BY created_at DESC LIMIT 1
-                `, [`%${queryParam}%`]);
+                `, [`%${queryParam}%`, ...locPlain.params]);
             }
 
             if (!patient) {
@@ -433,16 +471,18 @@ function initBillingRoutes(app, getDb) {
                 });
             }
 
-            // Fetch latest OPD encounter details for this patient if not already fetched
+            const patLocId = patient.location_id || locId;
+
+            // Fetch latest OPD encounter details for this patient within same patient location
             if (!latestOpd) {
                 latestOpd = await d.get(`
                     SELECT v.opd_number, v.created_at, d.name as dept_name, doc.name as doctor_name
                     FROM opd_visits v
                     LEFT JOIN departments d ON v.department_id = d.id
                     LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                    WHERE v.uhid = ?
+                    WHERE v.uhid = ? AND COALESCE(v.location_id, ?) = ?
                     ORDER BY v.created_at DESC LIMIT 1
-                `, [patient.uhid]);
+                `, [patient.uhid, patLocId, patLocId]);
             }
 
             const patientInfo = {
@@ -452,6 +492,7 @@ function initBillingRoutes(app, getDb) {
                 gender: patient.sex || patient.gender || '--',
                 contact: patient.contact || patient.phone || '--',
                 address: patient.address || '--',
+                location_id: patLocId,
                 opd_number: (latestOpd && latestOpd.opd_number) || (testOrderRecord && testOrderRecord.opd_number) || '--',
                 department_name: (latestOpd && latestOpd.dept_name) || (testOrderRecord && testOrderRecord.department_name) || 'General Medicine',
                 doctor_name: (latestOpd && latestOpd.doctor_name) || (testOrderRecord && testOrderRecord.doctor_name) || 'Dr. Attending'
@@ -486,10 +527,11 @@ function initBillingRoutes(app, getDb) {
                     im.sample_type
                 FROM doctor_test_order_items oi
                 JOIN doctor_test_orders o ON oi.order_id = o.id
+                LEFT JOIN patients pat ON o.uhid = pat.uhid
                 LEFT JOIN investigation_master im ON oi.test_id = im.id
-                WHERE o.uhid = ? AND o.status != 'Cancelled'
+                WHERE o.uhid = ? AND o.status != 'Cancelled' AND COALESCE(o.location_id, pat.location_id) = ?
                 ORDER BY oi.id DESC
-            `, [patient.uhid]);
+            `, [patient.uhid, locId]);
 
             // Ensure rates are accurately populated from configured test master if available
             const processedItems = orderItems.map(item => ({
@@ -519,6 +561,7 @@ function initBillingRoutes(app, getDb) {
     router.post('/investigation-bills', async (req, res) => {
         await billingMutex.acquire();
         const d = db();
+        const locId = getReqLocationId(req);
         let inTx = false;
 
         try {
@@ -543,6 +586,13 @@ function initBillingRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'Patient UHID is required.' });
             }
 
+            const patRec = await d.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [uhid]);
+            if (patRec && !isSameLocationRecord(req, patRec.location_id)) {
+                billingMutex.release();
+                return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to a different environment/location.' });
+            }
+            const writeLocId = resolveWriteLocationId(req, patRec && patRec.location_id);
+
             if (!Array.isArray(selected_item_ids) || selected_item_ids.length === 0) {
                 billingMutex.release();
                 return res.status(400).json({ success: false, message: 'Please select at least one investigation order to bill.' });
@@ -562,9 +612,11 @@ function initBillingRoutes(app, getDb) {
                     o.doctor_id, 
                     o.doctor_name, 
                     o.department_name,
+                    COALESCE(o.location_id, pat.location_id) as order_location_id,
                     im.standard_rate as master_rate
                 FROM doctor_test_order_items oi
                 JOIN doctor_test_orders o ON oi.order_id = o.id
+                LEFT JOIN patients pat ON o.uhid = pat.uhid
                 LEFT JOIN investigation_master im ON oi.test_id = im.id
                 WHERE oi.id IN (${placeholders})
             `, selected_item_ids);
@@ -575,6 +627,9 @@ function initBillingRoutes(app, getDb) {
 
             // Step 2: STRICT DUPLICATE BILLING CHECK (Backend & Database enforcement)
             for (const item of itemsToBill) {
+                if (!isSameLocationRecord(req, item.order_location_id)) {
+                    throw new Error(`Access Denied: Order item "${item.test_name}" belongs to a different environment/location.`);
+                }
                 if (item.billing_status === 'Billed') {
                     throw new Error(`Duplicate Billing Error: Test "${item.test_name}" (Order: ${item.order_number}) is ALREADY BILLED under Bill No: ${item.bill_number || 'N/A'}. Cannot bill again.`);
                 }
@@ -582,6 +637,7 @@ function initBillingRoutes(app, getDb) {
                     throw new Error(`Security Violation: Test "${item.test_name}" does not belong to patient UHID ${uhid}.`);
                 }
             }
+            const effectiveLocId = resolveWriteLocationId(req, (patRec && patRec.location_id) || (itemsToBill[0] && itemsToBill[0].order_location_id));
 
             // Step 3: Calculate gross, discount, net, paid, and balance amounts
             let grossAmount = 0;
@@ -614,8 +670,8 @@ function initBillingRoutes(app, getDb) {
                     bill_number, bill_date, bill_time, uhid, patient_name, patient_type,
                     opd_number, age, gender, phone, doctor_id, doctor_name, department_name,
                     gross_amount, discount_amount, net_amount, paid_amount, due_amount,
-                    payment_mode, payment_status, remarks, cashier_username, status
-                ) VALUES (?, ?, ?, ?, ?, 'OPD', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed')
+                    payment_mode, payment_status, remarks, cashier_username, status, location_id
+                ) VALUES (?, ?, ?, ?, ?, 'OPD', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?)
             `, [
                 billNumber,
                 todayStr,
@@ -637,7 +693,8 @@ function initBillingRoutes(app, getDb) {
                 payment_mode,
                 paymentStatus,
                 remarks,
-                cashier_username || 'CASHIER'
+                cashier_username || 'CASHIER',
+                effectiveLocId
             ]);
 
             const billId = billInsertRes.lastID;
@@ -687,8 +744,8 @@ function initBillingRoutes(app, getDb) {
                 await d.run(`
                     INSERT INTO opd_patient_services (
                         opd_number, uhid, service_name, service_date, service_type,
-                        amount, paid_amount, status
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        amount, paid_amount, status, location_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `, [
                     resolvedOpdNo,
                     uhid,
@@ -697,7 +754,8 @@ function initBillingRoutes(app, getDb) {
                     item.category || 'Investigation',
                     itemRate,
                     itemRate,
-                    paymentStatus === 'Paid' ? 'Paid' : 'Unpaid'
+                    paymentStatus === 'Paid' ? 'Paid' : 'Unpaid',
+                    effectiveLocId
                 ]);
 
                 processedBillItems.push({
@@ -787,6 +845,9 @@ function initBillingRoutes(app, getDb) {
             if (!bill) {
                 return res.status(404).json({ success: false, message: 'Investigation bill not found.' });
             }
+            if (!isSameLocationRecord(req, bill.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Investigation bill belongs to a different environment/location.' });
+            }
 
             const items = await d.all(`
                 SELECT bi.*, oi.instructions
@@ -807,9 +868,10 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-bills', async (req, res) => {
         try {
             const d = db();
+            const locWhere = sqlLocWhere(req);
             const { uhid, from_date, to_date, search } = req.query;
-            let query = `SELECT * FROM investigation_bills WHERE 1=1`;
-            const params = [];
+            let query = `SELECT * FROM investigation_bills WHERE 1=1${locWhere.clause}`;
+            const params = [...locWhere.params];
             if (uhid) {
                 query += ` AND uhid = ?`;
                 params.push(uhid);
@@ -863,6 +925,8 @@ function initBillingRoutes(app, getDb) {
     router.get('/procedure-advices', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
+            const allLoc = isAllLocationMode(req);
             const {
                 search,
                 startDate,
@@ -877,18 +941,24 @@ function initBillingRoutes(app, getDb) {
             try { await d.run("ALTER TABLE billing_procedure_receipts ADD COLUMN order_id INTEGER"); } catch(e) {}
             try { await d.run("ALTER TABLE billing_procedure_receipts ADD COLUMN order_number TEXT"); } catch(e) {}
 
+            const admJoinSql = allLoc
+                ? `LEFT JOIN ipd_admissions adm ON (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted'))`
+                : `LEFT JOIN ipd_admissions adm ON (adm.location_id = ? AND (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted')))`;
+            const whereLocSql = allLoc ? '' : ' WHERE COALESCE(dto.location_id, pat.location_id) = ?';
+
             let query = `
                 SELECT dto.*,
+                       COALESCE(dto.location_id, pat.location_id, 1) as effective_location_id,
                        adm.ward,
                        adm.bed_number,
                        COUNT(dto_items.id) as procedure_items_count,
                        SUM(dto_items.rate) as procedure_total_amount
                 FROM doctor_test_orders dto
                 JOIN doctor_test_order_items dto_items ON dto.id = dto_items.order_id AND (LOWER(dto_items.category) = 'procedure' OR dto_items.category LIKE '%proc%')
-                LEFT JOIN ipd_admissions adm ON (dto.ipd_number = adm.ipd_number OR (dto.ipd_number IS NULL AND dto.uhid = adm.uhid AND adm.status = 'Admitted'))
-                WHERE 1=1
+                LEFT JOIN patients pat ON dto.uhid = pat.uhid
+                ${admJoinSql}${whereLocSql || ' WHERE 1=1'}
             `;
-            const params = [];
+            const params = allLoc ? [] : [locId, locId];
 
             if (search) {
                 query += ` AND (dto.patient_name LIKE ? OR dto.uhid LIKE ? OR dto.opd_number LIKE ? OR dto.ipd_number LIKE ? OR dto.order_number LIKE ?)`;
@@ -1040,83 +1110,285 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    let receiptIpdColumnsEnsured = false;
+    async function ensureReceiptIpdColumns(d) {
+        if (receiptIpdColumnsEnsured) return;
+        const safeAdd = async (t, c) => { try { await d.run(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch (e) {} };
+        await safeAdd('billing_procedure_receipts', 'ipd_number TEXT');
+        await safeAdd('billing_investigation_receipts', 'ipd_number TEXT');
+        await safeAdd('billing_procedure_receipts', 'location_id INTEGER');
+        await safeAdd('billing_investigation_receipts', 'location_id INTEGER');
+        await safeAdd('investigation_bills', 'location_id INTEGER');
+        receiptIpdColumnsEnsured = true;
+    }
+
+    async function resolveIpdNumberForReceipt(d, { isIpd, ipd_number, registration_no, uhid, locationId = null }) {
+        if (!isIpd) return null;
+        const cleanUhid = String(uhid || '').trim();
+        const explicitIpd = String(ipd_number || '').trim();
+        if (explicitIpd) return explicitIpd;
+
+        const cleanReg = String(registration_no || '').trim();
+        if (cleanReg && cleanReg !== cleanUhid) return cleanReg;
+
+        if (cleanUhid) {
+            const locSql = locationId ? ' AND location_id = ?' : '';
+            const params = locationId ? [cleanUhid, locationId] : [cleanUhid];
+            const adm = await d.get(
+                `SELECT ipd_number FROM ipd_admissions WHERE uhid = ?${locSql} ORDER BY rowid DESC LIMIT 1`,
+                params
+            );
+            if (adm && adm.ipd_number) return adm.ipd_number;
+        }
+        return null;
+    }
+
+    async function enrichReceiptWithIpd(d, receipt) {
+        if (!receipt) return receipt;
+        const src = String(
+            (receipt.patient_from && receipt.patient_from !== 'Select')
+                ? receipt.patient_from
+                : (receipt.source || '')
+        ).trim().toUpperCase();
+
+        if (src !== 'IPD') {
+            receipt.ipd_number = null;
+            return receipt;
+        }
+
+        if (!receipt.ipd_number) {
+            receipt.ipd_number = await resolveIpdNumberForReceipt(d, {
+                isIpd: true,
+                ipd_number: receipt.ipd_number,
+                registration_no: receipt.registration_no,
+                uhid: receipt.uhid,
+                locationId: receipt.location_id || null
+            });
+        }
+        return receipt;
+    }
+
+    async function resolveBillingPatientProfile(d, cleanQ, patientFromRaw, locationId = null) {
+        const term = `%${cleanQ}%`;
+        const locSql = locationId ? ' AND location_id = ?' : '';
+        const locArg = locationId ? [locationId] : [];
+
+        // 1. Check direct IPD number match first (never collides with UHID)
+        const directIpd = await d.get(`
+            SELECT rowid AS _rowid, * FROM ipd_admissions
+            WHERE ipd_number = ? COLLATE NOCASE${locSql}
+            ORDER BY rowid DESC LIMIT 1
+        `, [cleanQ, ...locArg]);
+
+        let pRow = null;
+        let matchedDirectOpd = null;
+        let dto = null;
+
+        if (directIpd) {
+            const ptByIpd = await d.get(`SELECT * FROM patients WHERE uhid = ?${locSql} LIMIT 1`, [directIpd.uhid, ...locArg]);
+            pRow = ptByIpd || { uhid: directIpd.uhid, patient_name: directIpd.uhid };
+        }
+
+        // 2. Exact UHID or phone match in patients
+        if (!pRow) {
+            pRow = await d.get(`
+                SELECT * FROM patients
+                WHERE (uhid = ? OR phone = ?)${locSql}
+                ORDER BY CASE WHEN uhid = ? THEN 0 ELSE 1 END, created_at DESC LIMIT 1
+            `, [cleanQ, cleanQ, ...locArg, cleanQ]);
+        }
+
+        // 3. Direct OPD number match (only if query wasn't an exact UHID/phone)
+        if (!pRow) {
+            matchedDirectOpd = await d.get(`
+                SELECT rowid AS _rowid, * FROM opd_visits
+                WHERE opd_number = ? COLLATE NOCASE${locSql}
+                ORDER BY rowid DESC LIMIT 1
+            `, [cleanQ, ...locArg]);
+
+            if (matchedDirectOpd) {
+                const ptByOpd = await d.get(`SELECT * FROM patients WHERE uhid = ?${locSql} LIMIT 1`, [matchedDirectOpd.uhid, ...locArg]);
+                pRow = ptByOpd || { uhid: matchedDirectOpd.uhid, patient_name: matchedDirectOpd.uhid };
+            }
+        }
+
+        // 4. Exact doctor_test_orders match, then fuzzy patient/order name search
+        if (!pRow) {
+            const dtoLocSql = locationId ? ' AND COALESCE(dto.location_id, pat.location_id) = ?' : '';
+            dto = await d.get(`
+                SELECT dto.* FROM doctor_test_orders dto
+                LEFT JOIN patients pat ON dto.uhid = pat.uhid
+                WHERE (dto.uhid = ? OR dto.opd_number = ? OR dto.ipd_number = ?)${dtoLocSql}
+                ORDER BY dto.id DESC LIMIT 1
+            `, [cleanQ, cleanQ, cleanQ, ...locArg]);
+
+            if (!dto) {
+                pRow = await d.get(`
+                    SELECT * FROM patients
+                    WHERE patient_name LIKE ?${locSql}
+                    ORDER BY created_at DESC LIMIT 1
+                `, [term, ...locArg]);
+            }
+
+            if (!pRow && !dto) {
+                dto = await d.get(`
+                    SELECT dto.* FROM doctor_test_orders dto
+                    LEFT JOIN patients pat ON dto.uhid = pat.uhid
+                    WHERE dto.patient_name LIKE ?${dtoLocSql}
+                    ORDER BY dto.id DESC LIMIT 1
+                `, [term, ...locArg]);
+            }
+
+            if (dto && !pRow) {
+                pRow = {
+                    uhid: dto.uhid,
+                    patient_name: dto.patient_name,
+                    age: dto.age,
+                    gender: dto.gender,
+                    source: dto.encounter_type || 'OPD',
+                    department_name: dto.department_name,
+                    department_id: dto.department_id,
+                    doctor_name: dto.doctor_name,
+                    doctor_id: dto.doctor_id,
+                    opd_number: dto.opd_number,
+                    ipd_number: dto.ipd_number,
+                    created_at: dto.order_date
+                };
+            }
+        }
+
+        if (!pRow) return null;
+
+        const resolvedUhid = pRow.uhid;
+        const resolvedLocId = locationId || (directIpd && directIpd.location_id) || (matchedDirectOpd && matchedDirectOpd.location_id) || pRow.location_id || (dto && dto.location_id) || null;
+        const resolvedLocSql = resolvedLocId ? ' AND location_id = ?' : '';
+        const resolvedLocArg = resolvedLocId ? [resolvedLocId] : [];
+        const ipdAdm = directIpd || (resolvedUhid ? await d.get(`
+            SELECT rowid AS _rowid, * FROM ipd_admissions
+            WHERE uhid = ?${resolvedLocSql}
+            ORDER BY rowid DESC LIMIT 1
+        `, [resolvedUhid, ...resolvedLocArg]) : null);
+
+        const opdVis = matchedDirectOpd || (resolvedUhid ? await d.get(`
+            SELECT rowid AS _rowid, * FROM opd_visits
+            WHERE uhid = ?${resolvedLocSql}
+            ORDER BY rowid DESC LIMIT 1
+        `, [resolvedUhid, ...resolvedLocArg]) : null);
+
+        const dtoIpd = dto?.ipd_number || (pRow.ipd_number || null);
+        const dtoOpd = dto?.opd_number || (pRow.opd_number || null);
+        const fetchedIpdNo = (directIpd && directIpd.ipd_number) || (ipdAdm && ipdAdm.ipd_number) || dtoIpd || null;
+        const fetchedOpdNo = (matchedDirectOpd && matchedDirectOpd.opd_number) || (opdVis && opdVis.opd_number) || dtoOpd || null;
+
+        const explicitPf = String(patientFromRaw || '').trim();
+        const hasExplicitPf = explicitPf && !['Select', 'All', ''].includes(explicitPf);
+
+        let source = pRow.source || 'OPD';
+        if (directIpd || (dto && dto.ipd_number && String(dto.ipd_number).toLowerCase() === cleanQ.toLowerCase())) {
+            source = 'IPD';
+        } else if (matchedDirectOpd || (dto && dto.opd_number && String(dto.opd_number).toLowerCase() === cleanQ.toLowerCase())) {
+            source = 'OPD';
+        } else if (hasExplicitPf) {
+            source = explicitPf;
+        } else if (ipdAdm && (ipdAdm.status === 'Admitted' || !opdVis || (ipdAdm.created_at || ipdAdm.admission_date || '') >= (opdVis.created_at || opdVis.visit_date || ''))) {
+            source = 'IPD';
+        } else if (opdVis) {
+            source = 'OPD';
+        }
+
+        const isIpd = String(source).toUpperCase() === 'IPD';
+        let roomNumber = '-';
+        let provDiagnosis = '';
+        let unitName = 'Unit-1';
+
+        if (isIpd && ipdAdm) {
+            roomNumber = [ipdAdm.ward, ipdAdm.bed_number ? `Bed: ${ipdAdm.bed_number}` : ''].filter(Boolean).join(' - ') || '-';
+            provDiagnosis = ipdAdm.provisional_diagnosis || '';
+            if (ipdAdm.unit) unitName = ipdAdm.unit;
+            if (!pRow.department_id && ipdAdm.department_id) pRow.department_id = ipdAdm.department_id;
+            if (!pRow.doctor_id && ipdAdm.doctor_id) pRow.doctor_id = ipdAdm.doctor_id;
+        } else if (!isIpd && opdVis) {
+            provDiagnosis = opdVis.diagnosis || '';
+            if (opdVis.unit) unitName = opdVis.unit;
+            if (!pRow.department_id && opdVis.department_id) pRow.department_id = opdVis.department_id;
+            if (!pRow.doctor_id && opdVis.doctor_id) pRow.doctor_id = opdVis.doctor_id;
+        } else if (ipdAdm) {
+            roomNumber = [ipdAdm.ward, ipdAdm.bed_number ? `Bed: ${ipdAdm.bed_number}` : ''].filter(Boolean).join(' - ') || '-';
+            provDiagnosis = ipdAdm.provisional_diagnosis || '';
+            if (ipdAdm.unit) unitName = ipdAdm.unit;
+            if (!pRow.department_id && ipdAdm.department_id) pRow.department_id = ipdAdm.department_id;
+            if (!pRow.doctor_id && ipdAdm.doctor_id) pRow.doctor_id = ipdAdm.doctor_id;
+        }
+
+        if (!pRow.department_name && pRow.department_id) {
+            const deptRec = await d.get(`SELECT name FROM departments WHERE id = ?`, [pRow.department_id]);
+            if (deptRec && deptRec.name) pRow.department_name = deptRec.name;
+        }
+        if (!pRow.doctor_name && pRow.doctor_id) {
+            const docRec = await d.get(`SELECT name FROM doctors WHERE id = ?`, [pRow.doctor_id]);
+            if (docRec && docRec.name) pRow.doctor_name = docRec.name;
+        }
+
+        pRow.uhid = resolvedUhid;
+        if (!pRow.location_id && resolvedLocId) pRow.location_id = resolvedLocId;
+        pRow.opd_number = fetchedOpdNo;
+        pRow.available_ipd_number = fetchedIpdNo;
+        pRow.ipd_number = isIpd ? fetchedIpdNo : null;
+        pRow.room_number = roomNumber;
+        pRow.provisional_diagnosis = provDiagnosis;
+        pRow.unit_name = unitName;
+        pRow.source = source;
+        pRow.encounter_type = source;
+        pRow.registration_no = isIpd ? (fetchedIpdNo || resolvedUhid) : (fetchedOpdNo || resolvedUhid);
+
+        return pRow;
+    }
+
     // 4. GET /api/billing/procedure-patient-profile
     router.get('/procedure-patient-profile', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
+            const allLoc = isAllLocationMode(req);
             const { query, patient_from } = req.query;
             if (!query) {
                 return res.status(400).json({ success: false, message: 'Search query is required' });
             }
 
-            const cleanQ = query.trim();
-            const term = `%${cleanQ}%`;
-
-            // Search patient in patients table
-            let pRow = await d.get(`
-                SELECT * FROM patients
-                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
-                ORDER BY created_at DESC LIMIT 1
-            `, [cleanQ, cleanQ, term]);
-
-            // If not found in patients, search doctor_test_orders or ipd_admissions
-            if (!pRow) {
-                const dto = await d.get(`
-                    SELECT * FROM doctor_test_orders
-                    WHERE uhid = ? OR patient_name LIKE ? OR opd_number = ? OR ipd_number = ?
-                    ORDER BY id DESC LIMIT 1
-                `, [cleanQ, term, cleanQ, cleanQ]);
-
-                if (dto) {
-                    pRow = {
-                        uhid: dto.uhid,
-                        patient_name: dto.patient_name,
-                        age: dto.age,
-                        gender: dto.gender,
-                        source: dto.encounter_type || 'OPD',
-                        department_name: dto.department_name,
-                        department_id: dto.department_id,
-                        doctor_name: dto.doctor_name,
-                        doctor_id: dto.doctor_id,
-                        opd_number: dto.opd_number,
-                        ipd_number: dto.ipd_number,
-                        created_at: dto.order_date
-                    };
-                }
-            }
-
+            const pRow = await resolveBillingPatientProfile(d, query.trim(), patient_from, allLoc ? null : locId);
             if (!pRow) {
                 return res.json({ success: false, message: 'Patient not found' });
             }
 
             const resolvedUhid = pRow.uhid;
+            const targetPatLocId = pRow.location_id || locId;
 
             // Fetch previous procedure receipts for this patient
             const prevReceipts = await d.all(`
                 SELECT pr.*, 
                     (SELECT GROUP_CONCAT(procedure_name, ', ') FROM billing_procedure_receipt_details WHERE receipt_id = pr.id) as procedure_names
                 FROM billing_procedure_receipts pr
-                WHERE pr.uhid = ?
+                WHERE pr.uhid = ? AND pr.location_id = ?
                 ORDER BY pr.id DESC LIMIT 10
-            `, [resolvedUhid]);
+            `, [resolvedUhid, targetPatLocId]);
 
             // Fetch OPD test orders (desk indents)
             const opdIndents = await d.all(`
                 SELECT dto.id, dto.order_number, dto.order_date, dto.order_time,
                     (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
                 FROM doctor_test_orders dto
-                WHERE dto.uhid = ? AND (dto.encounter_type = 'OPD' OR dto.encounter_type IS NULL)
+                WHERE dto.uhid = ? AND COALESCE(dto.location_id, ?) = ? AND (dto.encounter_type = 'OPD' OR dto.encounter_type IS NULL)
                 ORDER BY dto.id DESC LIMIT 5
-            `, [resolvedUhid]);
+            `, [resolvedUhid, targetPatLocId, targetPatLocId]);
 
             // Fetch IPD indents
             const ipdIndents = await d.all(`
                 SELECT dto.id, dto.order_number, dto.order_date, dto.order_time, dto.ipd_number,
                     (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
                 FROM doctor_test_orders dto
-                WHERE dto.uhid = ? AND dto.encounter_type = 'IPD'
+                WHERE dto.uhid = ? AND COALESCE(dto.location_id, ?) = ? AND dto.encounter_type = 'IPD'
                 ORDER BY dto.id DESC LIMIT 5
-            `, [resolvedUhid]);
+            `, [resolvedUhid, targetPatLocId, targetPatLocId]);
 
             res.json({
                 success: true,
@@ -1135,95 +1407,20 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-patient-profile', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
+            const allLoc = isAllLocationMode(req);
             const { query, patient_from } = req.query;
             if (!query) {
                 return res.status(400).json({ success: false, message: 'Search query is required' });
             }
 
-            const cleanQ = query.trim();
-            const term = `%${cleanQ}%`;
-
-            // Search in patients table
-            let pRow = await d.get(`
-                SELECT * FROM patients
-                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
-                ORDER BY created_at DESC LIMIT 1
-            `, [cleanQ, cleanQ, term]);
-
-            // If not found in patients, check doctor_test_orders or ipd_admissions
-            if (!pRow) {
-                const dto = await d.get(`
-                    SELECT * FROM doctor_test_orders
-                    WHERE uhid = ? OR patient_name LIKE ? OR opd_number = ? OR ipd_number = ?
-                    ORDER BY id DESC LIMIT 1
-                `, [cleanQ, term, cleanQ, cleanQ]);
-
-                if (dto) {
-                    pRow = {
-                        uhid: dto.uhid,
-                        patient_name: dto.patient_name,
-                        age: dto.age,
-                        gender: dto.gender,
-                        source: dto.encounter_type || 'OPD',
-                        department_name: dto.department_name,
-                        department_id: dto.department_id,
-                        doctor_name: dto.doctor_name,
-                        doctor_id: dto.doctor_id,
-                        opd_number: dto.opd_number,
-                        ipd_number: dto.ipd_number,
-                        created_at: dto.order_date
-                    };
-                }
-            }
-
+            const pRow = await resolveBillingPatientProfile(d, query.trim(), patient_from, allLoc ? null : locId);
             if (!pRow) {
                 return res.json({ success: false, message: 'Patient not found' });
             }
 
             const resolvedUhid = pRow.uhid;
-
-            // Check recent IPD admission for room, bed, provisional diagnosis, unit
-            const ipdAdm = await d.get(`
-                SELECT * FROM ipd_admissions
-                WHERE uhid = ?
-                ORDER BY id DESC LIMIT 1
-            `, [resolvedUhid]);
-
-            // Check recent OPD visit for diagnosis, unit, doctor, dept
-            const opdVis = await d.get(`
-                SELECT * FROM opd_visits
-                WHERE uhid = ?
-                ORDER BY id DESC LIMIT 1
-            `, [resolvedUhid]);
-
-            let roomNumber = '-';
-            let provDiagnosis = '';
-            let unitName = 'Unit-1';
-            let source = pRow.source || (patient_from && patient_from !== 'Select' ? patient_from : 'OPD');
-            let regNo = pRow.uhid;
-
-            if (ipdAdm && (ipdAdm.status === 'Admitted' || !opdVis || ipdAdm.id > (opdVis.id || 0))) {
-                roomNumber = [ipdAdm.ward, ipdAdm.bed_number ? `Bed: ${ipdAdm.bed_number}` : ''].filter(Boolean).join(' - ') || '-';
-                provDiagnosis = ipdAdm.provisional_diagnosis || '';
-                if (ipdAdm.unit) unitName = ipdAdm.unit;
-                if (!pRow.department_id && ipdAdm.department_id) pRow.department_id = ipdAdm.department_id;
-                if (!pRow.doctor_id && ipdAdm.doctor_id) pRow.doctor_id = ipdAdm.doctor_id;
-                source = 'IPD';
-                regNo = ipdAdm.ipd_number || pRow.uhid;
-            } else if (opdVis) {
-                provDiagnosis = opdVis.diagnosis || '';
-                if (opdVis.unit) unitName = opdVis.unit;
-                if (!pRow.department_id && opdVis.department_id) pRow.department_id = opdVis.department_id;
-                if (!pRow.doctor_id && opdVis.doctor_id) pRow.doctor_id = opdVis.doctor_id;
-                source = 'OPD';
-                regNo = opdVis.opd_number || pRow.uhid;
-            }
-
-            pRow.room_number = roomNumber;
-            pRow.provisional_diagnosis = provDiagnosis;
-            pRow.unit_name = unitName;
-            pRow.source = source;
-            pRow.registration_no = regNo;
+            const targetPatLocId = pRow.location_id || locId;
 
             // Fetch previous investigation receipts
             let prevReceipts = [];
@@ -1232,9 +1429,9 @@ function initBillingRoutes(app, getDb) {
                     SELECT ir.*, 
                         (SELECT GROUP_CONCAT(investigation_name, ', ') FROM billing_investigation_receipt_details WHERE receipt_id = ir.id) as test_names
                     FROM billing_investigation_receipts ir
-                    WHERE ir.uhid = ?
+                    WHERE ir.uhid = ? AND ir.location_id = ?
                     ORDER BY ir.id DESC LIMIT 10
-                `, [resolvedUhid]);
+                `, [resolvedUhid, targetPatLocId]);
             } catch(prevErr) {
                 prevReceipts = [];
             }
@@ -1244,18 +1441,18 @@ function initBillingRoutes(app, getDb) {
                 SELECT dto.id, dto.order_number, dto.order_date, dto.order_time,
                     (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
                 FROM doctor_test_orders dto
-                WHERE dto.uhid = ? AND (dto.encounter_type = 'OPD' OR dto.encounter_type IS NULL)
+                WHERE dto.uhid = ? AND COALESCE(dto.location_id, ?) = ? AND (dto.encounter_type = 'OPD' OR dto.encounter_type IS NULL)
                 ORDER BY dto.id DESC LIMIT 5
-            `, [resolvedUhid]);
+            `, [resolvedUhid, targetPatLocId, targetPatLocId]);
 
             // Fetch IPD indents
             const ipdIndents = await d.all(`
                 SELECT dto.id, dto.order_number, dto.order_date, dto.order_time, dto.ipd_number,
                     (SELECT GROUP_CONCAT(test_name, ', ') FROM doctor_test_order_items WHERE order_id = dto.id) as test_names
                 FROM doctor_test_orders dto
-                WHERE dto.uhid = ? AND dto.encounter_type = 'IPD'
+                WHERE dto.uhid = ? AND COALESCE(dto.location_id, ?) = ? AND dto.encounter_type = 'IPD'
                 ORDER BY dto.id DESC LIMIT 5
-            `, [resolvedUhid]);
+            `, [resolvedUhid, targetPatLocId, targetPatLocId]);
 
             res.json({
                 success: true,
@@ -1273,6 +1470,7 @@ function initBillingRoutes(app, getDb) {
     // 4C. POST /api/billing/investigation-receipts - Save new Investigation Receipt
     router.post('/investigation-receipts', async (req, res) => {
         const d = db();
+        const locId = getReqLocationId(req);
         let inTx = false;
         await billingMutex.acquire();
 
@@ -1281,6 +1479,7 @@ function initBillingRoutes(app, getDb) {
                 patient_from,
                 uhid,
                 registration_no,
+                ipd_number,
                 patient_name,
                 gender,
                 age,
@@ -1321,8 +1520,36 @@ function initBillingRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'At least one investigation item is required.' });
             }
 
+            let patLoc = null;
+            if (uhid && String(uhid).trim()) {
+                const pat = await d.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [String(uhid).trim()]);
+                if (pat && !isSameLocationRecord(req, pat.location_id)) {
+                    billingMutex.release();
+                    return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to a different environment/location.' });
+                }
+                if (pat && pat.location_id) patLoc = pat.location_id;
+            }
+            if (ipd_number && String(ipd_number).trim()) {
+                const adm = await d.get('SELECT ipd_number, location_id FROM ipd_admissions WHERE ipd_number = ?', [String(ipd_number).trim()]);
+                if (adm && !isSameLocationRecord(req, adm.location_id)) {
+                    billingMutex.release();
+                    return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to a different environment/location.' });
+                }
+                if (!patLoc && adm && adm.location_id) patLoc = adm.location_id;
+            }
+            if (advice_order_id) {
+                const dtoLoc = await d.get('SELECT dto.location_id, pat.location_id as pat_loc FROM doctor_test_orders dto LEFT JOIN patients pat ON dto.uhid = pat.uhid WHERE dto.id = ?', [advice_order_id]);
+                if (dtoLoc && !isSameLocationRecord(req, dtoLoc.location_id ?? dtoLoc.pat_loc)) {
+                    billingMutex.release();
+                    return res.status(403).json({ success: false, message: 'Access Denied: Investigation order belongs to a different environment/location.' });
+                }
+                if (!patLoc && dtoLoc) patLoc = dtoLoc.location_id ?? dtoLoc.pat_loc;
+            }
+            const writeLocId = resolveWriteLocationId(req, patLoc);
+
             // Ensure columns exist in billing_investigation_receipts & details
             const safeAddCol = async (t, c) => { try { await d.run(`ALTER TABLE ${t} ADD COLUMN ${c}`); } catch(e){} };
+            await ensureReceiptIpdColumns(d);
             await safeAddCol('billing_investigation_receipts', 'panel_name TEXT');
             await safeAddCol('billing_investigation_receipts', 'patient_from TEXT');
             await safeAddCol('billing_investigation_receipts', 'guardian_name TEXT');
@@ -1361,12 +1588,26 @@ function initBillingRoutes(app, getDb) {
                 status = 'Partial';
             }
 
+            const resolvedPatientFrom = (patient_from && patient_from !== 'Select') ? patient_from : (source || 'OPD');
+            const resolvedSource = source || resolvedPatientFrom;
+            const isIpdReceipt = String(resolvedPatientFrom).trim().toUpperCase() === 'IPD' || String(resolvedSource).trim().toUpperCase() === 'IPD';
+            const finalIpdNo = await resolveIpdNumberForReceipt(d, {
+                isIpd: isIpdReceipt,
+                ipd_number,
+                registration_no,
+                uhid,
+                locationId: writeLocId
+            });
+            const finalRegNo = isIpdReceipt
+                ? (finalIpdNo || registration_no || uhid || null)
+                : (registration_no || uhid || null);
+
             await d.run('BEGIN TRANSACTION');
             inTx = true;
 
             const rcpInsert = await d.run(`
                 INSERT INTO billing_investigation_receipts (
-                    receipt_no, receipt_date, receipt_time, uhid, registration_no,
+                    receipt_no, receipt_date, receipt_time, uhid, registration_no, ipd_number,
                     patient_name, gender, age, mobile_no, doctor_id, doctor_name,
                     department_name, subtotal_amount, discount_amount, tax_amount,
                     net_amount, paid_amount, payment_mode, transaction_ref_no, status,
@@ -1374,9 +1615,9 @@ function initBillingRoutes(app, getDb) {
                     panel_name, patient_from, guardian_name, room_number, unit_name,
                     city, address, source, provisional_diagnosis, discount_by,
                     discount_remarks, balance_amount, order_id, order_number,
-                    ref_by, state
+                    ref_by, state, location_id
                 ) VALUES (
-                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, 0.0,
                     ?, ?, ?, ?, ?,
@@ -1384,18 +1625,18 @@ function initBillingRoutes(app, getDb) {
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?,
-                    ?, ?
+                    ?, ?, ?
                 )
             `, [
-                receiptNo, dateStr, timeStr, uhid || null, registration_no || null,
+                receiptNo, dateStr, timeStr, uhid || null, finalRegNo, finalIpdNo,
                 patient_name, gender || 'Male', parseInt(age, 10) || null, mobile_no || null, doctor_id || null, doctor_name || null,
                 department_name || null, parsedGross, parsedDiscRs,
                 parsedNet, parsedPaid, payment_mode || 'Cash', transaction_ref_no || null, status,
                 (req.user && req.user.username) || 'ADMIN',
-                panel_name || 'MGU Hospital', patient_from || 'OPD', guardian_name || null, room_number || null, unit_name || 'Unit-1',
-                city || null, address || null, source || 'OPD', provisional_diagnosis || null, discount_by || null,
+                panel_name || 'MGU Hospital', resolvedPatientFrom, guardian_name || null, room_number || null, unit_name || 'Unit-1',
+                city || null, address || null, resolvedSource, provisional_diagnosis || null, discount_by || null,
                 discount_remarks || null, parsedBalance, advice_order_id || null, advice_order_number || null,
-                req.body.ref_by || null, req.body.state || null
+                req.body.ref_by || null, req.body.state || null, writeLocId
             ]);
 
             const receiptId = rcpInsert.lastID;
@@ -1503,8 +1744,14 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-receipts/:id', async (req, res) => {
         try {
             const d = db();
-            const receipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
+            await ensureReceiptIpdColumns(d);
+            const lookupKey = String(req.params.id || '').trim();
+            const receipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ? COLLATE NOCASE`, [lookupKey, lookupKey]);
             if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
+            if (!isSameLocationRecord(req, receipt.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Receipt belongs to a different environment/location.' });
+            }
+            await enrichReceiptWithIpd(d, receipt);
             const items = await d.all(`SELECT * FROM billing_investigation_receipt_details WHERE receipt_id = ?`, [receipt.id]);
             res.json({ success: true, receipt, items });
         } catch (e) {
@@ -1516,27 +1763,29 @@ function initBillingRoutes(app, getDb) {
     router.get('/investigation-receipts', async (req, res) => {
         try {
             const d = db();
+            const locWhere = sqlLocWhere(req, 'ir');
+            await ensureReceiptIpdColumns(d);
             const { receipt_no, uhid, query, patient_from, limit } = req.query;
             let sql = `
                 SELECT ir.*,
                     (SELECT GROUP_CONCAT(investigation_name, ', ') FROM billing_investigation_receipt_details WHERE receipt_id = ir.id) as test_names
                 FROM billing_investigation_receipts ir
-                WHERE 1=1
+                WHERE 1=1${locWhere.clause}
             `;
-            const params = [];
+            const params = [...locWhere.params];
 
             if (receipt_no && receipt_no.trim()) {
                 sql += ` AND ir.receipt_no LIKE ?`;
                 params.push(`%${receipt_no.trim()}%`);
             }
             if (uhid && uhid.trim()) {
-                sql += ` AND ir.uhid = ?`;
-                params.push(uhid.trim());
+                sql += ` AND (ir.uhid = ? OR ir.ipd_number = ? OR ir.registration_no = ?)`;
+                params.push(uhid.trim(), uhid.trim(), uhid.trim());
             }
             if (query && query.trim()) {
                 const term = `%${query.trim()}%`;
-                sql += ` AND (ir.receipt_no LIKE ? OR ir.uhid LIKE ? OR ir.patient_name LIKE ? OR ir.mobile_no LIKE ?)`;
-                params.push(term, term, term, term);
+                sql += ` AND (ir.receipt_no LIKE ? OR ir.uhid LIKE ? OR ir.ipd_number LIKE ? OR ir.registration_no LIKE ? OR ir.patient_name LIKE ? OR ir.mobile_no LIKE ?)`;
+                params.push(term, term, term, term, term, term);
             }
             if (patient_from && patient_from !== 'Select') {
                 sql += ` AND (ir.patient_from = ? OR ir.source = ?)`;
@@ -1561,11 +1810,16 @@ function initBillingRoutes(app, getDb) {
         await billingMutex.acquire();
 
         try {
+            await ensureReceiptIpdColumns(d);
             const receiptId = req.params.id;
             const existing = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ? OR receipt_no = ?`, [receiptId, receiptId]);
             if (!existing) {
                 billingMutex.release();
                 return res.status(404).json({ success: false, message: 'Investigation receipt not found.' });
+            }
+            if (!isSameLocationRecord(req, existing.location_id)) {
+                billingMutex.release();
+                return res.status(403).json({ success: false, message: 'Access Denied: Investigation receipt belongs to a different environment/location.' });
             }
 
             const {
@@ -1580,6 +1834,7 @@ function initBillingRoutes(app, getDb) {
                 mobile_no,
                 patient_from,
                 source,
+                ipd_number,
                 provisional_diagnosis,
                 doctor_id,
                 doctor_name,
@@ -1598,6 +1853,17 @@ function initBillingRoutes(app, getDb) {
                 transaction_ref_no,
                 items
             } = req.body;
+
+            const updatedPatientFrom = patient_from || existing.patient_from || 'OPD';
+            const updatedSource = source || existing.source || updatedPatientFrom;
+            const isIpdUpd = String(updatedPatientFrom).trim().toUpperCase() === 'IPD' || String(updatedSource).trim().toUpperCase() === 'IPD';
+            const updatedIpdNo = await resolveIpdNumberForReceipt(d, {
+                isIpd: isIpdUpd,
+                ipd_number: ipd_number !== undefined ? ipd_number : existing.ipd_number,
+                registration_no: existing.registration_no,
+                uhid: existing.uhid,
+                locationId: existing.location_id || getReqLocationId(req)
+            });
 
             const parsedGross = parseFloat(subtotal_amount || 0);
             const parsedDiscRs = parseFloat(discount_amount || 0);
@@ -1628,6 +1894,7 @@ function initBillingRoutes(app, getDb) {
                     mobile_no = COALESCE(?, mobile_no),
                     patient_from = COALESCE(?, patient_from),
                     source = COALESCE(?, source),
+                    ipd_number = ?,
                     provisional_diagnosis = COALESCE(?, provisional_diagnosis),
                     doctor_id = COALESCE(?, doctor_id),
                     doctor_name = COALESCE(?, doctor_name),
@@ -1659,6 +1926,7 @@ function initBillingRoutes(app, getDb) {
                 mobile_no,
                 patient_from,
                 source,
+                updatedIpdNo,
                 provisional_diagnosis,
                 doctor_id || null,
                 doctor_name || null,
@@ -1752,6 +2020,10 @@ function initBillingRoutes(app, getDb) {
                 billingMutex.release();
                 return res.status(404).json({ success: false, message: 'Investigation receipt not found.' });
             }
+            if (!isSameLocationRecord(req, receipt.location_id)) {
+                billingMutex.release();
+                return res.status(403).json({ success: false, message: 'Access Denied: Investigation receipt belongs to a different environment/location.' });
+            }
 
             const paidAmount = parseFloat(receipt.paid_amount || 0);
             const currentRefunded = parseFloat(receipt.refund_amount || 0);
@@ -1799,9 +2071,11 @@ function initBillingRoutes(app, getDb) {
                     refund_reason TEXT,
                     refund_date TEXT,
                     created_by TEXT,
+                    location_id INTEGER,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 )
             `);
+            try { await d.run(`ALTER TABLE billing_investigation_refunds ADD COLUMN location_id INTEGER`); } catch(e){}
 
             // Generate unique Refund Voucher Number
             const now = new Date();
@@ -1830,8 +2104,8 @@ function initBillingRoutes(app, getDb) {
 
             await d.run(`
                 INSERT INTO billing_investigation_refunds (
-                    receipt_id, receipt_no, refund_no, refund_amount, refund_mode, refund_reason, refund_date, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+                    receipt_id, receipt_no, refund_no, refund_amount, refund_mode, refund_reason, refund_date, created_by, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?, ?)
             `, [
                 receipt.id,
                 receipt.receipt_no,
@@ -1839,7 +2113,8 @@ function initBillingRoutes(app, getDb) {
                 amountToRefund,
                 refund_mode || 'Cash',
                 refund_reason || 'Patient Refund',
-                created_by || (req.user && req.user.username) || 'ADMIN'
+                created_by || (req.user && req.user.username) || 'ADMIN',
+                receipt.location_id || getReqLocationId(req)
             ]);
 
             await d.run('COMMIT');
@@ -1847,6 +2122,7 @@ function initBillingRoutes(app, getDb) {
             billingMutex.release();
 
             const updatedReceipt = await d.get(`SELECT * FROM billing_investigation_receipts WHERE id = ?`, [receipt.id]);
+            await enrichReceiptWithIpd(d, updatedReceipt);
 
             res.json({
                 success: true,
@@ -1882,6 +2158,9 @@ function initBillingRoutes(app, getDb) {
                 [req.params.id, req.params.id]
             );
             if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+            if (!isSameLocationRecord(req, receipt.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Receipt belongs to a different environment/location.' });
+            }
 
             const refunds = await d.all(
                 `SELECT * FROM billing_investigation_refunds WHERE receipt_id = ? ORDER BY id DESC`,
@@ -1898,14 +2177,17 @@ function initBillingRoutes(app, getDb) {
     // 5. POST /api/billing/procedure-receipts - Save new receipt
     router.post('/procedure-receipts', async (req, res) => {
         const d = db();
+        const locId = getReqLocationId(req);
         let inTx = false;
         await billingMutex.acquire();
 
         try {
+            await ensureReceiptIpdColumns(d);
             const {
                 patient_from,
                 uhid,
                 registration_no,
+                ipd_number,
                 patient_name,
                 gender,
                 age,
@@ -1941,12 +2223,51 @@ function initBillingRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'At least one procedure item is required.' });
             }
 
+            let patLoc = null;
+            if (uhid && String(uhid).trim()) {
+                const pat = await d.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [String(uhid).trim()]);
+                if (pat && !isSameLocationRecord(req, pat.location_id)) {
+                    billingMutex.release();
+                    return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to a different environment/location.' });
+                }
+                if (pat && pat.location_id) patLoc = pat.location_id;
+            }
+            if (ipd_number && String(ipd_number).trim()) {
+                const adm = await d.get('SELECT ipd_number, location_id FROM ipd_admissions WHERE ipd_number = ?', [String(ipd_number).trim()]);
+                if (adm && !isSameLocationRecord(req, adm.location_id)) {
+                    billingMutex.release();
+                    return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to a different environment/location.' });
+                }
+                if (!patLoc && adm && adm.location_id) patLoc = adm.location_id;
+            }
+            const adviceOrderIdCheck = req.body.advice_order_id || req.body.order_id;
+            if (adviceOrderIdCheck) {
+                const dtoLoc = await d.get('SELECT dto.location_id, pat.location_id as pat_loc FROM doctor_test_orders dto LEFT JOIN patients pat ON dto.uhid = pat.uhid WHERE dto.id = ?', [adviceOrderIdCheck]);
+                if (dtoLoc && !isSameLocationRecord(req, dtoLoc.location_id ?? dtoLoc.pat_loc)) {
+                    billingMutex.release();
+                    return res.status(403).json({ success: false, message: 'Access Denied: Procedure order belongs to a different environment/location.' });
+                }
+                if (!patLoc && dtoLoc) patLoc = dtoLoc.location_id ?? dtoLoc.pat_loc;
+            }
+            const writeLocId = resolveWriteLocationId(req, patLoc);
+
             const now = new Date();
             const dateStr = getHospitalLocalDate(now);
             const timeStr = now.toLocaleTimeString('en-IN', { hour12: true });
 
             // Generate receipt sequence MGU-PROC-YYYYMMDD-XXXXX
             const receiptNo = await getNextBillNumber('MGU-PROC-', 'PROC_RCPT');
+
+            const finalPatientFrom = (patient_from && patient_from !== 'Select') ? patient_from : 'OPD';
+            const isIpdReceipt = String(finalPatientFrom).trim().toUpperCase() === 'IPD';
+            const finalIpdNo = await resolveIpdNumberForReceipt(d, {
+                isIpd: isIpdReceipt,
+                ipd_number,
+                registration_no,
+                uhid,
+                locationId: writeLocId
+            });
+            const finalRegNo = isIpdReceipt ? (finalIpdNo || registration_no || null) : (registration_no || null);
 
             const parsedGross = parseFloat(subtotal_amount || 0);
             const parsedDiscRs = parseFloat(discount_amount || 0);
@@ -1966,30 +2287,30 @@ function initBillingRoutes(app, getDb) {
 
             const rcpInsert = await d.run(`
                 INSERT INTO billing_procedure_receipts (
-                    receipt_no, receipt_date, receipt_time, uhid, registration_no,
+                    receipt_no, receipt_date, receipt_time, uhid, registration_no, ipd_number,
                     patient_name, gender, age, guardian_name, address, patient_type,
                     mobile_no, doctor_id, doctor_name, department_id, department_name,
                     unit_name, billing_category, panel_name, mlc, patient_from,
                     discount_by, subtotal_amount, discount_percent, discount_amount,
                     net_amount, paid_amount, balance_amount, payment_mode,
-                    transaction_ref_no, status, created_by, created_at, updated_at
+                    transaction_ref_no, status, created_by, location_id, created_at, updated_at
                 ) VALUES (
-                    ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?,
                     ?, ?, ?, ?,
                     ?, ?, ?, ?,
-                    ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                 )
             `, [
-                receiptNo, dateStr, timeStr, uhid || null, registration_no || null,
+                receiptNo, dateStr, timeStr, uhid || null, finalRegNo, finalIpdNo,
                 patient_name, gender || 'Male', age || null, guardian_name || null, address || null, patient_type || 'General',
                 mobile_no || null, doctor_id || null, doctor_name || null, department_id || null, department_name || null,
-                unit_name || 'Unit-1', billing_category || 'Normal', panel_name || 'MGU Hospital', mlc ? 1 : 0, patient_from || 'OPD',
+                unit_name || 'Unit-1', billing_category || 'Normal', panel_name || 'MGU Hospital', mlc ? 1 : 0, finalPatientFrom,
                 discount_by || null, parsedGross, parseFloat(discount_percent || 0), parsedDiscRs,
                 parsedNet, parsedPaid, parsedBalance, payment_mode || 'Cash',
-                transaction_ref_no || null, status, 'ADMIN'
+                transaction_ref_no || null, status, (req.user && req.user.username) || 'ADMIN', writeLocId
             ]);
 
             const receiptId = rcpInsert.lastID;
@@ -2069,10 +2390,14 @@ function initBillingRoutes(app, getDb) {
             inTx = false;
             billingMutex.release();
 
+            const savedReceipt = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ?`, [receiptId]);
+            await enrichReceiptWithIpd(d, savedReceipt);
+
             res.json({
                 success: true,
                 receipt_id: receiptId,
                 receipt_no: receiptNo,
+                receipt: savedReceipt,
                 message: `Receipt ${receiptNo} created successfully.`
             });
         } catch (e) {
@@ -2089,8 +2414,14 @@ function initBillingRoutes(app, getDb) {
     router.get('/procedure-receipts/:id', async (req, res) => {
         try {
             const d = db();
-            const receipt = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
+            await ensureReceiptIpdColumns(d);
+            const lookupKey = String(req.params.id || '').trim();
+            const receipt = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ? COLLATE NOCASE`, [lookupKey, lookupKey]);
             if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
+            if (!isSameLocationRecord(req, receipt.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Receipt belongs to a different environment/location.' });
+            }
+            await enrichReceiptWithIpd(d, receipt);
             const items = await d.all(`SELECT * FROM billing_procedure_receipt_details WHERE receipt_id = ?`, [receipt.id]);
             res.json({ success: true, receipt, items });
         } catch (e) {
@@ -2102,27 +2433,29 @@ function initBillingRoutes(app, getDb) {
     router.get('/procedure-receipts', async (req, res) => {
         try {
             const d = db();
+            const locWhere = sqlLocWhere(req, 'pr');
+            await ensureReceiptIpdColumns(d);
             const { receipt_no, uhid, query, patient_from, limit } = req.query;
             let sql = `
                 SELECT pr.*,
                     (SELECT GROUP_CONCAT(procedure_name, ', ') FROM billing_procedure_receipt_details WHERE receipt_id = pr.id) as procedure_names
                 FROM billing_procedure_receipts pr
-                WHERE 1=1
+                WHERE 1=1${locWhere.clause}
             `;
-            const params = [];
+            const params = [...locWhere.params];
 
             if (receipt_no && receipt_no.trim()) {
                 sql += ` AND pr.receipt_no LIKE ?`;
                 params.push(`%${receipt_no.trim()}%`);
             }
             if (uhid && uhid.trim()) {
-                sql += ` AND (pr.uhid LIKE ? OR pr.registration_no LIKE ?)`;
-                params.push(`%${uhid.trim()}%`, `%${uhid.trim()}%`);
+                sql += ` AND (pr.uhid LIKE ? OR pr.ipd_number LIKE ? OR pr.registration_no LIKE ?)`;
+                params.push(`%${uhid.trim()}%`, `%${uhid.trim()}%`, `%${uhid.trim()}%`);
             }
             if (query && query.trim()) {
                 const q = `%${query.trim()}%`;
-                sql += ` AND (pr.receipt_no LIKE ? OR pr.uhid LIKE ? OR pr.registration_no LIKE ? OR pr.patient_name LIKE ? OR pr.mobile_no LIKE ?)`;
-                params.push(q, q, q, q, q);
+                sql += ` AND (pr.receipt_no LIKE ? OR pr.uhid LIKE ? OR pr.ipd_number LIKE ? OR pr.registration_no LIKE ? OR pr.patient_name LIKE ? OR pr.mobile_no LIKE ?)`;
+                params.push(q, q, q, q, q, q);
             }
             if (patient_from && patient_from !== 'Select' && patient_from !== 'All') {
                 sql += ` AND pr.patient_from = ?`;
@@ -2147,11 +2480,16 @@ function initBillingRoutes(app, getDb) {
         await billingMutex.acquire();
 
         try {
+            await ensureReceiptIpdColumns(d);
             const receiptId = req.params.id;
             const existing = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [receiptId, receiptId]);
             if (!existing) {
                 billingMutex.release();
                 return res.status(404).json({ success: false, message: 'Receipt not found.' });
+            }
+            if (!isSameLocationRecord(req, existing.location_id)) {
+                billingMutex.release();
+                return res.status(403).json({ success: false, message: 'Access Denied: Receipt belongs to a different environment/location.' });
             }
 
             const {
@@ -2171,6 +2509,7 @@ function initBillingRoutes(app, getDb) {
                 panel_name,
                 mlc,
                 patient_from,
+                ipd_number,
                 discount_by,
                 subtotal_amount,
                 discount_percent,
@@ -2181,6 +2520,16 @@ function initBillingRoutes(app, getDb) {
                 transaction_ref_no,
                 items
             } = req.body;
+
+            const updatedPatientFrom = (patient_from && patient_from !== 'Select') ? patient_from : (existing.patient_from || 'OPD');
+            const isIpdUpd = String(updatedPatientFrom).trim().toUpperCase() === 'IPD';
+            const updatedIpdNo = await resolveIpdNumberForReceipt(d, {
+                isIpd: isIpdUpd,
+                ipd_number: ipd_number !== undefined ? ipd_number : existing.ipd_number,
+                registration_no: existing.registration_no,
+                uhid: existing.uhid,
+                locationId: existing.location_id || getReqLocationId(req)
+            });
 
             const parsedGross = parseFloat(subtotal_amount || 0);
             const parsedDiscRs = parseFloat(discount_amount || 0);
@@ -2217,6 +2566,7 @@ function initBillingRoutes(app, getDb) {
                     panel_name = COALESCE(?, panel_name),
                     mlc = ?,
                     patient_from = COALESCE(?, patient_from),
+                    ipd_number = ?,
                     discount_by = ?,
                     subtotal_amount = ?,
                     discount_percent = ?,
@@ -2246,6 +2596,7 @@ function initBillingRoutes(app, getDb) {
                 panel_name,
                 mlc ? 1 : 0,
                 patient_from,
+                updatedIpdNo,
                 discount_by || null,
                 parsedGross,
                 parseFloat(discount_percent || 0),
@@ -2329,6 +2680,10 @@ function initBillingRoutes(app, getDb) {
                 billingMutex.release();
                 return res.status(404).json({ success: false, message: 'Receipt not found.' });
             }
+            if (!isSameLocationRecord(req, receipt.location_id)) {
+                billingMutex.release();
+                return res.status(403).json({ success: false, message: 'Access Denied: Receipt belongs to a different environment/location.' });
+            }
 
             const paidAmount = parseFloat(receipt.paid_amount || 0);
             const currentRefunded = parseFloat(receipt.refund_amount || 0);
@@ -2373,9 +2728,11 @@ function initBillingRoutes(app, getDb) {
                     refund_reason TEXT,
                     refund_date TEXT,
                     created_by TEXT,
+                    location_id INTEGER,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 )
             `);
+            try { await d.run(`ALTER TABLE billing_procedure_refunds ADD COLUMN location_id INTEGER`); } catch(e){}
 
             // Generate unique Refund Voucher Number
             const now = new Date();
@@ -2406,8 +2763,8 @@ function initBillingRoutes(app, getDb) {
             // Insert refund audit record
             await d.run(`
                 INSERT INTO billing_procedure_refunds (
-                    receipt_id, receipt_no, refund_no, refund_amount, refund_mode, refund_reason, refund_date, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+                    receipt_id, receipt_no, refund_no, refund_amount, refund_mode, refund_reason, refund_date, created_by, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?, ?)
             `, [
                 receipt.id,
                 receipt.receipt_no,
@@ -2415,7 +2772,8 @@ function initBillingRoutes(app, getDb) {
                 amountToRefund,
                 refund_mode || 'Cash',
                 refund_reason || 'Patient Refund',
-                created_by || 'ADMIN'
+                created_by || (req.user && req.user.username) || 'ADMIN',
+                receipt.location_id || getReqLocationId(req)
             ]);
 
             await d.run('COMMIT');
@@ -2423,6 +2781,7 @@ function initBillingRoutes(app, getDb) {
             billingMutex.release();
 
             const updatedReceipt = await d.get(`SELECT * FROM billing_procedure_receipts WHERE id = ?`, [receipt.id]);
+            await enrichReceiptWithIpd(d, updatedReceipt);
 
             res.json({
                 success: true,
@@ -2446,8 +2805,11 @@ function initBillingRoutes(app, getDb) {
     router.get('/procedure-receipts/:id/refunds', async (req, res) => {
         try {
             const d = db();
-            const receipt = await d.get(`SELECT id, receipt_no FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
+            const receipt = await d.get(`SELECT id, receipt_no, location_id FROM billing_procedure_receipts WHERE id = ? OR receipt_no = ?`, [req.params.id, req.params.id]);
             if (!receipt) return res.status(404).json({ success: false, message: 'Receipt not found' });
+            if (!isSameLocationRecord(req, receipt.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Receipt belongs to a different environment/location.' });
+            }
 
             await d.run(`
                 CREATE TABLE IF NOT EXISTS billing_procedure_refunds (
@@ -2469,6 +2831,15 @@ function initBillingRoutes(app, getDb) {
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
+    });
+
+    // Mount Final Bill, Advance Deposit, Search & Reports Engine
+    const { registerFinalBillRoutes } = require('./final_bill_routes');
+    registerFinalBillRoutes(router, {
+        db,
+        getNextBillNumber,
+        billingMutex,
+        getHospitalLocalDate
     });
 
     // Mount Router

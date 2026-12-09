@@ -15,7 +15,7 @@ const DEVELOPMENT_MODE = false;
 const dbTransactionMutex = {
     locked: false,
     queue: [],
-    acquire: function() {
+    acquire: function () {
         return new Promise(resolve => {
             if (!this.locked) {
                 this.locked = true;
@@ -25,7 +25,7 @@ const dbTransactionMutex = {
             }
         });
     },
-    release: function() {
+    release: function () {
         if (this.queue.length > 0) {
             const next = this.queue.shift();
             next();
@@ -37,14 +37,14 @@ const dbTransactionMutex = {
 
 async function beginTx() {
     await dbTransactionMutex.acquire();
-    try { await db.run('BEGIN TRANSACTION'); } catch(e) { /* ignore if already in tx */ }
+    try { await db.run('BEGIN TRANSACTION'); } catch (e) { /* ignore if already in tx */ }
 }
 async function commitTx() {
-    try { await db.run('COMMIT'); } catch(e) {}
+    try { await db.run('COMMIT'); } catch (e) { }
     dbTransactionMutex.release();
 }
 async function rollbackTx() {
-    try { await db.run('ROLLBACK'); } catch(e) {}
+    try { await db.run('ROLLBACK'); } catch (e) { }
     dbTransactionMutex.release();
 }
 // ---------------------------------
@@ -81,8 +81,24 @@ const {
     requireRole,
     createPageGateMiddleware,
     resolveUserAndPermissions,
+    extractSessionId,
     MODULES_LIST
 } = require('./middleware/auth_middleware');
+const {
+    LOCATION_REAL,
+    LOCATION_DUMMY,
+    normalizeLocationInput,
+    normalizeLocationFilter,
+    resolveUserLocation,
+    getLocationLabel,
+    getReqLocationId,
+    isAllLocationMode,
+    resolveWriteLocationId,
+    getLocCondition,
+    sqlLocWhere,
+    buildReportLocationFilter,
+    isSameLocationRecord
+} = require('./middleware/location_helper');
 
 // ===============================================================
 // MODULE & LEGACY ASSET RESOLUTION MIDDLEWARE
@@ -136,6 +152,7 @@ const LEGACY_PATH_MAP = {
     // Shared CSS & JS
     '/css/global.css': '/Shared/css/global.css',
     '/js/global_date.js': '/Shared/js/global_date.js',
+    '/js/global_location.js': '/Shared/js/global_location.js',
     '/js/hims_window_manager.js': '/Shared/js/hims_window_manager.js',
     '/js/hims_state_manager.js': '/Shared/js/hims_state_manager.js',
     '/js/unit_mapping.js': '/Shared/js/unit_mapping.js',
@@ -206,6 +223,10 @@ app.use((req, res, next) => {
     }
     if (cleanPath.endsWith('/js/unit_mapping.js') || cleanPath.endsWith('/unit_mapping.js')) {
         req.url = '/Shared/js/unit_mapping.js' + queryPart;
+        return next();
+    }
+    if (cleanPath.endsWith('/js/global_location.js') || cleanPath.endsWith('/global_location.js')) {
+        req.url = '/Shared/js/global_location.js' + queryPart;
         return next();
     }
 
@@ -334,25 +355,45 @@ app.use('/api/ot', (req, res, next) => {
 
 app.get('/api/patient/search_reg_for_ot', async (req, res) => {
     try {
-        const regNo = req.query.regNo;
+        const regNo = (req.query.regNo || '').trim();
         if (!regNo) return res.json({ success: false, message: 'Registration number required' });
-        
+
         const isIPD = regNo.toUpperCase().startsWith('IP');
         let patient = null;
-        
+
         if (isIPD) {
-            patient = await db.get('SELECT * FROM ipd_patients WHERE ipd_no = ?', [regNo.toUpperCase()]);
+            const locWhere = sqlLocWhere(req, 'a');
+            patient = await db.get(`
+                SELECT a.ipd_number AS reg_no, a.ipd_number AS ipd_no, a.uhid, a.ward, a.bed_number AS bed_no,
+                       a.unit, a.admission_date, a.location_id,
+                       p.patient_name, p.guardian_name, p.age, p.age_unit, p.gender, p.city, p.state, p.address, p.phone,
+                       d.name AS department, doc.name AS doctor_name, doc.name AS consultant
+                FROM ipd_admissions a
+                JOIN patients p ON a.uhid = p.uhid
+                LEFT JOIN departments d ON a.department_id = d.id
+                LEFT JOIN doctors doc ON a.doctor_id = doc.id
+                WHERE UPPER(a.ipd_number) = UPPER(?) ${locWhere.clause}
+            `, [regNo, ...locWhere.params]);
         } else {
-            patient = await db.get('SELECT * FROM opd_patients WHERE opd_no = ?', [regNo]);
-            if (!patient) {
-                patient = await db.get('SELECT * FROM opd_patients WHERE uhid = ? ORDER BY id DESC LIMIT 1', [regNo]);
-            }
+            const locWhere = sqlLocWhere(req, 'v');
+            patient = await db.get(`
+                SELECT v.opd_number AS reg_no, v.opd_number AS opd_no, v.uhid, v.unit, v.visit_date AS registration_date,
+                       v.visit_date AS opd_date, v.location_id,
+                       p.patient_name, p.guardian_name, p.age, p.age_unit, p.gender, p.city, p.state, p.address, p.phone,
+                       d.name AS department, doc.name AS doctor_name, doc.name AS consultant
+                FROM opd_visits v
+                JOIN patients p ON v.uhid = p.uhid
+                LEFT JOIN departments d ON v.department_id = d.id
+                LEFT JOIN doctors doc ON v.doctor_id = doc.id
+                WHERE (UPPER(v.opd_number) = UPPER(?) OR UPPER(v.uhid) = UPPER(?)) ${locWhere.clause}
+                ORDER BY v.visit_date DESC, v.created_at DESC LIMIT 1
+            `, [regNo, regNo, ...locWhere.params]);
         }
-        
+
         if (patient) {
             res.json({ success: true, patient: patient });
         } else {
-            res.json({ success: false, message: 'Patient not found' });
+            res.json({ success: false, message: 'Patient not found in your authorized location' });
         }
     } catch (err) {
         console.error("Error in search_reg_for_ot:", err);
@@ -364,7 +405,16 @@ app.post('/api/ot/save_registration', async (req, res) => {
     await beginTx();
     try {
         const data = req.body;
-        
+        let pRec = null;
+        if (data.uhid) {
+            pRec = await db.get('SELECT location_id FROM patients WHERE uhid = ?', [String(data.uhid).trim()]);
+            if (pRec && !isSameLocationRecord(req, pRec.location_id)) {
+                await rollbackTx();
+                return res.status(403).json({ success: false, message: 'Cross-location access denied for OT registration.' });
+            }
+        }
+        const locId = resolveWriteLocationId(req, pRec && pRec.location_id);
+
         await db.run(`CREATE TABLE IF NOT EXISTS ot_registrations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ot_reg_id TEXT,
@@ -385,25 +435,27 @@ app.post('/api/ot/save_registration', async (req, res) => {
             ot_source TEXT,
             remarks TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            created_by TEXT
+            created_by TEXT,
+            location_id INTEGER
         )`);
-        
-        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ?', [data.reg_no, data.op_date]);
+        try { await db.run('ALTER TABLE ot_registrations ADD COLUMN location_id INTEGER'); } catch (_) { }
+
+        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ? AND COALESCE(location_id, ?) = ?', [data.reg_no, data.op_date, locId, locId]);
         if (existing) {
             await rollbackTx();
             return res.json({ success: false, duplicate: true, message: 'OT registration already exists for this patient and operation date.' });
         }
-        
+
         const result = await db.run(`
             INSERT INTO ot_registrations (
-                uhid, reg_no, patient_name, patient_type, diagnosis, procedure, op_date, start_time, duration, op_dept, surgeon, anaesthetist, anaesthesia_type, surgery_type, ot_source, remarks, created_by
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                uhid, reg_no, patient_name, patient_type, diagnosis, procedure, op_date, start_time, duration, op_dept, surgeon, anaesthetist, anaesthesia_type, surgery_type, ot_source, remarks, created_by, location_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
-            data.uhid, data.reg_no, data.patient_name, data.patient_type, data.diagnosis, data.procedure, data.op_date, data.start_time, data.duration, data.op_dept, data.surgeon, data.anaesthetist, data.anaesthesia_type, data.surgery_type, data.ot_source, data.remarks, data.created_by
+            data.uhid, data.reg_no, data.patient_name, data.patient_type, data.diagnosis, data.procedure, data.op_date, data.start_time, data.duration, data.op_dept, data.surgeon, data.anaesthetist, data.anaesthesia_type, data.surgery_type, data.ot_source, data.remarks, (req.user && req.user.username) || data.created_by, locId
         ]);
-        
+
         const newId = result.lastID;
-        
+
         await commitTx();
         res.json({ success: true, id: newId });
     } catch (err) {
@@ -417,9 +469,10 @@ app.post('/api/ot/save_registration', async (req, res) => {
 app.get('/api/ot/search_registrations', async (req, res) => {
     try {
         const { query, from_date, to_date } = req.query;
-        let sql = 'SELECT * FROM ot_registrations WHERE 1=1';
-        let params = [];
-        
+        const locWhere = sqlLocWhere(req);
+        let sql = `SELECT * FROM ot_registrations WHERE 1=1 ${locWhere.clause}`;
+        let params = [...locWhere.params];
+
         if (query) {
             sql += ' AND (reg_no LIKE ? OR uhid LIKE ?)';
             const q = `%${query}%`;
@@ -433,8 +486,8 @@ app.get('/api/ot/search_registrations', async (req, res) => {
             sql += ' AND date(op_date) <= date(?)';
             params.push(to_date);
         }
-        
-        sql += ' ORDER BY id DESC LIMIT 100';
+
+        sql += ' ORDER BY rowid DESC LIMIT 100';
         const results = await db.all(sql, params);
         res.json({ success: true, results });
     } catch (err) {
@@ -448,24 +501,36 @@ app.put('/api/ot/update_registration', async (req, res) => {
     try {
         const data = req.body;
         const editId = data.ot_id;
-        
+        const locId = getReqLocationId(req);
+
         if (!editId) {
             await rollbackTx();
             return res.json({ success: false, message: 'OT ID missing.' });
         }
-        
+
+        const targetOt = await db.get('SELECT id, location_id FROM ot_registrations WHERE id = ?', [editId]);
+        if (!targetOt) {
+            await rollbackTx();
+            return res.status(404).json({ success: false, message: 'OT registration not found.' });
+        }
+        if (!isSameLocationRecord(req, targetOt.location_id)) {
+            await rollbackTx();
+            return res.status(403).json({ success: false, message: 'Cross-location OT update denied.' });
+        }
+        const targetLocId = resolveWriteLocationId(req, targetOt.location_id);
+
         // Ensure columns exist (cheap migration for dev)
         const cols = ['op_unit', 'asst_surgeon', 'asst_anaesthetist', 'surgical_type', 'hpe'];
-        for(let col of cols) {
-            try { await db.run(`ALTER TABLE ot_registrations ADD COLUMN ${col} TEXT`); } catch(e) {}
+        for (let col of cols) {
+            try { await db.run(`ALTER TABLE ot_registrations ADD COLUMN ${col} TEXT`); } catch (e) { }
         }
-        
-        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ? AND id != ?', [data.reg_no, data.op_date, editId]);
+
+        const existing = await db.get('SELECT id FROM ot_registrations WHERE reg_no = ? AND op_date = ? AND id != ? AND COALESCE(location_id, ?) = ?', [data.reg_no, data.op_date, editId, targetLocId, targetLocId]);
         if (existing) {
             await rollbackTx();
             return res.json({ success: false, message: 'Another OT registration already exists for this patient on this date.' });
         }
-        
+
         await db.run(`
             UPDATE ot_registrations SET
                 diagnosis = ?, procedure = ?, op_date = ?, op_dept = ?, op_unit = ?, surgeon = ?, asst_surgeon = ?, anaesthetist = ?, asst_anaesthetist = ?, anaesthesia_type = ?, surgical_type = ?, hpe = ?, surgery_type = ?, ot_source = ?, remarks = ?
@@ -473,7 +538,7 @@ app.put('/api/ot/update_registration', async (req, res) => {
         `, [
             data.diagnosis, data.procedure, data.op_date, data.op_dept, data.op_unit, data.surgeon, data.asst_surgeon, data.anaesthetist, data.asst_anaesthetist, data.anaesthesia_type, data.surgical_type, data.hpe, data.surgery_type, data.ot_source, data.remarks, editId
         ]);
-        
+
         await commitTx();
         res.json({ success: true });
     } catch (err) {
@@ -484,7 +549,7 @@ app.put('/api/ot/update_registration', async (req, res) => {
 });
 
 // Update Save Registration to also ensure cols exist
-app.post('/api/ot/save_registration_migrated', async (req, res) => {}); // Placeholder just to remember
+app.post('/api/ot/save_registration_migrated', async (req, res) => { }); // Placeholder just to remember
 
 // Root dashboard route with authentication check
 app.get('/', async (req, res) => {
@@ -509,7 +574,7 @@ app.post('/api/login', async (req, res) => {
         }
 
         const dbUser = await db.get(
-            `SELECT id, username, password_hash, authentication, user_level, user_type, department_id 
+            `SELECT id, username, password_hash, authentication, user_level, user_type, department_id, user_loc, location_id 
              FROM users WHERE LOWER(username) = LOWER(?)`,
             [loginUser]
         );
@@ -553,6 +618,8 @@ app.post('/api/login', async (req, res) => {
         const role = dbUser.authentication || 'User';
         const normRole = role.toLowerCase();
         const isAdmin = normRole.includes('admin') || normRole.includes('management');
+        const locInfo = resolveUserLocation(dbUser);
+        const canViewAllLocations = Boolean(isAdmin && permissions['Admin'] && permissions['MIS']);
 
         const mailHelpdesk = {
             parentGranted: parentHasMh,
@@ -575,15 +642,19 @@ app.post('/api/login', async (req, res) => {
         const loginTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
         const machineName = req.ip || 'Unknown';
 
+        const defaultScope = canViewAllLocations ? 'ALL' : String(locInfo.locationId);
+        const defaultActiveLocDb = canViewAllLocations ? 0 : locInfo.locationId;
+
         await db.run(
-            `INSERT INTO user_login_sessions (user_id, username, authentication, login_date, login_time, machine_name, session_id) 
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [dbUser.id, dbUser.username, role, loginDate, loginTime, machineName, sessionId]
+            `INSERT INTO user_login_sessions (user_id, username, authentication, login_date, login_time, machine_name, session_id, location_id, user_loc, active_location_id, active_location_scope) 
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [dbUser.id, dbUser.username, role, loginDate, loginTime, machineName, sessionId, locInfo.locationId, locInfo.userLoc, defaultActiveLocDb, defaultScope]
         );
 
         // Set authoritative cookies
         res.cookie('hims_session', sessionId, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
         res.cookie('hims_username', dbUser.username, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
+        res.cookie('hims_active_loc', defaultScope, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
 
         const user = {
             id: dbUser.id,
@@ -591,6 +662,15 @@ app.post('/api/login', async (req, res) => {
             username: dbUser.username,
             name: dbUser.username.toUpperCase(),
             role: role,
+            assigned_location_id: locInfo.locationId,
+            assigned_user_loc: locInfo.userLoc,
+            location_filter: defaultScope,
+            is_all_locations: Boolean(canViewAllLocations),
+            user_loc: defaultScope === 'ALL' ? 'ALL' : locInfo.userLoc,
+            location_id: locInfo.locationId,
+            location_env: defaultScope === 'ALL' ? 'ALL' : locInfo.locationEnv,
+            canViewAllLocations: canViewAllLocations,
+            canSwitchLocation: canViewAllLocations,
             isAdmin: isAdmin,
             permissions: permissions,
             mailHelpdesk: mailHelpdesk,
@@ -617,12 +697,13 @@ app.post('/api/logout', async (req, res) => {
             let logoutTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
             await db.run(`UPDATE user_login_sessions SET logout_date = ?, logout_time = ? WHERE session_id = ?`,
                 [logoutDate, logoutTime, effSessionId]);
-        } catch(e) {
+        } catch (e) {
             console.error("Error updating logout session", e);
         }
     }
     res.clearCookie('hims_session');
     res.clearCookie('hims_username');
+    res.clearCookie('hims_active_loc');
     res.json({ success: true });
 });
 
@@ -639,6 +720,15 @@ app.get('/api/user/permissions', async (req, res) => {
                 id: user.id,
                 username: user.username,
                 role: user.role,
+                assigned_location_id: user.assignedLocationId,
+                assigned_user_loc: user.assignedUserLoc,
+                location_filter: user.locationFilter,
+                is_all_locations: Boolean(user.isAllLocationsActive),
+                user_loc: user.userLoc,
+                location_id: user.locationId,
+                location_env: user.locationEnv,
+                canViewAllLocations: user.canViewAllLocations,
+                canSwitchLocation: Boolean(user.canSwitchLocation),
                 isAdmin: user.isAdmin,
                 permissions: user.permissions,
                 mailHelpdesk: user.mailHelpdesk
@@ -646,6 +736,61 @@ app.get('/api/user/permissions', async (req, res) => {
         });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Authorized Multi-Location Filter Switcher API (Case C: ALL LOCATIONS / L1 / L2; strictly blocks Case A/B cross-location switch)
+app.post('/api/user/active-location', async (req, res) => {
+    try {
+        const user = await resolveUserAndPermissions(db, req);
+        if (!user) {
+            return res.status(401).json({ success: false, message: 'Authentication required' });
+        }
+
+        const rawTarget = (req.body && (
+            req.body.location_filter !== undefined ? req.body.location_filter :
+            (req.body.location_id !== undefined ? req.body.location_id : req.body.user_loc)
+        ));
+        const parsed = normalizeLocationFilter(rawTarget);
+        if (!parsed) {
+            return res.status(400).json({ success: false, message: 'Invalid location filter. Use ALL, 1 (L1 – REAL), or 2 (L2 – DUMMY).' });
+        }
+
+        if (!user.canSwitchLocation && (parsed.scope === 'ALL' || Number(parsed.locationId) !== Number(user.assignedLocationId))) {
+            return res.status(403).json({
+                success: false,
+                message: 'Access Denied: Your account is locked to ' + getLocationLabel(user.assignedLocationId) + ' and cannot switch locations.'
+            });
+        }
+
+        const sessionId = extractSessionId(req);
+        if (sessionId) {
+            await db.run(
+                `UPDATE user_login_sessions SET active_location_id = ?, active_location_scope = ? WHERE session_id = ? AND logout_date IS NULL`,
+                [parsed.dbActiveValue, parsed.scope, sessionId]
+            );
+        }
+
+        const effectiveWriteLocId = (parsed.scope === '1' || parsed.scope === '2') ? parsed.locationId : user.assignedLocationId;
+        res.cookie('hims_active_loc', parsed.scope, { path: '/', httpOnly: false, maxAge: 24 * 60 * 60 * 1000 });
+        res.json({
+            success: true,
+            location: {
+                location_filter: parsed.scope,
+                is_all_locations: parsed.scope === 'ALL',
+                location_id: effectiveWriteLocId,
+                user_loc: parsed.userLoc,
+                location_env: parsed.locationEnv,
+                label: parsed.scope === 'ALL' ? 'ALL LOCATIONS' : getLocationLabel(parsed.locationId),
+                assigned_location_id: user.assignedLocationId,
+                assigned_user_loc: user.assignedUserLoc,
+                canSwitchLocation: Boolean(user.canSwitchLocation),
+                canViewAllLocations: Boolean(user.canViewAllLocations)
+            }
+        });
+    } catch (e) {
+        console.error('Active Location Switch Error:', e);
+        res.status(500).json({ success: false, message: e.message });
     }
 });
 
@@ -717,9 +862,10 @@ app.use('/api/admin', (req, res, next) => {
 app.get('/api/admin/login-info', async (req, res) => {
     try {
         const { from_date, to_date } = req.query;
-        let query = `SELECT username, authentication, login_date, login_time, logout_date, logout_time, machine_name FROM user_login_sessions WHERE 1=1`;
-        let params = [];
-        
+        const locWhere = sqlLocWhere(req);
+        let query = `SELECT username, authentication, login_date, login_time, logout_date, logout_time, machine_name, COALESCE(location_id, 1) AS location_id, COALESCE(user_loc, CASE WHEN location_id = 2 THEN 'Location 2' WHEN location_id = 1 THEN 'Location 1' ELSE 'Location 1' END) AS user_loc FROM user_login_sessions WHERE 1=1 ${locWhere.clause}`;
+        let params = [...locWhere.params];
+
         if (from_date) {
             query += ` AND login_date >= ?`;
             params.push(from_date);
@@ -728,11 +874,11 @@ app.get('/api/admin/login-info', async (req, res) => {
             query += ` AND login_date <= ?`;
             params.push(to_date);
         }
-        
+
         query += ` ORDER BY login_date DESC, login_time DESC`;
-        
+
         let records = await db.all(query, params);
-        
+
         // Format dates to DD/MM/YYYY for the frontend
         records = records.map(r => {
             const formatDDMMYYYY = (yyyyMMdd) => {
@@ -773,7 +919,14 @@ app.get('/api/departments', async (req, res) => {
 app.get('/api/departments/:id/units', async (req, res) => {
     try {
         const deptId = req.params.id;
-        const rows = await db.all('SELECT DISTINCT unit FROM opd_visits WHERE department_id = ? AND unit IS NOT NULL AND unit != ""', [deptId]);
+        const user = db ? await resolveUserAndPermissions(db, req).catch(() => null) : null;
+        let sql = 'SELECT DISTINCT unit FROM opd_visits WHERE department_id = ? AND unit IS NOT NULL AND unit != ""';
+        const params = [deptId];
+        if (user && !isAllLocationMode({ user }) && (user.locationId === 1 || user.locationId === 2)) {
+            sql += ' AND location_id = ?';
+            params.push(user.locationId);
+        }
+        const rows = await db.all(sql, params);
         let units = rows.map(r => r.unit);
         if (units.length === 0) {
             units = ['Unit-1', 'Unit-2']; // Fallback for new departments
@@ -804,6 +957,7 @@ const opdRoutes = [
     '/api/next_uhid'
 ];
 app.use(opdRoutes, requirePermission(() => db, 'OPD'));
+app.use(['/api/patients/search', '/api/patients/:id'], authenticateSession);
 app.use(['/api/register_visit', '/api/register_patient_only', '/api/death_registration'], (req, res, next) => {
     if (['POST'].includes(req.method) && req.user && !req.user.permissions['Save']) {
         return res.status(403).json({ success: false, message: "Access Denied: You do not have 'Save' permission for OPD registrations." });
@@ -824,24 +978,28 @@ app.get('/api/bulk/eligible_revisits', async (req, res) => {
         if (!department_id || !unit || !from_date || !to_date || !gender || !limit) {
             return res.json({ success: false, message: 'Missing parameters' });
         }
-        
+
         const dept = await db.get("SELECT name FROM departments WHERE id = ?", [department_id]);
         const isPediatrics = (dept && (dept.name.toLowerCase().includes('paediatric') || dept.name.toLowerCase().includes('pediatric'))) || String(department_id) === '3';
 
+        const locP = sqlLocWhere(req, 'p');
+        const locV = sqlLocWhere(req, 'v');
         let query = `
             SELECT p.*
             FROM patients p
-            WHERE p.gender = ? 
+            WHERE p.gender = ?
+              ${locP.clause}
               AND p.uhid IN (
                   SELECT DISTINCT v.uhid 
                   FROM opd_visits v 
                   WHERE v.department_id = ? 
                     AND v.unit = ? 
+                    ${locV.clause}
                     AND v.visit_date >= date(?) 
                     AND v.visit_date <= date(?)
               )
         `;
-        let params = [gender, department_id, unit, from_date, to_date];
+        let params = [gender, ...locP.params, department_id, unit, ...locV.params, from_date, to_date];
 
         if (isPediatrics) {
             query += ` AND (p.age_unit != 'Years' OR CAST(p.age AS INTEGER) < 18)`;
@@ -880,13 +1038,14 @@ app.get('/api/patients/search', async (req, res) => {
     try {
         const { q } = req.query;
         if (!q) return res.json({ success: true, data: [] });
+        const locWhere = sqlLocWhere(req);
 
         const searchStr = `%${q}%`;
         const patients = await db.all(`
             SELECT * FROM patients 
-            WHERE uhid LIKE ? OR phone LIKE ? OR patient_name LIKE ?
+            WHERE (uhid LIKE ? OR phone LIKE ? OR patient_name LIKE ?) ${locWhere.clause}
             LIMIT 10
-        `, [searchStr, searchStr, searchStr]);
+        `, [searchStr, searchStr, searchStr, ...locWhere.params]);
 
         res.json({ success: true, data: patients });
     } catch (err) {
@@ -898,15 +1057,16 @@ app.get('/api/patients/search', async (req, res) => {
 app.get('/api/search_visits', async (req, res) => {
     try {
         let { from_date, to_date, uhid, name, aadhaar, abha, mobile } = req.query;
+        const locWhere = sqlLocWhere(req, 'v');
         let query = `
-            SELECT v.created_at as visit_date, v.opd_number, v.registration_fee,
+            SELECT v.created_at as visit_date, v.opd_number, v.registration_fee, v.location_id,
                    p.uhid, p.patient_name, p.address, p.city, p.state, p.age, p.age_unit, p.gender, p.phone, p.id_proof_no
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
-            WHERE 1=1
+            WHERE 1=1 ${locWhere.clause}
         `;
-        let params = [];
-        
+        let params = [...locWhere.params];
+
         if (from_date) {
             query += ` AND v.visit_date >= date(?)`;
             params.push(from_date);
@@ -931,7 +1091,7 @@ app.get('/api/search_visits', async (req, res) => {
             query += ` AND p.phone LIKE ?`;
             params.push(`%${mobile.trim()}%`);
         }
-        
+
         query += ` ORDER BY v.created_at DESC LIMIT 50`;
         const visits = await db.all(query, params);
         res.json({ success: true, data: visits });
@@ -947,7 +1107,8 @@ app.get('/api/bulk_entry_summary', async (req, res) => {
         let { from_date, to_date } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const locWhere = sqlLocWhere(req, 'v');
+
         let query = `
             SELECT 
                 d.name as department_name,
@@ -960,54 +1121,56 @@ app.get('/api/bulk_entry_summary', async (req, res) => {
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?) ${locWhere.clause}
             GROUP BY d.name, v.unit
             ORDER BY d.name, v.unit
         `;
-        
-        const rows = await db.all(query, [from_date, to_date]);
+
+        const rows = await db.all(query, [from_date, to_date, ...locWhere.params]);
         res.json({ success: true, data: rows });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
-  // OPD Statistics Report API
-  app.get('/api/reports/opd/statistics', async (req, res) => {
-      try {
-          let { from_date, to_date } = req.query;
-          if (!from_date) from_date = new Date().toISOString().split('T')[0];
-          if (!to_date) to_date = new Date().toISOString().split('T')[0];
-          
-          let query = `
+// OPD Statistics Report API
+app.get('/api/reports/opd/statistics', async (req, res) => {
+    try {
+        let { from_date, to_date, location_scope } = req.query;
+        if (!from_date) from_date = new Date().toISOString().split('T')[0];
+        if (!to_date) to_date = new Date().toISOString().split('T')[0];
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
+        let query = `
               SELECT 
                   d.name as department,
                   SUM(CASE WHEN UPPER(p.patient_type) = 'NEW' THEN 1 ELSE 0 END) as new_visits,
                   SUM(CASE WHEN UPPER(p.patient_type) != 'NEW' THEN 1 ELSE 0 END) as old_visits,
                   SUM(CASE WHEN UPPER(p.gender) = 'MALE' THEN 1 ELSE 0 END) as male_count,
                   SUM(CASE WHEN UPPER(p.gender) = 'FEMALE' THEN 1 ELSE 0 END) as female_count,
-                  COUNT(v.id) as total_visits
+                  COUNT(v.opd_number) as total_visits
               FROM departments d
-              LEFT JOIN opd_visits v ON d.id = v.department_id AND v.visit_date >= date(?) AND v.visit_date <= date(?)
+              LEFT JOIN opd_visits v ON d.id = v.department_id AND v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
               LEFT JOIN patients p ON v.uhid = p.uhid
               GROUP BY d.id
               ORDER BY d.id ASC
           `;
-          
-          const rows = await db.all(query, [from_date, to_date]);
-          res.json({ success: true, data: rows });
-      } catch (e) {
-          res.status(500).json({ success: false, error: e.message });
-      }
-  });
 
-  // Statistics Report
+        const rows = await db.all(query, [from_date, to_date, ...repLoc.params]);
+        res.json({ success: true, data: rows, location_scope: repLoc.effectiveScope });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Statistics Report
 app.get('/api/statistics_report', async (req, res) => {
     try {
-        let { from_date, to_date } = req.query;
+        let { from_date, to_date, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 d.name as department,
@@ -1017,14 +1180,14 @@ app.get('/api/statistics_report', async (req, res) => {
                 SUM(CASE WHEN p.gender = 'Female' THEN 1 ELSE 0 END) as female_count,
                 COUNT(v.opd_number) as total_visits
             FROM departments d
-            LEFT JOIN opd_visits v ON d.id = v.department_id AND v.visit_date >= date(?) AND v.visit_date <= date(?)
+            LEFT JOIN opd_visits v ON d.id = v.department_id AND v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
             LEFT JOIN patients p ON v.uhid = p.uhid
             GROUP BY d.id
             ORDER BY CASE WHEN d.name = 'Emergency' THEN 0 ELSE 1 END, d.id ASC
         `;
-        
-        const rows = await db.all(query, [from_date, to_date, from_date, from_date, to_date]);
-        res.json({ success: true, data: rows });
+
+        const rows = await db.all(query, [from_date, to_date, from_date, from_date, to_date, ...repLoc.params]);
+        res.json({ success: true, data: rows, location_scope: repLoc.effectiveScope });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -1034,10 +1197,11 @@ app.get('/api/statistics_report', async (req, res) => {
 // Patient Detail Report
 app.get('/api/patient_detail_report', async (req, res) => {
     try {
-        let { from_date, to_date } = req.query;
+        let { from_date, to_date, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 p.uhid as cr_no, 
@@ -1053,16 +1217,17 @@ app.get('/api/patient_detail_report', async (req, res) => {
                 v.unit, 
                 p.patient_type as type, 
                 p.phone as mobile_no,
-                d.name as department_name
+                d.name as department_name,
+                v.location_id
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
             ORDER BY v.created_at ASC
         `;
-        
-        const rows = await db.all(query, [from_date, to_date]);
-        res.json({ success: true, data: rows });
+
+        const rows = await db.all(query, [from_date, to_date, ...repLoc.params]);
+        res.json({ success: true, data: rows.map(r => ({ ...r, location_name: getLocationLabel(r.location_id) })) });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -1071,10 +1236,11 @@ app.get('/api/patient_detail_report', async (req, res) => {
 // Department Wise Report
 app.get('/api/department_wise_report', async (req, res) => {
     try {
-        let { from_date, to_date, department_id } = req.query;
+        let { from_date, to_date, department_id, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 v.visit_date as visit_date,
@@ -1089,12 +1255,13 @@ app.get('/api/department_wise_report', async (req, res) => {
                 p.address, 
                 p.city, 
                 v.unit, 
-                p.patient_type as type
+                p.patient_type as type,
+                v.location_id
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
         `;
-        let params = [from_date, to_date];
+        let params = [from_date, to_date, ...repLoc.params];
 
         if (department_id && department_id !== 'all') {
             query += ` AND v.department_id = ?`;
@@ -1102,7 +1269,7 @@ app.get('/api/department_wise_report', async (req, res) => {
         }
 
         query += ` ORDER BY v.created_at ASC`;
-        
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1113,10 +1280,11 @@ app.get('/api/department_wise_report', async (req, res) => {
 // Unit Wise Report
 app.get('/api/unit_wise_report', async (req, res) => {
     try {
-        let { from_date, to_date, department_id, unit } = req.query;
+        let { from_date, to_date, department_id, unit, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 v.visit_date as visit_date,
@@ -1131,6 +1299,7 @@ app.get('/api/unit_wise_report', async (req, res) => {
                 p.guardian_name, 
                 d.name as department_name,
                 v.unit,
+                v.location_id,
                 CASE 
                     WHEN d.name IS NOT NULL AND v.unit IS NOT NULL AND v.unit != ''
                     THEN d.name || ' / ' || v.unit
@@ -1151,9 +1320,9 @@ app.get('/api/unit_wise_report', async (req, res) => {
                 FROM opd_visits
                 GROUP BY uhid
             ) f ON f.uhid = v.uhid
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
         `;
-        let params = [from_date, to_date];
+        let params = [from_date, to_date, ...repLoc.params];
 
         if (department_id && department_id !== 'all') {
             query += ` AND v.department_id = ?`;
@@ -1166,7 +1335,7 @@ app.get('/api/unit_wise_report', async (req, res) => {
         }
 
         query += ` ORDER BY v.visit_date ASC, v.created_at ASC`;
-        
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1177,10 +1346,11 @@ app.get('/api/unit_wise_report', async (req, res) => {
 // New/Old Wise Report
 app.get('/api/reports/opd/new-old-wise', async (req, res) => {
     try {
-        let { from_date, to_date, department_id, patient_type } = req.query;
+        let { from_date, to_date, department_id, patient_type, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 v.visit_date as visit_date,
@@ -1192,13 +1362,14 @@ app.get('/api/reports/opd/new-old-wise', async (req, res) => {
                 p.guardian_name, 
                 p.address, 
                 d.name as department_name, 
-                p.patient_type as type
+                p.patient_type as type,
+                v.location_id
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
         `;
-        let params = [from_date, to_date];
+        let params = [from_date, to_date, ...repLoc.params];
 
         if (department_id && department_id !== 'all') {
             query += ` AND v.department_id = ?`;
@@ -1210,7 +1381,7 @@ app.get('/api/reports/opd/new-old-wise', async (req, res) => {
         }
 
         query += ` ORDER BY v.created_at ASC`;
-        
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1221,10 +1392,11 @@ app.get('/api/reports/opd/new-old-wise', async (req, res) => {
 // Male/Female Wise Report
 app.get('/api/reports/opd/male-female-wise', async (req, res) => {
     try {
-        let { from_date, to_date, department_id, gender } = req.query;
+        let { from_date, to_date, department_id, gender, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 v.visit_date as visit_date,
@@ -1237,13 +1409,14 @@ app.get('/api/reports/opd/male-female-wise', async (req, res) => {
                 p.address, 
                 d.name as department_name, 
                 v.unit as unit,
-                p.patient_type as type
+                p.patient_type as type,
+                v.location_id
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
         `;
-        let params = [from_date, to_date];
+        let params = [from_date, to_date, ...repLoc.params];
 
         if (department_id && department_id !== 'all') {
             query += ` AND v.department_id = ?`;
@@ -1255,7 +1428,7 @@ app.get('/api/reports/opd/male-female-wise', async (req, res) => {
         }
 
         query += ` ORDER BY v.created_at ASC`;
-        
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1266,10 +1439,11 @@ app.get('/api/reports/opd/male-female-wise', async (req, res) => {
 // Area Wise Report
 app.get('/api/reports/opd/area-wise', async (req, res) => {
     try {
-        let { from_date, to_date, area } = req.query;
+        let { from_date, to_date, area, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 v.visit_date as visit_date,
@@ -1285,13 +1459,14 @@ app.get('/api/reports/opd/area-wise', async (req, res) => {
                 d.name as department_name, 
                 v.unit as unit,
                 p.patient_type as type,
-                p.phone as mobile_no
+                p.phone as mobile_no,
+                v.location_id
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
         `;
-        let params = [from_date, to_date];
+        let params = [from_date, to_date, ...repLoc.params];
 
         if (area && area.trim() !== '') {
             query += ` AND (p.area_village LIKE ? OR p.address LIKE ? OR p.city LIKE ?)`;
@@ -1299,7 +1474,7 @@ app.get('/api/reports/opd/area-wise', async (req, res) => {
         }
 
         query += ` ORDER BY v.created_at ASC`;
-        
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1310,10 +1485,11 @@ app.get('/api/reports/opd/area-wise', async (req, res) => {
 // Time Wise Report
 app.get('/api/reports/opd/time-wise', async (req, res) => {
     try {
-        let { from_date, to_date, department_id } = req.query;
+        let { from_date, to_date, department_id, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'v', location_scope);
+
         let query = `
             SELECT 
                 v.visit_date as visit_date,
@@ -1325,13 +1501,14 @@ app.get('/api/reports/opd/time-wise', async (req, res) => {
                 p.guardian_name, 
                 d.name as department_name, 
                 v.specialties as specialty,
-                p.patient_type as type
+                p.patient_type as type,
+                v.location_id
             FROM opd_visits v
             JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
-            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)
+            WHERE v.visit_date >= date(?) AND v.visit_date <= date(?)${repLoc.clause}
         `;
-        let params = [from_date, to_date];
+        let params = [from_date, to_date, ...repLoc.params];
 
         if (department_id && department_id !== 'all') {
             query += ` AND v.department_id = ?`;
@@ -1339,7 +1516,7 @@ app.get('/api/reports/opd/time-wise', async (req, res) => {
         }
 
         query += ` ORDER BY v.created_at ASC, v.visit_time ASC`;
-        
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1350,10 +1527,11 @@ app.get('/api/reports/opd/time-wise', async (req, res) => {
 // MLC Report
 app.get('/api/reports/opd/mlc', async (req, res) => {
     try {
-        let { from_date, to_date } = req.query;
+        let { from_date, to_date, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'p', location_scope);
+
         let query = `
             SELECT 
                 p.uhid as cr_no, 
@@ -1367,16 +1545,17 @@ app.get('/api/reports/opd/mlc', async (req, res) => {
                 p.gender as sex, 
                 m.pi_no,
                 doc.name as doctor_name,
-                ipd.ipd_number
+                ipd.ipd_number,
+                COALESCE(m.location_id, p.location_id) as location_id
             FROM emr_mlc_entries m
             JOIN patients p ON m.uhid = p.uhid
             LEFT JOIN doctors doc ON m.mlc_doctor_id = doc.id
             LEFT JOIN ipd_admissions ipd ON m.uhid = ipd.uhid
-            WHERE date(m.created_at) >= date(?) AND date(m.created_at) <= date(?)
+            WHERE date(m.created_at) >= date(?) AND date(m.created_at) <= date(?)${repLoc.clause}
             ORDER BY m.created_at ASC
         `;
-        let params = [from_date, to_date];
-        
+        let params = [from_date, to_date, ...repLoc.params];
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1387,10 +1566,11 @@ app.get('/api/reports/opd/mlc', async (req, res) => {
 // Patient Death Report
 app.get('/api/reports/opd/patient-death', async (req, res) => {
     try {
-        let { from_date, to_date } = req.query;
+        let { from_date, to_date, location_scope } = req.query;
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
+        const repLoc = buildReportLocationFilter(req, 'odr', location_scope);
+
         let query = `
             SELECT 
                 p.uhid as cr_no, 
@@ -1403,16 +1583,17 @@ app.get('/api/reports/opd/patient-death', async (req, res) => {
                 doc.name as doctor_name,
                 odr.death_date,
                 odr.death_time,
-                odr.type_of_death
+                odr.type_of_death,
+                odr.location_id
             FROM opd_death_registrations odr
             JOIN patients p ON odr.uhid = p.uhid
             LEFT JOIN departments d ON odr.department_id = d.id
             LEFT JOIN doctors doc ON odr.doctor_id = doc.id
-            WHERE date(odr.death_date) >= date(?) AND date(odr.death_date) <= date(?)
+            WHERE date(odr.death_date) >= date(?) AND date(odr.death_date) <= date(?)${repLoc.clause}
             ORDER BY odr.death_date ASC, odr.death_time ASC
         `;
-        let params = [from_date, to_date];
-        
+        let params = [from_date, to_date, ...repLoc.params];
+
         const rows = await db.all(query, params);
         res.json({ success: true, data: rows });
     } catch (e) {
@@ -1423,15 +1604,16 @@ app.get('/api/reports/opd/patient-death', async (req, res) => {
 // Daily Summary
 app.get('/api/daily_summary', async (req, res) => {
     try {
-        let { date } = req.query;
+        let { date, location_scope } = req.query;
         if (!date) date = new Date().toISOString().split('T')[0];
+        const repLocV = buildReportLocationFilter(req, '', location_scope);
 
-        // Total Registrations and Fees
-        const totalVisitsRes = await db.get(`SELECT COUNT(*) as count, SUM(registration_fee) as total_fee FROM opd_visits WHERE date(created_at) = date(?)`, [date]);
-        
-        // Total New Patients today
-        const newPatientsRes = await db.get(`SELECT COUNT(*) as count FROM patients WHERE date(created_at) = date(?)`, [date]);
-        
+        // Total Registrations and Fees scoped by Location
+        const totalVisitsRes = await db.get(`SELECT COUNT(*) as count, SUM(registration_fee) as total_fee FROM opd_visits WHERE date(created_at) = date(?)${repLocV.clause}`, [date, ...repLocV.params]);
+
+        // Total New Patients today scoped by Location
+        const newPatientsRes = await db.get(`SELECT COUNT(*) as count FROM patients WHERE date(created_at) = date(?)${repLocV.clause}`, [date, ...repLocV.params]);
+
         const totalRegistrations = totalVisitsRes.count || 0;
         const totalFees = totalVisitsRes.total_fee || 0;
         const newPatients = newPatientsRes.count || 0;
@@ -1471,6 +1653,7 @@ app.get('/api/next_uhid', async (req, res) => {
 app.post('/api/register_visit', async (req, res) => {
     try {
         const p = req.body;
+        const locId = getReqLocationId(req);
 
         // Pediatrics Age Restriction: ONLY patients below 18 years of age are allowed
         let dept = null;
@@ -1479,13 +1662,19 @@ app.post('/api/register_visit', async (req, res) => {
         }
         const deptName = (dept ? dept.name : (p.department_name || '')).toLowerCase();
         const isPediatrics = deptName.includes('paediatric') || deptName.includes('pediatric') || String(p.department_id) === '3';
-        
+
         let ageNum = 0;
         let ageUnit = 'years';
         let patientGender = (p.gender || '').trim();
         if (p.uhid && p.uhid.trim() !== '') {
-            const pt = await db.get('SELECT gender, age, age_unit FROM patients WHERE uhid = ?', [p.uhid.trim()]);
+            const pt = await db.get('SELECT gender, age, age_unit, location_id FROM patients WHERE uhid = ?', [p.uhid.trim()]);
             if (pt) {
+                if (!isSameLocationRecord(req, pt.location_id)) {
+                    return res.status(403).json({
+                        success: false,
+                        message: `Cross-location access denied: Patient UHID '${p.uhid.trim()}' does not belong to ${getLocationLabel(locId)}.`
+                    });
+                }
                 ageNum = parseInt(pt.age) || 0;
                 ageUnit = (pt.age_unit || 'Years').toLowerCase();
                 if (!patientGender) patientGender = (pt.gender || '').trim();
@@ -1516,19 +1705,26 @@ app.post('/api/register_visit', async (req, res) => {
                 });
             }
         }
-        
+
         let uhid = p.uhid;
         let isNewPatient = false;
 
         let existingPatient = null;
         if (uhid && uhid.trim() !== '') {
-            existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
+            existingPatient = await db.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [uhid.trim()]);
+            if (existingPatient && !isSameLocationRecord(req, existingPatient.location_id)) {
+                return res.status(403).json({
+                    success: false,
+                    message: `Cross-location access denied: Patient UHID '${uhid.trim()}' belongs to another Location.`
+                });
+            }
         }
 
         // If patient does not exist in DB, treat as New Registration
+        const locId = resolveWriteLocationId(req, existingPatient && existingPatient.location_id);
         if (!existingPatient) {
             isNewPatient = true;
-            
+
             if (!uhid || uhid.trim() === '') {
                 uhid = await getNextUhidNumber();
             }
@@ -1538,62 +1734,66 @@ app.post('/api/register_visit', async (req, res) => {
                     uhid, patient_category, patient_type, panel, source, name_title, patient_name,
                     gender, guardian_relation, guardian_name, city, area_village, address, state,
                     age, age_unit, phone, sms_alert, id_proof_type, id_proof_no, abha_no,
-                    source_excel_sno, import_batch_id
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    source_excel_sno, import_batch_id, location_id
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             `, [
                 uhid, p.patient_category, p.patient_type, p.panel, p.source, p.name_title, p.patient_name,
                 p.gender, p.guardian_relation, p.guardian_name, p.city, p.area_village, p.address, p.state,
                 p.age, p.age_unit, p.phone, p.sms_alert === 'on' ? 1 : 0, p.id_proof_type, p.id_proof_no, p.abha_no,
-                p.source_excel_sno || null, p.import_batch_id || null
+                p.source_excel_sno || null, p.import_batch_id || null, locId
             ]);
         }
 
         // Generate OPD Number (Terminal Digit Filing Format: XXXXXX - Strictly Sequential & Unified)
         const opdNumber = await getNextOpdNumber();
 
-        // Get token number
-        const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND doctor_id = ?', [p.department_id, p.doctor_id]);
+        // Get token number within Location
+        const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND doctor_id = ? AND COALESCE(location_id, ?) = ?', [p.department_id, p.doctor_id, locId, locId]);
         const tokenNumber = (tokenRes.max_token || 0) + 1;
 
         await beginTx();
+
+        const effectiveSourceType = locId === LOCATION_DUMMY
+            ? (p.source_type === 'MANUAL' ? 'DUMMY_MANUAL' : (p.source_type || 'EXCEL_BULK'))
+            : 'MANUAL';
 
         await db.run(`
             INSERT INTO opd_visits (
                 opd_number, uhid, is_mlc, department_id, unit, doctor_id, specialties,
                 registration_fee, payment_mode, visit_date, visit_time,
-                diagnosis, investigation, source_excel_sno, import_batch_id, source_type
-            ) VALUES (?,?,?,?,?,?,?,?,?,date('now','localtime'),time('now','localtime'),?,?,?,?,?)
+                diagnosis, investigation, source_excel_sno, import_batch_id, source_type, location_id
+            ) VALUES (?,?,?,?,?,?,?,?,?,date('now','localtime'),time('now','localtime'),?,?,?,?,?,?)
         `, [
             opdNumber, uhid, p.is_mlc === 'on' ? 1 : 0, p.department_id, p.unit, p.doctor_id, p.specialties,
             p.registration_fee, p.payment_mode,
-            p.diagnosis || '', p.investigation || '', p.source_excel_sno || null, p.import_batch_id || null, p.source_type || (p.source_excel_sno ? 'EXCEL_BULK' : 'MANUAL')
+            p.diagnosis || '', p.investigation || '', p.source_excel_sno || null, p.import_batch_id || null, effectiveSourceType, locId
         ]);
 
         await db.run(`
             INSERT INTO opd_tokens (
-                opd_number, uhid, department_id, doctor_id, token_number
-            ) VALUES (?,?,?,?,?)
+                opd_number, uhid, department_id, doctor_id, token_number, location_id
+            ) VALUES (?,?,?,?,?,?)
         `, [
-            opdNumber, uhid, p.department_id, p.doctor_id, tokenNumber
+            opdNumber, uhid, p.department_id, p.doctor_id, tokenNumber, locId
         ]);
 
         // If diagnosis is supplied, also persist to EMR diagnosis for cross-module integration
         if (p.diagnosis) {
             try {
-                await db.run(`INSERT INTO emr_icd_diagnosis (uhid, final_diagnosis) VALUES (?, ?)`, [uhid, p.diagnosis]);
-            } catch(e) {}
+                await db.run(`INSERT INTO emr_icd_diagnosis (uhid, final_diagnosis, location_id) VALUES (?, ?, ?)`, [uhid, p.diagnosis, locId]);
+            } catch (e) { }
         }
 
-        // If registered from Excel patient pool, mark record as Registered
+        // If registered from Excel patient pool, mark record as Registered (UHID only — never store opd_number in excel_patients!)
         if (p.excel_patient_id || p.source_excel_sno) {
             try {
                 await db.run(`UPDATE excel_patients SET status = 'Registered', uhid = ? WHERE id = ? OR source_excel_sno = ?`, [uhid, p.excel_patient_id || null, p.source_excel_sno || null]);
-            } catch(e) {}
+            } catch (e) { }
         }
 
         await commitTx();
 
-        res.json({ success: true, uhid, opd_number: opdNumber, token_number: tokenNumber, message: 'Registration & Visit successful' });
+        res.json({ success: true, uhid, opd_number: opdNumber, token_number: tokenNumber, location_id: locId, message: 'Registration & Visit successful' });
     } catch (err) {
         await rollbackTx();
         res.status(500).json({ success: false, message: err.message });
@@ -1610,8 +1810,12 @@ app.post('/api/register_patient_only', async (req, res) => {
         // Check if patient already exists
         let existingPatient = null;
         if (uhid && uhid.trim() !== '') {
-            existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
+            existingPatient = await db.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [uhid.trim()]);
+            if (existingPatient && !isSameLocationRecord(req, existingPatient.location_id)) {
+                return res.status(403).json({ success: false, message: 'Cross-location access denied for patient registration.' });
+            }
         }
+        const locId = resolveWriteLocationId(req, existingPatient && existingPatient.location_id);
 
         if (!existingPatient) {
             // Generate new UHID
@@ -1623,8 +1827,8 @@ app.post('/api/register_patient_only', async (req, res) => {
                 INSERT INTO patients (
                     uhid, patient_category, patient_type, panel, source, name_title, patient_name,
                     gender, guardian_relation, guardian_name, city, area_village, address, state,
-                    age, age_unit, phone, sms_alert
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+                    age, age_unit, phone, sms_alert, location_id
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)
             `, [
                 uhid, p.patient_category || 'General', p.patient_type || 'General',
                 p.panel || null, p.source || 'General',
@@ -1634,11 +1838,11 @@ app.post('/api/register_patient_only', async (req, res) => {
                 p.city || 'Bhopal', p.area_village || null,
                 p.address || null, p.state || 'MADHYA PRADESH',
                 p.age, p.age_unit || 'Years',
-                p.phone || null
+                p.phone || null, locId
             ]);
         }
 
-        res.json({ success: true, uhid });
+        res.json({ success: true, uhid, location_id: locId });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -1648,18 +1852,19 @@ app.post('/api/register_patient_only', async (req, res) => {
 app.get('/api/patients/:id', async (req, res) => {
     try {
         const id = req.params.id.trim();
-        
-        // Check if the id provided is an OPD Number
-        const opdVisit = await db.get(`SELECT uhid FROM opd_visits WHERE opd_number = ?`, [id]);
+        const locWhere = sqlLocWhere(req);
+
+        // Check if the id provided is an OPD Number within authorized Location scope
+        const opdVisit = await db.get(`SELECT uhid FROM opd_visits WHERE opd_number = ? ${locWhere.clause}`, [id, ...locWhere.params]);
         const targetUhid = opdVisit ? opdVisit.uhid : id;
-        
-        // Fetch Patient details
-        const patient = await db.get(`SELECT * FROM patients WHERE uhid = ?`, [targetUhid]);
-        
+
+        // Fetch Patient details within authorized Location scope
+        const patient = await db.get(`SELECT * FROM patients WHERE uhid = ? ${locWhere.clause}`, [targetUhid, ...locWhere.params]);
+
         if (patient) {
             res.json({ success: true, data: patient });
         } else {
-            res.json({ success: false, message: 'Patient not found' });
+            res.json({ success: false, message: 'Patient not found in your location' });
         }
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -1674,24 +1879,28 @@ app.post('/api/death_registration', async (req, res) => {
             return res.status(400).json({ success: false, message: 'Missing required fields' });
         }
 
-        // Validate patient exists
-        const patient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [p.uhid.trim()]);
+        // Validate patient exists in authorized Location
+        const patient = await db.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [p.uhid.trim()]);
         if (!patient) {
             return res.status(404).json({ success: false, message: 'Patient ID not found' });
         }
+        if (!isSameLocationRecord(req, patient.location_id)) {
+            return res.status(403).json({ success: false, message: 'Cross-location access denied for death registration.' });
+        }
+        const locId = resolveWriteLocationId(req, patient.location_id);
 
         // Check for duplicate death registration for safety
-        const existingDeath = await db.get('SELECT id FROM opd_death_registrations WHERE uhid = ?', [p.uhid.trim()]);
+        const existingDeath = await db.get('SELECT id FROM opd_death_registrations WHERE uhid = ? AND COALESCE(location_id, ?) = ?', [p.uhid.trim(), locId, locId]);
         if (existingDeath) {
             return res.status(400).json({ success: false, message: 'Death registration already exists for this patient' });
         }
 
         await db.run(`
             INSERT INTO opd_death_registrations (
-                uhid, department_id, doctor_id, death_date, death_time, type_of_death
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                uhid, department_id, doctor_id, death_date, death_time, type_of_death, location_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
         `, [
-            p.uhid.trim(), p.department_id, p.doctor_id, p.death_date, p.death_time, p.type_of_death
+            p.uhid.trim(), p.department_id, p.doctor_id, p.death_date, p.death_time, p.type_of_death, locId
         ]);
 
         res.json({ success: true, message: 'Death registration saved successfully' });
@@ -1704,14 +1913,16 @@ app.post('/api/death_registration', async (req, res) => {
 app.get('/api/edit_patient/search', async (req, res) => {
     try {
         const { uhid, opd, mobile, aadhaar } = req.query;
+        const locV = sqlLocWhere(req, 'v');
+        const locP = sqlLocWhere(req, 'p');
         let query = `
             SELECT p.*, v.opd_number, v.department_id, v.unit, v.doctor_id, 
                    v.registration_fee, v.payment_mode, v.visit_date
             FROM patients p
-            LEFT JOIN opd_visits v ON p.uhid = v.uhid
-            WHERE 1=1
+            LEFT JOIN opd_visits v ON p.uhid = v.uhid ${locV.clause}
+            WHERE 1=1 ${locP.clause}
         `;
-        const params = [];
+        const params = [...locV.params, ...locP.params];
 
         if (opd) {
             query += ` AND v.opd_number = ?`;
@@ -1734,7 +1945,7 @@ app.get('/api/edit_patient/search', async (req, res) => {
         if (data) {
             res.json({ success: true, data: data });
         } else {
-            res.json({ success: false, message: 'No patient found' });
+            res.json({ success: false, message: 'No patient found in your authorized location' });
         }
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -1745,6 +1956,15 @@ app.get('/api/edit_patient/search', async (req, res) => {
 app.put('/api/edit_patient/update', async (req, res) => {
     const data = req.body;
     try {
+        const existingPt = await db.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [data.uhid]);
+        if (!existingPt) {
+            return res.status(404).json({ success: false, message: 'Patient not found' });
+        }
+        if (!isSameLocationRecord(req, existingPt.location_id)) {
+            return res.status(403).json({ success: false, message: 'Cross-location access denied: Cannot update patient from another Location.' });
+        }
+        const locId = resolveWriteLocationId(req, existingPt.location_id);
+
         await beginTx();
 
         // Update patients table
@@ -1763,17 +1983,17 @@ app.put('/api/edit_patient/update', async (req, res) => {
             data.uhid
         ]);
 
-        // Update opd_visits table
+        // Update opd_visits table (strictly within same location)
         if (data.opd_number) {
             await db.run(`
                 UPDATE opd_visits SET 
                     department_id = ?, unit = ?, doctor_id = ?, 
                     registration_fee = ?, payment_mode = ?
-                WHERE opd_number = ?
+                WHERE opd_number = ? AND COALESCE(location_id, ?) = ?
             `, [
                 data.department_id, data.unit, data.doctor_id,
                 data.registration_fee, data.payment_mode,
-                data.opd_number
+                data.opd_number, locId, locId
             ]);
         }
 
@@ -1793,68 +2013,68 @@ async function getNextIPDNumber() {
     await db.run("INSERT INTO settings (key, value) VALUES ('ipd_next_number', '1000') ON CONFLICT(key) DO NOTHING");
     const prefixRes = await db.get("SELECT value FROM settings WHERE key = 'ipd_prefix'");
     const prefix = prefixRes ? prefixRes.value : 'IPD-';
-    
-    
-    
+
+
+
     try {
         const numRes = await db.get("SELECT value FROM settings WHERE key = 'ipd_next_number'");
         let n = parseInt(numRes ? numRes.value : '1000');
         const ipd_number = prefix + String(n).padStart(4, '0');
         await db.run("UPDATE settings SET value = ? WHERE key = 'ipd_next_number'", [(n + 1).toString()]);
-        
+
         return ipd_number;
-    } catch(e) {
-        
+    } catch (e) {
+
         throw e;
     }
 }
 
 async function getNextUhidNumber() {
     await db.run("INSERT INTO settings (key, value) VALUES ('uhid_next_number', '1000') ON CONFLICT(key) DO NOTHING");
-    
-    
+
+
     try {
         const numRes = await db.get("SELECT value FROM settings WHERE key = 'uhid_next_number'");
         let n = parseInt(numRes ? numRes.value : '1000');
-        
+
         if (n === 1000) {
             const countRes = await db.get('SELECT COUNT(*) as count FROM patients');
             const maxUhidRes = await db.get('SELECT MAX(CAST(uhid AS INTEGER)) as max_uhid FROM patients');
             n = Math.max(countRes.count || 0, maxUhidRes.max_uhid || 0) + 1;
             n = Math.max(n, 1000);
         }
-        
+
         const uhid = n.toString().padStart(6, '0');
         await db.run("UPDATE settings SET value = ? WHERE key = 'uhid_next_number'", [(n + 1).toString()]);
-        
+
         return uhid;
-    } catch(e) {
-        
+    } catch (e) {
+
         throw e;
     }
 }
 
 async function getNextOpdNumber() {
     await db.run("INSERT INTO settings (key, value) VALUES ('opd_next_number', '1000') ON CONFLICT(key) DO NOTHING");
-    
-    
+
+
     try {
         const numRes = await db.get("SELECT value FROM settings WHERE key = 'opd_next_number'");
         let n = parseInt(numRes ? numRes.value : '1000');
-        
+
         if (n === 1000) {
             const countRes = await db.get('SELECT COUNT(*) as count FROM opd_visits');
             const maxOpdRes = await db.get('SELECT MAX(CAST(opd_number AS INTEGER)) as max_opd FROM opd_visits');
             n = Math.max(countRes.count || 0, maxOpdRes.max_opd || 0) + 1;
             n = Math.max(n, 1000);
         }
-        
+
         const opdNumber = n.toString().padStart(6, '0');
         await db.run("UPDATE settings SET value = ? WHERE key = 'opd_next_number'", [(n + 1).toString()]);
-        
+
         return opdNumber;
-    } catch(e) {
-        
+    } catch (e) {
+
         throw e;
     }
 }
@@ -1896,10 +2116,24 @@ app.post('/api/ipd/admit', async (req, res) => {
 
         await beginTx();
 
+        const patient = uhid ? await db.get('SELECT uhid, gender, age, age_unit, location_id FROM patients WHERE uhid = ?', [uhid]) : null;
+        if (!patient) {
+            await rollbackTx();
+            return res.status(404).json({ success: false, error: `Patient UHID '${uhid}' not found.` });
+        }
+        if (!isSameLocationRecord(req, patient.location_id)) {
+            await rollbackTx();
+            return res.status(403).json({
+                success: false,
+                error: `Access Denied: Patient ${uhid} belongs to another hospital location and cannot be admitted here.`
+            });
+        }
+        const locId = resolveWriteLocationId(req, patient.location_id);
+
         // 1. Prevent duplicate active IPD admission for the same patient
         const activeAdmission = await db.get(
-            `SELECT ipd_number, ward, bed_number, admission_date FROM ipd_admissions WHERE uhid = ? AND status = 'Admitted'`,
-            [uhid]
+            `SELECT ipd_number, ward, bed_number, admission_date FROM ipd_admissions WHERE uhid = ? AND status = 'Admitted' AND location_id = ?`,
+            [uhid, locId]
         );
         if (activeAdmission) {
             await rollbackTx();
@@ -1918,6 +2152,13 @@ app.post('/api/ipd/admit', async (req, res) => {
                 return res.status(404).json({
                     success: false,
                     error: `Admission advice '${advNo}' not found.`
+                });
+            }
+            if (adviceRecord.location_id && !isSameLocationRecord(req, adviceRecord.location_id)) {
+                await rollbackTx();
+                return res.status(403).json({
+                    success: false,
+                    error: `Access Denied: Admission advice '${advNo}' belongs to another hospital location.`
                 });
             }
             if (adviceRecord.status === 'Admitted') {
@@ -1941,7 +2182,6 @@ app.post('/api/ipd/admit', async (req, res) => {
             dept = await db.get('SELECT id, name FROM departments WHERE id = ?', [department_id]);
         }
         const deptName = (dept ? dept.name : '').toLowerCase();
-        const patient = uhid ? await db.get('SELECT gender, age, age_unit FROM patients WHERE uhid = ?', [uhid]) : null;
 
         // Obstetrics & Gynaecology: Female only
         const isObGyn = deptName.includes('obstetric') || deptName.includes('gynaecolog') || deptName.includes('gynecolog') || String(department_id) === '4';
@@ -1971,17 +2211,17 @@ app.post('/api/ipd/admit', async (req, res) => {
         }
 
         const ipd_number = await getNextIPDNumber();
-        
+
         await db.run(`
-            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, admission_advice_number, admission_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
-        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit || null, diagnosis || null, advNo]);
+            INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, admission_advice_number, admission_date, location_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+        `, [ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit || null, diagnosis || null, advNo, locId]);
 
         if (diagnosis) {
             await db.run(`
-                INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis)
-                VALUES (?, ?)
-            `, [ipd_number, diagnosis]);
+                INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis, location_id)
+                VALUES (?, ?, ?)
+            `, [ipd_number, diagnosis, locId]);
         }
 
         if (advNo) {
@@ -1997,7 +2237,7 @@ app.post('/api/ipd/admit', async (req, res) => {
         }
 
         await commitTx();
-        res.json({ success: true, ipd_number });
+        res.json({ success: true, ipd_number, location_id: locId });
     } catch (e) {
         await rollbackTx();
         res.status(500).json({ success: false, error: e.message });
@@ -2007,11 +2247,14 @@ app.post('/api/ipd/admit', async (req, res) => {
 // GET /api/ipd/admission-advices - List doctor admission advice awaiting reception admission
 app.get('/api/ipd/admission-advices', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        const allLoc = isAllLocationMode(req);
         const { search, status, from_date, to_date, department_id } = req.query;
 
         let query = `
             SELECT 
                 a.*,
+                COALESCE(a.location_id, p.location_id) as effective_location_id,
                 p.patient_name as master_patient_name,
                 p.phone as master_phone,
                 p.guardian_name,
@@ -2020,9 +2263,9 @@ app.get('/api/ipd/admission-advices', async (req, res) => {
                 p.state
             FROM doctor_admission_advices a
             LEFT JOIN patients p ON a.uhid = p.uhid
-            WHERE 1=1
+            WHERE ${allLoc ? '1=1' : 'COALESCE(a.location_id, p.location_id) = ?'}
         `;
-        const params = [];
+        const params = allLoc ? [] : [locId];
 
         if (search) {
             query += ` AND (a.advice_number LIKE ? OR a.uhid LIKE ? OR a.patient_name LIKE ? OR a.opd_number LIKE ? OR p.patient_name LIKE ?)`;
@@ -2062,17 +2305,18 @@ app.get('/api/ipd/admission-advices', async (req, res) => {
 // Search IPD Patient for editing
 app.get('/api/ipd/patient/search', async (req, res) => {
     try {
+        const locWhere = sqlLocWhere(req, 'i');
         const { ipd_number, uhid } = req.query;
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.department_id, i.doctor_id, i.ward, i.bed_number, i.status, i.admission_date,
+                i.ipd_number, i.uhid, i.department_id, i.doctor_id, i.ward, i.bed_number, i.status, i.admission_date, i.location_id,
                 p.patient_name, p.guardian_name, p.address, p.city, p.state, p.phone, p.gender, p.age, p.age_unit, p.patient_type
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
-            WHERE 1=1
+            WHERE 1=1 ${locWhere.clause}
         `;
-        let params = [];
-        
+        let params = [...locWhere.params];
+
         if (ipd_number) {
             query += ` AND i.ipd_number = ?`;
             params.push(ipd_number);
@@ -2082,9 +2326,9 @@ app.get('/api/ipd/patient/search', async (req, res) => {
         } else {
             return res.status(400).json({ success: false, error: "Missing search criteria" });
         }
-        
+
         query += ` ORDER BY i.created_at DESC LIMIT 1`;
-        
+
         const row = await db.get(query, params);
         if (row) {
             res.json({ success: true, data: row });
@@ -2101,6 +2345,15 @@ app.put('/api/ipd/admit/:ipd_number', async (req, res) => {
     try {
         const ipd_number = req.params.ipd_number;
         const { uhid, department_id, doctor_id, ward, bed_number, patient_name, guardian_name, address, city, state, phone, gender, age, age_unit, patient_type } = req.body;
+
+        const existingAdm = await db.get('SELECT ipd_number, uhid, location_id FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
+        if (!existingAdm) {
+            return res.status(404).json({ success: false, error: 'IPD Admission record not found.' });
+        }
+        if (!isSameLocationRecord(req, existingAdm.location_id)) {
+            return res.status(403).json({ success: false, error: 'Access Denied: IPD record belongs to another location.' });
+        }
+        const locId = resolveWriteLocationId(req, existingAdm.location_id);
 
         let dept = null;
         if (department_id) {
@@ -2132,26 +2385,26 @@ app.put('/api/ipd/admit/:ipd_number', async (req, res) => {
                 });
             }
         }
-        
+
         // Use a transaction if supported, else sequential
         await beginTx();
-        
+
         // Update patient demographics
         await db.run(`
             UPDATE patients
             SET patient_name = ?, guardian_name = ?, address = ?, city = ?, state = ?, phone = ?, gender = ?, age = ?, age_unit = ?, patient_type = ?
-            WHERE uhid = ?
-        `, [patient_name, guardian_name, address, city, state, phone, gender, age, age_unit, patient_type, uhid]);
-        
+            WHERE uhid = ? AND location_id = ?
+        `, [patient_name, guardian_name, address, city, state, phone, gender, age, age_unit, patient_type, uhid || existingAdm.uhid, locId]);
+
         // Update IPD admission
         await db.run(`
             UPDATE ipd_admissions
             SET department_id = ?, doctor_id = ?, ward = ?, bed_number = ?
-            WHERE ipd_number = ?
-        `, [department_id, doctor_id, ward, bed_number, ipd_number]);
-        
+            WHERE ipd_number = ? AND location_id = ?
+        `, [department_id, doctor_id, ward, bed_number, ipd_number, locId]);
+
         await commitTx();
-        
+
         res.json({ success: true, message: "Patient details updated successfully." });
     } catch (e) {
         await rollbackTx();
@@ -2163,16 +2416,21 @@ app.put('/api/ipd/admit/:ipd_number', async (req, res) => {
 app.post('/api/ipd/transfer', async (req, res) => {
     try {
         const { ipd_number, new_department_id, new_doctor_id, new_ward, new_bed_number, comment } = req.body;
-        
+
         await beginTx();
-        
+
         // 1. Get current admission to save to history
         const currentAdmission = await db.get(`SELECT * FROM ipd_admissions WHERE ipd_number = ? AND status = 'Admitted'`, [ipd_number]);
         if (!currentAdmission) {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Active IPD Patient not found or already discharged." });
         }
-        
+        if (!isSameLocationRecord(req, currentAdmission.location_id)) {
+            await rollbackTx();
+            return res.status(403).json({ success: false, error: "Access Denied: IPD admission belongs to another hospital location." });
+        }
+        const locId = resolveWriteLocationId(req, currentAdmission.location_id);
+
         if (currentAdmission.department_id == new_department_id) {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Patient is already in this department." });
@@ -2209,32 +2467,32 @@ app.post('/api/ipd/transfer', async (req, res) => {
                 });
             }
         }
-        
+
         // 2. Check if new bed is available (if new bed is specified)
         if (new_bed_number) {
-            const bedOccupied = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE department_id = ? AND ward = ? AND bed_number = ? AND status = 'Admitted'`, [new_department_id, new_ward, new_bed_number]);
+            const bedOccupied = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE department_id = ? AND ward = ? AND bed_number = ? AND status = 'Admitted' AND location_id = ?`, [new_department_id, new_ward, new_bed_number, locId]);
             if (bedOccupied) {
                 await rollbackTx();
                 return res.status(400).json({ success: false, error: "Selected bed is already allocated." });
             }
         }
-        
+
         // 3. Save to Transfer History
         await db.run(`
             INSERT INTO ipd_transfer_history (
-                ipd_number, uhid, old_department_id, new_department_id, old_doctor_id, new_doctor_id, old_ward, new_ward, old_bed_number, new_bed_number, comment
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ipd_number, uhid, old_department_id, new_department_id, old_doctor_id, new_doctor_id, old_ward, new_ward, old_bed_number, new_bed_number, comment, location_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
-            ipd_number, currentAdmission.uhid, currentAdmission.department_id, new_department_id, currentAdmission.doctor_id, new_doctor_id, currentAdmission.ward, new_ward, currentAdmission.bed_number, new_bed_number, comment
+            ipd_number, currentAdmission.uhid, currentAdmission.department_id, new_department_id, currentAdmission.doctor_id, new_doctor_id, currentAdmission.ward, new_ward, currentAdmission.bed_number, new_bed_number, comment, locId
         ]);
-        
+
         // 4. Update IPD Admission
         await db.run(`
             UPDATE ipd_admissions 
             SET department_id = ?, doctor_id = ?, ward = ?, bed_number = ? 
-            WHERE ipd_number = ?
-        `, [new_department_id, new_doctor_id, new_ward, new_bed_number, ipd_number]);
-        
+            WHERE ipd_number = ? AND location_id = ?
+        `, [new_department_id, new_doctor_id, new_ward, new_bed_number, ipd_number, locId]);
+
         await commitTx();
         res.json({ success: true, message: "Patient transferred successfully." });
     } catch (e) {
@@ -2246,17 +2504,19 @@ app.post('/api/ipd/transfer', async (req, res) => {
 // Get Transfer History
 app.get('/api/ipd/transfer_history/:ipd_number', async (req, res) => {
     try {
+        const locWhere = sqlLocWhere(req, 'a');
         const rows = await db.all(`
             SELECT 
                 h.*,
                 od.name as old_dept_name,
                 nd.name as new_dept_name
             FROM ipd_transfer_history h
+            JOIN ipd_admissions a ON h.ipd_number = a.ipd_number
             LEFT JOIN departments od ON h.old_department_id = od.id
             LEFT JOIN departments nd ON h.new_department_id = nd.id
-            WHERE h.ipd_number = ?
+            WHERE h.ipd_number = ? ${locWhere.clause}
             ORDER BY h.transfer_date ASC
-        `, [req.params.ipd_number]);
+        `, [req.params.ipd_number, ...locWhere.params]);
         res.json({ success: true, data: rows });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2266,25 +2526,27 @@ app.get('/api/ipd/transfer_history/:ipd_number', async (req, res) => {
 // In Patient Search (by UHID)
 app.get('/api/ipd/patient_search/:uhid', async (req, res) => {
     try {
+        const locWhere = sqlLocWhere(req, 'i');
         const uhid = req.params.uhid;
-        
-        // Find latest admission
+
+        // Find latest admission within authorized scope
         const admission = await db.get(`
             SELECT 
-                i.ipd_number, i.status, i.admission_date, i.department_id, i.ward, i.bed_number,
+                i.ipd_number, i.status, i.admission_date, i.department_id, i.ward, i.bed_number, i.location_id,
                 p.patient_name, p.guardian_name, p.age, p.age_unit, p.gender, p.city, p.state, p.address, p.patient_type as source,
                 d.name as department_name
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
-            WHERE i.uhid = ?
+            WHERE i.uhid = ? ${locWhere.clause}
             ORDER BY i.created_at DESC LIMIT 1
-        `, [uhid]);
-        
+        `, [uhid, ...locWhere.params]);
+
         if (!admission) {
             return res.json({ success: false, message: "Patient not found." });
         }
-        
+        const admLocId = admission.location_id || getReqLocationId(req);
+
         // Fetch Bed History
         const bedHistory = await db.all(`
             SELECT 
@@ -2293,28 +2555,28 @@ app.get('/api/ipd/patient_search/:uhid', async (req, res) => {
                 SELECT t.*, d.name as new_dept_name 
                 FROM ipd_transfer_history t 
                 LEFT JOIN departments d ON t.new_department_id = d.id 
-                WHERE t.ipd_number = ?
+                WHERE t.ipd_number = ? AND COALESCE(t.location_id, ?) = ?
             ) h
             ORDER BY date ASC
-        `, [admission.ipd_number]);
-        
+        `, [admission.ipd_number, admLocId, admLocId]);
+
         // Push the current bed state
         bedHistory.push({
             dept: admission.department_name,
             ward: admission.ward,
-            date: admission.admission_date, // Simplify by showing admission date or current time if needed
+            date: admission.admission_date,
             bed_no: admission.bed_number,
             status: admission.status === 'Discharged' ? 'Discharged' : 'Allocated'
         });
-        
+
         // Fetch Service History
         const serviceHistory = await db.all(`
             SELECT service_name, service_date, service_type
             FROM ipd_patient_services
-            WHERE ipd_number = ?
+            WHERE ipd_number = ? AND COALESCE(location_id, ?) = ?
             ORDER BY service_date DESC
-        `, [admission.ipd_number]);
-        
+        `, [admission.ipd_number, locId, locId]);
+
         res.json({
             success: true,
             data: {
@@ -2331,11 +2593,12 @@ app.get('/api/ipd/patient_search/:uhid', async (req, res) => {
 // Date Wise Admission Report
 app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
     try {
-        const { from_date, to_date, patient_id, patient_name } = req.query;
-        
+        const { from_date, to_date, patient_id, patient_name, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
+
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.unit,
+                i.ipd_number, i.uhid, i.unit, i.location_id,
                 DATE(i.admission_date) as admission_date, TIME(i.admission_date) as admission_time,
                 i.ward, i.bed_number,
                 p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state,
@@ -2345,10 +2608,10 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
             LEFT JOIN doctors doc ON i.doctor_id = doc.id
-            WHERE 1=1
+            WHERE 1=1 ${locFilter.clause}
         `;
-        let params = [];
-        
+        let params = [...locFilter.params];
+
         if (from_date) {
             query += ` AND DATE(i.admission_date) >= DATE(?)`;
             params.push(from_date);
@@ -2365,11 +2628,11 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
             query += ` AND p.patient_name LIKE ?`;
             params.push(`%${patient_name}%`);
         }
-        
+
         query += ` ORDER BY i.admission_date ASC`;
-        
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             uhid: r.uhid,
@@ -2384,10 +2647,12 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
             consultant: r.doctor_name || '',
             pro_diag: '-',
             type: 'Normal',
-            dept: r.department_name || ''
+            dept: r.department_name || '',
+            location_id: r.location_id || null,
+            location_label: getLocationLabel(r.location_id)
         }));
-        
-        res.json({ success: true, data });
+
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -2396,11 +2661,12 @@ app.get('/api/ipd/reports/date-wise-admission', async (req, res) => {
 // Department Wise Admission Report
 app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
     try {
-        const { from_date, to_date, department, ward } = req.query;
-        
+        const { from_date, to_date, department, ward, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
+
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.unit,
+                i.ipd_number, i.uhid, i.unit, i.location_id,
                 DATE(i.admission_date) as admission_date, TIME(i.admission_date) as admission_time,
                 i.ward, i.bed_number,
                 p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state, p.panel,
@@ -2412,10 +2678,10 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
             LEFT JOIN departments d ON i.department_id = d.id
             LEFT JOIN doctors doc ON i.doctor_id = doc.id
             LEFT JOIN ipd_discharges dis ON i.ipd_number = dis.ipd_number
-            WHERE 1=1
+            WHERE 1=1 ${locFilter.clause}
         `;
-        let params = [];
-        
+        let params = [...locFilter.params];
+
         if (from_date) {
             query += ` AND DATE(i.admission_date) >= DATE(?)`;
             params.push(from_date);
@@ -2432,11 +2698,11 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
             query += ` AND i.ward = ?`;
             params.push(ward);
         }
-        
+
         query += ` ORDER BY i.admission_date ASC`;
-        
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             uhid: r.uhid,
@@ -2454,7 +2720,7 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
             type: 'Normal',
             panel: r.panel || '-'
         }));
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2464,11 +2730,12 @@ app.get('/api/ipd/reports/department-wise-admission', async (req, res) => {
 // Male/Female Admission Report
 app.get('/api/ipd/reports/male-female-admission', async (req, res) => {
     try {
-        const { from_date, to_date, gender } = req.query;
-        
+        const { from_date, to_date, gender, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
+
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.admission_date, i.bed_number,
+                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.location_id,
                 p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state, p.source,
                 d.name as department_name,
                 dis.discharge_date, dis.discharge_time
@@ -2476,10 +2743,10 @@ app.get('/api/ipd/reports/male-female-admission', async (req, res) => {
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
             LEFT JOIN ipd_discharges dis ON i.ipd_number = dis.ipd_number
-            WHERE 1=1
+            WHERE 1=1 ${locFilter.clause}
         `;
-        let params = [];
-        
+        let params = [...locFilter.params];
+
         if (from_date) {
             query += ` AND DATE(i.admission_date) >= DATE(?)`;
             params.push(from_date);
@@ -2494,11 +2761,11 @@ app.get('/api/ipd/reports/male-female-admission', async (req, res) => {
             query += ` AND UPPER(p.gender) LIKE ?`;
             params.push(gender === 'MALE' ? 'M%' : 'F%');
         }
-        
+
         query += ` ORDER BY i.admission_date ASC`;
-        
+
         const rows = await db.all(query, params);
-        
+
         // Format the output
         const data = rows.map((r, index) => ({
             s_no: index + 1,
@@ -2514,7 +2781,7 @@ app.get('/api/ipd/reports/male-female-admission', async (req, res) => {
             department: r.department_name || '',
             source: r.source || 'Normal'
         }));
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2524,11 +2791,12 @@ app.get('/api/ipd/reports/male-female-admission', async (req, res) => {
 // Patient Admit Report
 app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
     try {
-        const { selected_date, department, ward, patient_id, patient_name } = req.query;
-        
+        const { selected_date, department, ward, patient_id, patient_name, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
+
         let query = `
             SELECT 
-                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.ward, i.status, i.unit,
+                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.ward, i.status, i.unit, i.location_id,
                 p.patient_name, p.age, p.age_unit, p.gender, p.guardian_name, p.address, p.city, p.state,
                 d.name as department_name,
                 dis.discharge_date, dis.discharge_status
@@ -2541,9 +2809,10 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
                 i.status = 'Admitted'
                 OR (i.status = 'Discharged' AND DATE(i.discharge_date) > DATE(?))
             )
+            ${locFilter.clause}
         `;
-        let params = [selected_date, selected_date];
-        
+        let params = [selected_date, selected_date, ...locFilter.params];
+
         if (department && department !== 'All Departments') {
             query += ` AND d.name = ?`;
             params.push(department);
@@ -2560,11 +2829,11 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
             query += ` AND p.patient_name LIKE ?`;
             params.push(`%${patient_name}%`);
         }
-        
+
         query += ` ORDER BY i.admission_date ASC`;
-        
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             cr_no: r.uhid,
@@ -2579,7 +2848,7 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
             bed_no: r.bed_number || '',
             pro_diag: '-'
         }));
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2589,18 +2858,21 @@ app.get('/api/ipd/reports/patient-admit-report', async (req, res) => {
 // Patient Transfer Report
 app.get('/api/ipd/reports/patient-transfer-report', async (req, res) => {
     try {
-        const { start_date, department, ward } = req.query;
-        
-        // 1. Find all patients that had a transfer matching the criteria
+        const { start_date, department, ward, location_scope } = req.query;
+        const locAdm = buildReportLocationFilter(req, 'a', location_scope);
+        const locI = buildReportLocationFilter(req, 'i', location_scope);
+
+        // 1. Find all patients that had a transfer matching the criteria within allowed location
         let baseQuery = `
             SELECT DISTINCT t.ipd_number 
             FROM ipd_transfer_history t
+            JOIN ipd_admissions a ON t.ipd_number = a.ipd_number
             LEFT JOIN departments nd ON t.new_department_id = nd.id
             LEFT JOIN departments od ON t.old_department_id = od.id
-            WHERE DATE(t.transfer_date) >= DATE(?)
+            WHERE DATE(t.transfer_date) >= DATE(?) ${locAdm.clause}
         `;
-        let params = [start_date];
-        
+        let params = [start_date, ...locAdm.params];
+
         if (department && department !== 'All Departments') {
             baseQuery += ` AND (nd.name = ? OR od.name = ?)`;
             params.push(department, department);
@@ -2609,20 +2881,20 @@ app.get('/api/ipd/reports/patient-transfer-report', async (req, res) => {
             baseQuery += ` AND (t.new_ward = ? OR t.old_ward = ?)`;
             params.push(ward, ward);
         }
-        
+
         const matchingPatients = await db.all(baseQuery, params);
-        
+
         if (matchingPatients.length === 0) {
             return res.json({ success: true, data: [] });
         }
-        
+
         const ipdNumbers = matchingPatients.map(p => p.ipd_number);
         const placeholders = ipdNumbers.map(() => '?').join(',');
-        
+
         // 2. Fetch admission details for those patients
         const admissions = await db.all(`
             SELECT 
-                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.ward, i.status,
+                i.ipd_number, i.uhid, i.admission_date, i.bed_number, i.ward, i.status, i.location_id,
                 p.patient_name, p.age, p.age_unit, p.gender,
                 d.name as department_name,
                 dis.discharge_date
@@ -2630,9 +2902,9 @@ app.get('/api/ipd/reports/patient-transfer-report', async (req, res) => {
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
             LEFT JOIN ipd_discharges dis ON i.ipd_number = dis.ipd_number AND dis.discharge_status != 'Cancelled'
-            WHERE i.ipd_number IN (${placeholders})
-        `, ipdNumbers);
-        
+            WHERE i.ipd_number IN (${placeholders}) ${locI.clause}
+        `, [...ipdNumbers, ...locI.params]);
+
         // 3. Fetch full transfer history for those patients
         const transfers = await db.all(`
             SELECT 
@@ -2647,22 +2919,22 @@ app.get('/api/ipd/reports/patient-transfer-report', async (req, res) => {
             WHERE t.ipd_number IN (${placeholders})
             ORDER BY t.transfer_date ASC
         `, ipdNumbers);
-        
+
         // Build nested response
         const data = admissions.map((adm, index) => {
             const patientTransfers = transfers.filter(t => t.ipd_number === adm.ipd_number);
-            
+
             // Reconstruct the original admission by looking at the oldest transfer's "old" values, or the current values if no transfer
             let origDept = adm.department_name;
             let origWard = adm.ward;
             let origBed = adm.bed_number;
-            
+
             if (patientTransfers.length > 0) {
                 origDept = patientTransfers[0].old_department_name || origDept;
                 origWard = patientTransfers[0].old_ward || origWard;
                 origBed = patientTransfers[0].old_bed_number || origBed;
             }
-            
+
             return {
                 s_no: index + 1,
                 cr_no: adm.uhid,
@@ -2687,7 +2959,7 @@ app.get('/api/ipd/reports/patient-transfer-report', async (req, res) => {
                 }))
             };
         });
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2697,12 +2969,13 @@ app.get('/api/ipd/reports/patient-transfer-report', async (req, res) => {
 // Patient Discharge Report
 app.get('/api/ipd/reports/patient-discharge-report', async (req, res) => {
     try {
-        const { from_date, to_date, department, ward } = req.query;
-        
+        const { from_date, to_date, department, ward, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
+
         let query = `
             SELECT 
                 dis.ipd_number, dis.discharge_date, dis.discharge_time, dis.discharge_status, dis.final_diagnosis,
-                i.uhid, i.admission_date, i.bed_number, i.ward,
+                i.uhid, i.admission_date, i.bed_number, i.ward, i.location_id,
                 p.patient_name, p.guardian_name, p.age, p.age_unit, p.gender, p.patient_type,
                 d.name as department_name,
                 doc.name as doctor_name
@@ -2713,9 +2986,10 @@ app.get('/api/ipd/reports/patient-discharge-report', async (req, res) => {
             LEFT JOIN doctors doc ON i.doctor_id = doc.id
             WHERE dis.discharge_status != 'Cancelled'
             AND DATE(dis.discharge_date) BETWEEN DATE(?) AND DATE(?)
+            ${locFilter.clause}
         `;
-        let params = [from_date, to_date];
-        
+        let params = [from_date, to_date, ...locFilter.params];
+
         if (department && department !== 'All Departments') {
             query += ` AND d.name = ?`;
             params.push(department);
@@ -2724,11 +2998,11 @@ app.get('/api/ipd/reports/patient-discharge-report', async (req, res) => {
             query += ` AND i.ward = ?`;
             params.push(ward);
         }
-        
+
         query += ` ORDER BY DATE(dis.discharge_date) ASC, dis.discharge_time ASC`;
-        
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => ({
             s_no: index + 1,
             cr_no: r.uhid,
@@ -2749,7 +3023,7 @@ app.get('/api/ipd/reports/patient-discharge-report', async (req, res) => {
             consultant: r.doctor_name || '-',
             user: '-' // Native schema lacks tracking
         }));
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2759,8 +3033,9 @@ app.get('/api/ipd/reports/patient-discharge-report', async (req, res) => {
 // Department Occupancy Rate Report
 app.get('/api/ipd/reports/department-occupancy-rate', async (req, res) => {
     try {
-        const { to_date } = req.query;
-        
+        const { to_date, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'a', location_scope);
+
         let query = `
             WITH ActivePatients AS (
                 SELECT 
@@ -2775,7 +3050,7 @@ app.get('/api/ipd/reports/department-occupancy-rate', async (req, res) => {
                     ) as current_department_id
                 FROM ipd_admissions a
                 JOIN patients p ON a.uhid = p.uhid
-                WHERE DATE(a.admission_date) <= DATE(?)
+                WHERE DATE(a.admission_date) <= DATE(?) ${locFilter.clause}
                 AND (
                     a.ipd_number NOT IN (SELECT ipd_number FROM ipd_discharges WHERE DATE(discharge_date) <= DATE(?))
                 )
@@ -2803,10 +3078,10 @@ app.get('/api/ipd/reports/department-occupancy-rate', async (req, res) => {
             GROUP BY d.id, d.name
             ORDER BY d.id ASC
         `;
-        let params = [to_date, to_date, to_date];
-        
+        let params = [to_date, to_date, ...locFilter.params, to_date];
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => {
             const male_occ = r.male_occupied || 0;
             const female_occ = r.female_occupied || 0;
@@ -2826,7 +3101,7 @@ app.get('/api/ipd/reports/department-occupancy-rate', async (req, res) => {
                 occupancy: occupancy
             };
         });
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2836,8 +3111,12 @@ app.get('/api/ipd/reports/department-occupancy-rate', async (req, res) => {
 // Ward Occupancy Rate Report
 app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
     try {
-        const { to_date } = req.query;
-        
+        const { to_date, location_scope } = req.query;
+        const locActive = buildReportLocationFilter(req, 'a', location_scope);
+        const locAdm = buildReportLocationFilter(req, '', location_scope);
+        const locTr = buildReportLocationFilter(req, '', location_scope);
+        const locSub = buildReportLocationFilter(req, '', location_scope);
+
         let query = `
             WITH ActivePatients AS (
                 SELECT 
@@ -2855,7 +3134,7 @@ app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
                         a.ward
                     ) as current_ward
                 FROM ipd_admissions a
-                WHERE DATE(a.admission_date) <= DATE(?)
+                WHERE DATE(a.admission_date) <= DATE(?) ${locActive.clause}
                 AND (
                     a.ipd_number NOT IN (SELECT ipd_number FROM ipd_discharges WHERE DATE(discharge_date) <= DATE(?))
                 )
@@ -2863,9 +3142,9 @@ app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
             WardBeds AS (
                 SELECT ward, COUNT(DISTINCT bed_number) as total_beds
                 FROM (
-                    SELECT ward, bed_number FROM ipd_admissions WHERE ward IS NOT NULL AND bed_number IS NOT NULL
+                    SELECT ward, bed_number FROM ipd_admissions WHERE ward IS NOT NULL AND bed_number IS NOT NULL ${locAdm.clause}
                     UNION
-                    SELECT new_ward as ward, new_bed_number as bed_number FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND new_bed_number IS NOT NULL
+                    SELECT new_ward as ward, new_bed_number as bed_number FROM ipd_transfer_history WHERE new_ward IS NOT NULL AND new_bed_number IS NOT NULL ${locTr.clause}
                 )
                 GROUP BY ward
             )
@@ -2876,14 +3155,14 @@ app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
                 COUNT(ap.ipd_number) as occupied_beds
             FROM WardBeds wb
             LEFT JOIN ActivePatients ap ON wb.ward = ap.current_ward
-            LEFT JOIN departments d ON ap.current_department_id = d.id OR (ap.current_department_id IS NULL AND d.id = (SELECT department_id FROM ipd_admissions WHERE ward = wb.ward LIMIT 1))
+            LEFT JOIN departments d ON ap.current_department_id = d.id OR (ap.current_department_id IS NULL AND d.id = (SELECT department_id FROM ipd_admissions WHERE ward = wb.ward ${locSub.clause} LIMIT 1))
             GROUP BY wb.ward
             ORDER BY d.name ASC, wb.ward ASC
         `;
-        let params = [to_date, to_date, to_date, to_date];
-        
+        let params = [to_date, to_date, to_date, ...locActive.params, to_date, ...locAdm.params, ...locTr.params, ...locSub.params];
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => {
             const available = r.available_beds || 0;
             const occupied = r.occupied_beds || 0;
@@ -2900,7 +3179,7 @@ app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
                 occupancy: occupancy
             };
         });
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2910,13 +3189,15 @@ app.get('/api/ipd/reports/ward-occupancy-rate', async (req, res) => {
 // Patient Avg Rate Report
 app.get('/api/ipd/reports/patient-avg-rate', async (req, res) => {
     try {
-        const { from_date, to_date } = req.query;
-        
+        const { from_date, to_date, location_scope } = req.query;
+        const locAdm = buildReportLocationFilter(req, '', location_scope);
+        const locDis = buildReportLocationFilter(req, 'a', location_scope);
+
         let query = `
             WITH Admissions AS (
                 SELECT department_id, COUNT(*) as adm_count
                 FROM ipd_admissions
-                WHERE DATE(admission_date) >= DATE(?) AND DATE(admission_date) <= DATE(?)
+                WHERE DATE(admission_date) >= DATE(?) AND DATE(admission_date) <= DATE(?) ${locAdm.clause}
                 GROUP BY department_id
             ),
             Discharges AS (
@@ -2930,7 +3211,7 @@ app.get('/api/ipd/reports/patient-avg-rate', async (req, res) => {
                     COUNT(*) as dis_count
                 FROM ipd_discharges d
                 JOIN ipd_admissions a ON d.ipd_number = a.ipd_number
-                WHERE DATE(d.discharge_date) >= DATE(?) AND DATE(d.discharge_date) <= DATE(?)
+                WHERE DATE(d.discharge_date) >= DATE(?) AND DATE(d.discharge_date) <= DATE(?) ${locDis.clause}
                 AND d.ipd_number NOT IN (SELECT ipd_number FROM ipd_discharge_cancellations)
                 GROUP BY current_department_id
             )
@@ -2944,10 +3225,10 @@ app.get('/api/ipd/reports/patient-avg-rate', async (req, res) => {
             WHERE COALESCE(a.adm_count, 0) > 0 OR COALESCE(dis.dis_count, 0) > 0 OR 1=1
             ORDER BY d.id ASC
         `;
-        let params = [from_date, to_date, from_date, to_date];
-        
+        let params = [from_date, to_date, ...locAdm.params, from_date, to_date, ...locDis.params];
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => {
             return {
                 s_no: index + 1,
@@ -2956,7 +3237,7 @@ app.get('/api/ipd/reports/patient-avg-rate', async (req, res) => {
                 discharge: r.discharges
             };
         });
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -2966,8 +3247,11 @@ app.get('/api/ipd/reports/patient-avg-rate', async (req, res) => {
 // Patient Avg Rate - Ward Report
 app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
     try {
-        const { from_date, to_date } = req.query;
-        
+        const { from_date, to_date, location_scope } = req.query;
+        const locWm = buildReportLocationFilter(req, 'a', location_scope);
+        const locAdm = buildReportLocationFilter(req, '', location_scope);
+        const locDis = buildReportLocationFilter(req, 'a', location_scope);
+
         let query = `
             WITH WardMaster AS (
                 SELECT DISTINCT 
@@ -2975,13 +3259,13 @@ app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
                     COALESCE(th.new_ward, a.ward) as ward
                 FROM ipd_admissions a
                 LEFT JOIN ipd_transfer_history th ON a.ipd_number = th.ipd_number
-                WHERE COALESCE(th.new_ward, a.ward) IS NOT NULL
+                WHERE COALESCE(th.new_ward, a.ward) IS NOT NULL ${locWm.clause}
             ),
             Admissions AS (
                 SELECT department_id, ward, COUNT(*) as adm_count
                 FROM ipd_admissions
                 WHERE DATE(admission_date) >= DATE(?) AND DATE(admission_date) <= DATE(?)
-                AND ward IS NOT NULL
+                AND ward IS NOT NULL ${locAdm.clause}
                 GROUP BY department_id, ward
             ),
             Discharges AS (
@@ -3001,7 +3285,7 @@ app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
                     COUNT(*) as dis_count
                 FROM ipd_discharges d
                 JOIN ipd_admissions a ON d.ipd_number = a.ipd_number
-                WHERE DATE(d.discharge_date) >= DATE(?) AND DATE(d.discharge_date) <= DATE(?)
+                WHERE DATE(d.discharge_date) >= DATE(?) AND DATE(d.discharge_date) <= DATE(?) ${locDis.clause}
                 AND d.ipd_number NOT IN (SELECT ipd_number FROM ipd_discharge_cancellations)
                 GROUP BY current_department_id, current_ward
             )
@@ -3016,10 +3300,10 @@ app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
             LEFT JOIN Discharges dis ON wm.department_id = dis.current_department_id AND wm.ward = dis.current_ward
             ORDER BY d.name ASC, wm.ward ASC
         `;
-        let params = [from_date, to_date, from_date, to_date];
-        
+        let params = [...locWm.params, from_date, to_date, ...locAdm.params, from_date, to_date, ...locDis.params];
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => {
             return {
                 s_no: index + 1,
@@ -3029,7 +3313,7 @@ app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
                 discharge: r.discharges
             };
         });
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -3039,12 +3323,14 @@ app.get('/api/ipd/reports/patient-avg-rate-ward', async (req, res) => {
 // Patient Death Report
 app.get('/api/ipd/reports/patient-death', async (req, res) => {
     try {
-        const { from_date, to_date } = req.query;
-        
+        const { from_date, to_date, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
+
         let query = `
             SELECT 
                 i.ipd_number,
                 i.uhid,
+                i.location_id,
                 p.patient_name,
                 p.age,
                 p.age_unit,
@@ -3083,16 +3369,17 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
             LEFT JOIN doctors doc ON i.doctor_id = doc.id
             WHERE d.discharge_status = 'Death'
             AND DATE(d.discharge_date) >= DATE(?) AND DATE(d.discharge_date) <= DATE(?)
+            ${locFilter.clause}
             AND d.ipd_number NOT IN (SELECT ipd_number FROM ipd_discharge_cancellations)
             ORDER BY DATE(d.discharge_date) DESC, d.discharge_time DESC
         `;
-        let params = [from_date, to_date];
-        
+        let params = [from_date, to_date, ...locFilter.params];
+
         const rows = await db.all(query, params);
-        
+
         const data = rows.map((r, index) => {
             let admitDate = r.admission_date ? r.admission_date.replace('T', ' ').substring(0, 16) : '-'; // Basic format if stored as ISO
-            
+
             // Format admit_date
             if (r.admission_date && r.admission_date.includes('-')) {
                 try {
@@ -3105,11 +3392,11 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
                         let min = String(dt.getMinutes()).padStart(2, '0');
                         let ampm = hh >= 12 ? 'PM' : 'AM';
                         hh = hh % 12;
-                        hh = hh ? hh : 12; 
+                        hh = hh ? hh : 12;
                         hh = String(hh).padStart(2, '0');
                         admitDate = `${dd}-${mm}-${yyyy} / ${hh}:${min} ${ampm}`;
                     }
-                } catch(e){}
+                } catch (e) { }
             }
 
             // Format death_date
@@ -3128,12 +3415,12 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
                         }
                         let ampm = hh >= 12 ? 'PM' : 'AM';
                         let hForm = hh % 12;
-                        hForm = hForm ? hForm : 12; 
+                        hForm = hForm ? hForm : 12;
                         hForm = String(hForm).padStart(2, '0');
-                        
+
                         deathDate = `${dParts[2]}-${dParts[1]}-${dParts[0]} / ${hForm}:${min} ${ampm}`;
                     }
-                } catch(e){}
+                } catch (e) { }
             }
 
             return {
@@ -3153,7 +3440,7 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
                 department_name: r.department_name || '-'
             };
         });
-        
+
         res.json({ success: true, data });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -3167,10 +3454,11 @@ app.get('/api/ipd/reports/patient-death', async (req, res) => {
 
 app.get('/api/ipd/reports/time-wise-admission', async (req, res) => {
     try {
-        const { from_date, to_date, department_id } = req.query;
+        const { from_date, to_date, department_id, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'a', location_scope);
         let query = `
             SELECT 
-                a.admission_date, a.ipd_number, a.ward, a.bed_number,
+                a.admission_date, a.ipd_number, a.ward, a.bed_number, a.location_id,
                 p.uhid, p.patient_name, p.age, p.gender, p.guardian_name,
                 d.name as department_name, doc.name as consultant_name
             FROM ipd_admissions a
@@ -3179,17 +3467,18 @@ app.get('/api/ipd/reports/time-wise-admission', async (req, res) => {
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
             WHERE date(a.admission_date) >= date(?) 
               AND date(a.admission_date) <= date(?)
+              ${locFilter.clause}
         `;
-        const params = [from_date, to_date];
+        const params = [from_date, to_date, ...locFilter.params];
         if (department_id && department_id !== 'all') {
             query += ' AND a.department_id = ?';
             params.push(department_id);
         }
         query += ' ORDER BY time(a.admission_date) ASC';
-        
-        const db = await initDB();
-        const records = await db.all(query, params);
-        res.json({ success: true, data: records });
+
+        const dbInst = db || await initDB();
+        const records = await dbInst.all(query, params);
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data: records });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -3197,7 +3486,9 @@ app.get('/api/ipd/reports/time-wise-admission', async (req, res) => {
 
 app.get('/api/ipd/reports/patient-month-rate', async (req, res) => {
     try {
-        const { year, department_id } = req.query;
+        const { year, department_id, location_scope } = req.query;
+        const locAdm = buildReportLocationFilter(req, 'a', location_scope);
+        const locDeath = buildReportLocationFilter(req, 'dr', location_scope);
         let query = `
             SELECT 
                 strftime('%m', a.admission_date) as month,
@@ -3209,15 +3500,15 @@ app.get('/api/ipd/reports/patient-month-rate', async (req, res) => {
                      ELSE 1 END) as total_days
             FROM ipd_admissions a
             LEFT JOIN departments d ON a.department_id = d.id
-            WHERE strftime('%Y', a.admission_date) = ?
+            WHERE strftime('%Y', a.admission_date) = ? ${locAdm.clause}
         `;
-        const params = [year];
+        const params = [year, ...locAdm.params];
         if (department_id && department_id !== 'all') {
             query += ' AND a.department_id = ?';
             params.push(department_id);
         }
         query += ' GROUP BY month, department_name ORDER BY month ASC';
-        
+
         // Also fetch deaths per month for the same criteria
         let deathQuery = `
             SELECT 
@@ -3226,27 +3517,27 @@ app.get('/api/ipd/reports/patient-month-rate', async (req, res) => {
                 COUNT(dr.id) as deaths
             FROM opd_death_registrations dr
             LEFT JOIN departments d ON dr.department_id = d.id
-            WHERE strftime('%Y', dr.death_date) = ?
+            WHERE strftime('%Y', dr.death_date) = ? ${locDeath.clause}
         `;
-        const deathParams = [year];
+        const deathParams = [year, ...locDeath.params];
         if (department_id && department_id !== 'all') {
             deathQuery += ' AND dr.department_id = ?';
             deathParams.push(department_id);
         }
         deathQuery += ' GROUP BY month, department_name';
-        
-        const db = await initDB();
-        const records = await db.all(query, params);
-        const deathRecords = await db.all(deathQuery, deathParams);
-        
+
+        const dbInst = db || await initDB();
+        const records = await dbInst.all(query, params);
+        const deathRecords = await dbInst.all(deathQuery, deathParams);
+
         // Merge deaths into records
         records.forEach(r => {
             const match = deathRecords.find(dr => dr.month === r.month && dr.department_name === r.department_name);
             r.deaths = match ? match.deaths : 0;
             // Days in month approx 30 for avg daily
-            r.avg_daily = (r.total_days / 30.0).toFixed(2); 
+            r.avg_daily = (r.total_days / 30.0).toFixed(2);
         });
-        
+
         res.json({ success: true, data: records });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -3255,29 +3546,36 @@ app.get('/api/ipd/reports/patient-month-rate', async (req, res) => {
 
 app.get('/api/ipd/reports/department-census', async (req, res) => {
     try {
-        const { from_date, to_date } = req.query;
-        // A robust census requires historical tracking which is complex. 
-        // We will approximate it based on admissions, discharges, and deaths within the period.
-        const db = await initDB();
-        
+        const { from_date, to_date, location_scope } = req.query;
+        const dbInst = db || await initDB();
+        const locRaw = buildReportLocationFilter(req, '', location_scope);
+
         const query = `
             SELECT 
                 d.id as department_id,
                 d.name as department_name,
-                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND date(admission_date) < date(?)) as historical_admissions,
-                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND status = 'Discharged' AND date(discharge_date) < date(?)) as historical_discharges,
-                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND date(admission_date) >= date(?) AND date(admission_date) <= date(?)) as period_admissions,
-                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND status = 'Discharged' AND date(discharge_date) >= date(?) AND date(discharge_date) <= date(?)) as period_discharges,
-                (SELECT COUNT(*) FROM ipd_transfer_history WHERE new_department_id = d.id AND date(transfer_date) >= date(?) AND date(transfer_date) <= date(?)) as transfer_in,
-                (SELECT COUNT(*) FROM ipd_transfer_history WHERE old_department_id = d.id AND date(transfer_date) >= date(?) AND date(transfer_date) <= date(?)) as transfer_out,
-                (SELECT COUNT(*) FROM opd_death_registrations WHERE department_id = d.id AND date(death_date) >= date(?) AND date(death_date) <= date(?)) as deaths
+                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND date(admission_date) < date(?) ${locRaw.clause}) as historical_admissions,
+                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND status = 'Discharged' AND date(discharge_date) < date(?) ${locRaw.clause}) as historical_discharges,
+                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND date(admission_date) >= date(?) AND date(admission_date) <= date(?) ${locRaw.clause}) as period_admissions,
+                (SELECT COUNT(*) FROM ipd_admissions WHERE department_id = d.id AND status = 'Discharged' AND date(discharge_date) >= date(?) AND date(discharge_date) <= date(?) ${locRaw.clause}) as period_discharges,
+                (SELECT COUNT(*) FROM ipd_transfer_history WHERE new_department_id = d.id AND date(transfer_date) >= date(?) AND date(transfer_date) <= date(?) ${locRaw.clause}) as transfer_in,
+                (SELECT COUNT(*) FROM ipd_transfer_history WHERE old_department_id = d.id AND date(transfer_date) >= date(?) AND date(transfer_date) <= date(?) ${locRaw.clause}) as transfer_out,
+                (SELECT COUNT(*) FROM opd_death_registrations WHERE department_id = d.id AND date(death_date) >= date(?) AND date(death_date) <= date(?) ${locRaw.clause}) as deaths
             FROM departments d
             ORDER BY d.name ASC
         `;
-        
-        const params = [from_date, from_date, from_date, to_date, from_date, to_date, from_date, to_date, from_date, to_date, from_date, to_date];
-        const records = await db.all(query, params);
-        
+
+        const params = [
+            from_date, ...locRaw.params,
+            from_date, ...locRaw.params,
+            from_date, to_date, ...locRaw.params,
+            from_date, to_date, ...locRaw.params,
+            from_date, to_date, ...locRaw.params,
+            from_date, to_date, ...locRaw.params,
+            from_date, to_date, ...locRaw.params
+        ];
+        const records = await dbInst.all(query, params);
+
         const processed = records.map(r => {
             const opening = r.historical_admissions - r.historical_discharges; // simplified
             const closing = opening + r.period_admissions + r.transfer_in - r.transfer_out - r.period_discharges - r.deaths;
@@ -3294,7 +3592,7 @@ app.get('/api/ipd/reports/department-census', async (req, res) => {
                 total: total
             };
         });
-        
+
         res.json({ success: true, data: processed });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
@@ -3303,11 +3601,12 @@ app.get('/api/ipd/reports/department-census', async (req, res) => {
 
 app.get('/api/ipd/reports/icd-report', async (req, res) => {
     try {
-        const { from_date, to_date, icd_code, department_id } = req.query;
+        const { from_date, to_date, icd_code, department_id, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'a', location_scope);
         let query = `
             SELECT 
                 icd.icd_code, icd.final_diagnosis,
-                a.ipd_number, a.admission_date, a.discharge_date,
+                a.ipd_number, a.admission_date, a.discharge_date, a.location_id,
                 p.uhid, p.patient_name,
                 d.name as department_name, doc.name as consultant_name
             FROM emr_icd_diagnosis icd
@@ -3315,9 +3614,9 @@ app.get('/api/ipd/reports/icd-report', async (req, res) => {
             JOIN patients p ON a.uhid = p.uhid
             LEFT JOIN departments d ON a.department_id = d.id
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
-            WHERE date(a.admission_date) >= date(?) AND date(a.admission_date) <= date(?)
+            WHERE date(a.admission_date) >= date(?) AND date(a.admission_date) <= date(?) ${locFilter.clause}
         `;
-        const params = [from_date, to_date];
+        const params = [from_date, to_date, ...locFilter.params];
         if (department_id && department_id !== 'all') {
             query += ' AND a.department_id = ?';
             params.push(department_id);
@@ -3327,10 +3626,10 @@ app.get('/api/ipd/reports/icd-report', async (req, res) => {
             params.push('%' + icd_code + '%');
         }
         query += ' ORDER BY a.admission_date ASC';
-        
-        const db = await initDB();
-        const records = await db.all(query, params);
-        res.json({ success: true, data: records });
+
+        const dbInst = db || await initDB();
+        const records = await dbInst.all(query, params);
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data: records });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -3338,7 +3637,8 @@ app.get('/api/ipd/reports/icd-report', async (req, res) => {
 
 app.get('/api/ipd/reports/icd-census', async (req, res) => {
     try {
-        const { from_date, to_date, icd_code, department_id } = req.query;
+        const { from_date, to_date, icd_code, department_id, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'a', location_scope);
         let query = `
             SELECT 
                 icd.icd_code, icd.final_diagnosis,
@@ -3350,9 +3650,9 @@ app.get('/api/ipd/reports/icd-census', async (req, res) => {
             JOIN ipd_admissions a ON icd.ipd_number = a.ipd_number
             JOIN patients p ON a.uhid = p.uhid
             LEFT JOIN departments d ON a.department_id = d.id
-            WHERE date(a.admission_date) >= date(?) AND date(a.admission_date) <= date(?)
+            WHERE date(a.admission_date) >= date(?) AND date(a.admission_date) <= date(?) ${locFilter.clause}
         `;
-        const params = [from_date, to_date];
+        const params = [from_date, to_date, ...locFilter.params];
         if (department_id && department_id !== 'all') {
             query += ' AND a.department_id = ?';
             params.push(department_id);
@@ -3362,10 +3662,10 @@ app.get('/api/ipd/reports/icd-census', async (req, res) => {
             params.push('%' + icd_code + '%');
         }
         query += ' GROUP BY icd.icd_code, icd.final_diagnosis, d.name ORDER BY total DESC';
-        
-        const db = await initDB();
-        const records = await db.all(query, params);
-        res.json({ success: true, data: records });
+
+        const dbInst = db || await initDB();
+        const records = await dbInst.all(query, params);
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data: records });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -3373,11 +3673,12 @@ app.get('/api/ipd/reports/icd-census', async (req, res) => {
 
 app.get('/api/ipd/reports/diagnosis-wise', async (req, res) => {
     try {
-        const { from_date, to_date, diagnosis, department_id } = req.query;
+        const { from_date, to_date, diagnosis, department_id, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'a', location_scope);
         let query = `
             SELECT 
                 icd.final_diagnosis, icd.icd_code,
-                a.ipd_number, a.admission_date, a.discharge_date,
+                a.ipd_number, a.admission_date, a.discharge_date, a.location_id,
                 p.uhid, p.patient_name, p.age, p.gender,
                 d.name as department_name, doc.name as consultant_name
             FROM emr_icd_diagnosis icd
@@ -3385,9 +3686,9 @@ app.get('/api/ipd/reports/diagnosis-wise', async (req, res) => {
             JOIN patients p ON a.uhid = p.uhid
             LEFT JOIN departments d ON a.department_id = d.id
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
-            WHERE date(a.admission_date) >= date(?) AND date(a.admission_date) <= date(?)
+            WHERE date(a.admission_date) >= date(?) AND date(a.admission_date) <= date(?) ${locFilter.clause}
         `;
-        const params = [from_date, to_date];
+        const params = [from_date, to_date, ...locFilter.params];
         if (department_id && department_id !== 'all') {
             query += ' AND a.department_id = ?';
             params.push(department_id);
@@ -3397,10 +3698,10 @@ app.get('/api/ipd/reports/diagnosis-wise', async (req, res) => {
             params.push('%' + diagnosis + '%');
         }
         query += ' ORDER BY a.admission_date ASC';
-        
-        const db = await initDB();
-        const records = await db.all(query, params);
-        res.json({ success: true, data: records });
+
+        const dbInst = db || await initDB();
+        const records = await dbInst.all(query, params);
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data: records });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -3409,9 +3710,10 @@ app.get('/api/ipd/reports/diagnosis-wise', async (req, res) => {
 // Get Discharge Search
 app.get('/api/ipd/discharge/search/:ipd_number', authenticateSession, allowStaffOrDoctor, async (req, res) => {
     try {
+        const locWhere = sqlLocWhere(req, 'i');
         const row = await db.get(`
             SELECT 
-                i.ipd_number, i.uhid, i.department_id, i.doctor_id, i.ward, i.bed_number, i.status, i.admission_date,
+                i.ipd_number, i.uhid, i.department_id, i.doctor_id, i.ward, i.bed_number, i.status, i.admission_date, i.location_id,
                 p.patient_name, p.guardian_name, p.address, p.city, p.state, p.phone, p.gender, p.age, p.age_unit,
                 d.discharge_no, d.discharge_date, d.discharge_time, d.discharge_status, d.icd_code, d.final_diagnosis, d.remark,
                 dept.name as department,
@@ -3423,13 +3725,13 @@ app.get('/api/ipd/discharge/search/:ipd_number', authenticateSession, allowStaff
             LEFT JOIN ipd_discharges d ON i.ipd_number = d.ipd_number AND d.discharge_status != 'Cancelled'
             LEFT JOIN ipd_discharge_advices da ON i.ipd_number = da.ipd_number
             LEFT JOIN ipd_discharge_summaries ds ON i.ipd_number = ds.ipd_number
-            WHERE i.ipd_number = ?
-        `, [req.params.ipd_number]);
-        
+            WHERE i.ipd_number = ? ${locWhere.clause}
+        `, [req.params.ipd_number, ...locWhere.params]);
+
         if (row) {
             res.json({ success: true, data: row });
         } else {
-            res.json({ success: false, message: "Patient not found." });
+            res.json({ success: false, message: "Patient not found in your active location." });
         }
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -3445,12 +3747,22 @@ app.post('/api/ipd/discharge', authenticateSession, allowStaffOrDoctor, async (r
         }
 
         await beginTx();
-        
-        const admission = await db.get(`SELECT * FROM ipd_admissions WHERE ipd_number = ?`, [ipd_number]);
+
+        const admission = await db.get(`
+            SELECT i.*, p.patient_name
+            FROM ipd_admissions i
+            LEFT JOIN patients p ON i.uhid = p.uhid
+            WHERE i.ipd_number = ?
+        `, [ipd_number]);
         if (!admission || admission.status === 'Discharged') {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Patient is not admitted or already discharged." });
         }
+        if (!isSameLocationRecord(req, admission.location_id)) {
+            await rollbackTx();
+            return res.status(403).json({ success: false, error: "Access Denied: IPD admission belongs to another hospital location." });
+        }
+        const locId = resolveWriteLocationId(req, admission.location_id);
 
         // Prevent duplicate active discharge at database/service layer
         const existingActive = await db.get(`
@@ -3466,14 +3778,14 @@ app.post('/api/ipd/discharge', authenticateSession, allowStaffOrDoctor, async (r
         }
 
         // Phase 9 Validation: Verify valid discharge advice exists
-        const advice = await db.get(`SELECT * FROM ipd_discharge_advices WHERE ipd_number = ? AND advice_status = 'ISSUED'`, [ipd_number]);
+        const advice = await db.get(`SELECT * FROM ipd_discharge_advices WHERE ipd_number = ? AND advice_status = 'ISSUED' AND COALESCE(location_id, ?) = ?`, [ipd_number, locId, locId]);
         if (!advice) {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Cannot discharge patient: An authorized doctor must issue discharge advice before completing final discharge." });
         }
 
         // Phase 9 Validation: Verify discharge summary exists and is reviewed/issued
-        const summary = await db.get(`SELECT * FROM ipd_discharge_summaries WHERE ipd_number = ?`, [ipd_number]);
+        const summary = await db.get(`SELECT * FROM ipd_discharge_summaries WHERE ipd_number = ? AND COALESCE(location_id, ?) = ?`, [ipd_number, locId, locId]);
         if (!summary || (summary.status !== 'Issued' && summary.status !== 'Reviewed')) {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Cannot discharge patient: Discharge summary is missing or still in unreviewed draft status." });
@@ -3481,17 +3793,17 @@ app.post('/api/ipd/discharge', authenticateSession, allowStaffOrDoctor, async (r
 
         // Generate unique final discharge number (DISYY-XXXXX)
         const dischargeNo = await getNextDischargeNumber();
-        
+
         await db.run(`
-            INSERT INTO ipd_discharges (discharge_no, ipd_number, uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [dischargeNo, ipd_number, admission.uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark]);
-        
+            INSERT INTO ipd_discharges (discharge_no, ipd_number, uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark, location_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [dischargeNo, ipd_number, admission.uhid, discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark, locId]);
+
         await db.run(`
             UPDATE ipd_admissions 
             SET status = 'Discharged', discharge_date = CURRENT_TIMESTAMP
-            WHERE ipd_number = ?
-        `, [ipd_number]);
+            WHERE ipd_number = ? AND location_id = ?
+        `, [ipd_number, locId]);
 
         // Sync final discharge date to discharge summary if one exists
         await db.run(`
@@ -3504,17 +3816,18 @@ app.post('/api/ipd/discharge', authenticateSession, allowStaffOrDoctor, async (r
         const username = req.user ? req.user.username : 'STAFF';
         const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
         await db.run(`
-            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
-            VALUES (?, 'FINAL_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?, ?)
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address, location_id)
+            VALUES (?, 'FINAL_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?, ?, ?)
         `, [
             username,
             ipd_number,
             admission.uhid,
             admission.patient_name || '',
             `Discharge No: ${dischargeNo}, Discharged on ${discharge_date} ${discharge_time}, status: ${discharge_status}, advice_no: ${advice.advice_no}`,
-            ip
+            ip,
+            locId
         ]);
-        
+
         await commitTx();
         res.json({ success: true, message: "Patient discharged successfully.", discharge_no: dischargeNo });
     } catch (e) {
@@ -3531,12 +3844,18 @@ app.put('/api/ipd/discharge/:ipd_number', authenticateSession, allowStaffOrDocto
     try {
         const { discharge_date, discharge_time, discharge_status, icd_code, final_diagnosis, remark } = req.body;
         const discharge = await db.get(`
-            SELECT id FROM ipd_discharges 
-            WHERE ipd_number = ? AND discharge_status != 'Cancelled'
+            SELECT d.id, COALESCE(d.location_id, a.location_id) as location_id
+            FROM ipd_discharges d
+            LEFT JOIN ipd_admissions a ON d.ipd_number = a.ipd_number
+            WHERE d.ipd_number = ? AND d.discharge_status != 'Cancelled'
         `, [req.params.ipd_number]);
         if (!discharge) {
             return res.status(404).json({ success: false, error: "Active discharge record not found for this admission." });
         }
+        if (!isSameLocationRecord(req, discharge.location_id)) {
+            return res.status(403).json({ success: false, error: "Access Denied: Discharge record belongs to another location." });
+        }
+        const locId = resolveWriteLocationId(req, discharge.location_id);
 
         await db.run(`
             UPDATE ipd_discharges 
@@ -3548,9 +3867,9 @@ app.put('/api/ipd/discharge/:ipd_number', authenticateSession, allowStaffOrDocto
         const username = req.user ? req.user.username : 'STAFF';
         const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
         await db.run(`
-            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, details, ip_address)
-            VALUES (?, 'UPDATE_IPD_DISCHARGE', 'IPD', ?, ?, ?)
-        `, [username, req.params.ipd_number, `Updated discharge details`, ip]);
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, details, ip_address, location_id)
+            VALUES (?, 'UPDATE_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?)
+        `, [username, req.params.ipd_number, `Updated discharge details`, ip, locId]);
 
         res.json({ success: true, message: "Discharge details updated successfully." });
     } catch (e) {
@@ -3563,46 +3882,52 @@ app.post('/api/ipd/discharge/cancel', authenticateSession, allowDischargeAdmin, 
     try {
         const { ipd_number, cancellation_reason } = req.body;
         if (!cancellation_reason) return res.status(400).json({ success: false, error: "Cancellation reason required." });
-        
+
         await beginTx();
-        
+
         const discharge = await db.get(`SELECT id FROM ipd_discharges WHERE ipd_number = ? AND discharge_status != 'Cancelled' ORDER BY id DESC LIMIT 1`, [ipd_number]);
         if (!discharge) {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "Discharge record not found." });
         }
-        
-        const admission = await db.get(`SELECT * FROM ipd_admissions WHERE ipd_number = ?`, [ipd_number]);
-        
-        // Check if original bed is available
-        const bedOccupied = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE department_id = ? AND ward = ? AND bed_number = ? AND status = 'Admitted'`, [admission.department_id, admission.ward, admission.bed_number]);
+
+        const admission = await db.get(`SELECT i.*, p.patient_name FROM ipd_admissions i LEFT JOIN patients p ON i.uhid = p.uhid WHERE i.ipd_number = ?`, [ipd_number]);
+        if (!admission || !isSameLocationRecord(req, admission.location_id)) {
+            await rollbackTx();
+            return res.status(403).json({ success: false, error: "Access Denied: IPD admission belongs to another location." });
+        }
+        const locId = resolveWriteLocationId(req, admission.location_id);
+
+        // Check if original bed is available in same location
+        const bedOccupied = await db.get(`SELECT ipd_number FROM ipd_admissions WHERE department_id = ? AND ward = ? AND bed_number = ? AND status = 'Admitted' AND location_id = ?`, [admission.department_id, admission.ward, admission.bed_number, locId]);
         if (bedOccupied) {
             await rollbackTx();
             return res.status(400).json({ success: false, error: "The original bed is currently occupied. Please manually re-admit or transfer the patient to a new bed." });
         }
-        
+
         // Cancel discharge record
         await db.run(`UPDATE ipd_discharges SET discharge_status = 'Cancelled' WHERE id = ?`, [discharge.id]);
-        
+
         // Insert cancellation audit
-        await db.run(`INSERT INTO ipd_discharge_cancellations (ipd_number, discharge_id, cancellation_reason) VALUES (?, ?, ?)`, [ipd_number, discharge.id, cancellation_reason]);
-        
+        await db.run(`INSERT INTO ipd_discharge_cancellations (ipd_number, discharge_id, cancellation_reason, location_id) VALUES (?, ?, ?, ?)`, [ipd_number, discharge.id, cancellation_reason, locId]);
+
         // Restore admission
-        await db.run(`UPDATE ipd_admissions SET status = 'Admitted', discharge_date = NULL WHERE ipd_number = ?`, [ipd_number]);
-        
+        await db.run(`UPDATE ipd_admissions SET status = 'Admitted', discharge_date = NULL WHERE ipd_number = ? AND location_id = ?`, [ipd_number, locId]);
+
         // Audit log cancellation
         const username = req.user ? req.user.username : 'ADMIN';
         const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
         await db.run(`
-            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
-            VALUES (?, 'CANCEL_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?, ?)
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address, location_id)
+            VALUES (?, 'CANCEL_IPD_DISCHARGE', 'IPD', ?, ?, ?, ?, ?, ?)
         `, [
             username,
             ipd_number,
             admission.uhid,
             admission.patient_name || '',
             `Discharge cancelled: ${cancellation_reason}`,
-            ip
+            ip,
+            locId
         ]);
 
         await commitTx();
@@ -3620,9 +3945,11 @@ app.post('/api/ipd/discharge/cancel', authenticateSession, allowDischargeAdmin, 
 // List Discharge Advices with Filtering & Pagination (14 required columns)
 app.get('/api/ipd/discharge-advices', authenticateSession, allowStaffOrDoctor, async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        const allLoc = isAllLocationMode(req);
         const { search, department_id, status = 'pending', from_date, to_date, page = 1, limit = 50 } = req.query;
-        let whereClauses = ['1=1'];
-        let params = [];
+        let whereClauses = allLoc ? ['1=1'] : ['COALESCE(da.location_id, ia.location_id) = ?'];
+        let params = allLoc ? [] : [locId];
 
         if (status === 'pending') {
             whereClauses.push("da.advice_status = 'ISSUED' AND ia.status = 'Admitted'");
@@ -3678,6 +4005,7 @@ app.get('/api/ipd/discharge-advices', authenticateSession, allowStaffOrDoctor, a
                 p.gender,
                 ia.ward,
                 ia.bed_number,
+                COALESCE(da.location_id, ia.location_id) as location_id,
                 COALESCE(dept.name, da.department_name, '') as department_name,
                 da.department_id,
                 COALESCE(doc.name, da.doctor_name, '') as doctor_name,
@@ -3728,6 +4056,8 @@ app.get('/api/ipd/discharge-advices', authenticateSession, allowStaffOrDoctor, a
 // GET single Discharge Advice by advice_no
 app.get('/api/ipd/discharge-advice/:advice_no', authenticateSession, allowStaffOrDoctor, async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        const allLoc = isAllLocationMode(req);
         const row = await db.get(`
             SELECT 
                 da.*,
@@ -3745,8 +4075,8 @@ app.get('/api/ipd/discharge-advice/:advice_no', authenticateSession, allowStaffO
             LEFT JOIN departments dept ON dept.id = COALESCE(da.department_id, ia.department_id)
             LEFT JOIN doctors doc ON doc.id = COALESCE(da.doctor_id, ia.doctor_id)
             LEFT JOIN ipd_discharge_summaries ds ON da.ipd_number = ds.ipd_number
-            WHERE da.advice_no = ?
-        `, [req.params.advice_no]);
+            WHERE da.advice_no = ? ${allLoc ? '' : 'AND COALESCE(da.location_id, ia.location_id) = ?'}
+        `, allLoc ? [req.params.advice_no] : [req.params.advice_no, locId]);
 
         if (!row) {
             return res.status(404).json({ success: false, message: 'Discharge advice not found' });
@@ -3758,6 +4088,7 @@ app.get('/api/ipd/discharge-advice/:advice_no', authenticateSession, allowStaffO
 });
 app.get('/api/ipd/patients', async (req, res) => {
     try {
+        const locWhere = sqlLocWhere(req, 'i');
         const rows = await db.all(`
             SELECT 
                 i.ipd_number,
@@ -3768,13 +4099,15 @@ app.get('/api/ipd/patients', async (req, res) => {
                 i.ward,
                 i.bed_number,
                 i.admission_date,
-                i.status
+                i.status,
+                i.location_id
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
             LEFT JOIN doctors doc ON i.doctor_id = doc.id
+            WHERE 1=1 ${locWhere.clause}
             ORDER BY i.admission_date DESC
-        `);
+        `, locWhere.params);
         res.json({ success: true, data: rows });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -3799,15 +4132,7 @@ app.use('/api/emr', (req, res, next) => {
 // Patient Clinical Summary & Complete EMR Report for EMR
 app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async (req, res) => {
     try {
-        // Role & permission check if user header or query is supplied
-        const authUser = req.headers['x-user'] || req.query.user;
-        if (authUser && users[authUser]) {
-            const hasPerm = users[authUser].permissions.includes('emr');
-            if (!hasPerm) {
-                return res.status(403).json({ success: false, message: 'Unauthorized: EMR module access denied for user.' });
-            }
-        }
-
+        const locId = getReqLocationId(req);
         const query = req.query.ipd || req.query.ipdNo || req.query.opd || req.query.opdNo || req.query.uhid || req.query.query;
         const fromDate = req.query.from_date || req.query.fromDate || null;
         const toDate = req.query.to_date || req.query.toDate || null;
@@ -3815,7 +4140,7 @@ app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async
         const encounterNo = req.query.encounter || req.query.encounter_no || null;
         const includePrevOpd = req.query.include_prev_opd !== 'false';
         const { getPatientClinicalSummary } = require('./services/clinical_summary_service');
-        const summary = await getPatientClinicalSummary(db, query, fromDate, toDate, searchType, encounterNo, includePrevOpd);
+        const summary = await getPatientClinicalSummary(db, query, fromDate, toDate, searchType, encounterNo, includePrevOpd, isAllLocationMode(req) ? null : locId);
         if (summary.error) {
             return res.status(summary.status || 400).json({ success: false, message: summary.error });
         }
@@ -3823,10 +4148,10 @@ app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async
         // Asynchronously audit log patient medical record access
         try {
             const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
-            const logUser = authUser || req.headers['x-username'] || 'Admin';
+            const logUser = (req.user && req.user.username) || req.headers['x-username'] || 'Admin';
             await db.run(`
-                INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address, location_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 logUser,
                 'VIEW_PATIENT_EMR',
@@ -3835,9 +4160,10 @@ app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async
                 summary.patient?.uhid,
                 summary.patient?.patient_name,
                 `Search query: ${query}, SearchType: ${searchType}`,
-                ip
+                ip,
+                resolveWriteLocationId(req, summary.patient?.location_id)
             ]);
-        } catch(logErr) {
+        } catch (logErr) {
             // Non-blocking audit error
         }
 
@@ -3851,12 +4177,13 @@ app.get(['/api/emr/patient-clinical-summary', '/api/emr/patient-summary'], async
 // Audit logging endpoint for report generation and PDF exports
 app.post('/api/emr/audit-log', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
         const { action, uhid, encounterType, encounterNo, patientName, details } = req.body;
-        const username = req.headers['x-user'] || req.headers['x-username'] || 'Admin';
+        const username = (req.user && req.user.username) || req.headers['x-user'] || req.headers['x-username'] || 'Admin';
         const ip = req.ip || req.connection?.remoteAddress || '127.0.0.1';
         await db.run(`
-            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO emr_audit_logs (username, action, encounter_type, encounter_no, uhid, patient_name, details, ip_address, location_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             username,
             action || 'ACCESS_EMR',
@@ -3865,7 +4192,8 @@ app.post('/api/emr/audit-log', async (req, res) => {
             uhid || 'N/A',
             patientName || 'N/A',
             typeof details === 'object' ? JSON.stringify(details) : String(details || ''),
-            ip
+            ip,
+            locId
         ]);
         res.json({ success: true });
     } catch (err) {
@@ -3876,14 +4204,15 @@ app.post('/api/emr/audit-log', async (req, res) => {
 
 app.post('/api/emr/register-receiving', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
         const { department, register_name, register_type, register_code, from_page, to_page, start_date, end_date, submit_by, received_by, condition, rack_no, part_no, remark } = req.body;
-        
+
         await db.run(`
             INSERT INTO emr_register_receiving (
-                department, register_name, register_type, register_code, from_page, to_page, start_date, end_date, submit_by, received_by, condition, rack_no, part_no, remark
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [department, register_name, register_type, register_code, from_page, to_page, start_date, end_date, submit_by, received_by, condition, rack_no, part_no, remark]);
-        
+                department, register_name, register_type, register_code, from_page, to_page, start_date, end_date, submit_by, received_by, condition, rack_no, part_no, remark, location_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [department, register_name, register_type, register_code, from_page, to_page, start_date, end_date, submit_by, received_by, condition, rack_no, part_no, remark, locId]);
+
         res.json({ success: true, message: 'Register Receiving Entry saved successfully' });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -3892,21 +4221,30 @@ app.post('/api/emr/register-receiving', async (req, res) => {
 
 app.post('/api/emr/icd-diagnosis', async (req, res) => {
     try {
+        let locId = getReqLocationId(req);
         const { ipd_number, diagnoses } = req.body;
-        
+
         if (!diagnoses || !diagnoses.length) {
             return res.status(400).json({ success: false, error: 'No diagnoses provided' });
         }
-        
+
+        if (ipd_number) {
+            const adm = await db.get('SELECT location_id FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
+            if (!adm || !isSameLocationRecord(req, adm.location_id)) {
+                return res.status(403).json({ success: false, error: 'Access Denied: IPD record belongs to another location or does not exist.' });
+            }
+            locId = resolveWriteLocationId(req, adm.location_id);
+        }
+
         await beginTx();
-        
+
         for (const diag of diagnoses) {
             await db.run(`
-                INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis, icd_code)
-                VALUES (?, ?, ?)
-            `, [ipd_number, diag.final_diagnosis, diag.icd_code]);
+                INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis, icd_code, location_id)
+                VALUES (?, ?, ?, ?)
+            `, [ipd_number, diag.final_diagnosis, diag.icd_code, locId]);
         }
-        
+
         await commitTx();
         res.json({ success: true, message: 'ICD Diagnosis saved successfully' });
     } catch (e) {
@@ -3917,21 +4255,30 @@ app.post('/api/emr/icd-diagnosis', async (req, res) => {
 
 app.post('/api/emr/icmp-code', async (req, res) => {
     try {
+        let locId = getReqLocationId(req);
         const { ipd_number, codes } = req.body;
-        
+
         if (!codes || !codes.length) {
             return res.status(400).json({ success: false, error: 'No ICMP codes provided' });
         }
-        
+
+        if (ipd_number) {
+            const adm = await db.get('SELECT location_id FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
+            if (!adm || !isSameLocationRecord(req, adm.location_id)) {
+                return res.status(403).json({ success: false, error: 'Access Denied: IPD record belongs to another location or does not exist.' });
+            }
+            locId = resolveWriteLocationId(req, adm.location_id);
+        }
+
         await beginTx();
-        
+
         for (const code of codes) {
             await db.run(`
-                INSERT INTO emr_icmp_codes (ipd_number, icmp_code, description)
-                VALUES (?, ?, ?)
-            `, [ipd_number, code.icmp_code, code.description]);
+                INSERT INTO emr_icmp_codes (ipd_number, icmp_code, description, location_id)
+                VALUES (?, ?, ?, ?)
+            `, [ipd_number, code.icmp_code, code.description, locId]);
         }
-        
+
         await commitTx();
         res.json({ success: true, message: 'ICMP Codes saved successfully' });
     } catch (e) {
@@ -3942,18 +4289,27 @@ app.post('/api/emr/icmp-code', async (req, res) => {
 
 app.post('/api/emr/mlc', async (req, res) => {
     try {
+        let locId = getReqLocationId(req);
         const { uhid, mlc_no, pi_no, mlc_doctor_id } = req.body;
-        
+
+        if (uhid) {
+            const pt = await db.get('SELECT location_id FROM patients WHERE uhid = ?', [uhid]);
+            if (!pt || !isSameLocationRecord(req, pt.location_id)) {
+                return res.status(403).json({ success: false, error: 'Access Denied: Patient UHID belongs to another location or does not exist.' });
+            }
+            locId = resolveWriteLocationId(req, pt.location_id);
+        }
+
         const existingMLC = await db.get('SELECT mlc_no FROM emr_mlc_entries WHERE mlc_no = ?', [mlc_no]);
         if (existingMLC) {
             return res.status(400).json({ success: false, error: 'MLC Number already exists' });
         }
-        
+
         await db.run(`
-            INSERT INTO emr_mlc_entries (uhid, mlc_no, pi_no, mlc_doctor_id)
-            VALUES (?, ?, ?, ?)
-        `, [uhid, mlc_no, pi_no, mlc_doctor_id]);
-        
+            INSERT INTO emr_mlc_entries (uhid, mlc_no, pi_no, mlc_doctor_id, location_id)
+            VALUES (?, ?, ?, ?, ?)
+        `, [uhid, mlc_no, pi_no, mlc_doctor_id, locId]);
+
         res.json({ success: true, message: 'MLC Entry saved successfully' });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -3964,11 +4320,11 @@ app.post('/api/emr/mlc', async (req, res) => {
 // 16. Old Bed Occupancy
 app.get('/api/ipd/reports/old-bed-occupancy', async (req, res) => {
     try {
-        let { from_date, to_date } = req.query;
+        let { from_date, to_date, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
-        // This simulates historical bed occupancy by showing patients who were discharged in the period
+
         let query = `
             SELECT 
                 date(i.discharge_date) as date,
@@ -3978,18 +4334,20 @@ app.get('/api/ipd/reports/old-bed-occupancy', async (req, res) => {
                 i.ipd_number,
                 date(i.admission_date) as admission_date,
                 date(i.discharge_date) as discharge_date,
-                'Discharged' as bed_status
+                'Discharged' as bed_status,
+                i.location_id
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN beds b ON i.bed_id = b.id
             LEFT JOIN wards w ON b.ward_id = w.id
-            WHERE i.status = 'discharged'
+            WHERE LOWER(i.status) = 'discharged'
             AND date(i.discharge_date) >= date(?) AND date(i.discharge_date) <= date(?)
+            ${locFilter.clause}
             ORDER BY date(i.discharge_date) DESC
         `;
-        
-        const rows = await db.all(query, [from_date, to_date]);
-        res.json({ success: true, data: rows });
+
+        const rows = await db.all(query, [from_date, to_date, ...locFilter.params]);
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data: rows });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -3998,11 +4356,11 @@ app.get('/api/ipd/reports/old-bed-occupancy', async (req, res) => {
 // 17. Old Admit Report
 app.get('/api/ipd/reports/old-admit-report', async (req, res) => {
     try {
-        let { from_date, to_date } = req.query;
+        let { from_date, to_date, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, 'i', location_scope);
         if (!from_date) from_date = new Date().toISOString().split('T')[0];
         if (!to_date) to_date = new Date().toISOString().split('T')[0];
-        
-        // Historical admissions (discharged patients)
+
         let query = `
             SELECT 
                 date(i.admission_date) as admission_date,
@@ -4017,20 +4375,22 @@ app.get('/api/ipd/reports/old-admit-report', async (req, res) => {
                 w.name as ward,
                 b.bed_number,
                 u.username as doctor,
-                i.admission_type
+                i.admission_type,
+                i.location_id
             FROM ipd_admissions i
             JOIN patients p ON i.uhid = p.uhid
             LEFT JOIN departments d ON i.department_id = d.id
             LEFT JOIN beds b ON i.bed_id = b.id
             LEFT JOIN wards w ON b.ward_id = w.id
             LEFT JOIN users u ON i.doctor_id = u.id
-            WHERE i.status = 'discharged'
+            WHERE LOWER(i.status) = 'discharged'
             AND date(i.admission_date) >= date(?) AND date(i.admission_date) <= date(?)
+            ${locFilter.clause}
             ORDER BY i.admission_date DESC
         `;
-        
-        const rows = await db.all(query, [from_date, to_date]);
-        res.json({ success: true, data: rows });
+
+        const rows = await db.all(query, [from_date, to_date, ...locFilter.params]);
+        res.json({ success: true, location_scope: locFilter.effectiveScope, data: rows });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4044,6 +4404,14 @@ app.get('/api/ipd/reports/old-admit-report', async (req, res) => {
 // Get eligible OPD patients for IPD bulk admission
 app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({
+                success: false,
+                error: "IPD Bulk Simulation is restricted to Location 2 (DUMMY) users."
+            });
+        }
+
         const { department_id, unit, gender, limit, exclude_uhids } = req.query;
         if (!department_id || !gender) {
             return res.json({ success: false, error: "Missing department_id or gender" });
@@ -4065,11 +4433,14 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
             return res.json({ success: true, data: [] });
         }
 
-        // Build base query to select real patients from OPD visits
+        // Strict Location 2 + SAME-DAY OPD filter: never pull old Location 1 patients into Location 2 simulation
         let baseWhere = `
-            WHERE p.patient_name NOT LIKE 'IPD Auto%'
+            WHERE v.location_id = 2
+              AND p.location_id = 2
+              AND date(v.visit_date) = date('now', 'localtime')
+              AND p.patient_name NOT LIKE 'IPD Auto%'
               AND p.uhid NOT IN (
-                  SELECT uhid FROM ipd_admissions WHERE status = 'Admitted'
+                  SELECT uhid FROM ipd_admissions WHERE status = 'Admitted' AND location_id = 2
               )
               AND v.department_id = ?
               AND p.gender = ?
@@ -4117,14 +4488,17 @@ app.get('/api/ipd/bulk/eligible_opd_patients', async (req, res) => {
             `, [...unitParams, maxCount]);
         }
 
-        // If we still need more patients, fetch from same department without strict unit match
+        // If we still need more patients, fetch from same-day Location 2 OPD without strict unit match
         if (patients.length < maxCount) {
             const needed = maxCount - patients.length;
             const currentUhidList = [...excludedList, ...patients.map(p => p.uhid)];
             let fallbackWhere = `
-                WHERE p.patient_name NOT LIKE 'IPD Auto%'
+                WHERE v.location_id = 2
+                  AND p.location_id = 2
+                  AND date(v.visit_date) = date('now', 'localtime')
+                  AND p.patient_name NOT LIKE 'IPD Auto%'
                   AND p.uhid NOT IN (
-                      SELECT uhid FROM ipd_admissions WHERE status = 'Admitted'
+                      SELECT uhid FROM ipd_admissions WHERE status = 'Admitted' AND location_id = 2
                   )
                   AND v.department_id = ?
                   AND p.gender = ?
@@ -4194,15 +4568,19 @@ app.get('/api/ipd/bulk/config', async (req, res) => {
 
 app.post('/api/ipd/bulk/schedule_investigation', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, error: "IPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
         const { ipd_number, uhid, investigation_name } = req.body;
-        
+
         // Between 30 and 90 mins (1800000 ms to 5400000 ms)
         const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
         const scheduledTime = new Date(Date.now() + delayMs).toISOString();
 
-        await db.run(`INSERT INTO ipd_scheduled_tasks (task_type, ipd_number, uhid, investigation_name, scheduled_time, status) VALUES (?, ?, ?, ?, ?, ?)`,
-            ['investigation_bill', ipd_number, uhid, investigation_name, scheduledTime, 'Pending']);
-            
+        await db.run(`INSERT INTO ipd_scheduled_tasks (task_type, ipd_number, uhid, investigation_name, scheduled_time, status, location_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            ['investigation_bill', ipd_number, uhid, investigation_name, scheduledTime, 'Pending', locId]);
+
         res.json({ success: true, message: "Scheduled successfully", scheduledTime });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -4214,22 +4592,26 @@ setInterval(async () => {
     try {
         if (!db) return;
         const now = new Date().toISOString();
-        const pendingTasks = await db.all(`SELECT id, ipd_number, uhid, investigation_name FROM ipd_scheduled_tasks WHERE status = 'Pending' AND scheduled_time <= ?`, [now]);
-        
+        const pendingTasks = await db.all(`SELECT id, ipd_number, uhid, investigation_name, location_id FROM ipd_scheduled_tasks WHERE status = 'Pending' AND scheduled_time <= ?`, [now]);
+
         for (const task of pendingTasks) {
-            // Check if service already generated (to avoid duplication)
             const exists = await db.get(`SELECT id FROM ipd_patient_services WHERE ipd_number = ? AND service_name = ?`, [task.ipd_number, task.investigation_name]);
             if (!exists) {
-                // Get config amount to bill
                 let amount = 500;
-                // Assuming department config could be derived, but we just fall back if we don't have it
                 const configAmt = await db.get(`SELECT default_amount FROM ipd_bulk_config WHERE investigation_name = ?`, [task.investigation_name]);
                 if (configAmt && configAmt.default_amount) amount = configAmt.default_amount;
 
+                let taskLocId = task.location_id;
+                if (!taskLocId && task.ipd_number) {
+                    const adm = await db.get(`SELECT location_id FROM ipd_admissions WHERE ipd_number = ?`, [task.ipd_number]);
+                    if (adm && adm.location_id) taskLocId = adm.location_id;
+                }
+                taskLocId = taskLocId || LOCATION_DUMMY;
+
                 await db.run(`
-                    INSERT INTO ipd_patient_services (ipd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status)
-                    VALUES (?, ?, ?, date('now','localtime'), 'Investigation', ?, 0, 'Unpaid')
-                `, [task.ipd_number, task.uhid, task.investigation_name, amount]);
+                    INSERT INTO ipd_patient_services (ipd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status, location_id)
+                    VALUES (?, ?, ?, date('now','localtime'), 'Investigation', ?, 0, 'Unpaid', ?)
+                `, [task.ipd_number, task.uhid, task.investigation_name, amount, taskLocId]);
             }
             await db.run(`UPDATE ipd_scheduled_tasks SET status = 'Completed' WHERE id = ?`, [task.id]);
         }
@@ -4242,9 +4624,15 @@ setInterval(async () => {
 // OPD Bulk Entry & Excel Integration APIs
 // ==========================================
 
+app.use(['/api/opd/bulk', '/api/opd/bulk_job', '/api/bulk/import_excel', '/api/bulk/excel_status', '/api/bulk/available_excel_patients'], requirePermission(() => db, 'OPD'));
+
 // Import Excel Patients API
 app.post('/api/bulk/import_excel', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
         const defaultExcelPaths = [
             path.join(__dirname, 'public', 'OPD', 'OPD bulk entry data.xlsx'),
             path.join(__dirname, 'public', 'js', 'OPD bulk entry data.xlsx'),
@@ -4433,6 +4821,10 @@ app.get('/api/bulk/excel_status', async (req, res) => {
 // Get Available Excel Patients for Queue
 app.get('/api/bulk/available_excel_patients', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, error: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
         const gender = req.query.gender || 'Male';
         const limit = parseInt(req.query.limit) || 10;
 
@@ -4470,7 +4862,7 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
 
         const randomizedPatients = patients.map(p => {
             let rp = { ...p };
-            
+
             // Randomize Name and Title
             if (rp.gender === 'Male' || rp.gender === 'M') {
                 rp.name_title = 'MR.';
@@ -4486,7 +4878,7 @@ app.get('/api/bulk/available_excel_patients', async (req, res) => {
             rp.guardian_name = getRandomItem(GUARDIAN_NAMES);
             rp.address = getRandomItem(LOCATIONS);
             rp.city = rp.address; // Keep city same as address for consistency
-            
+
             return rp;
         });
 
@@ -4538,6 +4930,10 @@ app.get('/api/opd/bulk/config', async (req, res) => {
 // Schedule Delayed OPD Investigation Billing (30 to 90 mins)
 app.post('/api/opd/bulk/schedule_investigation', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
         const { opd_number, uhid, investigation_name } = req.body;
         if (!opd_number || !uhid || !investigation_name) {
             return res.status(400).json({ success: false, message: "Missing required fields (opd_number, uhid, investigation_name)" });
@@ -4548,9 +4944,9 @@ app.post('/api/opd/bulk/schedule_investigation', async (req, res) => {
         const scheduledTime = new Date(Date.now() + delayMs).toISOString();
 
         await db.run(`
-            INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status)
-            VALUES (?, ?, ?, ?, ?, 'Pending')
-        `, ['investigation_bill', opd_number, uhid, investigation_name, scheduledTime]);
+            INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status, location_id)
+            VALUES (?, ?, ?, ?, ?, 'Pending', ?)
+        `, ['investigation_bill', opd_number, uhid, investigation_name, scheduledTime, locId]);
 
         res.json({ success: true, message: "Investigation billing scheduled successfully", scheduledTime, delayMinutes: Math.round(delayMs / 60000) });
     } catch (e) {
@@ -4563,20 +4959,26 @@ setInterval(async () => {
     try {
         if (!db) return;
         const now = new Date().toISOString();
-        const pendingTasks = await db.all(`SELECT id, opd_number, uhid, investigation_name FROM opd_scheduled_tasks WHERE status = 'Pending' AND scheduled_time <= ?`, [now]);
+        const pendingTasks = await db.all(`SELECT id, opd_number, uhid, investigation_name, location_id FROM opd_scheduled_tasks WHERE status = 'Pending' AND scheduled_time <= ?`, [now]);
 
         for (const task of pendingTasks) {
-            // Check if service already generated for this OPD visit to prevent duplicate billing
             const exists = await db.get(`SELECT id FROM opd_patient_services WHERE opd_number = ? AND service_name = ?`, [task.opd_number, task.investigation_name]);
             if (!exists) {
                 let amount = 350;
                 const configAmt = await db.get(`SELECT default_amount FROM opd_bulk_config WHERE investigation_name = ?`, [task.investigation_name]);
                 if (configAmt && configAmt.default_amount) amount = configAmt.default_amount;
 
+                let taskLocId = task.location_id;
+                if (!taskLocId && task.opd_number) {
+                    const visit = await db.get(`SELECT location_id FROM opd_visits WHERE opd_number = ?`, [task.opd_number]);
+                    if (visit && visit.location_id) taskLocId = visit.location_id;
+                }
+                taskLocId = taskLocId || LOCATION_DUMMY;
+
                 await db.run(`
-                    INSERT INTO opd_patient_services (opd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status)
-                    VALUES (?, ?, ?, date('now','localtime'), 'Investigation', ?, 0, 'Unpaid')
-                `, [task.opd_number, task.uhid, task.investigation_name, amount]);
+                    INSERT INTO opd_patient_services (opd_number, uhid, service_name, service_date, service_type, amount, paid_amount, status, location_id)
+                    VALUES (?, ?, ?, date('now','localtime'), 'Investigation', ?, 0, 'Unpaid', ?)
+                `, [task.opd_number, task.uhid, task.investigation_name, amount, taskLocId]);
             }
             await db.run(`UPDATE opd_scheduled_tasks SET status = 'Completed' WHERE id = ?`, [task.id]);
         }
@@ -4592,31 +4994,35 @@ setInterval(async () => {
 // POST /api/opd/bulk_job/create — Create a new job with queue items
 app.post('/api/opd/bulk_job/create', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
         const { items } = req.body;
         if (!items || !Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ success: false, message: 'No items provided' });
         }
 
-        const activeJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        const activeJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' AND COALESCE(location_id, 2) = ? LIMIT 1`, [locId]);
         if (activeJob) {
             return res.status(400).json({ success: false, message: 'A bulk job is currently running. Please stop it before creating a new queue.' });
         }
 
-        // Cancel any existing non-completed job first
-        await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status IN ('Pending', 'Running')`);
+        // Cancel any existing non-completed job first in this location
+        await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status IN ('Pending', 'Running') AND COALESCE(location_id, 2) = ?`, [locId]);
 
-        // Create new job
-        const jobRes = await db.run(`INSERT INTO opd_bulk_jobs (status, created_at, updated_at) VALUES ('Pending', datetime('now'), datetime('now'))`);
+        // Create new job scoped to Location 2
+        const jobRes = await db.run(`INSERT INTO opd_bulk_jobs (status, location_id, created_at, updated_at) VALUES ('Pending', ?, datetime('now'), datetime('now'))`, [locId]);
         const jobId = jobRes.lastID;
 
-        // Insert all queue items
+        // Insert all queue items scoped to Location 2
         const stmt = await db.prepare(`
             INSERT INTO opd_bulk_queue_items (
                 job_id, sno, patient_name, age, gender, guardian_name, guardian_relation,
                 address, city, state, mobile, dept_id, dept_name, unit, visit_type,
                 real_uhid, excel_id, excel_sno, diagnosis, investigation,
-                inv_test_code, inv_amount, diag_enabled, selected, status
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Pending')
+                inv_test_code, inv_amount, diag_enabled, selected, status, location_id
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'Pending',?)
         `);
 
         for (const item of items) {
@@ -4630,7 +5036,8 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
                 '', item.investigation || '',
                 item.inv_test_code || 'LAB-001', item.inv_amount || 300,
                 0,
-                item.selected !== false ? 1 : 0
+                item.selected !== false ? 1 : 0,
+                locId
             ]);
         }
         await stmt.finalize();
@@ -4645,7 +5052,11 @@ app.post('/api/opd/bulk_job/create', async (req, res) => {
 // POST /api/opd/bulk_job/run — Start or Resume the current Pending job
 app.post('/api/opd/bulk_job/run', async (req, res) => {
     try {
-        const job = await db.get(`SELECT id, status FROM opd_bulk_jobs WHERE status IN ('Pending', 'Stopped') ORDER BY id DESC LIMIT 1`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
+        const job = await db.get(`SELECT id, status FROM opd_bulk_jobs WHERE status IN ('Pending', 'Stopped') AND COALESCE(location_id, 2) = ? ORDER BY id DESC LIMIT 1`, [locId]);
         if (!job) {
             return res.status(400).json({ success: false, message: 'No pending job found. Please create a queue first.' });
         }
@@ -4659,9 +5070,12 @@ app.post('/api/opd/bulk_job/run', async (req, res) => {
 // POST /api/opd/bulk_job/stop — Stop the currently running job
 app.post('/api/opd/bulk_job/stop', async (req, res) => {
     try {
-        const result = await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
-        // Also un-stall any item stuck in 'Processing' state (e.g. if server crashed mid-item)
-        await db.run(`UPDATE opd_bulk_queue_items SET status = 'Pending', updated_at = datetime('now') WHERE status = 'Processing'`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
+        const result = await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running' AND COALESCE(location_id, 2) = ?`, [locId]);
+        await db.run(`UPDATE opd_bulk_queue_items SET status = 'Pending', updated_at = datetime('now') WHERE status = 'Processing' AND COALESCE(location_id, 2) = ?`, [locId]);
         res.json({ success: true, message: 'Job stopped', changes: result.changes });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -4671,16 +5085,17 @@ app.post('/api/opd/bulk_job/stop', async (req, res) => {
 // POST /api/opd/bulk_job/reset — Delete all items and the job
 app.post('/api/opd/bulk_job/reset', async (req, res) => {
     try {
-        const activeJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
+        const activeJob = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' AND COALESCE(location_id, 2) = ? LIMIT 1`, [locId]);
         if (activeJob) {
             return res.status(400).json({ success: false, message: 'A bulk job is currently running. Please stop it first.' });
         }
-        
-        // Stop any running job first (safety fallback)
-        await db.run(`UPDATE opd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
-        // Delete all queue items and jobs
-        await db.run(`DELETE FROM opd_bulk_queue_items`);
-        await db.run(`DELETE FROM opd_bulk_jobs`);
+
+        await db.run(`DELETE FROM opd_bulk_queue_items WHERE COALESCE(location_id, 2) = ?`, [locId]);
+        await db.run(`DELETE FROM opd_bulk_jobs WHERE COALESCE(location_id, 2) = ?`, [locId]);
         res.json({ success: true, message: 'Queue reset' });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -4690,7 +5105,11 @@ app.post('/api/opd/bulk_job/reset', async (req, res) => {
 // POST /api/opd/bulk_job/archive — Mark job as archived to clear UI
 app.post('/api/opd/bulk_job/archive', async (req, res) => {
     try {
-        await db.run(`UPDATE opd_bulk_jobs SET status = 'Archived', updated_at = datetime('now') WHERE status = 'Completed'`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: "OPD Bulk Simulation is restricted to Location 2 (DUMMY) users." });
+        }
+        await db.run(`UPDATE opd_bulk_jobs SET status = 'Archived', updated_at = datetime('now') WHERE status = 'Completed' AND COALESCE(location_id, 2) = ?`, [locId]);
         res.json({ success: true, message: 'Queue archived' });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -4700,16 +5119,17 @@ app.post('/api/opd/bulk_job/archive', async (req, res) => {
 // GET /api/opd/bulk_job/status — Get current job status + all items
 app.get('/api/opd/bulk_job/status', async (req, res) => {
     try {
-        const job = await db.get(`SELECT * FROM opd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
+        const locId = getReqLocationId(req);
+        const job = await db.get(`SELECT * FROM opd_bulk_jobs WHERE status != 'Archived' AND COALESCE(location_id, 2) = ? ORDER BY id DESC LIMIT 1`, [locId]);
         if (!job) {
-            return res.json({ success: true, job: null, items: [] });
+            return res.json({ success: true, job: null, items: [], simulation_allowed: locId === LOCATION_DUMMY });
         }
         const items = await db.all(`SELECT * FROM opd_bulk_queue_items WHERE job_id = ? ORDER BY sno ASC`, [job.id]);
         const total = items.length;
         const completed = items.filter(i => i.status === 'Completed').length;
         const failed = items.filter(i => i.status === 'Failed').length;
         const pending = items.filter(i => i.status === 'Pending').length;
-        res.json({ success: true, job, items, stats: { total, completed, failed, pending } });
+        res.json({ success: true, job, items, stats: { total, completed, failed, pending }, simulation_allowed: locId === LOCATION_DUMMY });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4718,8 +5138,9 @@ app.get('/api/opd/bulk_job/status', async (req, res) => {
 // GET /api/opd/bulk_job/active — Check if there is an active (Running) job
 app.get('/api/opd/bulk_job/active', async (req, res) => {
     try {
-        const job = await db.get(`SELECT id, status FROM opd_bulk_jobs WHERE status IN ('Running', 'Pending') ORDER BY id DESC LIMIT 1`);
-        res.json({ success: true, active: !!job, job: job || null });
+        const locId = getReqLocationId(req);
+        const job = await db.get(`SELECT id, status FROM opd_bulk_jobs WHERE status IN ('Running', 'Pending') AND COALESCE(location_id, 2) = ? ORDER BY id DESC LIMIT 1`, [locId]);
+        res.json({ success: true, active: !!job, job: job || null, simulation_allowed: locId === LOCATION_DUMMY });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4740,8 +5161,9 @@ setInterval(async () => {
     bulkJobWorkerRunning = true;
     try {
         // Find a Running job
-        const job = await db.get(`SELECT id FROM opd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
+        const job = await db.get(`SELECT id, location_id FROM opd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
         if (!job) { bulkJobWorkerRunning = false; return; }
+        const jobLocId = job.location_id || LOCATION_DUMMY;
 
         // Strict 10-second real-time rate limit between OPDs
         if (Date.now() - opdJobState.lastProcessedTime < 10000) {
@@ -4749,7 +5171,7 @@ setInterval(async () => {
             return;
         }
 
-        
+
 
         // Atomically claim one Pending item for this job (prevents race conditions)
         const item = await db.get(`
@@ -4782,8 +5204,8 @@ setInterval(async () => {
 
             // --- Validate Pediatrics Age Rule ---
             const isPediatrics = (claimed.dept_name || '').toLowerCase().includes('paediatric') ||
-                                  (claimed.dept_name || '').toLowerCase().includes('pediatric') ||
-                                  String(claimed.dept_id) === '3';
+                (claimed.dept_name || '').toLowerCase().includes('pediatric') ||
+                String(claimed.dept_id) === '3';
             const ageNum = parseInt(claimed.age) || 0;
             if (isPediatrics && ageNum >= 18) {
                 await db.run(`UPDATE opd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
@@ -4794,9 +5216,9 @@ setInterval(async () => {
 
             // --- Validate Ob/Gyn Gender Rule ---
             const isObGyn = (claimed.dept_name || '').toLowerCase().includes('obstetric') ||
-                             (claimed.dept_name || '').toLowerCase().includes('gynaecolog') ||
-                             (claimed.dept_name || '').toLowerCase().includes('gynecolog') ||
-                             String(claimed.dept_id) === '4';
+                (claimed.dept_name || '').toLowerCase().includes('gynaecolog') ||
+                (claimed.dept_name || '').toLowerCase().includes('gynecolog') ||
+                String(claimed.dept_id) === '4';
             if (isObGyn && (claimed.gender || '').toLowerCase() !== 'female') {
                 await db.run(`UPDATE opd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
                     ['Obstetrics & Gynaecology is available only for Female patients.', claimed.id]);
@@ -4804,11 +5226,11 @@ setInterval(async () => {
                 return;
             }
 
-            // --- Handle UHID (New vs Revisit) ---
+            // --- Handle UHID (New vs Revisit within job location only) ---
             let uhid = isRevisit ? claimed.real_uhid : null;
             let existingPatient = null;
             if (uhid) {
-                existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ?', [uhid.trim()]);
+                existingPatient = await db.get('SELECT uhid FROM patients WHERE uhid = ? AND location_id = ?', [uhid.trim(), jobLocId]);
             }
 
             await beginTx();
@@ -4821,13 +5243,13 @@ setInterval(async () => {
                     INSERT INTO patients (
                         uhid, patient_category, patient_type, panel, source, name_title, patient_name,
                         gender, guardian_relation, guardian_name, city, address, state,
-                        age, age_unit, phone, source_excel_sno
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        age, age_unit, phone, source_excel_sno, location_id
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 `, [
                     uhid, 'General', 'General', null, 'General', title, claimed.patient_name,
                     claimed.gender, claimed.guardian_relation || null, claimed.guardian_name || null,
                     claimed.city || 'Bhopal', claimed.address || null, claimed.state || 'MADHYA PRADESH',
-                    claimed.age, 'Years', claimed.mobile || null, claimed.excel_sno || null
+                    claimed.age, 'Years', claimed.mobile || null, claimed.excel_sno || null, jobLocId
                 ]);
             }
 
@@ -4838,24 +5260,26 @@ setInterval(async () => {
                 INSERT INTO opd_visits (
                     opd_number, uhid, is_mlc, department_id, unit, doctor_id,
                     registration_fee, payment_mode, visit_date, visit_time,
-                    diagnosis, investigation, source_type
-                ) VALUES (?,?,0,?,?,NULL,?,?,date('now','localtime'),time('now','localtime'),?,?,'EXCEL_BULK')
+                    diagnosis, investigation, source_type, location_id
+                ) VALUES (?,?,0,?,?,NULL,?,?,date('now','localtime'),time('now','localtime'),?,?,'EXCEL_BULK',?)
             `, [
                 opdNumber, uhid, claimed.dept_id, claimed.unit,
                 isRevisit ? '0' : '500', 'Cash',
-                '', claimed.investigation || ''
+                '', claimed.investigation || '', jobLocId
             ]);
 
-            // Token number
-            const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ?', [claimed.dept_id]);
+            // Token number scoped cleanly per location
+            const tokenRes = await db.get('SELECT MAX(token_number) as max_token FROM opd_tokens WHERE date(created_at) = date("now") AND department_id = ? AND COALESCE(location_id, ?) = ?', [claimed.dept_id, jobLocId, jobLocId]);
             const tokenNumber = (tokenRes.max_token || 0) + 1;
-            await db.run(`INSERT INTO opd_tokens (opd_number, uhid, department_id, doctor_id, token_number) VALUES (?,?,?,NULL,?)`,
-                [opdNumber, uhid, claimed.dept_id, tokenNumber]);
+            await db.run(`INSERT INTO opd_tokens (opd_number, uhid, department_id, doctor_id, token_number, location_id) VALUES (?,?,?,NULL,?,?)`,
+                [opdNumber, uhid, claimed.dept_id, tokenNumber, jobLocId]);
 
-            // Mark Excel patient as Registered
+            // Mark Excel patient as Registered (only store UHID, NEVER generated opd_number)
             if (claimed.excel_id || claimed.excel_sno) {
-                try { await db.run(`UPDATE excel_patients SET status='Registered', uhid=? WHERE id=? OR source_excel_sno=?`,
-                    [uhid, claimed.excel_id || null, claimed.excel_sno || null]); } catch(e) {}
+                try {
+                    await db.run(`UPDATE excel_patients SET status='Registered', uhid=? WHERE id=? OR source_excel_sno=?`,
+                        [uhid, claimed.excel_id || null, claimed.excel_sno || null]);
+                } catch (e) { }
             }
 
             await commitTx();
@@ -4870,16 +5294,16 @@ setInterval(async () => {
                     const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
                     const scheduledTime = new Date(Date.now() + delayMs).toISOString();
                     await db.run(`
-                        INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status)
-                        VALUES ('investigation_bill', ?, ?, ?, ?, 'Pending')
-                    `, [opdNumber, uhid, claimed.investigation, scheduledTime]);
-                } catch(e) { console.error('[BulkJob] Failed to schedule investigation:', e.message); }
+                        INSERT INTO opd_scheduled_tasks (task_type, opd_number, uhid, investigation_name, scheduled_time, status, location_id)
+                        VALUES ('investigation_bill', ?, ?, ?, ?, 'Pending', ?)
+                    `, [opdNumber, uhid, claimed.investigation, scheduledTime, jobLocId]);
+                } catch (e) { console.error('[BulkJob] Failed to schedule investigation:', e.message); }
             }
 
             console.log(`[BulkJob] Item ${claimed.id} (sno:${claimed.sno}) Completed → OPD: ${opdNumber}, UHID: ${uhid}`);
 
         } catch (itemErr) {
-            await db.run(`ROLLBACK`).catch(() => {});
+            await db.run(`ROLLBACK`).catch(() => { });
             console.error(`[BulkJob] Item ${claimed.id} Failed:`, itemErr.message);
             await db.run(`UPDATE opd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
                 [itemErr.message, claimed.id]);
@@ -4897,7 +5321,7 @@ setInterval(async () => {
 app.post('/api/admin/users', async (req, res) => {
     try {
         const p = req.body;
-        
+
         if (!p.username || !p.password) {
             return res.status(400).json({ success: false, message: 'Username and Password are required' });
         }
@@ -4910,19 +5334,25 @@ app.post('/api/admin/users', async (req, res) => {
             return res.status(400).json({ success: false, message: 'User Name already exists' });
         }
 
+        const parsedLoc = normalizeLocationInput(p.user_loc || 'Location 1');
+        if (!parsedLoc) {
+            return res.status(400).json({ success: false, message: 'Invalid User Loc. Allowed options: Location 1 (REAL) or Location 2 (DUMMY).' });
+        }
+
         await beginTx();
 
         const insertUser = await db.run(`
             INSERT INTO users (
-                username, password_hash, billing_summary, authentication, user_level, user_loc, user_type, department_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                username, password_hash, billing_summary, authentication, user_level, user_loc, location_id, user_type, department_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             p.username,
             password_hash,
             p.billing_summary,
             p.authentication,
             p.user_level,
-            p.user_loc,
+            parsedLoc.userLoc,
+            parsedLoc.locationId,
             p.user_type,
             p.department_id || null
         ]);
@@ -5036,10 +5466,10 @@ app.get('/api/admin/users/:id', async (req, res) => {
         const userId = req.params.id;
         const user = await db.get('SELECT * FROM users WHERE id = ?', [userId]);
         if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-        
+
         const perms = await db.all('SELECT module_name, has_permission FROM user_permissions WHERE user_id = ?', [userId]);
         const lab = await db.get('SELECT * FROM user_laboratory WHERE user_id = ?', [userId]);
-        
+
         let mailHelpdeskPerms = await db.get('SELECT * FROM user_mail_helpdesk_permissions WHERE user_id = ?', [userId]);
         if (!mailHelpdeskPerms) {
             const hasParent = perms.some(p => p.module_name === 'Mail & Helpdesk' && p.has_permission === 1);
@@ -5078,16 +5508,24 @@ app.put('/api/admin/users/:id', async (req, res) => {
     try {
         const userId = req.params.id;
         const p = req.body;
-        
+
+        const parsedLocUpd = p.user_loc ? normalizeLocationInput(p.user_loc) : null;
+        if (p.user_loc && !parsedLocUpd) {
+            return res.status(400).json({ success: false, message: 'Invalid User Loc. Allowed options: Location 1 (REAL) or Location 2 (DUMMY).' });
+        }
+
         await beginTx();
 
         await db.run(`
             UPDATE users SET 
-                billing_summary = ?, authentication = ?, user_level = ?, user_loc = ?, 
+                billing_summary = ?, authentication = ?, user_level = ?, user_loc = COALESCE(?, user_loc),
+                location_id = COALESCE(?, location_id),
                 user_type = ?, department_id = ?, start_date = ?, end_date = ?
             WHERE id = ?
         `, [
-            p.billing_summary, p.authentication, p.user_level, p.user_loc, 
+            p.billing_summary, p.authentication, p.user_level,
+            parsedLocUpd ? parsedLocUpd.userLoc : null,
+            parsedLocUpd ? parsedLocUpd.locationId : null,
             p.user_type, p.department_id || null, p.start_date, p.end_date, userId
         ]);
 
@@ -5109,7 +5547,7 @@ app.put('/api/admin/users/:id', async (req, res) => {
             INSERT INTO user_laboratory (user_id, lab_print, lab_save, lab_edit, lab_type, lab_designation)
             VALUES (?, ?, ?, ?, ?, ?)
         `, [
-            userId, p.lab_print ? 1 : 0, p.lab_save ? 1 : 0, p.lab_edit ? 1 : 0, 
+            userId, p.lab_print ? 1 : 0, p.lab_save ? 1 : 0, p.lab_edit ? 1 : 0,
             p.lab_type, p.lab_designation
         ]);
 
@@ -5186,11 +5624,11 @@ app.post('/api/admin/users/:id/reset-password', async (req, res) => {
     try {
         const userId = req.params.id;
         const { password } = req.body;
-        
+
         if (!password) return res.status(400).json({ success: false, message: 'Password is required' });
-        
+
         const password_hash = crypto.createHash('sha256').update(password).digest('hex');
-        
+
         await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash, userId]);
         res.json({ success: true, message: 'Password reset successfully.' });
     } catch (err) {
@@ -5206,10 +5644,18 @@ app.post('/api/admin/users/:id/reset-password', async (req, res) => {
 app.get('/api/dashboard/stats', async (req, res) => {
     try {
         const queryDate = req.query.date || new Date().toISOString().split('T')[0];
-        
-        // Resolve caller permissions authoritatively
+
+        // Resolve caller permissions & location authoritatively
         const user = await resolveUserAndPermissions(db, req);
-        const perms = user ? user.permissions : {};
+        if (!user) {
+            return res.status(401).json({ success: false, message: 'Authentication required.' });
+        }
+        req.user = user;
+        const perms = user.permissions || {};
+        const locScope = req.query.location_scope;
+        const locV = buildReportLocationFilter(req, 'v', locScope);
+        const locInnerV = buildReportLocationFilter(req, '', locScope);
+        const locRaw = buildReportLocationFilter(req, '', locScope);
 
         // 1. Total OPD Stats (only if OPD is permitted)
         let opdStats = { new_male: 0, new_female: 0, old_male: 0, old_female: 0, emergency: 0, total: 0 };
@@ -5228,11 +5674,12 @@ app.get('/api/dashboard/stats', async (req, res) => {
                 JOIN (
                     SELECT uhid, MIN(date(visit_date)) as first_visit
                     FROM opd_visits
+                    WHERE 1=1 ${locInnerV.clause}
                     GROUP BY uhid
                 ) f ON f.uhid = v.uhid
-                WHERE date(v.visit_date) = date(?)
+                WHERE date(v.visit_date) = date(?) ${locV.clause}
             `;
-            const row = await db.get(opdQuery, [queryDate]);
+            const row = await db.get(opdQuery, [...locInnerV.params, queryDate, ...locV.params]);
             if (row) {
                 opdStats = {
                     new_male: row.new_male || 0,
@@ -5250,8 +5697,8 @@ app.get('/api/dashboard/stats', async (req, res) => {
         let disTotal = 0;
         let birthStats = { lscs: 0, nd: 0, total: 0 };
         if (perms['IPD']) {
-            const adm = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE date(admission_date) = date(?)`, [queryDate]);
-            const dis = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE status = 'Discharged' AND date(discharge_date) = date(?)`, [queryDate]);
+            const adm = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE date(admission_date) = date(?) ${locRaw.clause}`, [queryDate, ...locRaw.params]);
+            const dis = await db.get(`SELECT COUNT(*) as total FROM ipd_admissions WHERE status = 'Discharged' AND date(discharge_date) = date(?) ${locRaw.clause}`, [queryDate, ...locRaw.params]);
             admTotal = adm?.total || 0;
             disTotal = dis?.total || 0;
         }
@@ -5259,7 +5706,7 @@ app.get('/api/dashboard/stats', async (req, res) => {
         // 3. Deaths (OPD death registrations)
         let deathTotal = 0;
         if (perms['OPD']) {
-            const death = await db.get(`SELECT COUNT(*) as total FROM opd_death_registrations WHERE date(death_date) = date(?)`, [queryDate]);
+            const death = await db.get(`SELECT COUNT(*) as total FROM opd_death_registrations WHERE date(death_date) = date(?) ${locRaw.clause}`, [queryDate, ...locRaw.params]);
             deathTotal = death?.total || 0;
         }
 
@@ -5269,13 +5716,13 @@ app.get('/api/dashboard/stats', async (req, res) => {
             const labQuery = `
                 SELECT service_name, COUNT(*) as count 
                 FROM (
-                    SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
+                    SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) ${locRaw.clause} AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
                     UNION ALL
-                    SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
+                    SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) ${locRaw.clause} AND (service_type = 'Lab' OR service_name LIKE '%Pathology%' OR service_name LIKE '%ology%')
                 )
                 GROUP BY service_name
             `;
-            labData = await db.all(labQuery, [queryDate, queryDate]);
+            labData = await db.all(labQuery, [queryDate, ...locRaw.params, queryDate, ...locRaw.params]);
         }
 
         // 5. Radiology Tests (only if Radiology is permitted)
@@ -5284,17 +5731,25 @@ app.get('/api/dashboard/stats', async (req, res) => {
             const radQuery = `
                 SELECT service_name, COUNT(*) as count 
                 FROM (
-                    SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
+                    SELECT service_name FROM opd_patient_services WHERE date(service_date) = date(?) ${locRaw.clause} AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
                     UNION ALL
-                    SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
+                    SELECT service_name FROM ipd_patient_services WHERE date(service_date) = date(?) ${locRaw.clause} AND (service_type = 'Radiology' OR service_name LIKE '%X-Ray%' OR service_name LIKE '%Scan%' OR service_name LIKE '%MRI%' OR service_name LIKE '%Ultrasound%')
                 )
                 GROUP BY service_name
             `;
-            radData = await db.all(radQuery, [queryDate, queryDate]);
+            radData = await db.all(radQuery, [queryDate, ...locRaw.params, queryDate, ...locRaw.params]);
         }
 
         res.json({
             success: true,
+            location: {
+                location_id: user.locationId,
+                user_loc: user.userLoc,
+                location_env: user.locationEnv,
+                location_label: getLocationLabel(user.locationId),
+                location_scope: locRaw.effectiveScope,
+                can_view_all_locations: !!user.canViewAllLocations
+            },
             opd: opdStats,
             admissions: admTotal,
             discharges: disTotal,
@@ -5326,23 +5781,27 @@ app.listen(PORT, () => {
 
 app.post('/api/ipd/bulk_job/create', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.' });
+        }
         const { items } = req.body;
         if (!items || items.length === 0) {
             return res.status(400).json({ success: false, message: 'No items to process' });
         }
         await beginTx();
-        const jobRes = await db.run(`INSERT INTO ipd_bulk_jobs (status) VALUES ('Pending')`);
+        const jobRes = await db.run(`INSERT INTO ipd_bulk_jobs (status, location_id) VALUES ('Pending', ?)`, [locId]);
         const jobId = jobRes.lastID;
 
         for (const item of items) {
             await db.run(`
                 INSERT INTO ipd_bulk_queue_items 
-                (job_id, sno, patient_name, age, gender, dept_id, dept_name, unit, uhid, doctor_id, diagnosis, investigation, diag_enabled, inv_enabled, selected, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (job_id, sno, patient_name, age, gender, dept_id, dept_name, unit, uhid, doctor_id, diagnosis, investigation, diag_enabled, inv_enabled, selected, status, location_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 jobId, item.sno, item.patient_name, item.age, item.gender, item.dept_id, item.dept_name, item.unit, item.uhid,
                 item.doctor_id, item.diagnosis, item.investigation, item.diag_enabled ? 1 : 0, item.inv_enabled ? 1 : 0,
-                item.selected ? 1 : 0, item.selected ? 'Pending' : 'Skipped'
+                item.selected ? 1 : 0, item.selected ? 'Pending' : 'Skipped', locId
             ]);
         }
         await commitTx();
@@ -5355,7 +5814,11 @@ app.post('/api/ipd/bulk_job/create', async (req, res) => {
 
 app.post('/api/ipd/bulk_job/run', async (req, res) => {
     try {
-        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status IN ('Pending', 'Stopped') ORDER BY id DESC LIMIT 1`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.' });
+        }
+        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status IN ('Pending', 'Stopped') AND COALESCE(location_id, 2) = ? ORDER BY id DESC LIMIT 1`, [locId]);
         if (!job) return res.json({ success: false, message: 'No valid job to run' });
         await db.run(`UPDATE ipd_bulk_jobs SET status = 'Running', updated_at = datetime('now') WHERE id = ?`, [job.id]);
         res.json({ success: true });
@@ -5366,7 +5829,11 @@ app.post('/api/ipd/bulk_job/run', async (req, res) => {
 
 app.post('/api/ipd/bulk_job/stop', async (req, res) => {
     try {
-        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running'`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.' });
+        }
+        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Stopped', updated_at = datetime('now') WHERE status = 'Running' AND COALESCE(location_id, 2) = ?`, [locId]);
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -5375,14 +5842,18 @@ app.post('/api/ipd/bulk_job/stop', async (req, res) => {
 
 app.post('/api/ipd/bulk_job/reset', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.' });
+        }
         await beginTx();
-        const activeJob = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status = 'Running' LIMIT 1`);
+        const activeJob = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status = 'Running' AND COALESCE(location_id, 2) = ? LIMIT 1`, [locId]);
         if (activeJob) {
             await rollbackTx();
             return res.status(400).json({ success: false, message: 'A bulk job is currently running. Please stop it first.' });
         }
-        await db.run(`DELETE FROM ipd_bulk_queue_items WHERE job_id IN (SELECT id FROM ipd_bulk_jobs WHERE status != 'Archived')`);
-        await db.run(`DELETE FROM ipd_bulk_jobs WHERE status != 'Archived'`);
+        await db.run(`DELETE FROM ipd_bulk_queue_items WHERE job_id IN (SELECT id FROM ipd_bulk_jobs WHERE status != 'Archived' AND COALESCE(location_id, 2) = ?)`, [locId]);
+        await db.run(`DELETE FROM ipd_bulk_jobs WHERE status != 'Archived' AND COALESCE(location_id, 2) = ?`, [locId]);
         await commitTx();
         res.json({ success: true });
     } catch (e) {
@@ -5394,7 +5865,11 @@ app.post('/api/ipd/bulk_job/reset', async (req, res) => {
 
 app.post('/api/ipd/bulk_job/archive', async (req, res) => {
     try {
-        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Archived' WHERE status IN ('Completed', 'Stopped')`);
+        const locId = getReqLocationId(req);
+        if (locId !== LOCATION_DUMMY) {
+            return res.status(403).json({ success: false, message: 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.' });
+        }
+        await db.run(`UPDATE ipd_bulk_jobs SET status = 'Archived' WHERE status IN ('Completed', 'Stopped') AND COALESCE(location_id, 2) = ?`, [locId]);
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -5403,10 +5878,11 @@ app.post('/api/ipd/bulk_job/archive', async (req, res) => {
 
 app.get('/api/ipd/bulk_job/status', async (req, res) => {
     try {
-        const job = await db.get(`SELECT * FROM ipd_bulk_jobs WHERE status != 'Archived' ORDER BY id DESC LIMIT 1`);
-        if (!job) return res.json({ success: true, exists: false });
+        const locId = getReqLocationId(req);
+        const job = await db.get(`SELECT * FROM ipd_bulk_jobs WHERE status != 'Archived' AND COALESCE(location_id, 2) = ? ORDER BY id DESC LIMIT 1`, [locId]);
+        if (!job) return res.json({ success: true, exists: false, simulation_allowed: locId === LOCATION_DUMMY });
         const items = await db.all(`SELECT * FROM ipd_bulk_queue_items WHERE job_id = ? ORDER BY sno ASC`, [job.id]);
-        res.json({ success: true, exists: true, job, items });
+        res.json({ success: true, exists: true, job, items, simulation_allowed: locId === LOCATION_DUMMY });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -5414,8 +5890,9 @@ app.get('/api/ipd/bulk_job/status', async (req, res) => {
 
 app.get('/api/ipd/bulk_job/active', async (req, res) => {
     try {
-        const job = await db.get(`SELECT * FROM ipd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
-        res.json({ success: true, active: !!job });
+        const locId = getReqLocationId(req);
+        const job = await db.get(`SELECT * FROM ipd_bulk_jobs WHERE status = 'Running' AND COALESCE(location_id, 2) = ? ORDER BY id DESC LIMIT 1`, [locId]);
+        res.json({ success: true, active: !!job, simulation_allowed: locId === LOCATION_DUMMY });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -5433,8 +5910,9 @@ setInterval(async () => {
     if (ipdBulkJobWorkerRunning) return;
     ipdBulkJobWorkerRunning = true;
     try {
-        const job = await db.get(`SELECT id FROM ipd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
+        const job = await db.get(`SELECT id, location_id FROM ipd_bulk_jobs WHERE status = 'Running' ORDER BY id DESC LIMIT 1`);
         if (!job) { ipdBulkJobWorkerRunning = false; return; }
+        const jobLocId = job.location_id || LOCATION_DUMMY;
 
         if (ipdJobStateBg.jobId !== job.id) {
             const processedRes = await db.get(`SELECT COUNT(*) as count FROM ipd_bulk_queue_items WHERE job_id = ? AND status IN ('Completed', 'Failed')`, [job.id]);
@@ -5447,7 +5925,7 @@ setInterval(async () => {
 
         const elapsedMs = Date.now() - ipdJobStateBg.startTime;
         const allowedCount = Math.floor(elapsedMs / 3600000 * 20); // NO +1 for IPD as per user
-        
+
         const currentProcessedRes = await db.get(`SELECT COUNT(*) as count FROM ipd_bulk_queue_items WHERE job_id = ? AND status IN ('Completed', 'Failed')`, [job.id]);
         const totalProcessed = currentProcessedRes.count || 0;
         const processedInThisRun = totalProcessed - ipdJobStateBg.initialProcessed;
@@ -5470,49 +5948,49 @@ setInterval(async () => {
         }
 
         await db.run(`UPDATE ipd_bulk_queue_items SET status = 'Processing', updated_at = datetime('now') WHERE id = ? AND status = 'Pending'`, [item.id]);
-        
+
         const claimed = await db.get(`SELECT * FROM ipd_bulk_queue_items WHERE id = ? AND status = 'Processing'`, [item.id]);
         if (!claimed) { ipdBulkJobWorkerRunning = false; return; }
 
         try {
+            // Verify target UHID belongs strictly to the simulation location
+            const patientRec = await db.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [claimed.uhid]);
+            if (!patientRec || Number(patientRec.location_id) !== Number(jobLocId)) {
+                await db.run(`UPDATE ipd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`,
+                    ['Patient UHID does not belong to Location 2 (DUMMY).', claimed.id]);
+                ipdBulkJobWorkerRunning = false;
+                return;
+            }
+
             await beginTx();
-            
-            // Get next IPD number
-            const prefix = await db.get("SELECT value FROM settings WHERE key = 'ipd_prefix'");
-            const p = prefix ? prefix.value : 'IPD-';
-            const numRes = await db.get("SELECT value FROM settings WHERE key = 'ipd_next_number'");
-            let n = parseInt(numRes ? numRes.value : '1000');
-            const ipd_number = p + String(n).padStart(4, '0');
-            await db.run("UPDATE settings SET value = ? WHERE key = 'ipd_next_number'", [(n + 1).toString()]);
+
+            const ipd_number = await getNextIPDNumber();
 
             await db.run(`
-                INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, source_type, admission_date)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
-            `, [ipd_number, claimed.uhid, claimed.dept_id, claimed.doctor_id, 'General Ward', 'AutoBed-' + Math.floor(Math.random() * 999), claimed.unit || null, claimed.diagnosis || null, 'EXCEL_BULK']);
+                INSERT INTO ipd_admissions (ipd_number, uhid, department_id, doctor_id, ward, bed_number, unit, provisional_diagnosis, source_type, admission_date, location_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'), ?)
+            `, [ipd_number, claimed.uhid, claimed.dept_id, claimed.doctor_id, 'General Ward', 'AutoBed-' + Math.floor(Math.random() * 999), claimed.unit || null, claimed.diagnosis || null, 'EXCEL_BULK', jobLocId]);
 
             if (claimed.diagnosis) {
                 await db.run(`
-                    INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis)
-                    VALUES (?, ?)
-                `, [ipd_number, claimed.diagnosis]);
+                    INSERT INTO emr_icd_diagnosis (ipd_number, final_diagnosis, location_id)
+                    VALUES (?, ?, ?)
+                `, [ipd_number, claimed.diagnosis, jobLocId]);
             }
 
             await db.run(`UPDATE ipd_bulk_queue_items SET status='Completed', result_ipd_number=?, updated_at=datetime('now') WHERE id=?`, [ipd_number, claimed.id]);
             await commitTx();
-            
-            // Schedule investigation if needed (outside transaction)
+
+            // Schedule investigation into ipd_scheduled_tasks cleanly (location-scoped)
             if (claimed.inv_enabled && claimed.investigation) {
-                // Fetch patient data for scheduling
-                const patient = await db.get('SELECT * FROM patients WHERE uhid = ?', [claimed.uhid]);
-                if (patient) {
-                    const amt = 300; // Default amount
-                    await db.run(`
-                        INSERT INTO patient_billing (uhid, patient_name, type, reference_number, department_id, doctor_id, amount, paid_amount, status)
-                        VALUES (?, ?, 'INVESTIGATION', ?, ?, ?, ?, 0, 'Unpaid')
-                    `, [claimed.uhid, patient.patient_name, ipd_number, claimed.dept_id, claimed.doctor_id, amt]);
-                }
+                const delayMs = Math.floor(Math.random() * (5400000 - 1800000 + 1) + 1800000);
+                const scheduledTime = new Date(Date.now() + delayMs).toISOString();
+                await db.run(`
+                    INSERT INTO ipd_scheduled_tasks (task_type, ipd_number, uhid, investigation_name, scheduled_time, status, location_id)
+                    VALUES ('investigation_bill', ?, ?, ?, ?, 'Pending', ?)
+                `, [ipd_number, claimed.uhid, claimed.investigation, scheduledTime, jobLocId]);
             }
-            
+
         } catch (itemErr) {
             await rollbackTx();
             await db.run(`UPDATE ipd_bulk_queue_items SET status='Failed', error_message=?, updated_at=datetime('now') WHERE id=?`, [itemErr.message, claimed.id]);
@@ -5548,7 +6026,7 @@ app.get('/api/ris/next-report-no', async (req, res) => {
         const modality = (req.query.modality || 'XR').toUpperCase();
         const prefix = modality.startsWith('XR') ? 'XR' : modality.substring(0, 3);
         const yr = new Date().getFullYear();
-        
+
         await db.run(`CREATE TABLE IF NOT EXISTS ris_reports (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             report_no TEXT UNIQUE,
@@ -5577,8 +6055,10 @@ app.get('/api/ris/next-report-no', async (req, res) => {
             impression TEXT,
             status TEXT DEFAULT 'Completed',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            created_by TEXT
+            created_by TEXT,
+            location_id INTEGER
         )`);
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN location_id INTEGER'); } catch (e) { }
 
         const lastRow = await db.get("SELECT report_no FROM ris_reports WHERE report_no LIKE ? ORDER BY id DESC LIMIT 1", [`${prefix}-${yr}-%`]);
         let nextSeq = 1;
@@ -5600,6 +6080,11 @@ app.get('/api/ris/next-report-no', async (req, res) => {
 // Search Patient for RIS by Bill No / OPD No / IPD No / UHID / Mobile
 app.get('/api/ris/search-patient', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
+        const allLoc = isAllLocationMode(req);
+        const locV = sqlLocWhere(req, 'v');
+        const locA = sqlLocWhere(req, 'a');
+        const locPlain = sqlLocWhere(req);
         const query = (req.query.query || '').trim();
         if (!query) return res.json({ success: false, message: 'Query parameter required' });
 
@@ -5607,107 +6092,108 @@ app.get('/api/ris/search-patient', async (req, res) => {
         let activeIpd = null;
         let opdInfo = null;
 
-        // 1. Search in opd_patient_services (OPD Investigation / Service Bill No / OPD No)
+        // 1. Search in opd_patient_services (scoped by location)
         const opdService = await db.get(`
-            SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
+            SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source, COALESCE(s.location_id, p.location_id) as effective_location_id
             FROM opd_patient_services s
             LEFT JOIN patients p ON s.uhid = p.uhid
-            WHERE s.id = ? OR s.opd_number = ? OR s.uhid = ?
+            WHERE ${allLoc ? '1=1' : 'COALESCE(s.location_id, p.location_id) = ?'} AND (s.id = ? OR s.opd_number = ? OR s.uhid = ?)
             ORDER BY s.id DESC LIMIT 1
-        `, [query, query, query]);
+        `, allLoc ? [query, query, query] : [locId, query, query, query]);
 
-        // 2. Search in ipd_patient_services (IPD Investigation / Service Bill No / IPD No)
+        // 2. Search in ipd_patient_services (scoped by location)
         const ipdService = await db.get(`
             SELECT s.*, p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source,
-                   a.ward, a.bed_number, a.department_id, a.doctor_id, a.status as ipd_status
+                   a.ward, a.bed_number, a.department_id, a.doctor_id, a.status as ipd_status, COALESCE(s.location_id, a.location_id, p.location_id) as effective_location_id
             FROM ipd_patient_services s
             LEFT JOIN patients p ON s.uhid = p.uhid
             LEFT JOIN ipd_admissions a ON s.ipd_number = a.ipd_number
-            WHERE s.id = ? OR s.ipd_number = ? OR s.uhid = ?
+            WHERE ${allLoc ? '1=1' : 'COALESCE(s.location_id, a.location_id, p.location_id) = ?'} AND (s.id = ? OR s.ipd_number = ? OR s.uhid = ?)
             ORDER BY s.id DESC LIMIT 1
-        `, [query, query, query]);
+        `, allLoc ? [query, query, query] : [locId, query, query, query]);
 
-        // 3. Search directly in opd_visits
+        // 3. Search directly in opd_visits (scoped by location)
         opdInfo = await db.get(`
-            SELECT v.opd_number, v.uhid, v.unit, v.created_at,
+            SELECT v.opd_number, v.uhid, v.unit, v.created_at, v.location_id as effective_location_id,
                    d.name as dept_name, doc.name as doctor_name,
                    p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
             FROM opd_visits v
             LEFT JOIN patients p ON v.uhid = p.uhid
             LEFT JOIN departments d ON v.department_id = d.id
             LEFT JOIN doctors doc ON v.doctor_id = doc.id
-            WHERE v.opd_number = ? OR v.uhid = ?
+            WHERE (v.opd_number = ? OR v.uhid = ?) ${locV.clause}
             ORDER BY v.created_at DESC LIMIT 1
-        `, [query, query]);
+        `, [query, query, ...locV.params]);
 
-        // 4. Search in ipd_admissions directly
+        // 4. Search in ipd_admissions directly (scoped by location)
         activeIpd = await db.get(`
-            SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.unit, a.status as ipd_status,
+            SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.unit, a.status as ipd_status, a.location_id as effective_location_id,
                    d.name as dept_name, doc.name as doctor_name,
                    p.patient_name, p.guardian_name, p.age, p.gender as sex, p.phone as contact, p.address, p.state, p.area_village, p.source
             FROM ipd_admissions a
             LEFT JOIN patients p ON a.uhid = p.uhid
             LEFT JOIN departments d ON a.department_id = d.id
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
-            WHERE a.ipd_number = ? OR a.uhid = ?
+            WHERE (a.ipd_number = ? OR a.uhid = ?) ${locA.clause}
             ORDER BY a.created_at DESC LIMIT 1
-        `, [query, query]);
+        `, [query, query, ...locA.params]);
 
-        // 5. Search in patients table directly (by UHID, Phone, Name)
+        // 5. Search in patients table directly (scoped by location)
         if (!opdService && !ipdService && !opdInfo && !activeIpd) {
             patient = await db.get(`
-                SELECT uhid, patient_name, guardian_name, age, gender as sex, phone as contact, address, state, area_village, source
+                SELECT uhid, patient_name, guardian_name, age, gender as sex, phone as contact, address, state, area_village, source, location_id as effective_location_id
                 FROM patients
-                WHERE uhid = ? OR phone = ? OR patient_name LIKE ?
+                WHERE (uhid = ? OR phone = ? OR patient_name LIKE ?) ${locPlain.clause}
                 ORDER BY created_at DESC LIMIT 1
-            `, [query, query, `%${query}%`]);
+            `, [query, query, `%${query}%`, ...locPlain.params]);
         }
 
         // Determine target UHID
-        const targetUhid = (opdService && opdService.uhid) || 
-                           (ipdService && ipdService.uhid) || 
-                           (activeIpd && activeIpd.uhid) || 
-                           (opdInfo && opdInfo.uhid) || 
-                           (patient && patient.uhid);
+        const targetUhid = (opdService && opdService.uhid) ||
+            (ipdService && ipdService.uhid) ||
+            (activeIpd && activeIpd.uhid) ||
+            (opdInfo && opdInfo.uhid) ||
+            (patient && patient.uhid);
 
         if (!targetUhid) {
             return res.json({ success: false, message: 'No patient record found for: ' + query });
         }
 
-        // Fetch master patient record if needed
-        const masterPatient = await db.get(`SELECT * FROM patients WHERE uhid = ?`, [targetUhid]) || {};
+        // Fetch master patient record in matched location
+        const masterPatient = await db.get(`SELECT * FROM patients WHERE uhid = ? ${locPlain.clause}`, [targetUhid, ...locPlain.params]) || {};
+        const targetPatLoc = masterPatient.location_id || (activeIpd && activeIpd.effective_location_id) || (opdInfo && opdInfo.effective_location_id) || locId;
 
-        // Check if patient currently has an active admission in IPD
+        // Check active admission strictly in matched patient's location
         const currentIpd = await db.get(`
             SELECT a.ipd_number, a.ward, a.bed_number, a.unit, a.status,
                    d.name as dept_name, doc.name as doctor_name
             FROM ipd_admissions a
             LEFT JOIN departments d ON a.department_id = d.id
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
-            WHERE a.uhid = ? AND (a.status = 'Admitted' OR a.discharge_date IS NULL)
+            WHERE a.uhid = ? AND a.location_id = ? AND (a.status = 'Admitted' OR a.discharge_date IS NULL)
             ORDER BY a.created_at DESC LIMIT 1
-        `, [targetUhid]);
+        `, [targetUhid, targetPatLoc]);
 
-        // If no active IPD, check any IPD admission
+        // Any IPD admission in matched patient's location
         const anyIpd = currentIpd || await db.get(`
             SELECT a.ipd_number, a.ward, a.bed_number, a.unit, a.status,
                    d.name as dept_name, doc.name as doctor_name
             FROM ipd_admissions a
             LEFT JOIN departments d ON a.department_id = d.id
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
-            WHERE a.uhid = ?
+            WHERE a.uhid = ? AND a.location_id = ?
             ORDER BY a.created_at DESC LIMIT 1
-        `, [targetUhid]);
+        `, [targetUhid, targetPatLoc]);
 
-        // Fetch latest OPD visit if available
+        // Fetch latest OPD visit in matched patient's location
         const latestOpd = opdInfo || await db.get(`
             SELECT v.opd_number, v.unit, d.name as dept_name, doc.name as doctor_name
             FROM opd_visits v
             LEFT JOIN departments d ON v.department_id = d.id
             LEFT JOIN doctors doc ON v.doctor_id = doc.id
-            WHERE v.uhid = ?
+            WHERE v.uhid = ? AND v.location_id = ?
             ORDER BY v.created_at DESC LIMIT 1
-        `, [targetUhid]);
+        `, [targetUhid, targetPatLoc]);
 
         // Determine whether patient is IPD or OPD:
         // If query was an IPD bill or patient is currently Admitted in IPD => 'IPD', else => 'OPD'
@@ -5744,7 +6230,8 @@ app.get('/api/ris/search-patient', async (req, res) => {
                 state: masterPatient.state || 'Madhya Pradesh',
                 source: masterPatient.source || 'Hospital Direct',
                 dept: resolvedDept,
-                ref_by: resolvedDoctor
+                ref_by: resolvedDoctor,
+                location_id: targetPatLoc
             }
         });
     } catch (err) {
@@ -5756,9 +6243,20 @@ app.get('/api/ris/search-patient', async (req, res) => {
 // Save or Update Radiology Report
 app.post('/api/ris/reports', async (req, res) => {
     try {
+        let locId = getReqLocationId(req);
         const d = req.body;
         if (!d.report_no) {
             return res.status(400).json({ success: false, message: 'Report Number is required' });
+        }
+
+        const targetUhid = d.uhid || d.cr_no;
+        let pt = null;
+        if (targetUhid) {
+            pt = await db.get('SELECT location_id FROM patients WHERE uhid = ?', [targetUhid]);
+            if (pt && !isSameLocationRecord(req, pt.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Patient UHID belongs to another hospital location.' });
+            }
+            if (pt) locId = resolveWriteLocationId(req, pt.location_id);
         }
 
         await db.run(`CREATE TABLE IF NOT EXISTS ris_reports (
@@ -5792,29 +6290,34 @@ app.post('/api/ris/reports', async (req, res) => {
             advice TEXT,
             status TEXT DEFAULT 'Completed',
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            created_by TEXT
+            created_by TEXT,
+            location_id INTEGER
         )`);
 
-        try { await db.run('ALTER TABLE ris_reports ADD COLUMN clinical_history TEXT'); } catch(e){}
-        try { await db.run('ALTER TABLE ris_reports ADD COLUMN protocol TEXT'); } catch(e){}
-        try { await db.run('ALTER TABLE ris_reports ADD COLUMN advice TEXT'); } catch(e){}
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN clinical_history TEXT'); } catch (e) { }
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN protocol TEXT'); } catch (e) { }
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN advice TEXT'); } catch (e) { }
+        try { await db.run('ALTER TABLE ris_reports ADD COLUMN location_id INTEGER'); } catch (e) { }
 
-        const existing = await db.get("SELECT id FROM ris_reports WHERE report_no = ?", [d.report_no]);
+        const existing = await db.get("SELECT id, location_id FROM ris_reports WHERE report_no = ?", [d.report_no]);
         if (existing) {
+            if (existing.location_id && !isSameLocationRecord(req, existing.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: RIS report belongs to another hospital location.' });
+            }
             await db.run(`
                 UPDATE ris_reports SET
                     modality = ?, patient_from = ?, cr_no = ?, uhid = ?, report_date = ?, report_time = ?,
                     patient_name = ?, guardian_name = ?, ip_no = ?, address = ?, state = ?, room_no = ?,
                     age = ?, sex = ?, contact = ?, source = ?, ref_by = ?, dept = ?, cons_by = ?,
                     study_name = ?, group_name = ?, findings = ?, impression = ?,
-                    clinical_history = ?, protocol = ?, advice = ?, status = ?
+                    clinical_history = ?, protocol = ?, advice = ?, status = ?, location_id = COALESCE(location_id, ?)
                 WHERE report_no = ?
             `, [
                 d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
                 d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
                 d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
                 d.study_name, d.group_name, d.findings, d.impression || '',
-                d.clinical_history || '', d.protocol || '', d.advice || '', d.status || 'Completed',
+                d.clinical_history || '', d.protocol || '', d.advice || '', d.status || 'Completed', locId,
                 d.report_no
             ]);
             return res.json({ success: true, message: 'Report updated successfully', report_no: d.report_no });
@@ -5825,14 +6328,15 @@ app.post('/api/ris/reports', async (req, res) => {
                     patient_name, guardian_name, ip_no, address, state, room_no,
                     age, sex, contact, source, ref_by, dept, cons_by,
                     study_name, group_name, findings, impression,
-                    clinical_history, protocol, advice, status, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    clinical_history, protocol, advice, status, created_by, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 d.report_no, d.modality || 'X-Ray', d.patient_from, d.cr_no, d.uhid || d.cr_no, d.report_date, d.report_time,
                 d.patient_name, d.guardian_name, d.ip_no, d.address, d.state, d.room_no,
                 d.age, d.sex, d.contact, d.source, d.ref_by, d.dept, d.cons_by,
                 d.study_name, d.group_name, d.findings, d.impression || '',
-                d.clinical_history || '', d.protocol || '', d.advice || '', d.status || 'Completed', d.created_by || 'Radiologist'
+                d.clinical_history || '', d.protocol || '', d.advice || '', d.status || 'Completed',
+                (req.user && req.user.username) || d.created_by || 'Radiologist', locId
             ]);
             return res.json({ success: true, message: 'Report saved successfully', report_no: d.report_no });
         }
@@ -5845,12 +6349,15 @@ app.post('/api/ris/reports', async (req, res) => {
 // Get a single report by report_no
 app.get('/api/ris/reports/:report_no', async (req, res) => {
     try {
+        const locId = getReqLocationId(req);
         const report = await db.get("SELECT * FROM ris_reports WHERE report_no = ?", [req.params.report_no]);
-        if (report) {
-            res.json({ success: true, report });
-        } else {
-            res.status(404).json({ success: false, message: 'Report not found' });
+        if (!report) {
+            return res.status(404).json({ success: false, message: 'Report not found' });
         }
+        if (!isSameLocationRecord(req, report.location_id)) {
+            return res.status(403).json({ success: false, message: 'Access Denied: Report belongs to another hospital location.' });
+        }
+        res.json({ success: true, report });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -5859,7 +6366,8 @@ app.get('/api/ris/reports/:report_no', async (req, res) => {
 // List reports with modality, date, status, dept, and search filters
 app.get('/api/ris/reports', async (req, res) => {
     try {
-        const { modality, from_date, to_date, status, dept, search } = req.query;
+        const { modality, from_date, to_date, status, dept, search, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, '', location_scope);
         const toIso = (str) => {
             if (!str) return null;
             str = String(str).trim();
@@ -5871,8 +6379,8 @@ app.get('/api/ris/reports', async (req, res) => {
         };
         const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
 
-        let sql = 'SELECT * FROM ris_reports WHERE 1=1';
-        const params = [];
+        let sql = `SELECT * FROM ris_reports WHERE 1=1 ${locFilter.clause}`;
+        const params = [...locFilter.params];
         if (modality) {
             sql += ' AND modality = ?';
             params.push(modality);
@@ -5900,7 +6408,7 @@ app.get('/api/ris/reports', async (req, res) => {
         }
         sql += ` ORDER BY ${isoDateCol} DESC, id DESC LIMIT 150`;
         const reports = await db.all(sql, params);
-        res.json({ success: true, reports });
+        res.json({ success: true, location_scope: locFilter.effectiveScope, reports });
     } catch (err) {
         console.error("Error listing RIS reports:", err);
         res.status(500).json({ success: false, message: err.message });
@@ -5910,6 +6418,8 @@ app.get('/api/ris/reports', async (req, res) => {
 // List booked radiology investigations and their unambiguously linked saved reports.
 app.get('/api/ris/print-bookings', async (req, res) => {
     try {
+        const locIr = sqlLocWhere(req, 'ir');
+        const locRep = sqlLocWhere(req);
         const receipts = await db.all(`
             SELECT
                 ir.id AS receipt_id,
@@ -5928,17 +6438,19 @@ app.get('/api/ris/print-bookings', async (req, res) => {
                 ir.department_name,
                 ir.unit_name,
                 ir.room_number,
+                ir.location_id,
                 detail.id AS investigation_id,
                 detail.category AS test_group,
                 detail.sub_category AS test_sub_group,
                 detail.investigation_name AS test_name
             FROM billing_investigation_receipts ir
             JOIN billing_investigation_receipt_details detail ON detail.receipt_id = ir.id
+            WHERE 1=1 ${locIr.clause}
             ORDER BY ir.id DESC, detail.id ASC
-        `);
+        `, locIr.params);
 
         const reportsTable = await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ris_reports'");
-        const savedReports = reportsTable ? await db.all('SELECT * FROM ris_reports') : [];
+        const savedReports = reportsTable ? await db.all(`SELECT * FROM ris_reports WHERE 1=1 ${locRep.clause}`, locRep.params) : [];
         const normalize = value => String(value || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
         const categoryOf = booking => {
             const classification = normalize(`${booking.patient_from} ${booking.department_name} ${booking.source} ${booking.test_group} ${booking.test_sub_group}`);
@@ -6040,7 +6552,8 @@ app.get('/api/ris/print-bookings', async (req, res) => {
 // Date Wise Summary Report Endpoint
 app.get('/api/ris/summary-report', async (req, res) => {
     try {
-        const { from_date, to_date, modality } = req.query;
+        const { from_date, to_date, modality, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, '', location_scope);
         const toIso = (str) => {
             if (!str) return null;
             str = String(str).trim();
@@ -6062,9 +6575,9 @@ app.get('/api/ris/summary-report', async (req, res) => {
                 SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed_count,
                 SUM(CASE WHEN status != 'Completed' THEN 1 ELSE 0 END) as pending_count
             FROM ris_reports
-            WHERE 1=1
+            WHERE 1=1 ${locFilter.clause}
         `;
-        const params = [];
+        const params = [...locFilter.params];
         if (modality) {
             sql += ' AND modality = ?';
             params.push(modality);
@@ -6110,7 +6623,8 @@ app.get('/api/ris/summary-report', async (req, res) => {
 // Radiology Patient Census Report Endpoint
 app.get('/api/ris/census-report', async (req, res) => {
     try {
-        const { from_date, to_date, dept, modality, search } = req.query;
+        const { from_date, to_date, dept, modality, search, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, '', location_scope);
         const toIso = (str) => {
             if (!str) return null;
             str = String(str).trim();
@@ -6122,8 +6636,8 @@ app.get('/api/ris/census-report', async (req, res) => {
         };
         const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
 
-        let baseFilter = ' WHERE 1=1';
-        const baseParams = [];
+        let baseFilter = ` WHERE 1=1 ${locFilter.clause}`;
+        const baseParams = [...locFilter.params];
         if (from_date) {
             baseFilter += ` AND ${isoDateCol} >= ?`;
             baseParams.push(toIso(from_date));
@@ -6248,7 +6762,8 @@ app.get('/api/ris/census-report', async (req, res) => {
 // Test Report Status Endpoint
 app.get('/api/ris/test-status', async (req, res) => {
     try {
-        const { from_date, to_date, status, modality, search } = req.query;
+        const { from_date, to_date, status, modality, search, location_scope } = req.query;
+        const locFilter = buildReportLocationFilter(req, '', location_scope);
         const toIso = (str) => {
             if (!str) return null;
             str = String(str).trim();
@@ -6260,8 +6775,8 @@ app.get('/api/ris/test-status', async (req, res) => {
         };
         const isoDateCol = "CASE WHEN report_date LIKE '__-__-____' THEN substr(report_date, 7, 4) || '-' || substr(report_date, 4, 2) || '-' || substr(report_date, 1, 2) ELSE report_date END";
 
-        let sql = 'SELECT * FROM ris_reports WHERE 1=1';
-        const params = [];
+        let sql = `SELECT * FROM ris_reports WHERE 1=1 ${locFilter.clause}`;
+        const params = [...locFilter.params];
         if (status) {
             sql += ' AND status = ?';
             params.push(status);
@@ -6291,8 +6806,9 @@ app.get('/api/ris/test-status', async (req, res) => {
                 status,
                 COUNT(*) as count
             FROM ris_reports
+            WHERE 1=1 ${locFilter.clause}
             GROUP BY status
-        `);
+        `, [...locFilter.params]);
 
         let pendingCount = 0, inProgressCount = 0, completedCount = 0, totalCount = 0;
         counts.forEach(c => {

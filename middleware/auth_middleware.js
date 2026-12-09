@@ -4,6 +4,12 @@
  * global module permissions and action-level controls (Save/Edit/Admin) across HIMS.
  */
 
+const {
+    resolveUserLocation,
+    normalizeLocationFilter,
+    extractRequestedLocationFilter
+} = require('./location_helper');
+
 const MODULES_LIST = [
     "Enquiry", "OPD", "IPD", "Billing", "Laboratory", "Radiology", 
     "M.R.D", "OT", "Doctor Desk", "Blood Bank", "Store", "Pharmacy", 
@@ -108,24 +114,33 @@ async function resolveUserAndPermissions(database, req) {
     const headerUsername = extractUsername(req);
 
     // 1. Resolve through active session record
+    let sessionActiveLocRaw = null;
+    let sessionActiveScopeRaw = null;
     if (sessionId) {
         const session = await database.get(`
             SELECT s.id as session_record_id, s.session_id, s.user_id, s.username, s.authentication,
-                   s.logout_date, u.id as db_user_id, u.authentication as user_auth, u.user_level,
-                   u.user_type, u.department_id
+                   s.logout_date, s.location_id as session_location_id, s.user_loc as session_user_loc,
+                   s.active_location_id as session_active_location_id,
+                   s.active_location_scope as session_active_location_scope,
+                   u.id as db_user_id, u.authentication as user_auth, u.user_level,
+                   u.user_type, u.department_id, u.user_loc, u.location_id
             FROM user_login_sessions s
             LEFT JOIN users u ON (s.user_id = u.id OR LOWER(u.username) = LOWER(s.username))
             WHERE s.session_id = ? AND s.logout_date IS NULL
         `, [sessionId]);
 
         if (session) {
+            sessionActiveLocRaw = session.session_active_location_id;
+            sessionActiveScopeRaw = session.session_active_location_scope;
             userRecord = {
                 id: session.db_user_id || session.user_id,
                 username: session.username,
                 authentication: session.user_auth || session.authentication,
                 user_level: session.user_level,
                 user_type: session.user_type,
-                department_id: session.department_id
+                department_id: session.department_id,
+                user_loc: session.user_loc || session.session_user_loc,
+                location_id: session.location_id || session.session_location_id
             };
         }
     }
@@ -133,7 +148,7 @@ async function resolveUserAndPermissions(database, req) {
     // 2. Fallback to lookup by username ONLY if no active session was resolved (e.g. testing/CLI scripts)
     if ((!userRecord || !userRecord.id) && headerUsername) {
         const u = await database.get(`
-            SELECT u.id, u.username, u.authentication, u.user_level, u.user_type, u.department_id
+            SELECT u.id, u.username, u.authentication, u.user_level, u.user_type, u.department_id, u.user_loc, u.location_id
             FROM users u
             WHERE LOWER(u.username) = LOWER(?) OR u.id = ?
         `, [headerUsername, headerUsername]);
@@ -183,6 +198,36 @@ async function resolveUserAndPermissions(database, req) {
     const role = userRecord.authentication || 'User';
     const normRole = role.toLowerCase();
     const isAdmin = normRole.includes('admin') || normRole.includes('management');
+    const assignedLoc = resolveUserLocation(userRecord);
+    const canViewAllLocations = Boolean(isAdmin && permissions['Admin'] && permissions['MIS']);
+    const canSwitchLocation = canViewAllLocations;
+
+    // Default: multi-location admins start in ALL LOCATIONS ('ALL'); single-location users lock to their assigned location
+    let activeFilter = canSwitchLocation
+        ? { scope: 'ALL', locationId: null, userLoc: 'ALL', locationEnv: 'ALL', dbActiveValue: 0 }
+        : { scope: String(assignedLoc.locationId), locationId: assignedLoc.locationId, userLoc: assignedLoc.userLoc, locationEnv: assignedLoc.locationEnv, dbActiveValue: assignedLoc.locationId };
+
+    if (canSwitchLocation) {
+        const headerOrQueryFilter = extractRequestedLocationFilter(req, { includeCookie: false });
+        const sessionDbFilter = normalizeLocationFilter(
+            sessionActiveScopeRaw !== null && sessionActiveScopeRaw !== undefined && sessionActiveScopeRaw !== ''
+                ? sessionActiveScopeRaw
+                : sessionActiveLocRaw
+        );
+        const cookieFilter = extractRequestedLocationFilter(req, { includeCookie: true });
+
+        if (headerOrQueryFilter) {
+            activeFilter = headerOrQueryFilter;
+        } else if (sessionDbFilter) {
+            activeFilter = sessionDbFilter;
+        } else if (cookieFilter) {
+            activeFilter = cookieFilter;
+        }
+    }
+
+    const effectiveWriteLocationId = (activeFilter.scope === '1' || activeFilter.scope === '2')
+        ? activeFilter.locationId
+        : assignedLoc.locationId;
 
     const mailHelpdesk = {
         parentGranted: parentHasMh,
@@ -207,6 +252,21 @@ async function resolveUserAndPermissions(database, req) {
         userLevel: userRecord.user_level,
         userType: userRecord.user_type,
         departmentId: userRecord.department_id,
+        assigned_location_id: assignedLoc.locationId,
+        assignedLocationId: assignedLoc.locationId,
+        assigned_user_loc: assignedLoc.userLoc,
+        assignedUserLoc: assignedLoc.userLoc,
+        location_filter: activeFilter.scope,
+        locationFilter: activeFilter.scope,
+        isAllLocationsActive: Boolean(canSwitchLocation && activeFilter.scope === 'ALL'),
+        user_loc: activeFilter.scope === 'ALL' ? 'ALL' : (effectiveWriteLocationId === 2 ? 'Location 2' : 'Location 1'),
+        userLoc: activeFilter.scope === 'ALL' ? 'ALL' : (effectiveWriteLocationId === 2 ? 'Location 2' : 'Location 1'),
+        location_id: effectiveWriteLocationId,
+        locationId: effectiveWriteLocationId,
+        location_env: activeFilter.scope === 'ALL' ? 'ALL' : (effectiveWriteLocationId === 2 ? 'DUMMY' : 'REAL'),
+        locationEnv: activeFilter.scope === 'ALL' ? 'ALL' : (effectiveWriteLocationId === 2 ? 'DUMMY' : 'REAL'),
+        canViewAllLocations: canViewAllLocations,
+        canSwitchLocation: canSwitchLocation,
         isAdmin: isAdmin,
         permissions: permissions,
         mailHelpdesk: mailHelpdesk,

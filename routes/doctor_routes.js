@@ -1,5 +1,6 @@
 const express = require('express');
 const { createAuthMiddleware, requireRole, requirePermission } = require('../middleware/auth_middleware');
+const { getReqLocationId, buildReportLocationFilter, isSameLocationRecord } = require('../middleware/location_helper');
 
 function initDoctorRoutes(app, getDb) {
     const router = express.Router();
@@ -54,15 +55,42 @@ function initDoctorRoutes(app, getDb) {
     }
 
     // Audit Log Helper
-    async function logAudit(username, action, entityType, entityId, refNo, details) {
+    async function logAudit(username, action, entityType, entityId, refNo, details, locationId = null) {
         try {
             await db().run(`
-                INSERT INTO doctor_audit_logs (username, action, entity_type, entity_id, reference_no, details)
-                VALUES (?, ?, ?, ?, ?, ?)
-            `, [username || 'DOCTOR', action, entityType, String(entityId || ''), refNo || '', typeof details === 'object' ? JSON.stringify(details) : String(details || '')]);
+                INSERT INTO doctor_audit_logs (username, action, entity_type, entity_id, reference_no, details, location_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            `, [username || 'DOCTOR', action, entityType, String(entityId || ''), refNo || '', typeof details === 'object' ? JSON.stringify(details) : String(details || ''), locationId]);
         } catch (e) {
             console.error("Doctor Audit Log Error:", e.message);
         }
+    }
+
+    // Location Ownership Guard for Clinical Writes & Lookups
+    async function assertEncounterLocation(d, req, { uhid = null, ipd_number = null, opd_number = null } = {}) {
+        const locId = getReqLocationId(req);
+        if (ipd_number) {
+            const adm = await d.get('SELECT uhid, location_id FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
+            if (!adm) return { ok: false, status: 404, message: `IPD admission '${ipd_number}' not found.` };
+            if (!isSameLocationRecord(req, adm.location_id)) {
+                return { ok: false, status: 403, message: `Access Denied: IPD admission '${ipd_number}' belongs to another hospital location.` };
+            }
+        }
+        if (opd_number) {
+            const ov = await d.get('SELECT uhid, location_id FROM opd_visits WHERE opd_number = ?', [opd_number]);
+            if (!ov) return { ok: false, status: 404, message: `OPD visit '${opd_number}' not found.` };
+            if (!isSameLocationRecord(req, ov.location_id)) {
+                return { ok: false, status: 403, message: `Access Denied: OPD visit '${opd_number}' belongs to another hospital location.` };
+            }
+        }
+        if (uhid) {
+            const pt = await d.get('SELECT location_id FROM patients WHERE uhid = ?', [uhid]);
+            if (!pt) return { ok: false, status: 404, message: `Patient UHID '${uhid}' not found.` };
+            if (!isSameLocationRecord(req, pt.location_id)) {
+                return { ok: false, status: 403, message: `Access Denied: Patient UHID '${uhid}' belongs to another hospital location.` };
+            }
+        }
+        return { ok: true, locId };
     }
 
     // Date Range & Filtering Helper (Hospital Local Timezone)
@@ -153,6 +181,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/dashboard/stats', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const doctorId = req.query.doctor_id ? parseInt(req.query.doctor_id, 10) : null;
 
             // Target date in hospital local time (defaults to today, supports YYYY-MM-DD and DD-MM-YYYY)
@@ -176,87 +205,89 @@ function initDoctorRoutes(app, getDb) {
             const nextDayStr = getHospitalLocalDate(nextDayObj);
             const startOfNextDay = `${nextDayStr} 00:00:00`;
 
-            // 1. OPD Patients registered on the selected date
+            // 1. OPD Patients registered on the selected date in caller's location
             const opdTodayRow = await d.get(`
                 SELECT COUNT(*) as cnt 
                 FROM opd_visits 
-                WHERE visit_date = ? 
-                   OR (created_at >= ? AND created_at < ?)
-            `, [targetDateStr, startOfTarget, startOfNextDay]);
+                WHERE location_id = ?
+                  AND (visit_date = ? OR (created_at >= ? AND created_at < ?))
+            `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             const todayOpdCount = opdTodayRow ? opdTodayRow.cnt : 0;
 
-            // 2. Doctor Consultations on the selected date
+            // 2. Doctor Consultations on the selected date in caller's location
             let myConsultationsRow;
             if (doctorId) {
                 myConsultationsRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_consultations 
-                    WHERE doctor_id = ? 
+                    WHERE location_id = ?
+                      AND doctor_id = ? 
                       AND (consultation_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
                 myConsultationsRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_consultations 
-                    WHERE consultation_date = ? 
-                       OR (created_at >= ? AND created_at < ?)
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                    WHERE location_id = ?
+                      AND (consultation_date = ? OR (created_at >= ? AND created_at < ?))
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const myConsultationsCount = myConsultationsRow ? myConsultationsRow.cnt : 0;
 
-            // 3. Pending Consultations (OPD visits on the selected date without a submitted consultation)
+            // 3. Pending Consultations
             let pendingConRow;
             if (doctorId) {
                 pendingConRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM opd_visits ov
                     LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
-                    WHERE (ov.visit_date = ? OR (ov.created_at >= ? AND ov.created_at < ?))
+                    WHERE ov.location_id = ?
+                      AND (ov.visit_date = ? OR (ov.created_at >= ? AND ov.created_at < ?))
                       AND (ov.doctor_id = ? OR ov.doctor_id IS NULL)
                       AND dc.id IS NULL
-                `, [targetDateStr, startOfTarget, startOfNextDay, doctorId]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay, doctorId]);
             } else {
                 pendingConRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM opd_visits ov
                     LEFT JOIN doctor_consultations dc ON ov.opd_number = dc.opd_number AND dc.status = 'Submitted'
-                    WHERE (ov.visit_date = ? OR (ov.created_at >= ? AND ov.created_at < ?))
+                    WHERE ov.location_id = ?
+                      AND (ov.visit_date = ? OR (ov.created_at >= ? AND ov.created_at < ?))
                       AND dc.id IS NULL
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const pendingConsultationsCount = pendingConRow ? pendingConRow.cnt : 0;
 
-            // 4. Current IPD Patients:
-            // ALWAYS displays patients currently admitted in the hospital on the current system date.
-            // Excludes discharged patients and those whose discharge date is on or before current date.
-            // Uses actual IPD admission and discharge records, preventing duplicate counting.
-            // Kept independent of the dashboard's selected reporting date to represent active hospital census.
+            // 4. Current IPD Patients in caller's location
             const ipdRow = await d.get(`
                 SELECT COUNT(DISTINCT ipd_number) as cnt 
                 FROM ipd_admissions 
-                WHERE status = 'Admitted'
+                WHERE location_id = ?
+                  AND status = 'Admitted'
                   AND (discharge_date IS NULL OR discharge_date = '' OR discharge_date > datetime('now', 'localtime'))
                   AND (admission_date <= datetime('now', 'localtime') OR admission_date IS NULL)
-            `);
+            `, [locId]);
             const currentIpdCount = ipdRow ? ipdRow.cnt : 0;
 
-            // 5. Pending Clinical Reviews from Nursing: reviews pending for the selected date
+            // 5. Pending Clinical Reviews from Nursing
             let pendingReviewsRow;
             if (doctorId) {
                 pendingReviewsRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM nursing_doctor_review_requests 
-                    WHERE status = 'Pending'
+                    WHERE location_id = ?
+                      AND status = 'Pending'
                       AND (DATE(requested_at) = ? OR (requested_at >= ? AND requested_at < ?))
                       AND (doctor_id = ? OR doctor_id IS NULL)
-                `, [targetDateStr, startOfTarget, startOfNextDay, doctorId]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay, doctorId]);
             } else {
                 pendingReviewsRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM nursing_doctor_review_requests 
-                    WHERE status = 'Pending'
+                    WHERE location_id = ?
+                      AND status = 'Pending'
                       AND (DATE(requested_at) = ? OR (requested_at >= ? AND requested_at < ?))
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const pendingReviewsCount = pendingReviewsRow ? pendingReviewsRow.cnt : 0;
 
@@ -266,96 +297,105 @@ function initDoctorRoutes(app, getDb) {
                 todayRoundsRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_progress_notes 
-                    WHERE doctor_id = ? 
+                    WHERE location_id = ?
+                      AND doctor_id = ? 
                       AND (round_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
                 todayRoundsRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_progress_notes 
-                    WHERE round_date = ? 
-                       OR (created_at >= ? AND created_at < ?)
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                    WHERE location_id = ?
+                      AND (round_date = ? OR (created_at >= ? AND created_at < ?))
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const todayRoundsCount = todayRoundsRow ? todayRoundsRow.cnt : 0;
 
-            // 7. Draft Prescriptions created on the selected date that remain in draft status
+            // 7. Draft Prescriptions
             let draftRxRow;
             if (doctorId) {
                 draftRxRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_prescriptions 
-                    WHERE status = 'Draft' 
+                    WHERE location_id = ?
+                      AND status = 'Draft' 
                       AND doctor_id = ?
                       AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
                 draftRxRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_prescriptions 
-                    WHERE status = 'Draft' 
+                    WHERE location_id = ?
+                      AND status = 'Draft' 
                       AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const draftRxCount = draftRxRow ? draftRxRow.cnt : 0;
 
-            // 8. Submitted Prescriptions on the selected date (Submitted, Fully Dispensed, Partially Dispensed)
+            // 8. Submitted Prescriptions
             let subRxRow;
             if (doctorId) {
                 subRxRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_prescriptions 
-                    WHERE status IN ('Submitted', 'Fully Dispensed', 'Partially Dispensed')
+                    WHERE location_id = ?
+                      AND status IN ('Submitted', 'Fully Dispensed', 'Partially Dispensed')
                       AND doctor_id = ?
                       AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
                 subRxRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_prescriptions 
-                    WHERE status IN ('Submitted', 'Fully Dispensed', 'Partially Dispensed')
+                    WHERE location_id = ?
+                      AND status IN ('Submitted', 'Fully Dispensed', 'Partially Dispensed')
                       AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const subRxCount = subRxRow ? subRxRow.cnt : 0;
 
-            // 9. Pending Nurse Medicine Requests: relevant to the selected date
+            // 9. Pending Nurse Medicine Requests
             let pendingMedReqRow;
             if (doctorId) {
                 pendingMedReqRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM nursing_medicine_requests 
-                    WHERE status = 'Submitted'
+                    WHERE location_id = ?
+                      AND status = 'Submitted'
                       AND (request_date = ? OR (created_at >= ? AND created_at < ?))
                       AND (attending_doctor_id = ? OR attending_doctor_id IS NULL)
-                `, [targetDateStr, startOfTarget, startOfNextDay, doctorId]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay, doctorId]);
             } else {
                 pendingMedReqRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM nursing_medicine_requests 
-                    WHERE status = 'Submitted'
+                    WHERE location_id = ?
+                      AND status = 'Submitted'
                       AND (request_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const pendingMedReqCount = pendingMedReqRow ? pendingMedReqRow.cnt : 0;
 
-            // 10. Completed Consultations on the selected date
+            // 10. Completed Consultations
             let compConRow;
             if (doctorId) {
                 compConRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_consultations 
-                    WHERE status = 'Submitted'
+                    WHERE location_id = ?
+                      AND status = 'Submitted'
                       AND doctor_id = ?
                       AND (consultation_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [doctorId, targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, doctorId, targetDateStr, startOfTarget, startOfNextDay]);
             } else {
                 compConRow = await d.get(`
                     SELECT COUNT(*) as cnt 
                     FROM doctor_consultations 
-                    WHERE status = 'Submitted'
+                    WHERE location_id = ?
+                      AND status = 'Submitted'
                       AND (consultation_date = ? OR (created_at >= ? AND created_at < ?))
-                `, [targetDateStr, startOfTarget, startOfNextDay]);
+                `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
             }
             const completedConsultationsCount = compConRow ? compConRow.cnt : 0;
 
@@ -384,6 +424,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/dashboard/charts', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             let targetDateStr;
             if (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)) {
                 targetDateStr = req.query.date;
@@ -408,30 +449,30 @@ function initDoctorRoutes(app, getDb) {
                 LEFT JOIN departments dept ON c.department_id = dept.id
                 LEFT JOIN opd_visits ov ON c.opd_number = ov.opd_number
                 LEFT JOIN departments ov_dept ON ov.department_id = ov_dept.id
-                WHERE c.consultation_date = ? 
-                   OR (c.created_at >= ? AND c.created_at < ?)
+                WHERE c.location_id = ?
+                  AND (c.consultation_date = ? OR (c.created_at >= ? AND c.created_at < ?))
                 GROUP BY department
                 ORDER BY patient_count DESC LIMIT 8
-            `, [targetDateStr, startOfTarget, startOfNextDay]);
+            `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
 
             // 2. Prescription Distribution for the selected date
             const rxDist = await d.all(`
                 SELECT status, COUNT(*) as count
                 FROM doctor_prescriptions
-                WHERE prescription_date = ? 
-                   OR (created_at >= ? AND created_at < ?)
+                WHERE location_id = ?
+                  AND (prescription_date = ? OR (created_at >= ? AND created_at < ?))
                 GROUP BY status
                 ORDER BY count DESC
-            `, [targetDateStr, startOfTarget, startOfNextDay]);
+            `, [locId, targetDateStr, startOfTarget, startOfNextDay]);
 
             // 3. Recent Consultations & Rounds (7 days up to selected date)
             const recentActivity = await d.all(`
                 SELECT consultation_date as act_date, COUNT(*) as consultations, 0 as rounds
                 FROM doctor_consultations
-                WHERE consultation_date <= ?
+                WHERE location_id = ? AND consultation_date <= ?
                 GROUP BY consultation_date
                 ORDER BY consultation_date DESC LIMIT 7
-            `, [targetDateStr]);
+            `, [locId, targetDateStr]);
 
             res.json({
                 success: true,
@@ -467,8 +508,9 @@ function initDoctorRoutes(app, getDb) {
                 });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            const locId = getReqLocationId(req);
+            let whereClauses = ['ov.location_id = ?'];
+            let params = [locId];
 
             if (search && search.trim() !== '') {
                 whereClauses.push('(ov.opd_number LIKE ? OR ov.uhid LIKE ? OR p.patient_name LIKE ? OR p.phone LIKE ?)');
@@ -641,12 +683,13 @@ function initDoctorRoutes(app, getDb) {
     router.get('/discharged-patients', async (req, res) => {
         try {
             const d = db();
-            const { from_date, to_date, department, ward, search } = req.query;
+            const { from_date, to_date, department, ward, search, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, 'i', location_scope);
 
             let query = `
                 SELECT 
                     dis.ipd_number, dis.discharge_date, dis.discharge_time, dis.discharge_status, dis.final_diagnosis,
-                    i.uhid, i.admission_date, i.bed_number, i.ward, i.unit,
+                    i.uhid, i.admission_date, i.bed_number, i.ward, i.unit, i.location_id,
                     p.patient_name, p.guardian_name, p.age, p.age_unit, p.gender, p.patient_type,
                     dept.name as department_name,
                     doc.name as doctor_name
@@ -655,9 +698,9 @@ function initDoctorRoutes(app, getDb) {
                 JOIN patients p ON dis.uhid = p.uhid
                 LEFT JOIN departments dept ON i.department_id = dept.id
                 LEFT JOIN doctors doc ON i.doctor_id = doc.id
-                WHERE dis.discharge_status != 'Cancelled'
+                WHERE dis.discharge_status != 'Cancelled' ${locFilter.clause}
             `;
-            let params = [];
+            let params = [...locFilter.params];
 
             if (from_date && to_date) {
                 query += ` AND DATE(dis.discharge_date) BETWEEN DATE(?) AND DATE(?)`;
@@ -750,8 +793,9 @@ function initDoctorRoutes(app, getDb) {
                 });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            const locId = getReqLocationId(req);
+            let whereClauses = ['ia.location_id = ?'];
+            let params = [locId];
 
             if (status && status !== 'all') {
                 whereClauses.push("ia.status = ? AND (ia.discharge_date IS NULL OR ia.status != 'Discharged')");
@@ -843,6 +887,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/patients/search', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { q } = req.query;
             if (!q || !q.trim()) {
                 return res.json({ success: true, count: 0, patients: [] });
@@ -886,37 +931,41 @@ function initDoctorRoutes(app, getDb) {
                     SELECT ia1.* FROM ipd_admissions ia1
                     INNER JOIN (
                         SELECT uhid, MAX(admission_date) as max_date 
-                        FROM ipd_admissions WHERE status = 'Admitted'
+                        FROM ipd_admissions WHERE status = 'Admitted' AND location_id = ?
                         GROUP BY uhid
                     ) ia2 ON ia1.uhid = ia2.uhid AND ia1.admission_date = ia2.max_date
-                    WHERE ia1.status = 'Admitted'
+                    WHERE ia1.status = 'Admitted' AND ia1.location_id = ?
                 ) act_ipd ON p.uhid = act_ipd.uhid
                 LEFT JOIN departments act_dept ON act_ipd.department_id = act_dept.id
                 LEFT JOIN (
                     SELECT ia3.* FROM ipd_admissions ia3
                     INNER JOIN (
                         SELECT uhid, MAX(admission_date) as max_date 
-                        FROM ipd_admissions 
+                        FROM ipd_admissions WHERE location_id = ?
                         GROUP BY uhid
                     ) ia4 ON ia3.uhid = ia4.uhid AND ia3.admission_date = ia4.max_date
+                    WHERE ia3.location_id = ?
                 ) last_ipd ON p.uhid = last_ipd.uhid
                 LEFT JOIN departments last_ipd_dept ON last_ipd.department_id = last_ipd_dept.id
                 LEFT JOIN (
                     SELECT ov1.* FROM opd_visits ov1
                     INNER JOIN (
                         SELECT uhid, MAX(visit_date || ' ' || COALESCE(visit_time, '00:00:00')) as max_date
-                        FROM opd_visits
+                        FROM opd_visits WHERE location_id = ?
                         GROUP BY uhid
                     ) ov2 ON ov1.uhid = ov2.uhid AND (ov1.visit_date || ' ' || COALESCE(ov1.visit_time, '00:00:00')) = ov2.max_date
+                    WHERE ov1.location_id = ?
                 ) last_opd ON p.uhid = last_opd.uhid
                 LEFT JOIN departments last_opd_dept ON last_opd.department_id = last_opd_dept.id
-                WHERE 
+                WHERE p.location_id = ?
+                  AND (
                     p.uhid LIKE ? 
                     OR p.uhid = ?
                     OR p.patient_name LIKE ?
                     OR p.phone LIKE ?
-                    OR p.uhid IN (SELECT uhid FROM opd_visits WHERE opd_number LIKE ? OR opd_number = ?)
-                    OR p.uhid IN (SELECT uhid FROM ipd_admissions WHERE ipd_number LIKE ? OR ipd_number = ?)
+                    OR p.uhid IN (SELECT uhid FROM opd_visits WHERE location_id = ? AND (opd_number LIKE ? OR opd_number = ?))
+                    OR p.uhid IN (SELECT uhid FROM ipd_admissions WHERE location_id = ? AND (ipd_number LIKE ? OR ipd_number = ?))
+                  )
                 ORDER BY 
                     CASE WHEN act_ipd.ipd_number IS NOT NULL THEN 0 ELSE 1 END,
                     p.patient_name ASC
@@ -924,11 +973,15 @@ function initDoctorRoutes(app, getDb) {
             `;
 
             const params = [
+                locId, locId,
+                locId, locId,
+                locId, locId,
+                locId,
                 term, exactTerm,
                 term,
                 term,
-                term, exactTerm,
-                term, exactTerm
+                locId, term, exactTerm,
+                locId, term, exactTerm
             ];
 
             const rows = await d.all(query, params);
@@ -976,10 +1029,14 @@ function initDoctorRoutes(app, getDb) {
     router.get('/patients/:uhid/history', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const uhid = req.params.uhid;
 
             const patient = await d.get('SELECT * FROM patients WHERE uhid = ?', [uhid]);
             if (!patient) return res.status(404).json({ success: false, message: 'Patient not found' });
+            if (!isSameLocationRecord(req, patient.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to another hospital location.' });
+            }
 
             // Active Admission details if currently admitted
             const activeAdmission = await d.get(`
@@ -987,9 +1044,9 @@ function initDoctorRoutes(app, getDb) {
                 FROM ipd_admissions ia
                 LEFT JOIN departments dept ON ia.department_id = dept.id
                 LEFT JOIN doctors doc ON ia.doctor_id = doc.id
-                WHERE ia.uhid = ? AND ia.status = 'Admitted'
+                WHERE ia.uhid = ? AND ia.location_id = ? AND ia.status = 'Admitted'
                 ORDER BY ia.admission_date DESC LIMIT 1
-            `, [uhid]);
+            `, [uhid, locId]);
 
             // Latest OPD visit
             const latestOpd = await d.get(`
@@ -997,9 +1054,9 @@ function initDoctorRoutes(app, getDb) {
                 FROM opd_visits ov
                 LEFT JOIN departments dept ON ov.department_id = dept.id
                 LEFT JOIN doctors doc ON ov.doctor_id = doc.id
-                WHERE ov.uhid = ?
+                WHERE ov.uhid = ? AND ov.location_id = ?
                 ORDER BY ov.visit_date DESC, COALESCE(ov.visit_time, '00:00:00') DESC LIMIT 1
-            `, [uhid]);
+            `, [uhid, locId]);
 
             // 1. Overview data assembled
             const overview = {
@@ -1015,9 +1072,9 @@ function initDoctorRoutes(app, getDb) {
                 FROM opd_visits ov
                 LEFT JOIN departments dept ON ov.department_id = dept.id
                 LEFT JOIN doctors doc ON ov.doctor_id = doc.id
-                WHERE ov.uhid = ?
+                WHERE ov.uhid = ? AND ov.location_id = ?
                 ORDER BY ov.visit_date DESC, COALESCE(ov.visit_time, '00:00:00') DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             // 3. IPD History
             const ipdAdmissions = await d.all(`
@@ -1028,9 +1085,9 @@ function initDoctorRoutes(app, getDb) {
                 LEFT JOIN departments dept ON ia.department_id = dept.id
                 LEFT JOIN doctors doc ON ia.doctor_id = doc.id
                 LEFT JOIN ipd_discharges dis ON ia.ipd_number = dis.ipd_number
-                WHERE ia.uhid = ?
+                WHERE ia.uhid = ? AND ia.location_id = ?
                 ORDER BY ia.admission_date DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             // 4. Doctor Notes & Diagnosis (Consultations & Progress Notes)
             const consultations = await d.all(`
@@ -1038,25 +1095,25 @@ function initDoctorRoutes(app, getDb) {
                 FROM doctor_consultations dc
                 LEFT JOIN departments dept ON dc.department_id = dept.id
                 LEFT JOIN doctors doc ON dc.doctor_id = doc.id
-                WHERE dc.uhid = ?
+                WHERE dc.uhid = ? AND dc.location_id = ?
                 ORDER BY dc.consultation_date DESC, COALESCE(dc.consultation_time, '00:00:00') DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const progressNotes = await d.all(`
                 SELECT dpn.*, doc.name as doc_name_resolved
                 FROM doctor_progress_notes dpn
                 LEFT JOIN doctors doc ON dpn.doctor_id = doc.id
-                WHERE dpn.uhid = ?
+                WHERE dpn.uhid = ? AND dpn.location_id = ?
                 ORDER BY dpn.round_date DESC, COALESCE(dpn.round_time, '00:00:00') DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
-            // 5. Prescriptions & Medication (Doctor Prescriptions with Items)
+            // 5. Prescriptions & Medication
             const prescriptions = await d.all(`
                 SELECT dp.*
                 FROM doctor_prescriptions dp
-                WHERE dp.uhid = ?
+                WHERE dp.uhid = ? AND dp.location_id = ?
                 ORDER BY dp.prescription_date DESC, dp.id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             for (const rx of prescriptions) {
                 rx.items = await d.all(`
@@ -1066,56 +1123,56 @@ function initDoctorRoutes(app, getDb) {
                 `, [rx.id]);
             }
 
-            // 6. Nursing Records (Assessments & Care Plans)
+            // 6. Nursing Records
             const nursingAssessments = await d.all(`
                 SELECT * FROM nursing_assessments
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY assessment_date DESC, COALESCE(assessment_time, '00:00:00') DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const nursingCarePlans = await d.all(`
                 SELECT * FROM nursing_care_plans
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY start_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             // 7. Vital Signs
             const vitalSigns = await d.all(`
                 SELECT * FROM nursing_vital_signs
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY reading_date DESC, COALESCE(reading_time, '00:00:00') DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
-            // 8. Investigation Reports (RIS, Radiology, OPD Services, IPD Services)
+            // 8. Investigation Reports
             const risReports = await d.all(`
                 SELECT id, report_no, modality, study_name, report_date, report_time, 
                        findings, impression, status, ref_by, advice, 'RIS' as service_source
                 FROM ris_reports
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY report_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const radReports = await d.all(`
                 SELECT id, report_no, modality, study_name, report_date, '' as report_time,
                        findings, impression, status, referring_doctor as ref_by, '' as advice, 'Radiology' as service_source
                 FROM radiology_reports
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY report_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const opdServices = await d.all(`
                 SELECT id, opd_number, service_name, service_type, service_date, amount, status, 'OPD Service' as service_source
                 FROM opd_patient_services
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY service_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const ipdServices = await d.all(`
                 SELECT id, ipd_number, service_name, service_type, service_date, amount, status, 'IPD Service' as service_source
                 FROM ipd_patient_services
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY service_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const investigations = [
                 ...risReports,
@@ -1127,21 +1184,21 @@ function initDoctorRoutes(app, getDb) {
             // 9. Discharge Summaries & Advices
             const dischargeSummaries = await d.all(`
                 SELECT * FROM ipd_discharge_summaries
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY date_discharge DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const dischargeAdvices = await d.all(`
                 SELECT * FROM ipd_discharge_advices
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY issue_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             const discharges = await d.all(`
                 SELECT * FROM ipd_discharges
-                WHERE uhid = ?
+                WHERE uhid = ? AND location_id = ?
                 ORDER BY discharge_date DESC, id DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             res.json({
                 success: true,
@@ -1185,6 +1242,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/consultations', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { uhid, opd_number, doctor_id, status, search, department_id, department, ward, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
 
@@ -1197,8 +1255,8 @@ function initDoctorRoutes(app, getDb) {
                 });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['COALESCE(dc.location_id, ov.location_id, ia.location_id, p.location_id) = ?'];
+            let params = [locId];
 
             if (uhid) { whereClauses.push('dc.uhid = ?'); params.push(uhid); }
             if (opd_number) { whereClauses.push('dc.opd_number = ?'); params.push(opd_number); }
@@ -1287,13 +1345,16 @@ function initDoctorRoutes(app, getDb) {
         try {
             const d = db();
             const con = await d.get(`
-                SELECT dc.*, p.patient_name, p.age, p.gender, p.phone, p.address
+                SELECT dc.*, COALESCE(dc.location_id, p.location_id) as effective_location_id, p.patient_name, p.age, p.gender, p.phone, p.address
                 FROM doctor_consultations dc
                 JOIN patients p ON dc.uhid = p.uhid
                 WHERE dc.id = ? OR dc.consultation_no = ?
             `, [req.params.id, req.params.id]);
 
             if (!con) return res.status(404).json({ success: false, message: 'Consultation record not found' });
+            if (!isSameLocationRecord(req, con.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Consultation belongs to another hospital location.' });
+            }
             res.json({ success: true, consultation: con });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
@@ -1309,6 +1370,10 @@ function initDoctorRoutes(app, getDb) {
             if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
             if (!b.chief_complaint) return res.status(400).json({ success: false, message: 'Chief Complaint is required' });
             if (!b.diagnosis_description) return res.status(400).json({ success: false, message: 'Diagnosis description is required' });
+
+            const locCheck = await assertEncounterLocation(d, req, { uhid: b.uhid, ipd_number: b.ipd_number, opd_number: b.opd_number });
+            if (!locCheck.ok) return res.status(locCheck.status).json({ success: false, message: locCheck.message });
+            const locId = locCheck.locId;
 
             const doctorName = b.doctor_name || 'Dr. Consultant';
             const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
@@ -1326,30 +1391,30 @@ function initDoctorRoutes(app, getDb) {
                     consultation_date, consultation_time, chief_complaint, history_present_illness,
                     past_medical_history, allergies, clinical_examination, vitals_review,
                     diagnosis_code, diagnosis_description, treatment_plan, investigation_advice,
-                    doctor_advice, follow_up_date, additional_notes, status, created_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    doctor_advice, follow_up_date, additional_notes, status, created_by, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 conNo, b.patient_type || 'OPD', b.opd_number || null, b.ipd_number || null, b.uhid,
                 doctorId, doctorName, b.department_id || null, b.department_name || '',
                 conDate, conTime, b.chief_complaint, b.history_present_illness || '',
                 b.past_medical_history || '', b.allergies || '', b.clinical_examination || '', b.vitals_review || '',
                 b.diagnosis_code || '', b.diagnosis_description, b.treatment_plan || '', b.investigation_advice || '',
-                b.doctor_advice || '', b.follow_up_date || null, b.additional_notes || '', status, doctorName
+                b.doctor_advice || '', b.follow_up_date || null, b.additional_notes || '', status, doctorName, locId
             ]);
 
             // If follow-up date is provided, auto-create follow up reminder
             if (b.follow_up_date) {
                 try {
                     await d.run(`
-                        INSERT INTO doctor_follow_ups (uhid, opd_number, ipd_number, doctor_id, doctor_name, follow_up_date, instructions, status)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled')
-                    `, [b.uhid, b.opd_number || null, b.ipd_number || null, doctorId, doctorName, b.follow_up_date, b.doctor_advice || '']);
+                        INSERT INTO doctor_follow_ups (uhid, opd_number, ipd_number, doctor_id, doctor_name, follow_up_date, instructions, status, location_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled', ?)
+                    `, [b.uhid, b.opd_number || null, b.ipd_number || null, doctorId, doctorName, b.follow_up_date, b.doctor_advice || '', locId]);
                 } catch (fuErr) {
                     console.error("Auto follow-up creation error:", fuErr.message);
                 }
             }
 
-            await logAudit(doctorName, 'CREATE_CONSULTATION', 'CONSULTATION', insRes.lastID, conNo, `Consultation ${conNo} for patient ${b.uhid} (${status})`);
+            await logAudit(doctorName, 'CREATE_CONSULTATION', 'CONSULTATION', insRes.lastID, conNo, `Consultation ${conNo} for patient ${b.uhid} (${status})`, locId);
 
             res.json({
                 success: true,
@@ -1370,6 +1435,9 @@ function initDoctorRoutes(app, getDb) {
 
             const existing = await d.get('SELECT * FROM doctor_consultations WHERE id = ?', [conId]);
             if (!existing) return res.status(404).json({ success: false, message: 'Consultation not found' });
+            if (!isSameLocationRecord(req, existing.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Consultation belongs to another hospital location.' });
+            }
 
             const status = b.status || existing.status;
             const doctorName = b.doctor_name || existing.doctor_name;
@@ -1399,7 +1467,7 @@ function initDoctorRoutes(app, getDb) {
                 b.additional_notes, status, conId
             ]);
 
-            await logAudit(doctorName, 'UPDATE_CONSULTATION', 'CONSULTATION', conId, existing.consultation_no, `Updated consultation ${existing.consultation_no}`);
+            await logAudit(doctorName, 'UPDATE_CONSULTATION', 'CONSULTATION', conId, existing.consultation_no, `Updated consultation ${existing.consultation_no}`, getReqLocationId(req));
 
             res.json({ success: true, message: 'Consultation updated successfully' });
         } catch (e) {
@@ -1414,11 +1482,12 @@ function initDoctorRoutes(app, getDb) {
     router.get('/progress-notes', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { ipd_number, uhid, doctor_id, round_date, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['COALESCE(dpn.location_id, p.location_id) = ?'];
+            let params = [locId];
 
             if (ipd_number) { whereClauses.push('dpn.ipd_number = ?'); params.push(ipd_number); }
             if (uhid) { whereClauses.push('dpn.uhid = ?'); params.push(uhid); }
@@ -1466,7 +1535,7 @@ function initDoctorRoutes(app, getDb) {
         try {
             const d = db();
             const note = await d.get(`
-                SELECT dpn.*, p.patient_name, p.age, p.gender, p.phone,
+                SELECT dpn.*, COALESCE(dpn.location_id, p.location_id) as effective_location_id, p.patient_name, p.age, p.gender, p.phone,
                 w.name as ward, b.bed_number, ia.admission_date
                 FROM doctor_progress_notes dpn
                 JOIN patients p ON dpn.uhid = p.uhid
@@ -1477,6 +1546,9 @@ function initDoctorRoutes(app, getDb) {
             `, [req.params.id, req.params.id]);
 
             if (!note) return res.status(404).json({ success: false, message: 'Progress note not found' });
+            if (!isSameLocationRecord(req, note.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Progress note belongs to another hospital location.' });
+            }
             res.json({ success: true, progress_note: note });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
@@ -1492,6 +1564,10 @@ function initDoctorRoutes(app, getDb) {
             if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
             if (!b.assessment_diagnosis) return res.status(400).json({ success: false, message: 'Clinical assessment / diagnosis is required' });
 
+            const locCheck = await assertEncounterLocation(d, req, { uhid: b.uhid, ipd_number: b.ipd_number });
+            if (!locCheck.ok) return res.status(locCheck.status).json({ success: false, message: locCheck.message });
+            const locId = locCheck.locId;
+
             const doctorName = b.doctor_name || 'Dr. Attending';
             const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
             const now = new Date();
@@ -1506,13 +1582,13 @@ function initDoctorRoutes(app, getDb) {
                     round_no, ipd_number, uhid, doctor_id, doctor_name,
                     round_date, round_time, clinical_status, subjective_findings,
                     objective_findings, vitals_summary, assessment_diagnosis,
-                    treatment_plan, instructions_for_nurse, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    treatment_plan, instructions_for_nurse, status, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
                 roundNo, b.ipd_number, b.uhid, doctorId, doctorName,
                 roundDate, roundTime, b.clinical_status || 'Stable', b.subjective_findings || '',
                 b.objective_findings || '', b.vitals_summary || '', b.assessment_diagnosis,
-                b.treatment_plan || '', b.instructions_for_nurse || '', status
+                b.treatment_plan || '', b.instructions_for_nurse || '', status, locId
             ]);
 
             // If special instructions for nurse are included, also create a nursing task
@@ -1523,19 +1599,19 @@ function initDoctorRoutes(app, getDb) {
                         INSERT INTO nursing_tasks (
                             task_no, ipd_number, uhid, ward, bed_number,
                             task_type, task_description, priority, due_date,
-                            due_time, assigned_nurse, status, created_by
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?)
+                            due_time, assigned_nurse, status, created_by, location_id
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
                     `, [
                         taskNo, b.ipd_number, b.uhid, b.ward || '', b.bed_number || '',
                         'Doctor Round Order', b.instructions_for_nurse, 'High',
-                        roundDate, roundTime, 'Duty Nurse', doctorName
+                        roundDate, roundTime, 'Duty Nurse', doctorName, locId
                     ]);
                 } catch (taskErr) {
                     console.error("Auto nurse task creation error:", taskErr.message);
                 }
             }
 
-            await logAudit(doctorName, 'CREATE_PROGRESS_NOTE', 'PROGRESS_NOTE', insRes.lastID, roundNo, `Daily round note ${roundNo} for ${b.ipd_number}`);
+            await logAudit(doctorName, 'CREATE_PROGRESS_NOTE', 'PROGRESS_NOTE', insRes.lastID, roundNo, `Daily round note ${roundNo} for ${b.ipd_number}`, locId);
 
             res.json({
                 success: true,
@@ -1555,6 +1631,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/prescriptions', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { uhid, encounter_type, doctor_id, status, search, department_id, department, ward, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
 
@@ -1567,8 +1644,8 @@ function initDoctorRoutes(app, getDb) {
                 });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['COALESCE(dp.location_id, ov.location_id, ia.location_id, p.location_id) = ?'];
+            let params = [locId];
 
             if (uhid) { whereClauses.push('dp.uhid = ?'); params.push(uhid); }
             if (encounter_type) { whereClauses.push('dp.encounter_type = ?'); params.push(encounter_type); }
@@ -1604,6 +1681,7 @@ function initDoctorRoutes(app, getDb) {
             const countRow = await d.get(`
                 SELECT COUNT(*) as total 
                 FROM doctor_prescriptions dp
+                LEFT JOIN patients p ON dp.uhid = p.uhid
                 LEFT JOIN opd_visits ov ON dp.opd_number = ov.opd_number
                 LEFT JOIN ipd_admissions ia ON (
                     (dp.ipd_number IS NOT NULL AND dp.ipd_number = ia.ipd_number)
@@ -1623,6 +1701,7 @@ function initDoctorRoutes(app, getDb) {
                        ia.ward as ward,
                        (SELECT COUNT(*) FROM doctor_prescription_items WHERE prescription_id = dp.id) as item_count
                 FROM doctor_prescriptions dp
+                LEFT JOIN patients p ON dp.uhid = p.uhid
                 LEFT JOIN opd_visits ov ON dp.opd_number = ov.opd_number
                 LEFT JOIN ipd_admissions ia ON (
                     (dp.ipd_number IS NOT NULL AND dp.ipd_number = ia.ipd_number)
@@ -1657,6 +1736,7 @@ function initDoctorRoutes(app, getDb) {
             const d = db();
             const rx = await d.get(`
                 SELECT dp.*, 
+                       COALESCE(dp.location_id, p.location_id) as effective_location_id,
                        COALESCE(dept.name, dp.department_name) as department_name,
                        COALESCE(dept.id, dp.department_id, ov.department_id, ia.department_id) as department_id,
                        ia.ward as ward,
@@ -1676,6 +1756,9 @@ function initDoctorRoutes(app, getDb) {
             `, [req.params.id, req.params.id]);
 
             if (!rx) return res.status(404).json({ success: false, message: 'Prescription not found' });
+            if (!isSameLocationRecord(req, rx.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Prescription belongs to another hospital location.' });
+            }
 
             const items = await d.all('SELECT * FROM doctor_prescription_items WHERE prescription_id = ? ORDER BY id ASC', [rx.id]);
 
@@ -1702,6 +1785,10 @@ function initDoctorRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'At least one medicine item is required' });
             }
 
+            const locCheck = await assertEncounterLocation(d, req, { uhid: b.uhid, ipd_number: b.ipd_number, opd_number: b.opd_number });
+            if (!locCheck.ok) return res.status(locCheck.status).json({ success: false, message: locCheck.message });
+            const locId = locCheck.locId;
+
             const doctorName = b.doctor_name || 'Dr. Consultant';
             const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
             const rxDate = b.prescription_date || new Date().toISOString().split('T')[0];
@@ -1710,7 +1797,7 @@ function initDoctorRoutes(app, getDb) {
             // Fetch patient name if missing
             let patientName = b.patient_name;
             if (!patientName) {
-                const patRow = await d.get('SELECT patient_name FROM patients WHERE uhid = ?', [b.uhid]);
+                const patRow = await d.get('SELECT patient_name FROM patients WHERE uhid = ? AND location_id = ?', [b.uhid, locId]);
                 patientName = patRow ? patRow.patient_name : 'Unknown Patient';
             }
 
@@ -1724,13 +1811,13 @@ function initDoctorRoutes(app, getDb) {
                         prescription_number, encounter_type, opd_number, ipd_number,
                         uhid, patient_name, doctor_id, doctor_name, department_id,
                         department_name, prescription_date, diagnosis, advice_instructions,
-                        status, created_by
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        status, created_by, location_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `, [
                     rxNo, b.encounter_type || 'OPD', b.opd_number || null, b.ipd_number || null,
                     b.uhid, patientName, doctorId, doctorName, b.department_id || null,
                     b.department_name || '', rxDate, b.diagnosis || '', b.advice_instructions || '',
-                    status, doctorName
+                    status, doctorName, locId
                 ]);
 
                 const rxId = insHeader.lastID;
@@ -1752,7 +1839,7 @@ function initDoctorRoutes(app, getDb) {
 
                 await d.run('COMMIT');
 
-                await logAudit(doctorName, 'CREATE_PRESCRIPTION', 'PRESCRIPTION', rxId, rxNo, `Created prescription ${rxNo} with ${b.items.length} medicines for ${b.uhid}`);
+                await logAudit(doctorName, 'CREATE_PRESCRIPTION', 'PRESCRIPTION', rxId, rxNo, `Created prescription ${rxNo} with ${b.items.length} medicines for ${b.uhid}`, locId);
 
                 res.json({
                     success: true,
@@ -1778,6 +1865,9 @@ function initDoctorRoutes(app, getDb) {
 
             const existing = await d.get('SELECT * FROM doctor_prescriptions WHERE id = ?', [rxId]);
             if (!existing) return res.status(404).json({ success: false, message: 'Prescription not found' });
+            if (!isSameLocationRecord(req, existing.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Prescription belongs to another hospital location.' });
+            }
 
             const doctor = cancelled_by || 'DOCTOR';
             await d.run(`
@@ -1787,7 +1877,7 @@ function initDoctorRoutes(app, getDb) {
                 WHERE id = ?
             `, [reason || 'Clinical adjustment', rxId]);
 
-            await logAudit(doctor, 'CANCEL_PRESCRIPTION', 'PRESCRIPTION', rxId, existing.prescription_number, `Cancelled prescription: ${reason || 'N/A'}`);
+            await logAudit(doctor, 'CANCEL_PRESCRIPTION', 'PRESCRIPTION', rxId, existing.prescription_number, `Cancelled prescription: ${reason || 'N/A'}`, getReqLocationId(req));
 
             res.json({ success: true, message: 'Prescription cancelled successfully' });
         } catch (e) {
@@ -1803,6 +1893,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/nursing-requests', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { status, ward, search, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 20 } = req.query;
             const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
 
@@ -1815,8 +1906,8 @@ function initDoctorRoutes(app, getDb) {
                 });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['COALESCE(nmr.location_id, p.location_id) = ?'];
+            let params = [locId];
 
             if (status) {
                 whereClauses.push('nmr.status = ?');
@@ -1842,12 +1933,18 @@ function initDoctorRoutes(app, getDb) {
 
             const whereSql = whereClauses.join(' AND ');
 
-            const countRow = await d.get(`SELECT COUNT(*) as total FROM nursing_medicine_requests nmr WHERE ${whereSql}`, params);
+            const countRow = await d.get(`
+                SELECT COUNT(*) as total
+                FROM nursing_medicine_requests nmr
+                LEFT JOIN patients p ON nmr.uhid = p.uhid
+                WHERE ${whereSql}
+            `, params);
 
             const requests = await d.all(`
                 SELECT nmr.*,
                        (SELECT COUNT(*) FROM nursing_medicine_request_items WHERE request_id = nmr.id) as item_count
                 FROM nursing_medicine_requests nmr
+                LEFT JOIN patients p ON nmr.uhid = p.uhid
                 WHERE ${whereSql}
                 ORDER BY CASE WHEN nmr.status = 'Submitted' THEN 0 ELSE 1 END, nmr.request_date DESC, nmr.id DESC
                 LIMIT ? OFFSET ?
@@ -1874,6 +1971,9 @@ function initDoctorRoutes(app, getDb) {
             const d = db();
             const request = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ? OR request_number = ?', [req.params.id, req.params.id]);
             if (!request) return res.status(404).json({ success: false, message: 'Medicine request not found' });
+            if (!isSameLocationRecord(req, request.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Medicine request belongs to another hospital location.' });
+            }
 
             const items = await d.all('SELECT * FROM nursing_medicine_request_items WHERE request_id = ?', [request.id]);
 
@@ -1902,6 +2002,10 @@ function initDoctorRoutes(app, getDb) {
 
             const existing = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ?', [reqId]);
             if (!existing) return res.status(404).json({ success: false, message: 'Nursing medicine request not found' });
+            if (!isSameLocationRecord(req, existing.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Nursing medicine request belongs to another hospital location.' });
+            }
+            const locId = getReqLocationId(req);
 
             const doctor = doctor_name || 'Dr. Reviewer';
             const newStatus = action === 'Approve' ? 'Approved' : (action === 'Reject' ? 'Rejected' : 'Clarification Requested');
@@ -1918,12 +2022,12 @@ function initDoctorRoutes(app, getDb) {
             `, [newStatus, doctor, parseInt(doctor_id, 10) || 1, now, notes || '', reqId]);
 
             // Log in both Doctor and Nursing audit trails
-            await logAudit(doctor, `REVIEW_${action.toUpperCase()}`, 'MEDICINE_REQUEST', reqId, existing.request_number, `Action: ${action}. Notes: ${notes || 'N/A'}`);
+            await logAudit(doctor, `REVIEW_${action.toUpperCase()}`, 'MEDICINE_REQUEST', reqId, existing.request_number, `Action: ${action}. Notes: ${notes || 'N/A'}`, locId);
             try {
                 await d.run(`
-                    INSERT INTO nursing_audit_logs (username, action, entity_type, entity_id, reference_no, details)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                `, [doctor, `DOCTOR_${action.toUpperCase()}`, 'MEDICINE_REQUEST', String(reqId), existing.request_number, `Doctor ${action}: ${notes || ''}`]);
+                    INSERT INTO nursing_audit_logs (username, action, entity_type, entity_id, reference_no, details, location_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                `, [doctor, `DOCTOR_${action.toUpperCase()}`, 'MEDICINE_REQUEST', String(reqId), existing.request_number, `Doctor ${action}: ${notes || ''}`, locId]);
             } catch (ae) {}
 
             res.json({
@@ -1943,6 +2047,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/follow-ups', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { doctor_id, follow_up_date, status, search, department_id, department, unit, date_preset, from_date, to_date, startDate, endDate, page = 1, limit = 100 } = req.query;
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate, { futureMonth: true });
@@ -1950,8 +2055,8 @@ function initDoctorRoutes(app, getDb) {
                 return res.json({ success: true, follow_ups: [] });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['COALESCE(df.location_id, p.location_id) = ?'];
+            let params = [locId];
 
             if (doctor_id) { whereClauses.push('df.doctor_id = ?'); params.push(doctor_id); }
             if (status && status !== 'All Statuses' && status !== 'ALL') { whereClauses.push('df.status = ?'); params.push(status); }
@@ -2016,17 +2121,21 @@ function initDoctorRoutes(app, getDb) {
             if (!b.uhid) return res.status(400).json({ success: false, message: 'Patient UHID is required' });
             if (!b.follow_up_date) return res.status(400).json({ success: false, message: 'Follow-up date is required' });
 
+            const locCheck = await assertEncounterLocation(d, req, { uhid: b.uhid, ipd_number: b.ipd_number, opd_number: b.opd_number });
+            if (!locCheck.ok) return res.status(locCheck.status).json({ success: false, message: locCheck.message });
+            const locId = locCheck.locId;
+
             const doctorName = b.doctor_name || 'Dr. Consultant';
             const doctorId = b.doctor_id ? parseInt(b.doctor_id, 10) : 1;
 
             const insRes = await d.run(`
                 INSERT INTO doctor_follow_ups (
                     uhid, opd_number, ipd_number, doctor_id, doctor_name,
-                    follow_up_date, instructions, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled')
-            `, [b.uhid, b.opd_number || null, b.ipd_number || null, doctorId, doctorName, b.follow_up_date, b.instructions || '']);
+                    follow_up_date, instructions, status, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'Scheduled', ?)
+            `, [b.uhid, b.opd_number || null, b.ipd_number || null, doctorId, doctorName, b.follow_up_date, b.instructions || '', locId]);
 
-            await logAudit(doctorName, 'CREATE_FOLLOW_UP', 'FOLLOW_UP', insRes.lastID, '', `Scheduled follow up for ${b.uhid} on ${b.follow_up_date}`);
+            await logAudit(doctorName, 'CREATE_FOLLOW_UP', 'FOLLOW_UP', insRes.lastID, '', `Scheduled follow up for ${b.uhid} on ${b.follow_up_date}`, locId);
 
             res.json({ success: true, message: 'Follow-up scheduled successfully', id: insRes.lastID });
         } catch (e) {
@@ -2040,6 +2149,11 @@ function initDoctorRoutes(app, getDb) {
             const { status } = req.body;
             if (!['Scheduled', 'Attended', 'Missed', 'Rescheduled'].includes(status)) {
                 return res.status(400).json({ success: false, message: 'Invalid status' });
+            }
+            const existing = await d.get('SELECT location_id FROM doctor_follow_ups WHERE id = ?', [req.params.id]);
+            if (!existing) return res.status(404).json({ success: false, message: 'Follow-up not found' });
+            if (!isSameLocationRecord(req, existing.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Follow-up belongs to another hospital location.' });
             }
 
             await d.run('UPDATE doctor_follow_ups SET status = ? WHERE id = ?', [status, req.params.id]);
@@ -2056,15 +2170,16 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/consultations', async (req, res) => {
         try {
             const d = db();
-            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, 'dc', location_scope);
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
             if (dateRange.isInverted) {
                 return res.json({ success: true, report: [], consultations: [] });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['1=1 ' + locFilter.clause];
+            let params = [...locFilter.params];
             if (dateRange.from) { whereClauses.push('dc.consultation_date >= ?'); params.push(dateRange.from); }
             if (dateRange.to) { whereClauses.push('dc.consultation_date <= ?'); params.push(dateRange.to); }
 
@@ -2088,7 +2203,7 @@ function initDoctorRoutes(app, getDb) {
                 LIMIT 200
             `, params);
 
-            res.json({ success: true, report: summary, consultations: detailed, rows: detailed });
+            res.json({ success: true, location_scope: locFilter.effectiveScope, report: summary, consultations: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -2097,15 +2212,16 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/prescriptions', async (req, res) => {
         try {
             const d = db();
-            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, 'dp', location_scope);
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
             if (dateRange.isInverted) {
                 return res.json({ success: true, top_medicines: [], prescriptions: [] });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['1=1 ' + locFilter.clause];
+            let params = [...locFilter.params];
             if (dateRange.from) { whereClauses.push('dp.prescription_date >= ?'); params.push(dateRange.from); }
             if (dateRange.to) { whereClauses.push('dp.prescription_date <= ?'); params.push(dateRange.to); }
 
@@ -2129,7 +2245,7 @@ function initDoctorRoutes(app, getDb) {
                 LIMIT 200
             `, params);
 
-            res.json({ success: true, top_medicines: topMeds, prescriptions: detailed, rows: detailed });
+            res.json({ success: true, location_scope: locFilter.effectiveScope, top_medicines: topMeds, prescriptions: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -2138,7 +2254,8 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/action-types', async (req, res) => {
         try {
             const d = db();
-            const rows = await d.all('SELECT DISTINCT action FROM doctor_audit_logs WHERE action IS NOT NULL AND TRIM(action) != "" ORDER BY action ASC');
+            const locId = getReqLocationId(req);
+            const rows = await d.all('SELECT DISTINCT action FROM doctor_audit_logs WHERE location_id = ? AND action IS NOT NULL AND TRIM(action) != "" ORDER BY action ASC', [locId]);
             const actionTypes = rows.map(r => r.action);
             res.json({ success: true, action_types: actionTypes, data: actionTypes });
         } catch (e) {
@@ -2149,15 +2266,16 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/activity', async (req, res) => {
         try {
             const d = db();
-            const { date_preset, from_date, to_date, startDate, endDate, action_type, action, search, department_id, department, unit, limit = 500 } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate, action_type, action, search, department_id, department, unit, limit = 500, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, '', location_scope);
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
             if (dateRange.isInverted) {
                 return res.json({ success: true, activities: [], rows: [] });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['1=1 ' + locFilter.clause];
+            let params = [...locFilter.params];
 
             if (dateRange.from) {
                 whereClauses.push('date(created_at) >= date(?)');
@@ -2199,6 +2317,7 @@ function initDoctorRoutes(app, getDb) {
                 WITH enriched_audit AS (
                   SELECT 
                     al.id, al.username as doctor_name, al.action, al.entity_type, al.reference_no, al.details, al.created_at,
+                    COALESCE(al.location_id, ia_ref.location_id, dc.location_id, dp.location_id, dpn.location_id, da.location_id, ds.location_id, mr.location_id) as location_id,
                     COALESCE(dc.uhid, dp.uhid, dpn.uhid, da.uhid, ds.uhid, mr.uhid, ia_ref.uhid) as uhid,
                     COALESCE(
                       dc.department_id, 
@@ -2285,15 +2404,16 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/nursing-requests', async (req, res) => {
         try {
             const d = db();
-            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, 'nmr', location_scope);
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
             if (dateRange.isInverted) {
                 return res.json({ success: true, requests: [] });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['1=1 ' + locFilter.clause];
+            let params = [...locFilter.params];
             if (dateRange.from) { whereClauses.push('nmr.request_date >= ?'); params.push(dateRange.from); }
             if (dateRange.to) { whereClauses.push('nmr.request_date <= ?'); params.push(dateRange.to); }
 
@@ -2308,7 +2428,7 @@ function initDoctorRoutes(app, getDb) {
                 LIMIT 200
             `, params);
 
-            res.json({ success: true, requests: detailed, rows: detailed });
+            res.json({ success: true, location_scope: locFilter.effectiveScope, requests: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -2317,15 +2437,16 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/follow-ups', async (req, res) => {
         try {
             const d = db();
-            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, 'df', location_scope);
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
             if (dateRange.isInverted) {
                 return res.json({ success: true, follow_ups: [] });
             }
 
-            let whereClauses = ['1=1'];
-            let params = [];
+            let whereClauses = ['1=1 ' + locFilter.clause];
+            let params = [...locFilter.params];
             if (dateRange.from) { whereClauses.push('df.follow_up_date >= ?'); params.push(dateRange.from); }
             if (dateRange.to) { whereClauses.push('df.follow_up_date <= ?'); params.push(dateRange.to); }
 
@@ -2340,7 +2461,7 @@ function initDoctorRoutes(app, getDb) {
                 LIMIT 200
             `, params);
 
-            res.json({ success: true, follow_ups: detailed, rows: detailed });
+            res.json({ success: true, location_scope: locFilter.effectiveScope, follow_ups: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -2349,15 +2470,16 @@ function initDoctorRoutes(app, getDb) {
     router.get('/reports/discharge-activity', async (req, res) => {
         try {
             const d = db();
-            const { date_preset, from_date, to_date, startDate, endDate } = req.query;
+            const { date_preset, from_date, to_date, startDate, endDate, location_scope } = req.query;
+            const locFilter = buildReportLocationFilter(req, '', location_scope);
 
             const dateRange = computeDateRange(date_preset, from_date || startDate, to_date || endDate);
             if (dateRange.isInverted) {
                 return res.json({ success: true, discharge_activities: [] });
             }
 
-            let whereClauses = ["(action LIKE '%DISCHARGE%' OR entity_type = 'DISCHARGE_SUMMARY' OR entity_type = 'DISCHARGE_ADVICE')"];
-            let params = [];
+            let whereClauses = ["(action LIKE '%DISCHARGE%' OR entity_type = 'DISCHARGE_SUMMARY' OR entity_type = 'DISCHARGE_ADVICE')" + locFilter.clause];
+            let params = [...locFilter.params];
 
             if (dateRange.from) {
                 whereClauses.push('date(created_at) >= date(?)');
@@ -2371,14 +2493,14 @@ function initDoctorRoutes(app, getDb) {
             const whereSql = whereClauses.join(' AND ');
 
             const detailed = await d.all(`
-                SELECT username as doctor_name, action, entity_type, reference_no, details, created_at
+                SELECT username as doctor_name, action, entity_type, reference_no, details, created_at, location_id
                 FROM doctor_audit_logs
                 WHERE ${whereSql}
                 ORDER BY created_at DESC
                 LIMIT 200
             `, params);
 
-            res.json({ success: true, discharge_activities: detailed, rows: detailed });
+            res.json({ success: true, location_scope: locFilter.effectiveScope, discharge_activities: detailed, rows: detailed });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
         }
@@ -2420,7 +2542,7 @@ function initDoctorRoutes(app, getDb) {
             const admission = await d.get(`
                 SELECT ia.ipd_number, ia.uhid, ia.department_id, ia.doctor_id, ia.ward, ia.bed_number,
                        ia.admission_date, ia.discharge_date, ia.status as admission_status, ia.unit,
-                       ia.provisional_diagnosis,
+                       ia.provisional_diagnosis, ia.location_id,
                        p.patient_name, p.age, p.gender, p.guardian_name, p.address, p.city, p.state, p.phone, '' as email,
                        dept.name as department_name,
                        doc.name as doctor_name, '' as doctor_email
@@ -2433,6 +2555,9 @@ function initDoctorRoutes(app, getDb) {
 
             if (!admission) {
                 return res.status(404).json({ success: false, message: 'IPD Admission record not found' });
+            }
+            if (!isSameLocationRecord(req, admission.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to another hospital location.' });
             }
 
             // Check existing discharge summary
@@ -2513,14 +2638,18 @@ function initDoctorRoutes(app, getDb) {
             const effFollowUp = follow_up_details || req.body.follow_up_advice || '';
             const effHistory = history_complaints || req.body.history_summary || '';
 
-            // Verify admission exists
+            // Verify admission exists in caller's location
             const admission = await d.get('SELECT * FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
             if (!admission) {
                 return res.status(404).json({ success: false, message: 'IPD Admission not found' });
             }
+            if (!isSameLocationRecord(req, admission.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to another hospital location.' });
+            }
             if (admission.uhid !== uhid) {
                 return res.status(400).json({ success: false, message: 'Patient UHID does not match admission record' });
             }
+            const locId = getReqLocationId(req);
 
             const effDoctorId = doctor_id || admission.doctor_id || null;
             let effDoctorName = doctor_name || '';
@@ -2550,7 +2679,7 @@ function initDoctorRoutes(app, getDb) {
                         procedure_performed = ?, surgeon_name = ?, anaesthesiologist_name = ?,
                         postop_convalescence = ?, biopsy_details = ?, treatment_given = ?,
                         treatment_advised = ?, follow_up_details = ?, emergency_notes = ?,
-                        status = ?, doctor_id = ?, doctor_name = ?, updated_at = CURRENT_TIMESTAMP
+                        status = ?, doctor_id = ?, doctor_name = ?, location_id = COALESCE(location_id, ?), updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 `, [
                     reg_no || '', patient_name || '', age || '', gender || '', relation || '',
@@ -2561,7 +2690,7 @@ function initDoctorRoutes(app, getDb) {
                     procedure_performed || '', surgeon_name || '', anaesthesiologist_name || '',
                     postop_convalescence || '', biopsy_details || '', treatment_given || '',
                     treatment_advised || '', effFollowUp, emergency_notes || '',
-                    status, effDoctorId, effDoctorName, summaryId
+                    status, effDoctorId, effDoctorName, locId, summaryId
                 ]);
             } else {
                 const insertRes = await d.run(`
@@ -2574,7 +2703,7 @@ function initDoctorRoutes(app, getDb) {
                         procedure_performed, surgeon_name, anaesthesiologist_name,
                         postop_convalescence, biopsy_details, treatment_given,
                         treatment_advised, follow_up_details, emergency_notes,
-                        status, created_by, doctor_id, doctor_name
+                        status, created_by, doctor_id, doctor_name, location_id
                     ) VALUES (
                         ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?,
@@ -2584,7 +2713,7 @@ function initDoctorRoutes(app, getDb) {
                         ?, ?, ?,
                         ?, ?, ?,
                         ?, ?, ?,
-                        ?, ?, ?, ?
+                        ?, ?, ?, ?, ?
                     )
                 `, [
                     ipd_number, uhid, reg_no || '', patient_name || '', age || '', gender || '', relation || '',
@@ -2595,7 +2724,7 @@ function initDoctorRoutes(app, getDb) {
                     procedure_performed || '', surgeon_name || '', anaesthesiologist_name || '',
                     postop_convalescence || '', biopsy_details || '', treatment_given || '',
                     treatment_advised || '', effFollowUp, emergency_notes || '',
-                    status, authUsername, effDoctorId, effDoctorName
+                    status, authUsername, effDoctorId, effDoctorName, locId
                 ]);
                 summaryId = insertRes.lastID;
             }
@@ -2604,7 +2733,7 @@ function initDoctorRoutes(app, getDb) {
                 status,
                 patient_name,
                 doctor_name
-            });
+            }, locId);
 
             res.json({
                 success: true,
@@ -2635,11 +2764,15 @@ function initDoctorRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'IPD Number and UHID are required' });
             }
 
-            // 1. Verify patient is currently admitted
+            // 1. Verify patient is currently admitted in caller's location
             const admission = await d.get('SELECT * FROM ipd_admissions WHERE ipd_number = ?', [ipd_number]);
             if (!admission) {
                 return res.status(404).json({ success: false, message: 'IPD Admission record not found' });
             }
+            if (!isSameLocationRecord(req, admission.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to another hospital location.' });
+            }
+            const locId = getReqLocationId(req);
             if (admission.status === 'Discharged') {
                 return res.status(400).json({ success: false, message: 'Patient is already discharged. Cannot issue discharge advice.' });
             }
@@ -2704,6 +2837,7 @@ function initDoctorRoutes(app, getDb) {
                         treatment_given = COALESCE(?, treatment_given), treatment_advised = ?,
                         follow_up_details = ?, emergency_notes = COALESCE(?, emergency_notes),
                         status = 'Issued', doctor_id = COALESCE(?, doctor_id), doctor_name = COALESCE(?, doctor_name),
+                        location_id = COALESCE(location_id, ?),
                         updated_at = CURRENT_TIMESTAMP
                     WHERE id = ?
                 `, [
@@ -2715,7 +2849,7 @@ function initDoctorRoutes(app, getDb) {
                     s.procedure_performed || null, s.surgeon_name || null, s.anaesthesiologist_name || null,
                     s.postop_convalescence || null, s.biopsy_details || null, s.treatment_given || null,
                     effTreatmentAdvised, effFollowUp, s.emergency_notes || null,
-                    doctor_id || null, doctor_name || null, summaryId
+                    doctor_id || null, doctor_name || null, locId, summaryId
                 ]);
             } else {
                 const insRes = await d.run(`
@@ -2728,7 +2862,7 @@ function initDoctorRoutes(app, getDb) {
                         procedure_performed, surgeon_name, anaesthesiologist_name,
                         postop_convalescence, biopsy_details, treatment_given,
                         treatment_advised, follow_up_details, emergency_notes,
-                        status, created_by, doctor_id, doctor_name
+                        status, created_by, doctor_id, doctor_name, location_id
                     ) VALUES (
                         ?, ?, ?, ?, ?, ?, ?,
                         ?, ?, ?, ?, ?, ?,
@@ -2738,7 +2872,7 @@ function initDoctorRoutes(app, getDb) {
                         ?, ?, ?,
                         ?, ?, ?,
                         ?, ?, ?,
-                        'Issued', ?, ?, ?
+                        'Issued', ?, ?, ?, ?
                     )
                 `, [
                     ipd_number, uhid, s.reg_no || '', s.patient_name || '', s.age || '', s.gender || '', s.relation || '',
@@ -2749,7 +2883,7 @@ function initDoctorRoutes(app, getDb) {
                     s.procedure_performed || '', s.surgeon_name || '', s.anaesthesiologist_name || '',
                     s.postop_convalescence || '', s.biopsy_details || '', s.treatment_given || '',
                     effTreatmentAdvised, effFollowUp, s.emergency_notes || '',
-                    authUsername, doctor_id || null, doctor_name || ''
+                    authUsername, doctor_id || null, doctor_name || '', locId
                 ]);
                 summaryId = insRes.lastID;
             }
@@ -2772,12 +2906,12 @@ function initDoctorRoutes(app, getDb) {
                     UPDATE ipd_discharge_advices SET
                         summary_id = ?, doctor_id = ?, doctor_name = ?,
                         department_id = ?, department_name = ?, issue_date = ?, issue_time = ?,
-                        advice_notes = ?, advice_status = 'ISSUED', created_by = ?
+                        advice_notes = ?, advice_status = 'ISSUED', created_by = ?, location_id = COALESCE(location_id, ?)
                     WHERE id = ?
                 `, [
                     summaryId || null, effectiveDocId, effectiveDocName,
                     effectiveDeptId, effectiveDeptName, issueDate, issueTime,
-                    advice_notes || '', authUsername, existingAdvice.id
+                    advice_notes || '', authUsername, locId, existingAdvice.id
                 ]);
             } else {
                 adviceNo = await getNextDoctorNumber('DA', 'DISCHARGE_ADVICE');
@@ -2785,12 +2919,12 @@ function initDoctorRoutes(app, getDb) {
                     INSERT INTO ipd_discharge_advices (
                         advice_no, ipd_number, uhid, summary_id, doctor_id, doctor_name,
                         department_id, department_name, issue_date, issue_time,
-                        advice_notes, advice_status, created_by
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?)
+                        advice_notes, advice_status, created_by, location_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?, ?)
                 `, [
                     adviceNo, ipd_number, uhid, summaryId || null, effectiveDocId, effectiveDocName,
                     effectiveDeptId, effectiveDeptName, issueDate, issueTime,
-                    advice_notes || '', authUsername
+                    advice_notes || '', authUsername, locId
                 ]);
             }
 
@@ -2800,7 +2934,7 @@ function initDoctorRoutes(app, getDb) {
                 doctor_name: effectiveDocName,
                 department_name: effectiveDeptName,
                 issue_date: issueDate
-            });
+            }, locId);
 
             await d.run('COMMIT');
             inTransaction = false;
@@ -2831,13 +2965,15 @@ function initDoctorRoutes(app, getDb) {
     router.get('/discharge-advice/:ipd_number', auth, staffOrDoctor, async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const advice = await d.get(`
                 SELECT da.*, ds.status as summary_status, ds.diagnosis, ds.treatment_advised, ds.follow_up_details
                 FROM ipd_discharge_advices da
+                LEFT JOIN ipd_admissions ia ON da.ipd_number = ia.ipd_number
                 LEFT JOIN ipd_discharge_summaries ds ON da.ipd_number = ds.ipd_number
-                WHERE da.ipd_number = ?
+                WHERE da.ipd_number = ? AND COALESCE(da.location_id, ia.location_id) = ?
                 ORDER BY da.id DESC LIMIT 1
-            `, [req.params.ipd_number]);
+            `, [req.params.ipd_number, locId]);
 
             if (!advice) {
                 return res.json({ success: false, message: 'No discharge advice found for this IPD admission.' });
@@ -2910,6 +3046,10 @@ function initDoctorRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'At least one investigation must be selected.' });
             }
 
+            const locCheck = await assertEncounterLocation(d, req, { uhid: body.uhid, ipd_number: body.ipd_number, opd_number: body.opd_number });
+            if (!locCheck.ok) return res.status(locCheck.status).json({ success: false, message: locCheck.message });
+            const locId = locCheck.locId;
+
             const orderNo = await getNextDoctorNumber('MGU-ORD-', 'TEST_ORDER');
             const now = new Date();
             const todayStr = getHospitalLocalDate(now);
@@ -2943,8 +3083,8 @@ function initDoctorRoutes(app, getDb) {
                 INSERT INTO doctor_test_orders (
                     order_number, encounter_type, opd_number, ipd_number, uhid, patient_name,
                     age, gender, department_id, department_name, doctor_id, doctor_name,
-                    order_date, order_time, clinical_notes, status, total_amount, created_by, order_source
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?, ?, 'Doctor')
+                    order_date, order_time, clinical_notes, status, total_amount, created_by, order_source, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?, ?, 'Doctor', ?)
             `, [
                 orderNo,
                 body.encounter_type || 'OPD',
@@ -2962,7 +3102,8 @@ function initDoctorRoutes(app, getDb) {
                 timeStr,
                 body.clinical_notes || '',
                 totalAmount,
-                req.user?.username || 'DOCTOR'
+                req.user?.username || 'DOCTOR',
+                locId
             ]);
 
             const orderId = resOrder.lastID;
@@ -2971,8 +3112,8 @@ function initDoctorRoutes(app, getDb) {
                 await d.run(`
                     INSERT INTO doctor_test_order_items (
                         order_id, order_number, test_id, test_code, test_name,
-                        category, rate, instructions, billing_status
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing')
+                        category, rate, instructions, billing_status, location_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Pending Billing', ?)
                 `, [
                     orderId,
                     orderNo,
@@ -2981,7 +3122,8 @@ function initDoctorRoutes(app, getDb) {
                     item.test_name || '',
                     item.category || 'Laboratory',
                     parseFloat(item.rate || 0),
-                    item.instructions || body.clinical_notes || ''
+                    item.instructions || body.clinical_notes || '',
+                    locId
                 ]);
             }
 
@@ -2991,7 +3133,8 @@ function initDoctorRoutes(app, getDb) {
                 'TEST_ORDER',
                 orderId,
                 orderNo,
-                `Ordered ${body.items.length} investigation(s) for patient ${body.patient_name} (${body.uhid})`
+                `Ordered ${body.items.length} investigation(s) for patient ${body.patient_name} (${body.uhid})`,
+                locId
             );
 
             res.json({
@@ -3011,6 +3154,7 @@ function initDoctorRoutes(app, getDb) {
     router.get('/test-orders', auth, staffOrDoctor, async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { uhid, opd_number, status, from_date, to_date } = req.query;
             let query = `
                 SELECT o.*, 
@@ -3018,9 +3162,10 @@ function initDoctorRoutes(app, getDb) {
                        SUM(CASE WHEN i.billing_status = 'Billed' THEN 1 ELSE 0 END) as billed_tests
                 FROM doctor_test_orders o
                 LEFT JOIN doctor_test_order_items i ON o.id = i.order_id
-                WHERE 1=1
+                LEFT JOIN patients p ON o.uhid = p.uhid
+                WHERE COALESCE(o.location_id, p.location_id) = ?
             `;
-            const params = [];
+            const params = [locId];
             if (uhid) {
                 query += ` AND o.uhid = ?`;
                 params.push(uhid);
@@ -3057,6 +3202,9 @@ function initDoctorRoutes(app, getDb) {
             const d = db();
             const order = await d.get(`SELECT * FROM doctor_test_orders WHERE order_number = ? OR id = ?`, [req.params.orderNumber, req.params.orderNumber]);
             if (!order) return res.status(404).json({ success: false, message: 'Test order not found.' });
+            if (!isSameLocationRecord(req, order.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Test order belongs to another hospital location.' });
+            }
 
             const items = await d.all(`SELECT * FROM doctor_test_order_items WHERE order_id = ? ORDER BY id ASC`, [order.id]);
             res.json({ success: true, order, items });
@@ -3094,7 +3242,10 @@ function initDoctorRoutes(app, getDb) {
                 });
             }
 
-            // Verify patient exists in master record
+            // Verify patient exists in master record and belongs to caller's location
+            const locCheck = await assertEncounterLocation(d, req, { uhid, opd_number });
+            if (!locCheck.ok) return res.status(locCheck.status).json({ success: false, message: locCheck.message });
+            const locId = locCheck.locId;
             const patient = await d.get(`SELECT * FROM patients WHERE uhid = ?`, [uhid]);
             if (!patient) {
                 return res.status(404).json({
@@ -3105,8 +3256,8 @@ function initDoctorRoutes(app, getDb) {
 
             // Check if patient is currently already admitted (active IPD admission)
             const activeAdmission = await d.get(
-                `SELECT ipd_number, ward, bed_number, admission_date FROM ipd_admissions WHERE uhid = ? AND status = 'Admitted'`,
-                [uhid]
+                `SELECT ipd_number, ward, bed_number, admission_date FROM ipd_admissions WHERE uhid = ? AND location_id = ? AND status = 'Admitted'`,
+                [uhid, locId]
             );
             if (activeAdmission) {
                 return res.status(400).json({
@@ -3158,8 +3309,8 @@ function initDoctorRoutes(app, getDb) {
                     advice_number, uhid, opd_number, patient_name, gender, age, phone,
                     doctor_id, doctor_name, department_id, department_name,
                     provisional_diagnosis, admission_reason, clinical_notes, priority,
-                    status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Reception', datetime('now', 'localtime'))
+                    status, created_at, location_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Reception', datetime('now', 'localtime'), ?)
             `, [
                 adviceNumber,
                 uhid,
@@ -3175,7 +3326,8 @@ function initDoctorRoutes(app, getDb) {
                 provisional_diagnosis || null,
                 admission_reason,
                 clinical_notes || null,
-                priority || 'Routine'
+                priority || 'Routine',
+                locId
             ]);
 
             await logAudit(
@@ -3184,7 +3336,8 @@ function initDoctorRoutes(app, getDb) {
                 'ADMISSION_ADVICE',
                 null,
                 adviceNumber,
-                { uhid, patient_name: patName, department: finalDeptName, reason: admission_reason }
+                { uhid, patient_name: patName, department: finalDeptName, reason: admission_reason },
+                locId
             );
 
             res.json({
@@ -3202,38 +3355,39 @@ function initDoctorRoutes(app, getDb) {
     router.get('/admission-advices', auth, staffOrDoctor, async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { uhid, search, status, from_date, to_date, department_id } = req.query;
 
-            let query = `SELECT * FROM doctor_admission_advices WHERE 1=1`;
-            const params = [];
+            let query = `SELECT a.* FROM doctor_admission_advices a LEFT JOIN patients p ON a.uhid = p.uhid WHERE COALESCE(a.location_id, p.location_id) = ?`;
+            const params = [locId];
 
             if (uhid) {
-                query += ` AND uhid = ?`;
+                query += ` AND a.uhid = ?`;
                 params.push(uhid);
             }
             if (search) {
-                query += ` AND (advice_number LIKE ? OR uhid LIKE ? OR patient_name LIKE ? OR opd_number LIKE ?)`;
+                query += ` AND (a.advice_number LIKE ? OR a.uhid LIKE ? OR a.patient_name LIKE ? OR a.opd_number LIKE ?)`;
                 const s = `%${search.trim()}%`;
                 params.push(s, s, s, s);
             }
             if (status && status !== 'All') {
-                query += ` AND status = ?`;
+                query += ` AND a.status = ?`;
                 params.push(status);
             }
             if (department_id && department_id !== 'All') {
-                query += ` AND (department_id = ? OR department_name = ?)`;
+                query += ` AND (a.department_id = ? OR a.department_name = ?)`;
                 params.push(department_id, department_id);
             }
             if (from_date) {
-                query += ` AND date(created_at) >= date(?)`;
+                query += ` AND date(a.created_at) >= date(?)`;
                 params.push(from_date);
             }
             if (to_date) {
-                query += ` AND date(created_at) <= date(?)`;
+                query += ` AND date(a.created_at) <= date(?)`;
                 params.push(to_date);
             }
 
-            query += ` ORDER BY created_at DESC LIMIT 150`;
+            query += ` ORDER BY a.created_at DESC LIMIT 150`;
 
             const rows = await d.all(query, params);
             res.json({ success: true, count: rows.length, data: rows });
@@ -3254,6 +3408,9 @@ function initDoctorRoutes(app, getDb) {
             if (!advice) {
                 return res.status(404).json({ success: false, message: "Admission advice not found." });
             }
+            if (!isSameLocationRecord(req, advice.location_id)) {
+                return res.status(403).json({ success: false, message: "Access Denied: Admission advice belongs to another hospital location." });
+            }
             res.json({ success: true, data: advice });
         } catch (e) {
             res.status(500).json({ success: false, message: e.message });
@@ -3268,6 +3425,9 @@ function initDoctorRoutes(app, getDb) {
             const advice = await d.get(`SELECT * FROM doctor_admission_advices WHERE advice_number = ?`, [req.params.adviceNumber]);
             if (!advice) {
                 return res.status(404).json({ success: false, message: "Admission advice not found." });
+            }
+            if (!isSameLocationRecord(req, advice.location_id)) {
+                return res.status(403).json({ success: false, message: "Access Denied: Admission advice belongs to another hospital location." });
             }
             if (advice.status === 'Admitted') {
                 return res.status(400).json({ success: false, message: "Cannot cancel advice: Patient has already been admitted under IPD No. " + advice.admitted_ipd_number });
@@ -3291,7 +3451,8 @@ function initDoctorRoutes(app, getDb) {
                 'ADMISSION_ADVICE',
                 advice.id,
                 advice.advice_number,
-                { reason }
+                { reason },
+                getReqLocationId(req)
             );
 
             res.json({ success: true, message: "Admission advice cancelled successfully." });

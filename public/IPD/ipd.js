@@ -4177,6 +4177,10 @@ async function generateIPDBulkRows() {
                     const url = `/api/ipd/bulk/eligible_opd_patients?department_id=${deptId}&unit=${encodeURIComponent(unit)}&gender=${gender}&limit=${count}&exclude_uhids=${encodeURIComponent(excludeStr)}`;
                     const res = await fetch(url);
                     const json = await res.json();
+                    if (res.status === 403 || (!json.success && json.message)) {
+                        shortageMessages.push(json.message || 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) same-day OPD patients.');
+                        return;
+                    }
                     
                     if (json.success && json.data && json.data.length > 0) {
                         if (json.data.length < count) {
@@ -4312,6 +4316,8 @@ async function persistIpdQueueToBackend() {
         if (data.success) {
             console.log(`[IPDBulkJob] Queue persisted to backend. Job ID: ${data.job_id}`);
             pollIpdBulkJobStatus();
+        } else if (res.status === 403 || data.message) {
+            alert(data.message || 'IPD Bulk Simulation is restricted to Location 2 (DUMMY) users.');
         }
     } catch(e) {
         console.error('[IPDBulkJob] Failed to persist queue to backend:', e);
@@ -4329,6 +4335,8 @@ async function startIPDAutomation() {
             document.getElementById('btnStopIpdBulk').disabled = false;
             document.querySelectorAll('#ipdBulkSummaryBody input').forEach(el => el.disabled = true);
             pollIpdBulkJobStatus();
+        } else if (data.message) {
+            alert(data.message);
         }
     } catch(e) { console.error(e); }
 }

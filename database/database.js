@@ -803,6 +803,23 @@ async function initDB() {
         console.error("Error initializing Mail & Helpdesk DB:", mhErr);
     }
 
+    // Initialize Final Bill, Advances, Tax/Tariff Config & Audit Schema (safe additive migrations)
+    try {
+        const { ensureFinalBillSchema } = require('./final_bill_schema');
+        await ensureFinalBillSchema(dbInstance, true);
+    } catch (fbErr) {
+        console.error("Error initializing Final Bill Schema:", fbErr);
+    }
+
+    // Initialize Global Location 1 (REAL) & Location 2 (DUMMY) Schema & Provenance Migration
+    try {
+        const { ensureLocationSchemaAndBackfill } = require('./location_migration');
+        await ensureLocationSchemaAndBackfill(dbInstance);
+        console.log("✅ Location-based data isolation schema & backfill verified.");
+    } catch (locErr) {
+        console.error("Error running Location Schema Migration:", locErr);
+    }
+
     console.log("Database initialized successfully with updated schema.");
     return dbInstance;
 }

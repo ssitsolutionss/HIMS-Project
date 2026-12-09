@@ -70,24 +70,39 @@ function initClock() {
     setInterval(update, 1000);
 }
 
-function checkUserAuth() {
+async function checkUserAuth() {
     try {
-        if (!document.cookie.includes('hims_username')) {
-            document.cookie = 'hims_username=admin; path=/';
-        }
         const userStr = localStorage.getItem('himsUser');
         if (userStr) {
             const user = JSON.parse(userStr);
             const nameEl = document.getElementById('currentUsername');
-            if (nameEl) nameEl.innerText = (user.name || user.username || 'PHARMACIST').toUpperCase();
-        } else {
-            localStorage.setItem('himsUser', JSON.stringify({ username: 'admin', name: 'Admin Pharmacist', role: 'admin' }));
+            if (nameEl) {
+                const locLabel = Number(user.location_id) === 2 ? 'Location 2 (DUMMY)' : 'Location 1 (REAL)';
+                nameEl.innerText = `${(user.name || user.username || 'PHARMACIST').toUpperCase()} [${locLabel}]`;
+            }
+        }
+        const res = await fetch('/api/user/permissions');
+        if (res.status === 401) {
+            localStorage.removeItem('himsUser');
+            window.location.href = '/login.html';
+            return;
+        }
+        const data = await res.json();
+        if (data && data.success && data.user) {
+            localStorage.setItem('himsUser', JSON.stringify(data.user));
+            const nameEl = document.getElementById('currentUsername');
+            if (nameEl) {
+                const locLabel = Number(data.user.location_id) === 2 ? 'Location 2 (DUMMY)' : 'Location 1 (REAL)';
+                nameEl.innerText = `${(data.user.username || 'PHARMACIST').toUpperCase()} [${locLabel}]`;
+            }
         }
     } catch (e) {}
 }
 
-function logout() {
-    window.location.href = 'dashboard.html';
+async function logout() {
+    try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
+    localStorage.removeItem('himsUser');
+    window.location.href = '/login.html';
 }
 
 function setupFlatpickr() {

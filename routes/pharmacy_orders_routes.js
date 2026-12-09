@@ -6,6 +6,7 @@
 
 const express = require('express');
 const { requirePermission } = require('../middleware/auth_middleware');
+const { getReqLocationId, isSameLocationRecord } = require('../middleware/location_helper');
 
 function initPharmacyOrdersRoutes(app, getDb) {
     const router = express.Router();
@@ -216,6 +217,7 @@ function initPharmacyOrdersRoutes(app, getDb) {
         try {
             await ensureSchema();
             const d = db();
+            const locId = getReqLocationId(req);
             const {
                 source,       // 'ALL', 'WARD_NURSE', 'DOCTOR_RX'
                 status,       // 'Pending Approval', 'Approved', 'Pending Dispensing', 'Partially Dispensed', 'Fully Dispensed', 'Cancelled'
@@ -252,9 +254,9 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     JOIN patients p ON r.uhid = p.uhid
                     LEFT JOIN ipd_admissions a ON r.ipd_number = a.ipd_number
                     LEFT JOIN departments dpt ON a.department_id = dpt.id
-                    WHERE 1=1
+                    WHERE COALESCE(r.location_id, a.location_id, p.location_id) = ?
                 `;
-                const nurseParams = [];
+                const nurseParams = [locId];
 
                 if (ward) {
                     nurseQuery += ` AND (r.ward = ? OR r.ward LIKE ?)`;
@@ -346,9 +348,9 @@ function initPharmacyOrdersRoutes(app, getDb) {
                            dp.encounter_type as patient_type
                     FROM doctor_prescriptions dp
                     JOIN patients p ON dp.uhid = p.uhid
-                    WHERE 1=1
+                    WHERE COALESCE(dp.location_id, p.location_id) = ?
                 `;
-                const rxParams = [];
+                const rxParams = [locId];
 
                 if (doctor) {
                     rxQuery += ` AND (dp.doctor_name = ? OR dp.doctor_name LIKE ?)`;
@@ -395,7 +397,7 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 for (const row of rxRows) {
                     // Enrich IPD ward/bed if IPD
                     if (row.encounter_type === 'IPD' && row.ipd_number) {
-                        const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ?', [row.ipd_number]);
+                        const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ? AND location_id = ?', [row.ipd_number, locId]);
                         row.ward = adm ? adm.ward : '';
                         row.bed_number = adm ? adm.bed_number : '';
                     } else {
@@ -453,9 +455,10 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     SUM(CASE WHEN r.status = 'Partially Dispensed' THEN 1 ELSE 0 END) as partially_dispensed,
                     SUM(CASE WHEN r.status IN ('Fully Dispensed', 'Completed') THEN 1 ELSE 0 END) as fully_dispensed
                 FROM nursing_medicine_requests r
-                WHERE 1=1
+                JOIN patients p ON r.uhid = p.uhid
+                WHERE COALESCE(r.location_id, p.location_id) = ?
             `;
-            const statsNurseParams = [];
+            const statsNurseParams = [locId];
             if (effStartDate && effEndDate && effStartDate === effEndDate) {
                 statsNurseQuery += ` AND date(COALESCE(r.request_date, r.created_at)) = date(?)`;
                 statsNurseParams.push(effStartDate);
@@ -478,9 +481,10 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     SUM(CASE WHEN dp.status = 'Partially Dispensed' THEN 1 ELSE 0 END) as partially_dispensed,
                     SUM(CASE WHEN dp.status IN ('Fully Dispensed', 'Completed') THEN 1 ELSE 0 END) as fully_dispensed
                 FROM doctor_prescriptions dp
-                WHERE dp.status != 'Draft'
+                JOIN patients p ON dp.uhid = p.uhid
+                WHERE dp.status != 'Draft' AND COALESCE(dp.location_id, p.location_id) = ?
             `;
-            const statsRxParams = [];
+            const statsRxParams = [locId];
             if (effStartDate && effEndDate && effStartDate === effEndDate) {
                 statsRxQuery += ` AND date(COALESCE(dp.prescription_date, dp.created_at)) = date(?)`;
                 statsRxParams.push(effStartDate);
@@ -534,11 +538,13 @@ function initPharmacyOrdersRoutes(app, getDb) {
         try {
             await ensureSchema();
             const d = db();
+            const locId = getReqLocationId(req);
             const { source, id } = req.params;
 
             if (source === 'WARD_NURSE') {
                 const header = await d.get(`
-                    SELECT r.*, r.request_number as order_number, r.request_date as order_date, r.request_time as order_time,
+                    SELECT r.*, COALESCE(r.location_id, a.location_id, p.location_id) as effective_location_id,
+                           r.request_number as order_number, r.request_date as order_date, r.request_time as order_time,
                            p.patient_name, p.gender, p.age, p.phone,
                            'WARD_NURSE' as order_source, 'Ward Nurse Order' as order_source_label,
                            'IPD' as patient_type,
@@ -552,6 +558,9 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 `, [id, id]);
 
                 if (!header) return res.status(404).json({ success: false, message: 'Ward Nurse Order not found' });
+                if (!isSameLocationRecord(req, header.effective_location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Order belongs to a different environment/location.' });
+                }
 
                 const rawItems = await d.all('SELECT * FROM nursing_medicine_request_items WHERE request_id = ?', [header.id]);
                 const items = [];
@@ -614,9 +623,9 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 // Check for linked sales/invoices
                 const sales = await d.all(`
                     SELECT * FROM pharmacy_sales
-                    WHERE order_source = 'WARD_NURSE' AND order_id = ?
+                    WHERE order_source = 'WARD_NURSE' AND order_id = ? AND location_id = ?
                     ORDER BY id DESC
-                `, [header.id]);
+                `, [header.id, locId]);
 
                 const est = await calculateOrderEstimate(rawItems);
 
@@ -635,7 +644,8 @@ function initPharmacyOrdersRoutes(app, getDb) {
 
             } else if (source === 'DOCTOR_RX') {
                 const header = await d.get(`
-                    SELECT dp.*, dp.prescription_number as order_number, dp.prescription_date as order_date,
+                    SELECT dp.*, COALESCE(dp.location_id, p.location_id) as effective_location_id,
+                           dp.prescription_number as order_number, dp.prescription_date as order_date,
                            p.gender, p.age, p.phone,
                            'DOCTOR_RX' as order_source,
                            CASE WHEN dp.encounter_type = 'IPD' THEN 'IPD Prescription' ELSE 'Doctor Prescription' END as order_source_label,
@@ -646,10 +656,13 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 `, [id, id]);
 
                 if (!header) return res.status(404).json({ success: false, message: 'Doctor Prescription not found' });
+                if (!isSameLocationRecord(req, header.effective_location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Order belongs to a different environment/location.' });
+                }
 
                 // Enrich IPD ward/bed
                 if (header.encounter_type === 'IPD' && header.ipd_number) {
-                    const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ?', [header.ipd_number]);
+                    const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ? AND location_id = ?', [header.ipd_number, locId]);
                     header.ward = adm ? adm.ward : '';
                     header.bed_number = adm ? adm.bed_number : '';
                 } else {
@@ -722,9 +735,9 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 // Check for linked sales/invoices
                 const sales = await d.all(`
                     SELECT * FROM pharmacy_sales
-                    WHERE order_source = 'DOCTOR_RX' AND order_id = ?
+                    WHERE order_source = 'DOCTOR_RX' AND order_id = ? AND location_id = ?
                     ORDER BY id DESC
-                `, [header.id]);
+                `, [header.id, locId]);
 
                 const est = await calculateOrderEstimate(rawItems);
 
@@ -761,6 +774,10 @@ function initPharmacyOrdersRoutes(app, getDb) {
             let medicineIds = [];
 
             if (source === 'WARD_NURSE') {
+                const hdr = await d.get('SELECT COALESCE(r.location_id, p.location_id) as effective_location_id FROM nursing_medicine_requests r LEFT JOIN patients p ON r.uhid = p.uhid WHERE r.id = ?', [id]);
+                if (hdr && !isSameLocationRecord(req, hdr.effective_location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Order belongs to a different environment/location.' });
+                }
                 const items = await d.all('SELECT medicine_id, medicine_name FROM nursing_medicine_request_items WHERE request_id = ?', [id]);
                 for (const it of items) {
                     if (it.medicine_id) {
@@ -771,6 +788,10 @@ function initPharmacyOrdersRoutes(app, getDb) {
                     }
                 }
             } else if (source === 'DOCTOR_RX') {
+                const hdr = await d.get('SELECT COALESCE(dp.location_id, p.location_id) as effective_location_id FROM doctor_prescriptions dp LEFT JOIN patients p ON dp.uhid = p.uhid WHERE dp.id = ?', [id]);
+                if (hdr && !isSameLocationRecord(req, hdr.effective_location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Prescription belongs to a different environment/location.' });
+                }
                 const items = await d.all('SELECT medicine_id, medicine_name FROM doctor_prescription_items WHERE prescription_id = ?', [id]);
                 for (const it of items) {
                     if (it.medicine_id) {
@@ -816,6 +837,7 @@ function initPharmacyOrdersRoutes(app, getDb) {
         try {
             await ensureSchema();
             const d = db();
+            const locId = getReqLocationId(req);
             const { source, id } = req.params;
             const {
                 items,              // array of { item_id, medicine_id, batch_id, issue_quantity, rate, discount_percent }
@@ -842,8 +864,16 @@ function initPharmacyOrdersRoutes(app, getDb) {
             let patientType = 'COUNTER';
 
             if (source === 'WARD_NURSE') {
-                order = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ?', [id]);
+                order = await d.get(`
+                    SELECT r.*, COALESCE(r.location_id, p.location_id) as effective_location_id
+                    FROM nursing_medicine_requests r
+                    LEFT JOIN patients p ON r.uhid = p.uhid
+                    WHERE r.id = ?
+                `, [id]);
                 if (!order) return res.status(404).json({ success: false, message: 'Ward Nurse Order not found' });
+                if (!isSameLocationRecord(req, order.effective_location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Order belongs to a different environment/location.' });
+                }
 
                 // RULE: Enforce Doctor Approval for Ward Nurse Order!
                 if (order.status !== 'Approved' && order.status !== 'Partially Dispensed') {
@@ -869,8 +899,16 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 patientName = pRow ? pRow.patient_name : 'Inpatient';
 
             } else if (source === 'DOCTOR_RX') {
-                order = await d.get('SELECT * FROM doctor_prescriptions WHERE id = ?', [id]);
+                order = await d.get(`
+                    SELECT dp.*, COALESCE(dp.location_id, p.location_id) as effective_location_id
+                    FROM doctor_prescriptions dp
+                    LEFT JOIN patients p ON dp.uhid = p.uhid
+                    WHERE dp.id = ?
+                `, [id]);
                 if (!order) return res.status(404).json({ success: false, message: 'Doctor Prescription not found' });
+                if (!isSameLocationRecord(req, order.effective_location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Prescription belongs to a different environment/location.' });
+                }
 
                 if (order.status === 'Draft') {
                     return res.status(403).json({ success: false, message: 'Draft prescriptions cannot be dispensed. Prescribing doctor must submit/authorize first.' });
@@ -890,7 +928,7 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 doctorName = order.doctor_name;
 
                 if (ipdNumber) {
-                    const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ?', [ipdNumber]);
+                    const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ? AND location_id = ?', [ipdNumber, locId]);
                     if (adm) wardBed = `${adm.ward || ''} / ${adm.bed_number || ''}`.trim();
                 }
             } else {
@@ -1046,15 +1084,15 @@ function initPharmacyOrdersRoutes(app, getDb) {
                         prescription_no, gross_amount, discount_amount, taxable_amount,
                         cgst_amount, sgst_amount, igst_amount, round_off, net_amount,
                         paid_amount, balance_amount, payment_mode, payment_status,
-                        status, billed_by, order_source, order_id, order_number
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?, ?, ?, ?)
+                        status, billed_by, order_source, order_id, order_number, location_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?, ?, ?, ?, ?)
                 `, [
                     invoiceNumber, nowStr, patientType, uhid, patientName,
                     opdNumber, ipdNumber, doctorId, doctorName, wardBed,
                     orderNumber, grossAmount, discountAmount, taxableAmount,
                     cgstAmount, sgstAmount, igstAmount, 0, netAmount,
                     paid, balanceAmount, payment_mode, paymentStatus,
-                    billed_by, source, order.id, orderNumber
+                    billed_by, source, order.id, orderNumber, locId
                 ]);
 
                 const saleId = saleRes.lastID;
@@ -1117,9 +1155,9 @@ function initPharmacyOrdersRoutes(app, getDb) {
                         INSERT INTO pharmacy_payments (
                             receipt_number, payment_type, reference_type, reference_no, reference_id,
                             party_type, party_id, party_name, amount, payment_mode, transaction_ref,
-                            payment_date, notes, received_by
-                        ) VALUES (?, 'PATIENT_SALE', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, '', date('now', 'localtime'), 'Order dispensing invoice payment', ?)
-                    `, [rcpNo, invoiceNumber, saleId, uhid || '', patientName, paid, payment_mode, billed_by]);
+                            payment_date, notes, received_by, location_id
+                        ) VALUES (?, 'PATIENT_SALE', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, '', date('now', 'localtime'), 'Order dispensing invoice payment', ?, ?)
+                    `, [rcpNo, invoiceNumber, saleId, uhid || '', patientName, paid, payment_mode, billed_by, locId]);
                 }
 
                 // 5. Check if all items in order are now fully dispensed or partially dispensed
@@ -1190,8 +1228,16 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'Doctor prescriptions are already authorized by the prescribing doctor' });
             }
 
-            const reqRow = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ?', [id]);
+            const reqRow = await d.get(`
+                SELECT r.*, COALESCE(r.location_id, p.location_id) as effective_location_id
+                FROM nursing_medicine_requests r
+                LEFT JOIN patients p ON r.uhid = p.uhid
+                WHERE r.id = ?
+            `, [id]);
             if (!reqRow) return res.status(404).json({ success: false, message: 'Ward Nurse Order not found' });
+            if (!isSameLocationRecord(req, reqRow.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Order belongs to a different environment/location.' });
+            }
 
             const nowStr = new Date().toISOString();
             await d.run(`
@@ -1226,8 +1272,16 @@ function initPharmacyOrdersRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'Only Ward Nurse Orders can be rejected via approval workflow' });
             }
 
-            const reqRow = await d.get('SELECT * FROM nursing_medicine_requests WHERE id = ?', [id]);
+            const reqRow = await d.get(`
+                SELECT r.*, COALESCE(r.location_id, p.location_id) as effective_location_id
+                FROM nursing_medicine_requests r
+                LEFT JOIN patients p ON r.uhid = p.uhid
+                WHERE r.id = ?
+            `, [id]);
             if (!reqRow) return res.status(404).json({ success: false, message: 'Ward Nurse Order not found' });
+            if (!isSameLocationRecord(req, reqRow.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Order belongs to a different environment/location.' });
+            }
 
             const nowStr = new Date().toISOString();
             await d.run(`

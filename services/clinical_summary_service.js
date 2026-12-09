@@ -5,13 +5,16 @@
 // Supports both IPD Inpatient Admissions and OPD Outpatient Consultations
 // =========================================================================
 
-async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate = null, searchType = 'ALL', selectedEncounter = null, includePrevOpd = true) {
+async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate = null, searchType = 'ALL', selectedEncounter = null, includePrevOpd = true, locationId = null) {
     if (!rawQuery || !String(rawQuery).trim()) {
         return { error: 'Please enter an IPD Number, OPD Registration Number, or UHID to search.', status: 400 };
     }
 
     const cleanQuery = String(rawQuery).trim();
     const cleanType = String(searchType || 'ALL').toUpperCase();
+    const parsedLocId = locationId ? Number(locationId) : null;
+    const locAnd = (alias = '') => (parsedLocId ? ` AND ${alias ? alias + '.' : ''}location_id = ?` : '');
+    const locP = () => (parsedLocId ? [parsedLocId] : []);
     const radKeywords = ['X-RAY', 'XRAY', 'ULTRASOUND', 'USG', 'CT', 'MRI', 'SCAN', 'DOPPLER', 'ECHO'];
 
     let encounterType = null; // 'IPD' or 'OPD'
@@ -21,7 +24,7 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
     let uhid = null;
 
     // ---------------------------------------------------------------------
-    // 1. Resolve Encounter and Patient
+    // 1. Resolve Encounter and Patient (Location-Isolated)
     // ---------------------------------------------------------------------
 
     // A. Explicit Selected Encounter (e.g. user toggled admission or OPD visit from dropdown)
@@ -36,8 +39,8 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
             JOIN patients p ON a.uhid = p.uhid
             LEFT JOIN departments d ON a.department_id = d.id
             LEFT JOIN doctors doc ON a.doctor_id = doc.id
-            WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?))
-        `, [cleanEnc]);
+            WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) ${locAnd('a')}
+        `, [cleanEnc, ...locP()]);
 
         if (admMatch) {
             encounterType = 'IPD';
@@ -53,8 +56,8 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                 JOIN patients p ON v.uhid = p.uhid
                 LEFT JOIN departments d ON v.department_id = d.id
                 LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                WHERE UPPER(TRIM(v.opd_number)) = UPPER(TRIM(?))
-            `, [cleanEnc]);
+                WHERE UPPER(TRIM(v.opd_number)) = UPPER(TRIM(?)) ${locAnd('v')}
+            `, [cleanEnc, ...locP()]);
 
             if (opdMatch) {
                 encounterType = 'OPD';
@@ -76,10 +79,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                 JOIN patients p ON v.uhid = p.uhid
                 LEFT JOIN departments d ON v.department_id = d.id
                 LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                WHERE UPPER(TRIM(v.opd_number)) = UPPER(TRIM(?))
+                WHERE UPPER(TRIM(v.opd_number)) = UPPER(TRIM(?)) ${locAnd('v')}
                 ORDER BY v.visit_date DESC, v.visit_time DESC
                 LIMIT 1
-            `, [cleanQuery]);
+            `, [cleanQuery, ...locP()]);
 
             if (!opdVisit && cleanQuery.length >= 3) {
                 opdVisit = await db.get(`
@@ -90,10 +93,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                     JOIN patients p ON v.uhid = p.uhid
                     LEFT JOIN departments d ON v.department_id = d.id
                     LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                    WHERE v.opd_number LIKE ?
+                    WHERE v.opd_number LIKE ? ${locAnd('v')}
                     ORDER BY v.visit_date DESC, v.visit_time DESC
                     LIMIT 1
-                `, [`%${cleanQuery}%`]);
+                `, [`%${cleanQuery}%`, ...locP()]);
             }
 
             if (!opdVisit) {
@@ -106,10 +109,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                     JOIN patients p ON v.uhid = p.uhid
                     LEFT JOIN departments d ON v.department_id = d.id
                     LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                    WHERE UPPER(TRIM(v.uhid)) = UPPER(TRIM(?))
+                    WHERE UPPER(TRIM(v.uhid)) = UPPER(TRIM(?)) ${locAnd('v')}
                     ORDER BY v.visit_date DESC, v.visit_time DESC
                     LIMIT 1
-                `, [cleanQuery]);
+                `, [cleanQuery, ...locP()]);
             }
 
             if (opdVisit) {
@@ -127,10 +130,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                 JOIN patients p ON a.uhid = p.uhid
                 LEFT JOIN departments d ON a.department_id = d.id
                 LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?))
+                WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) ${locAnd('a')}
                 ORDER BY a.admission_date DESC
                 LIMIT 1
-            `, [cleanQuery]);
+            `, [cleanQuery, ...locP()]);
 
             if (!admission && cleanQuery.length >= 3) {
                 admission = await db.get(`
@@ -141,10 +144,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                     JOIN patients p ON a.uhid = p.uhid
                     LEFT JOIN departments d ON a.department_id = d.id
                     LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                    WHERE a.ipd_number LIKE ?
+                    WHERE a.ipd_number LIKE ? ${locAnd('a')}
                     ORDER BY a.admission_date DESC
                     LIMIT 1
-                `, [`%${cleanQuery}%`]);
+                `, [`%${cleanQuery}%`, ...locP()]);
             }
 
             if (!admission) {
@@ -157,10 +160,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                     JOIN patients p ON a.uhid = p.uhid
                     LEFT JOIN departments d ON a.department_id = d.id
                     LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                    WHERE UPPER(TRIM(a.uhid)) = UPPER(TRIM(?))
+                    WHERE UPPER(TRIM(a.uhid)) = UPPER(TRIM(?)) ${locAnd('a')}
                     ORDER BY a.admission_date DESC
                     LIMIT 1
-                `, [cleanQuery]);
+                `, [cleanQuery, ...locP()]);
             }
 
             if (admission) {
@@ -170,9 +173,9 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
 
         } else if (cleanType === 'UHID') {
             // Search UHID
-            patientRecord = await db.get(`SELECT * FROM patients WHERE UPPER(TRIM(uhid)) = UPPER(TRIM(?))`, [cleanQuery]);
+            patientRecord = await db.get(`SELECT * FROM patients WHERE UPPER(TRIM(uhid)) = UPPER(TRIM(?)) ${locAnd()}`, [cleanQuery, ...locP()]);
             if (!patientRecord && cleanQuery.length >= 3) {
-                patientRecord = await db.get(`SELECT * FROM patients WHERE uhid LIKE ?`, [`%${cleanQuery}%`]);
+                patientRecord = await db.get(`SELECT * FROM patients WHERE uhid LIKE ? ${locAnd()}`, [`%${cleanQuery}%`, ...locP()]);
             }
 
             if (patientRecord) {
@@ -186,10 +189,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                     JOIN patients p ON a.uhid = p.uhid
                     LEFT JOIN departments d ON a.department_id = d.id
                     LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                    WHERE a.uhid = ?
+                    WHERE a.uhid = ? ${locAnd('a')}
                     ORDER BY a.admission_date DESC
                     LIMIT 1
-                `, [uhid]);
+                `, [uhid, ...locP()]);
 
                 if (admission) {
                     encounterType = 'IPD';
@@ -203,10 +206,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                         JOIN patients p ON v.uhid = p.uhid
                         LEFT JOIN departments d ON v.department_id = d.id
                         LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                        WHERE v.uhid = ?
+                        WHERE v.uhid = ? ${locAnd('v')}
                         ORDER BY v.visit_date DESC, v.visit_time DESC
                         LIMIT 1
-                    `, [uhid]);
+                    `, [uhid, ...locP()]);
 
                     if (opdVisit) {
                         encounterType = 'OPD';
@@ -224,9 +227,9 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                 JOIN patients p ON a.uhid = p.uhid
                 LEFT JOIN departments d ON a.department_id = d.id
                 LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?))
+                WHERE UPPER(TRIM(a.ipd_number)) = UPPER(TRIM(?)) ${locAnd('a')}
                 LIMIT 1
-            `, [cleanQuery]);
+            `, [cleanQuery, ...locP()]);
 
             if (admission) {
                 encounterType = 'IPD';
@@ -240,9 +243,9 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                     JOIN patients p ON v.uhid = p.uhid
                     LEFT JOIN departments d ON v.department_id = d.id
                     LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                    WHERE UPPER(TRIM(v.opd_number)) = UPPER(TRIM(?))
+                    WHERE UPPER(TRIM(v.opd_number)) = UPPER(TRIM(?)) ${locAnd('v')}
                     LIMIT 1
-                `, [cleanQuery]);
+                `, [cleanQuery, ...locP()]);
 
                 if (opdVisit) {
                     encounterType = 'OPD';
@@ -257,10 +260,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                         JOIN patients p ON a.uhid = p.uhid
                         LEFT JOIN departments d ON a.department_id = d.id
                         LEFT JOIN doctors doc ON a.doctor_id = doc.id
-                        WHERE UPPER(TRIM(a.uhid)) = UPPER(TRIM(?))
+                        WHERE UPPER(TRIM(a.uhid)) = UPPER(TRIM(?)) ${locAnd('a')}
                         ORDER BY a.admission_date DESC
                         LIMIT 1
-                    `, [cleanQuery]);
+                    `, [cleanQuery, ...locP()]);
 
                     if (admission) {
                         encounterType = 'IPD';
@@ -275,10 +278,10 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
                             JOIN patients p ON v.uhid = p.uhid
                             LEFT JOIN departments d ON v.department_id = d.id
                             LEFT JOIN doctors doc ON v.doctor_id = doc.id
-                            WHERE UPPER(TRIM(v.uhid)) = UPPER(TRIM(?))
+                            WHERE UPPER(TRIM(v.uhid)) = UPPER(TRIM(?)) ${locAnd('v')}
                             ORDER BY v.visit_date DESC, v.visit_time DESC
                             LIMIT 1
-                        `, [cleanQuery]);
+                        `, [cleanQuery, ...locP()]);
 
                         if (opdVisit) {
                             encounterType = 'OPD';
@@ -292,13 +295,13 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
 
     // If still not found, return 404
     if (!encounterType || !uhid) {
-        return { error: 'No patient or admission found for the entered identifier.', status: 404 };
+        return { error: 'No patient or admission found for the entered identifier in your active location.', status: 404 };
     }
 
     // ---------------------------------------------------------------------
     // 2. Fetch Common Encounters & Patient Records
     // ---------------------------------------------------------------------
-    const patient = await db.get(`SELECT * FROM patients WHERE uhid = ?`, [uhid]);
+    const patient = await db.get(`SELECT * FROM patients WHERE uhid = ? ${locAnd()}`, [uhid, ...locP()]);
 
     const allAdmissions = await db.all(`
         SELECT a.ipd_number, a.uhid, a.admission_date, a.discharge_date, a.status, a.ward, a.bed_number,
@@ -306,18 +309,18 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
         FROM ipd_admissions a
         LEFT JOIN departments d ON a.department_id = d.id
         LEFT JOIN doctors doc ON a.doctor_id = doc.id
-        WHERE a.uhid = ?
+        WHERE a.uhid = ? ${locAnd('a')}
         ORDER BY a.admission_date DESC
-    `, [uhid]);
+    `, [uhid, ...locP()]);
 
     const allOpdVisits = await db.all(`
         SELECT v.*, d.name as department_name, doc.name as doctor_name
         FROM opd_visits v
         LEFT JOIN departments d ON v.department_id = d.id
         LEFT JOIN doctors doc ON v.doctor_id = doc.id
-        WHERE v.uhid = ?
+        WHERE v.uhid = ? ${locAnd('v')}
         ORDER BY v.visit_date DESC, v.visit_time DESC
-    `, [uhid]);
+    `, [uhid, ...locP()]);
 
     // ---------------------------------------------------------------------
     // 3A. IPD ENCOUNTER COMPILATION
@@ -372,32 +375,32 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
         const nursingTasks = await db.all(tskQuery, tskParams);
 
         // Ward Shift Handovers
-        let handoverQuery = `SELECT * FROM nursing_shift_handovers WHERE ward = ?`;
-        const handoverParams = [admission.ward || 'General Ward'];
+        let handoverQuery = `SELECT * FROM nursing_shift_handovers WHERE ward = ? ${locAnd()}`;
+        const handoverParams = [admission.ward || 'General Ward', ...locP()];
         if (fromDate) { handoverQuery += ` AND handover_date >= ?`; handoverParams.push(fromDate); }
         if (toDate) { handoverQuery += ` AND handover_date <= ?`; handoverParams.push(toDate); }
         handoverQuery += ` ORDER BY handover_date DESC, id DESC LIMIT 20`;
         const wardShiftHandovers = admission.ward ? await db.all(handoverQuery, handoverParams) : [];
 
         // Doctor Progress Notes (IPD daily rounds)
-        let roundsQuery = `SELECT * FROM doctor_progress_notes WHERE ipd_number = ?`;
-        const roundsParams = [ipdNo];
+        let roundsQuery = `SELECT * FROM doctor_progress_notes WHERE ipd_number = ? ${locAnd()}`;
+        const roundsParams = [ipdNo, ...locP()];
         if (fromDate) { roundsQuery += ` AND round_date >= ?`; roundsParams.push(fromDate); }
         if (toDate) { roundsQuery += ` AND round_date <= ?`; roundsParams.push(toDate); }
         roundsQuery += ` ORDER BY round_date DESC, round_time DESC, id DESC`;
         const doctorRounds = await db.all(roundsQuery, roundsParams);
 
         // Doctor Consultations
-        let consultQuery = `SELECT * FROM doctor_consultations WHERE ipd_number = ? OR (uhid = ? AND consultation_date >= ?)`;
-        const consultParams = [ipdNo, uhid, (admission.admission_date || '').split(' ')[0] || '2000-01-01'];
+        let consultQuery = `SELECT * FROM doctor_consultations WHERE (ipd_number = ? OR (uhid = ? AND consultation_date >= ?)) ${locAnd()}`;
+        const consultParams = [ipdNo, uhid, (admission.admission_date || '').split(' ')[0] || '2000-01-01', ...locP()];
         if (fromDate) { consultQuery += ` AND consultation_date >= ?`; consultParams.push(fromDate); }
         if (toDate) { consultQuery += ` AND consultation_date <= ?`; consultParams.push(toDate); }
         consultQuery += ` ORDER BY consultation_date DESC, id DESC`;
         const doctorConsultations = await db.all(consultQuery, consultParams);
 
         // Doctor Follow-ups
-        let followUpQuery = `SELECT * FROM doctor_follow_ups WHERE ipd_number = ? OR (uhid = ? AND follow_up_date >= ?)`;
-        const followUpParams = [ipdNo, uhid, (admission.admission_date || '').split(' ')[0] || '2000-01-01'];
+        let followUpQuery = `SELECT * FROM doctor_follow_ups WHERE (ipd_number = ? OR (uhid = ? AND follow_up_date >= ?)) ${locAnd()}`;
+        const followUpParams = [ipdNo, uhid, (admission.admission_date || '').split(' ')[0] || '2000-01-01', ...locP()];
         if (fromDate) { followUpQuery += ` AND follow_up_date >= ?`; followUpParams.push(fromDate); }
         if (toDate) { followUpQuery += ` AND follow_up_date <= ?`; followUpParams.push(toDate); }
         followUpQuery += ` ORDER BY follow_up_date DESC, id DESC`;
@@ -478,9 +481,9 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
             LEFT JOIN ot_surgeons s ON ot.surgeon_id = s.id
             LEFT JOIN doctors doc ON s.doctor_id = doc.id
             LEFT JOIN ot_rooms rm ON ot.room_id = rm.id
-            WHERE ot.ipd_number = ? OR ot.uhid = ?
+            WHERE (ot.ipd_number = ? OR ot.uhid = ?) ${locAnd('ot')}
             ORDER BY ot.ot_date DESC, ot.ot_no DESC
-        `, [ipdNo, uhid]);
+        `, [ipdNo, uhid, ...locP()]);
 
         // Billing Summary
         let totalServicesBilled = 0;
@@ -979,16 +982,16 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
         // 1. Doctor Consultations for this OPD visit
         const doctorConsultations = await db.all(`
             SELECT * FROM doctor_consultations
-            WHERE opd_number = ? OR (uhid = ? AND consultation_date = ?)
+            WHERE (opd_number = ? OR (uhid = ? AND consultation_date = ?)) ${locAnd()}
             ORDER BY consultation_date DESC, id DESC
-        `, [opdNo, uhid, visitDateStr]);
+        `, [opdNo, uhid, visitDateStr, ...locP()]);
 
         // 2. Doctor Prescriptions for this OPD visit
         const prescriptions = await db.all(`
             SELECT * FROM doctor_prescriptions
-            WHERE opd_number = ? OR (uhid = ? AND prescription_date = ?)
+            WHERE (opd_number = ? OR (uhid = ? AND prescription_date = ?)) ${locAnd()}
             ORDER BY prescription_date DESC, id DESC
-        `, [opdNo, uhid, visitDateStr]);
+        `, [opdNo, uhid, visitDateStr, ...locP()]);
 
         for (const rx of prescriptions) {
             rx.items = await db.all(`SELECT * FROM doctor_prescription_items WHERE prescription_id = ?`, [rx.id]);
@@ -997,9 +1000,9 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
         // 3. OPD Services (Investigations, Labs, Radiology)
         const opdServices = await db.all(`
             SELECT * FROM opd_patient_services
-            WHERE opd_number = ? OR (uhid = ? AND service_date = ?)
+            WHERE (opd_number = ? OR (uhid = ? AND service_date = ?)) ${locAnd()}
             ORDER BY service_date DESC, id DESC
-        `, [opdNo, uhid, visitDateStr]);
+        `, [opdNo, uhid, visitDateStr, ...locP()]);
 
         const investigations = [];
         const labReports = [];
@@ -1027,16 +1030,16 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
         // 4. Doctor Follow-ups for this patient
         const doctorFollowUps = await db.all(`
             SELECT * FROM doctor_follow_ups
-            WHERE uhid = ? AND (follow_up_date >= ? OR created_at >= ?)
+            WHERE uhid = ? AND (follow_up_date >= ? OR created_at >= ?) ${locAnd()}
             ORDER BY follow_up_date DESC, id DESC
-        `, [uhid, visitDateStr, visitDateStr]);
+        `, [uhid, visitDateStr, visitDateStr, ...locP()]);
 
         // 5. Vital Signs for patient if any
         const vitalSigns = await db.all(`
             SELECT * FROM nursing_vital_signs
-            WHERE uhid = ?
+            WHERE uhid = ? ${locAnd()}
             ORDER BY reading_date DESC, reading_time DESC, id DESC
-        `, [uhid]);
+        `, [uhid, ...locP()]);
         const latestVitals = vitalSigns.length > 0 ? vitalSigns[0] : null;
 
         // 6. OT procedures for this patient if any
@@ -1048,9 +1051,9 @@ async function getPatientClinicalSummary(db, rawQuery, fromDate = null, toDate =
             LEFT JOIN ot_surgeons s ON ot.surgeon_id = s.id
             LEFT JOIN doctors doc ON s.doctor_id = doc.id
             LEFT JOIN ot_rooms rm ON ot.room_id = rm.id
-            WHERE ot.uhid = ?
+            WHERE ot.uhid = ? ${locAnd('ot')}
             ORDER BY ot.ot_date DESC, ot.ot_no DESC
-        `, [uhid]);
+        `, [uhid, ...locP()]);
 
         // Financial & Billing for OPD
         let totalServicesBilled = Number(opdVisit.registration_fee) || 0;

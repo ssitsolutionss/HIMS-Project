@@ -168,7 +168,7 @@ async function authorizeAccess() {
         const user = JSON.parse(userData);
         const nameEl = document.getElementById('current_username');
         if (nameEl && user.username) nameEl.innerText = user.username.toUpperCase();
-    } catch(e) {}
+    } catch (e) { }
 }
 
 function getBillingAuthHeaders(extraHeaders = {}) {
@@ -180,7 +180,7 @@ function getBillingAuthHeaders(extraHeaders = {}) {
             if (user.username) headers['x-hims-username'] = user.username;
             if (user.sessionId || user.session_id) headers['x-session-id'] = user.sessionId || user.session_id;
         }
-    } catch(e) {}
+    } catch (e) { }
     return headers;
 }
 
@@ -212,7 +212,7 @@ let windowInstanceCounter = 0;
 let highestBillingZIndex = 1100;
 let activeBillingWindow = null;
 let cascadeOffset = 0;
-const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0, investigation_duplicate: 0, investigation_update: 0, investigation_refund: 0, investigation_advice: 0 };
+const typeCounters = { new: 0, update: 0, refund: 0, advice: 0, investigation_new: 0, investigation_duplicate: 0, investigation_update: 0, investigation_refund: 0, investigation_advice: 0, final_bill: 0, billing_search: 0 };
 
 /**
  * Calculates current usable workspace bounds and offsets accounting for top menu
@@ -338,6 +338,16 @@ async function createBillingWindow(type, options = {}) {
         typeCounters.investigation_advice++;
         defaultTitle = `Investigation Advice — Orders from Doctor & Nursing${typeCounters.investigation_advice > 1 ? ' #' + typeCounters.investigation_advice : ''}`;
         iconClass = 'fa-vial-virus';
+    } else if (type === 'final_bill') {
+        templateId = 'tplFinalBill';
+        typeCounters.final_bill++;
+        defaultTitle = `Final Bill & Settlement${typeCounters.final_bill > 1 ? ' #' + typeCounters.final_bill : ''}`;
+        iconClass = 'fa-file-signature';
+    } else if (type === 'billing_search') {
+        templateId = 'tplBillingSearch';
+        typeCounters.billing_search++;
+        defaultTitle = `Billing Search & Financial Reports${typeCounters.billing_search > 1 ? ' #' + typeCounters.billing_search : ''}`;
+        iconClass = 'fa-binoculars';
     } else {
         console.error('Unknown billing window type:', type);
         return null;
@@ -455,6 +465,8 @@ async function createBillingWindow(type, options = {}) {
 
         currentUpdLoadedReceipt: null,
         currentUpdProcedureItems: [],
+        lastAttemptedUpdReceiptNo: null,
+        updLookupSeq: 0,
 
         currentUpdLoadedInvReceipt: null,
         currentUpdInvItems: [],
@@ -465,9 +477,13 @@ async function createBillingWindow(type, options = {}) {
         currentInvRefundItems: [],
 
         cachedProcedureAdvices: {},
+        procTypeaheadMatches: [],
+        procTypeaheadIndex: -1,
+        invTypeaheadMatches: [],
+        invTypeaheadIndex: -1,
 
         // Scoped DOM Query Helper
-        get: function(fieldId) {
+        get: function (fieldId) {
             if (!this.winEl) return null;
             return this.winEl.querySelector(`[data-field="${fieldId}"]`)
                 || this.winEl.querySelector('#' + this.instanceId + '_' + fieldId)
@@ -495,6 +511,8 @@ async function createBillingWindow(type, options = {}) {
 
     // Initialize content based on window type
     if (type === 'new') {
+        setProcPatientSummaryVisibility(ctx, false);
+        syncProcPatientTypeIndicator(ctx);
         populateInstanceMasters(ctx);
         updateBillDate(ctx);
         const sq = ctx.get('procSearchQuery');
@@ -519,7 +537,6 @@ async function createBillingWindow(type, options = {}) {
     } else if (type === 'update') {
         clearUpdateProcedureForm(ctx, true);
         populateInstanceMasters(ctx);
-        searchUpdateReceipts(ctx);
         const sq = ctx.get('procUpdSearchReceiptNo');
         if (sq) sq.focus();
     } else if (type === 'investigation_refund') {
@@ -550,6 +567,14 @@ async function createBillingWindow(type, options = {}) {
         if (toEl && !toEl.value) toEl.value = today;
         populateInvAdviceDepartments(ctx);
         loadInvestigationAdvices(ctx);
+    } else if (type === 'final_bill') {
+        if (typeof initFinalBillWindow === 'function') {
+            await initFinalBillWindow(ctx, options);
+        }
+    } else if (type === 'billing_search') {
+        if (typeof initBillingSearchWindow === 'function') {
+            await initBillingSearchWindow(ctx, options);
+        }
     }
 
     saveBillingState();
@@ -931,7 +956,7 @@ function saveBillingState() {
                 time: Date.now()
             }));
         }
-    } catch(e) {
+    } catch (e) {
         console.warn('saveBillingState error:', e);
     }
 }
@@ -965,7 +990,7 @@ async function restoreBillingState() {
             const candidate = billingInstances.has(data.activeId) ? data.activeId : Array.from(billingInstances.keys()).pop();
             if (candidate) bringBillingWindowToFront(candidate);
         }
-    } catch(e) {
+    } catch (e) {
         console.warn('restoreBillingState error:', e);
     }
 }
@@ -1231,7 +1256,7 @@ function populateDepartmentDropdown(ctxArg = null) {
     if (!ctx) return;
     const sel = ctx.get('procDepartment');
     if (!sel) return;
-    sel.innerHTML = '<option value="">-- Select Department --</option>';
+    sel.innerHTML = '<option value="">--</option>';
     allDepartments.forEach(d => {
         const opt = document.createElement('option');
         opt.value = d.id;
@@ -1245,7 +1270,7 @@ function populateDoctorDropdown(ctxArg = null, filterDeptId = null) {
     if (!ctx) return;
     const sel = ctx.get('procConsultant');
     if (!sel) return;
-    sel.innerHTML = '<option value="">-- Select Consultant --</option>';
+    sel.innerHTML = '<option value="">--</option>';
     allDoctors.forEach(doc => {
         if (!filterDeptId || String(doc.department_id) === String(filterDeptId)) {
             const opt = document.createElement('option');
@@ -1319,14 +1344,6 @@ function onUpdDepartmentSelectChange(ctxArg = null) {
     populateUpdDoctorDropdown(ctx, deptId);
 }
 
-function onPatientFromChange(ctxArg = null) {
-    const ctx = resolveContext(ctxArg);
-    if (!ctx) return;
-    const pf = ctx.get('procPatientFrom')?.value || 'Select';
-    const piSource = ctx.get('piSource');
-    if (piSource) piSource.innerText = pf !== 'Select' ? pf : 'OPD';
-}
-
 function updateBillDate(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
@@ -1348,6 +1365,71 @@ function updateBillDate(ctxArg = null) {
 // 5. PROCEDURE BILLING — NEW RECEIPT INSTANCE LOGIC
 // =========================================================================
 
+function syncProcPatientTypeIndicator(ctxArg = null, overrideValue = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const box = ctx.get('procSearchBox2');
+    if (!box) return;
+
+    const pfVal = overrideValue !== null && overrideValue !== undefined
+        ? String(overrideValue).trim()
+        : (ctx.get('procPatientFrom')?.value || 'Select').trim();
+
+    if (!pfVal || pfVal === 'Select') {
+        box.value = '';
+        box.style.background = '#f8fafc';
+        box.style.color = '#64748b';
+        box.style.borderColor = '#cbd5e1';
+        return;
+    }
+
+    box.value = pfVal;
+    const upper = pfVal.toUpperCase();
+    if (upper === 'OPD') {
+        box.style.background = '#e0f2fe';
+        box.style.color = '#0369a1';
+        box.style.borderColor = '#7dd3fc';
+    } else if (upper === 'IPD') {
+        box.style.background = '#fef3c7';
+        box.style.color = '#b45309';
+        box.style.borderColor = '#fcd34d';
+    } else if (upper === 'EMERGENCY') {
+        box.style.background = '#fee2e2';
+        box.style.color = '#b91c1c';
+        box.style.borderColor = '#fca5a5';
+    } else {
+        box.style.background = '#f1f5f9';
+        box.style.color = '#334155';
+        box.style.borderColor = '#94a3b8';
+    }
+}
+
+function onProcPatientFromChange(ctxArg = null) {
+    syncProcPatientTypeIndicator(ctxArg);
+}
+
+function setProcPatientSummaryVisibility(ctxArg = null, visible = false) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const wrap = ctx.get('procPatientSummaryWrap');
+    if (wrap) {
+        wrap.style.display = visible ? 'block' : 'none';
+    }
+}
+
+function resetProcPatientSummaryStrip(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    ['piDate', 'piCrNo', 'piName', 'piAge', 'piSex', 'piCo', 'piAddress', 'piDept', 'piConsultant'].forEach(id => {
+        const el = ctx.get(id);
+        if (el) el.innerText = '-';
+    });
+    if (ctx.get('piType')) ctx.get('piType').innerText = 'General';
+    if (ctx.get('piSource')) ctx.get('piSource').innerText = 'OPD';
+    if (ctx.get('piUnit')) ctx.get('piUnit').innerText = 'Unit-1';
+    setProcPatientSummaryVisibility(ctx, false);
+}
+
 // Search Patient by UHID / CR No / Phone / Name
 async function searchProcedurePatient(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
@@ -1356,6 +1438,8 @@ async function searchProcedurePatient(ctxArg = null) {
     const qEl = ctx.get('procSearchQuery');
     const q = (qEl ? qEl.value : '').trim();
     if (!q) {
+        ctx.currentPatientProfile = null;
+        resetProcPatientSummaryStrip(ctx);
         showToast('Please enter UHID or C.R. No. to search.', 'warning');
         return;
     }
@@ -1370,6 +1454,8 @@ async function searchProcedurePatient(ctxArg = null) {
         }).then(r => r.json());
 
         if (!res.success || !res.patient) {
+            ctx.currentPatientProfile = null;
+            resetProcPatientSummaryStrip(ctx);
             showToast(res.message || 'No patient record found.', 'warning');
             return;
         }
@@ -1377,13 +1463,31 @@ async function searchProcedurePatient(ctxArg = null) {
         const p = res.patient;
         ctx.currentPatientProfile = p;
 
-        // Fill Cyan Patient Table Row
+        // Sync Patient From dropdown and indicator box with fetched patient source
+        const pfSel = ctx.get('procPatientFrom');
+        const rawSrc = String(p.encounter_type || (p.ipd_number ? 'IPD' : (p.opd_number ? 'OPD' : (p.source || '')))).trim();
+        let resolvedSource = patientFrom !== 'Select' ? patientFrom : 'OPD';
+        if (pfSel) {
+            const matchedPf = Array.from(pfSel.options).find(
+                o => o.value !== 'Select' && o.value.toLowerCase() === rawSrc.toLowerCase()
+            );
+            if (matchedPf) {
+                pfSel.value = matchedPf.value;
+                resolvedSource = matchedPf.value;
+            } else if (pfSel.value === 'Select') {
+                pfSel.value = 'OPD';
+                resolvedSource = 'OPD';
+            }
+        }
+        syncProcPatientTypeIndicator(ctx, resolvedSource);
+
+        // Fill Cyan Patient Table Row and reveal summary strip
         const visitDateStr = formatGlobalDate(p.created_at || new Date().toISOString());
         if (ctx.get('piDate')) ctx.get('piDate').innerText = visitDateStr || '-';
         if (ctx.get('piCrNo')) ctx.get('piCrNo').innerText = p.uhid || p.opd_number || '-';
         if (ctx.get('piName')) ctx.get('piName').innerText = p.patient_name || '-';
         if (ctx.get('piType')) ctx.get('piType').innerText = p.patient_type || 'General';
-        if (ctx.get('piSource')) ctx.get('piSource').innerText = p.source || (patientFrom !== 'Select' ? patientFrom : 'OPD');
+        if (ctx.get('piSource')) ctx.get('piSource').innerText = p.source || resolvedSource;
         if (ctx.get('piAge')) ctx.get('piAge').innerText = p.age || '-';
         if (ctx.get('piSex')) ctx.get('piSex').innerText = p.gender || p.sex || '-';
         if (ctx.get('piCo')) ctx.get('piCo').innerText = p.guardian_name || '-';
@@ -1391,32 +1495,371 @@ async function searchProcedurePatient(ctxArg = null) {
         if (ctx.get('piDept')) ctx.get('piDept').innerText = p.department_name || '-';
         if (ctx.get('piUnit')) ctx.get('piUnit').innerText = 'Unit-1';
         if (ctx.get('piConsultant')) ctx.get('piConsultant').innerText = p.doctor_name || '-';
+        setProcPatientSummaryVisibility(ctx, true);
 
-        // Fill Middle Column - Previous Visit Information
+        // Fill Left Panel - Display-Only Patient Details
         if (ctx.get('procPtName')) ctx.get('procPtName').value = p.patient_name || '';
         if (ctx.get('procGuardian')) ctx.get('procGuardian').value = p.guardian_name || '';
-        if (ctx.get('procAge')) ctx.get('procAge').value = p.age || '';
-        if (p.gender || p.sex) {
-            const g = (p.gender || p.sex).toLowerCase();
-            if (ctx.get('procSex')) ctx.get('procSex').value = g.startsWith('f') ? 'Female' : 'Male';
+        if (ctx.get('procAge')) ctx.get('procAge').value = p.age ?? '';
+        if (ctx.get('procSex')) {
+            const g = String(p.gender || p.sex || '').trim().toLowerCase();
+            if (g.startsWith('f')) ctx.get('procSex').value = 'Female';
+            else if (g.startsWith('o')) ctx.get('procSex').value = 'Other';
+            else if (g) ctx.get('procSex').value = 'Male';
+            else ctx.get('procSex').value = '';
         }
         if (ctx.get('procVisitDate')) ctx.get('procVisitDate').value = visitDateStr;
         if (ctx.get('procMobileNo')) ctx.get('procMobileNo').value = p.phone || p.contact || '';
 
-        // Select Department & Doctor if present
-        if (p.department_id) {
-            if (ctx.get('procDepartment')) ctx.get('procDepartment').value = p.department_id;
-            populateDoctorDropdown(ctx, p.department_id);
+        // Select Department, Unit & Consultant (with name fallbacks)
+        const deptSel = ctx.get('procDepartment');
+        if (deptSel) {
+            if (p.department_id) {
+                deptSel.value = String(p.department_id);
+            } else if (p.department_name) {
+                const matchedDept = allDepartments.find(d => String(d.name || '').trim().toLowerCase() === String(p.department_name).trim().toLowerCase());
+                deptSel.value = matchedDept ? String(matchedDept.id) : '';
+            } else {
+                deptSel.value = '';
+            }
+            populateDoctorDropdown(ctx, deptSel.value || null);
         }
-        if (p.doctor_id) {
-            if (ctx.get('procConsultant')) ctx.get('procConsultant').value = p.doctor_id;
+
+        if (ctx.get('procUnit')) {
+            setSelectValueWithFallback(ctx.get('procUnit'), p.unit_name || 'Unit-1');
+        }
+
+        const docSel = ctx.get('procConsultant');
+        if (docSel) {
+            let docMatched = false;
+            if (p.doctor_id) {
+                docSel.value = String(p.doctor_id);
+                docMatched = (docSel.value === String(p.doctor_id));
+                if (!docMatched) {
+                    populateDoctorDropdown(ctx, null);
+                    docSel.value = String(p.doctor_id);
+                    docMatched = (docSel.value === String(p.doctor_id));
+                }
+            }
+            if (!docMatched && p.doctor_name) {
+                const targetName = String(p.doctor_name).trim().toLowerCase();
+                const matchedDoc = allDoctors.find(d => String(d.name || '').trim().toLowerCase() === targetName);
+                if (matchedDoc) {
+                    if (!Array.from(docSel.options).some(o => o.value === String(matchedDoc.id))) {
+                        populateDoctorDropdown(ctx, null);
+                    }
+                    docSel.value = String(matchedDoc.id);
+                    docMatched = (docSel.value === String(matchedDoc.id));
+                }
+                if (!docMatched) {
+                    const existingCustom = Array.from(docSel.options).find(o => o.dataset.customDoc === '1');
+                    if (existingCustom) existingCustom.remove();
+                    const opt = document.createElement('option');
+                    opt.value = '';
+                    opt.text = p.doctor_name;
+                    opt.dataset.customDoc = '1';
+                    docSel.appendChild(opt);
+                    docSel.selectedIndex = docSel.options.length - 1;
+                    docMatched = true;
+                }
+            }
+            if (!docMatched) docSel.value = '';
         }
 
         showToast(`Loaded details for ${p.patient_name} (${p.uhid || 'Walk-in'})`, 'success');
     } catch (e) {
         console.error("Error searching patient:", e);
+        ctx.currentPatientProfile = null;
+        resetProcPatientSummaryStrip(ctx);
         showToast('Error searching patient profile.', 'error');
     }
+}
+
+function getProcCatalogOptions(ctx) {
+    if (Array.isArray(allProcedures) && allProcedures.length > 0) {
+        return allProcedures.map(p => ({
+            id: String(p.id),
+            name: p.procedure_name || '',
+            code: p.procedure_code || '',
+            rate: parseFloat(p.rate || 0)
+        }));
+    }
+    const sel = ctx.get('procSelectProcedure');
+    if (!sel) return [];
+    return Array.from(sel.options || [])
+        .filter(o => Boolean(o.value))
+        .map(o => ({
+            id: String(o.value),
+            name: o.dataset?.name || o.innerText || '',
+            code: o.dataset?.code || '',
+            rate: parseFloat(o.dataset?.rate || 0)
+        }));
+}
+
+function rankCatalogMatches(catalog, rawQuery, fields = ['name', 'code']) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return catalog;
+    const starts = [];
+    const contains = [];
+    for (const item of catalog) {
+        const nameVal = String(item.name || '').toLowerCase();
+        const codeVal = String(item.code || '').toLowerCase();
+        if (nameVal.startsWith(q) || codeVal.startsWith(q)) {
+            starts.push(item);
+        } else if (fields.some(f => String(item[f] || '').toLowerCase().includes(q))) {
+            contains.push(item);
+        }
+    }
+    return starts.concat(contains);
+}
+
+function filterProcTypeaheadItems(ctx, rawQuery) {
+    return rankCatalogMatches(getProcCatalogOptions(ctx), rawQuery, ['name', 'code']);
+}
+
+function renderProcSuggestions(ctx, matches, activeIdx = 0) {
+    const box = ctx.get('procProcedureSuggestions');
+    if (!box) return;
+
+    ctx.procTypeaheadMatches = matches;
+    if (!matches || matches.length === 0) {
+        ctx.procTypeaheadIndex = -1;
+        box.innerHTML = '<div style="padding:7px 9px; font-size:11px; color:#64748b; font-style:italic;">No matching procedures found</div>';
+        box.style.display = 'block';
+        return;
+    }
+
+    const boundedIdx = Math.max(0, Math.min(activeIdx, matches.length - 1));
+    ctx.procTypeaheadIndex = boundedIdx;
+
+    box.innerHTML = matches.map((m, idx) => {
+        const isActive = idx === boundedIdx;
+        const bg = isActive ? '#dbeafe' : '#ffffff';
+        const borderLeft = isActive ? '3px solid #2563eb' : '3px solid transparent';
+        return `
+            <div data-proc-idx="${idx}"
+                onmousedown="event.preventDefault(); selectProcTypeaheadItem(${idx}, '${ctx.instanceId}')"
+                onmouseenter="highlightProcTypeaheadIndex(${idx}, '${ctx.instanceId}')"
+                style="padding:5px 8px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid #f1f5f9; border-left:${borderLeft}; background:${bg}; font-size:11.5px;">
+                <span style="font-weight:600; color:#0f172a; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(m.name)}${m.code ? ` <small style="color:#64748b;">(${escapeHtml(m.code)})</small>` : ''}</span>
+                <span style="font-weight:700; color:#15803d; white-space:nowrap; font-size:11px;">₹${m.rate.toFixed(2)}</span>
+            </div>
+        `;
+    }).join('');
+    box.style.display = 'block';
+
+    const activeEl = box.querySelector(`[data-proc-idx="${boundedIdx}"]`);
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function hideProcSuggestions(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const box = ctx.get('procProcedureSuggestions');
+    if (box) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+    }
+    ctx.procTypeaheadMatches = [];
+    ctx.procTypeaheadIndex = -1;
+}
+
+function highlightProcTypeaheadIndex(idx, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx || !Array.isArray(ctx.procTypeaheadMatches) || ctx.procTypeaheadMatches.length === 0) return;
+    renderProcSuggestions(ctx, ctx.procTypeaheadMatches, idx);
+}
+
+function toggleProcSuggestions(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    const box = ctx.get('procProcedureSuggestions');
+    const searchEl = ctx.get('procProcedureSearchInput');
+    if (box && box.style.display === 'block') {
+        hideProcSuggestions(ctx);
+        return;
+    }
+    const q = (searchEl?.value || '').trim();
+    const sel = ctx.get('procSelectProcedure');
+    const selectedName = sel?.options?.[sel.selectedIndex]?.dataset?.name || '';
+    const effectiveQuery = (sel?.value && q === selectedName) ? '' : q;
+    const matches = filterProcTypeaheadItems(ctx, effectiveQuery);
+    renderProcSuggestions(ctx, matches, 0);
+    if (searchEl) searchEl.focus();
+}
+
+function selectProcTypeaheadItem(idx, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx || !Array.isArray(ctx.procTypeaheadMatches)) return;
+    const item = ctx.procTypeaheadMatches[idx];
+    if (!item) return;
+
+    const sel = ctx.get('procSelectProcedure');
+    if (sel) sel.value = String(item.id);
+
+    const searchEl = ctx.get('procProcedureSearchInput');
+    if (searchEl) searchEl.value = item.name;
+
+    if (ctx.get('procItemRate')) ctx.get('procItemRate').value = item.rate.toFixed(2);
+    if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
+    if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
+    recalcItemLine(ctx);
+
+    hideProcSuggestions(ctx);
+
+    const discEl = ctx.get('procItemDisPct');
+    if (discEl) {
+        discEl.focus();
+        if (typeof discEl.select === 'function') discEl.select();
+    }
+}
+
+function onProcTypeaheadInput(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    const searchEl = ctx.get('procProcedureSearchInput');
+    const q = (searchEl?.value || '').trim();
+
+    const sel = ctx.get('procSelectProcedure');
+    if (sel && sel.value) {
+        const selectedName = sel.options?.[sel.selectedIndex]?.dataset?.name || '';
+        if (q !== selectedName) sel.value = '';
+    }
+
+    if (!q) {
+        hideProcSuggestions(ctx);
+        return;
+    }
+
+    const matches = filterProcTypeaheadItems(ctx, q);
+    renderProcSuggestions(ctx, matches, 0);
+}
+
+function onProcTypeaheadKeyDown(event, target = null) {
+    if (!event) return;
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+
+    const box = ctx.get('procProcedureSuggestions');
+    const isOpen = Boolean(box && box.style.display === 'block');
+    const matches = Array.isArray(ctx.procTypeaheadMatches) ? ctx.procTypeaheadMatches : [];
+
+    if (event.key === 'Tab' && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (isOpen) hideProcSuggestions(ctx);
+        const saveBtn = ctx.get('procSaveReceiptBtn') || ctx.winEl.querySelector('.proc-btn-save');
+        if (saveBtn) saveBtn.focus();
+        return;
+    }
+
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (!isOpen) {
+            const q = (ctx.get('procProcedureSearchInput')?.value || '').trim();
+            renderProcSuggestions(ctx, filterProcTypeaheadItems(ctx, q), 0);
+        } else if (matches.length > 0) {
+            renderProcSuggestions(ctx, matches, (ctx.procTypeaheadIndex + 1) % matches.length);
+        }
+        return;
+    }
+
+    if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!isOpen) {
+            const q = (ctx.get('procProcedureSearchInput')?.value || '').trim();
+            const list = filterProcTypeaheadItems(ctx, q);
+            renderProcSuggestions(ctx, list, Math.max(0, list.length - 1));
+        } else if (matches.length > 0) {
+            const prevIdx = ctx.procTypeaheadIndex <= 0 ? matches.length - 1 : ctx.procTypeaheadIndex - 1;
+            renderProcSuggestions(ctx, matches, prevIdx);
+        }
+        return;
+    }
+
+    if (event.key === 'Escape') {
+        if (isOpen) {
+            event.preventDefault();
+            hideProcSuggestions(ctx);
+        }
+        return;
+    }
+
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        if (isOpen && matches.length > 0) {
+            const pickIdx = ctx.procTypeaheadIndex >= 0 ? ctx.procTypeaheadIndex : 0;
+            selectProcTypeaheadItem(pickIdx, ctx);
+            return;
+        }
+        const q = (ctx.get('procProcedureSearchInput')?.value || '').trim();
+        if (q) {
+            const list = filterProcTypeaheadItems(ctx, q);
+            if (list.length > 0) {
+                ctx.procTypeaheadMatches = list;
+                selectProcTypeaheadItem(0, ctx);
+                return;
+            }
+        }
+        if (ctx.get('procSelectProcedure')?.value) {
+            const discEl = ctx.get('procItemDisPct');
+            if (discEl) {
+                discEl.focus();
+                if (typeof discEl.select === 'function') discEl.select();
+            }
+        }
+    }
+}
+
+function onProcTypeaheadBlur(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    setTimeout(() => hideProcSuggestions(ctx), 150);
+}
+
+function onProcDiscountKeyDown(event, target = null) {
+    if (!event || event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+
+    clampInvDiscountPercentField(ctx.get('procItemDisPct'), { normalizeEmpty: true, defaultStr: '0.0' });
+    recalcItemLine(ctx);
+    const sel = ctx.get('procSelectProcedure');
+    if (sel && sel.value) {
+        addProcedureItemToList(ctx);
+    } else {
+        const searchEl = ctx.get('procProcedureSearchInput');
+        if (searchEl) searchEl.focus();
+    }
+}
+
+function normalizeProcDiscountPercentInput(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    clampInvDiscountPercentField(ctx.get('procItemDisPct'), { normalizeEmpty: true, defaultStr: '0.0' });
+    recalcItemLine(ctx);
+}
+
+function onProcSaveButtonKeyDown(event, target = null) {
+    if (!event || (event.key !== 'Enter' && event.key !== 'NumpadEnter')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    return saveProcedureReceipt(ctx);
+}
+
+function onProcPayKeyDown(event, target = null) {
+    if (!event || event.key !== 'Enter') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    return saveProcedureReceipt(ctx);
 }
 
 // Procedure Item Selection change
@@ -1427,11 +1870,14 @@ function onProcedureSelectChange(ctxArg = null) {
     if (!sel) return;
     const selectedOpt = sel.options[sel.selectedIndex];
     if (selectedOpt && selectedOpt.dataset.rate) {
+        if (ctx.get('procProcedureSearchInput')) ctx.get('procProcedureSearchInput').value = selectedOpt.dataset.name || '';
         if (ctx.get('procItemRate')) ctx.get('procItemRate').value = parseFloat(selectedOpt.dataset.rate).toFixed(2);
         if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
         if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
         recalcItemLine(ctx);
+        hideProcSuggestions(ctx);
     } else {
+        if (ctx.get('procProcedureSearchInput')) ctx.get('procProcedureSearchInput').value = '';
         if (ctx.get('procItemRate')) ctx.get('procItemRate').value = '0.0';
         if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
         if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
@@ -1443,9 +1889,12 @@ function onProcedureSelectChange(ctxArg = null) {
 function recalcItemLine(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
-    const rate = parseFloat(ctx.get('procItemRate')?.value) || 0;
-    const qty = parseInt(ctx.get('procItemQty')?.value, 10) || 1;
-    const disPct = parseFloat(ctx.get('procItemDisPct')?.value) || 0;
+    const rate = Math.max(0, parseFloat(ctx.get('procItemRate')?.value) || 0);
+    const qty = Math.max(1, parseInt(ctx.get('procItemQty')?.value, 10) || 1);
+    const discEl = ctx.get('procItemDisPct');
+    const disPct = discEl
+        ? clampInvDiscountPercentField(discEl, { normalizeEmpty: false })
+        : 0;
 
     const gross = rate * qty;
     const disRs = gross * (disPct / 100);
@@ -1464,6 +1913,8 @@ function addProcedureItemToList(ctxArg = null) {
     const procId = sel.value;
     if (!procId) {
         showToast('Please select a procedure first.', 'warning');
+        const searchEl = ctx.get('procProcedureSearchInput');
+        if (searchEl) searchEl.focus();
         return;
     }
 
@@ -1471,9 +1922,12 @@ function addProcedureItemToList(ctxArg = null) {
     const procName = selectedOpt.dataset.name || selectedOpt.innerText;
     const procCode = selectedOpt.dataset.code || '';
 
-    const rate = parseFloat(ctx.get('procItemRate')?.value) || 0;
-    const qty = parseInt(ctx.get('procItemQty')?.value, 10) || 1;
-    const disPct = parseFloat(ctx.get('procItemDisPct')?.value) || 0;
+    const rate = Math.max(0, parseFloat(ctx.get('procItemRate')?.value) || 0);
+    const qty = Math.max(1, parseInt(ctx.get('procItemQty')?.value, 10) || 1);
+    const discEl = ctx.get('procItemDisPct');
+    const disPct = discEl
+        ? clampInvDiscountPercentField(discEl, { normalizeEmpty: true, defaultStr: '0.0' })
+        : 0;
 
     const gross = rate * qty;
     const disRs = gross * (disPct / 100);
@@ -1495,13 +1949,17 @@ function addProcedureItemToList(ctxArg = null) {
     renderProcedureItemsTable(ctx);
     recalcReceiptTotals(ctx);
 
-    // Reset item input
+    // Reset item input and return cursor to Procedure/Test input box
     sel.value = '';
+    if (ctx.get('procProcedureSearchInput')) ctx.get('procProcedureSearchInput').value = '';
+    hideProcSuggestions(ctx);
     if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
     if (ctx.get('procItemRate')) ctx.get('procItemRate').value = '0.0';
     if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
     if (ctx.get('procItemPayable')) ctx.get('procItemPayable').value = '0.0';
-    sel.focus();
+    const searchEl = ctx.get('procProcedureSearchInput');
+    if (searchEl) searchEl.focus();
+    else sel.focus();
 }
 
 // Remove Procedure Item
@@ -1549,19 +2007,20 @@ function recalcReceiptTotals(ctxArg = null) {
 
     if (ctx.get('procTotalCharge')) ctx.get('procTotalCharge').value = grossTotal.toFixed(2);
 
-    let discVal = parseFloat(ctx.get('procDiscountRs')?.value) || 0;
-    if (discVal === 0 && itemDiscounts > 0) {
-        discVal = itemDiscounts;
-        if (ctx.get('procDiscountRs')) ctx.get('procDiscountRs').value = discVal.toFixed(2);
+    const discInput = ctx.get('procDiscountRs');
+    let discVal = parseFloat(discInput?.value) || 0;
+    if (discInput && discInput.dataset.manual !== 'true') {
+        discVal = Math.min(grossTotal, itemDiscounts);
+        discInput.value = discVal.toFixed(2);
     }
 
     const netPayable = Math.max(0, grossTotal - discVal);
     if (ctx.get('procNetPayable')) ctx.get('procNetPayable').value = netPayable.toFixed(2);
 
-    // Default pay amount to net payable
+    // Default pay amount to net payable (unless manually overridden)
     const payInput = ctx.get('procPayAmount');
     if (payInput) {
-        if (parseFloat(payInput.value) === 0 || payInput.dataset.manual !== 'true') {
+        if (payInput.dataset.manual !== 'true' || parseFloat(payInput.value) > netPayable) {
             payInput.value = netPayable.toFixed(2);
         }
     }
@@ -1573,12 +2032,14 @@ function onTotalDiscountChange(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
     const gross = parseFloat(ctx.get('procTotalCharge')?.value) || 0;
-    const disc = parseFloat(ctx.get('procDiscountRs')?.value) || 0;
+    const discEl = ctx.get('procDiscountRs');
+    if (discEl) discEl.dataset.manual = 'true';
+    const disc = Math.min(gross, Math.max(0, parseFloat(discEl?.value) || 0));
     const net = Math.max(0, gross - disc);
     if (ctx.get('procNetPayable')) ctx.get('procNetPayable').value = net.toFixed(2);
 
     const payInput = ctx.get('procPayAmount');
-    if (payInput && payInput.dataset.manual !== 'true') {
+    if (payInput && (payInput.dataset.manual !== 'true' || parseFloat(payInput.value) > net)) {
         payInput.value = net.toFixed(2);
     }
     recalcBalance(ctx);
@@ -1603,7 +2064,8 @@ function recalcBalance(ctxArg = null) {
 
     const statusSel = ctx.get('procPaymentStatus');
     if (statusSel) {
-        if (bal === 0 && (net > 0 || pay > 0)) {
+        const hasItemsZeroNet = (ctx.currentProcedureItems?.length || 0) > 0 && net === 0;
+        if (bal === 0 && (net > 0 || pay > 0 || hasItemsZeroNet)) {
             statusSel.value = 'Paid';
         } else if (pay > 0 && bal > 0) {
             statusSel.value = 'Partial';
@@ -1629,35 +2091,44 @@ function onPaymentModeChange(ctxArg = null) {
 }
 
 // Clear Form to initial clean state
-function clearProcedureForm(ctxArg = null) {
+function clearProcedureForm(ctxArg = null, options = {}) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
+    const { silent = false } = options || {};
 
     if (ctx.get('procPatientFrom')) ctx.get('procPatientFrom').value = 'Select';
+    syncProcPatientTypeIndicator(ctx);
     if (ctx.get('procSearchQuery')) ctx.get('procSearchQuery').value = '';
     if (ctx.get('procMlc')) ctx.get('procMlc').checked = false;
 
-    // Clear Cyan strip
-    ['piDate', 'piCrNo', 'piName', 'piAge', 'piSex', 'piCo', 'piAddress', 'piDept', 'piConsultant'].forEach(id => {
-        const el = ctx.get(id);
-        if (el) el.innerText = '-';
-    });
-    if (ctx.get('piType')) ctx.get('piType').innerText = 'General';
-    if (ctx.get('piSource')) ctx.get('piSource').innerText = 'OPD';
-    if (ctx.get('piUnit')) ctx.get('piUnit').innerText = 'Unit-1';
+    // Clear Cyan strip and keep hidden
+    resetProcPatientSummaryStrip(ctx);
 
-    // Clear Middle form
+    // Clear display-only Patient Details fields
     if (ctx.get('procPtName')) ctx.get('procPtName').value = '';
     if (ctx.get('procGuardian')) ctx.get('procGuardian').value = '';
     if (ctx.get('procAge')) ctx.get('procAge').value = '';
-    if (ctx.get('procSex')) ctx.get('procSex').value = 'Male';
+    if (ctx.get('procSex')) ctx.get('procSex').value = '';
     if (ctx.get('procVisitDate')) ctx.get('procVisitDate').value = '';
     if (ctx.get('procMobileNo')) ctx.get('procMobileNo').value = '';
     if (ctx.get('procDepartment')) ctx.get('procDepartment').value = '';
-    if (ctx.get('procUnit')) ctx.get('procUnit').value = 'Unit-1';
-    if (ctx.get('procConsultant')) ctx.get('procConsultant').value = '';
+    if (ctx.get('procUnit')) ctx.get('procUnit').value = '';
+    const docSel = ctx.get('procConsultant');
+    if (docSel) {
+        Array.from(docSel.options).filter(o => o.dataset?.customDoc === '1').forEach(o => o.remove());
+        if (allDoctors.length > 0) populateDoctorDropdown(ctx, null);
+        docSel.value = '';
+    }
 
-    // Clear Items and Totals
+    // Clear quick-entry Procedure fields & Items and Totals
+    if (ctx.get('procSelectProcedure')) ctx.get('procSelectProcedure').value = '';
+    if (ctx.get('procProcedureSearchInput')) ctx.get('procProcedureSearchInput').value = '';
+    hideProcSuggestions(ctx);
+    if (ctx.get('procItemQty')) ctx.get('procItemQty').value = 1;
+    if (ctx.get('procItemRate')) ctx.get('procItemRate').value = '0.0';
+    if (ctx.get('procItemDisPct')) ctx.get('procItemDisPct').value = '0.0';
+    if (ctx.get('procItemPayable')) ctx.get('procItemPayable').value = '0.0';
+
     ctx.currentProcedureItems = [];
     ctx.currentPatientProfile = null;
     ctx.currentAdviceOrder = null;
@@ -1672,7 +2143,10 @@ function clearProcedureForm(ctxArg = null) {
     }
 
     if (ctx.get('procTotalCharge')) ctx.get('procTotalCharge').value = '0.0';
-    if (ctx.get('procDiscountRs')) ctx.get('procDiscountRs').value = '0.0';
+    if (ctx.get('procDiscountRs')) {
+        ctx.get('procDiscountRs').value = '0.0';
+        ctx.get('procDiscountRs').dataset.manual = 'false';
+    }
     if (ctx.get('procNetPayable')) ctx.get('procNetPayable').value = '0.0';
 
     const payInput = ctx.get('procPayAmount');
@@ -1685,7 +2159,7 @@ function clearProcedureForm(ctxArg = null) {
     if (ctx.get('procPaymentStatus')) ctx.get('procPaymentStatus').value = 'Paid';
 
     updateBillDate(ctx);
-    showToast('Form cleared.', 'info');
+    if (!silent) showToast('Form cleared.', 'info');
 }
 
 // Save Procedure Receipt
@@ -1696,33 +2170,52 @@ async function saveProcedureReceipt(ctxArg = null) {
 
     const ptName = (ctx.get('procPtName')?.value || '').trim();
     if (!ptName) {
-        showToast('Please enter Patient Name.', 'warning');
-        ctx.get('procPtName')?.focus();
+        showToast('Please search and load a patient first.', 'warning');
+        ctx.get('procSearchQuery')?.focus();
         return;
     }
 
     if (!ctx.currentProcedureItems || ctx.currentProcedureItems.length === 0) {
         showToast('Please add at least one procedure item.', 'warning');
-        ctx.get('procSelectProcedure')?.focus();
+        (ctx.get('procProcedureSearchInput') || ctx.get('procSelectProcedure'))?.focus();
         return;
     }
 
     ctx.isSubmitting = true;
+    const saveBtn = ctx.get('procSaveReceiptBtn') || ctx.winEl.querySelector('.proc-btn-save');
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+    }
     try {
         const deptSel = ctx.get('procDepartment');
         const docSel = ctx.get('procConsultant');
+        const rawPf = ctx.get('procPatientFrom')?.value || 'Select';
+        const resolvedPf = (rawPf && rawPf !== 'Select') ? rawPf : (ctx.currentPatientProfile?.source || 'OPD');
+        const isIpdBilling = String(resolvedPf).trim().toUpperCase() === 'IPD';
+        const searchQuery = (ctx.get('procSearchQuery')?.value || '').trim();
+        const prof = ctx.currentPatientProfile || {};
+        const looksLikeIpdQuery = /^ip/i.test(searchQuery);
+        const resolvedUhid = prof.uhid || (!looksLikeIpdQuery && searchQuery ? searchQuery : null);
+        const resolvedIpdNo = isIpdBilling
+            ? (prof.ipd_number || prof.available_ipd_number || (prof.registration_no && prof.registration_no !== resolvedUhid ? prof.registration_no : null) || ((looksLikeIpdQuery || (searchQuery && searchQuery !== resolvedUhid)) ? searchQuery : null) || null)
+            : null;
+        const resolvedRegNo = isIpdBilling
+            ? (resolvedIpdNo || resolvedUhid || null)
+            : (prof.opd_number || null);
 
         const payload = {
-            patient_from: ctx.get('procPatientFrom')?.value || 'OPD',
-            uhid: ctx.currentPatientProfile ? ctx.currentPatientProfile.uhid : (ctx.get('procSearchQuery')?.value.trim() || null),
-            registration_no: ctx.currentPatientProfile ? ctx.currentPatientProfile.opd_number : null,
+            patient_from: resolvedPf,
+            uhid: resolvedUhid,
+            ipd_number: resolvedIpdNo,
+            registration_no: resolvedRegNo,
             patient_name: ptName,
             guardian_name: ctx.get('procGuardian')?.value.trim() || '',
             age: ctx.get('procAge')?.value.trim() || '',
             gender: ctx.get('procSex')?.value || 'Male',
             mobile_no: ctx.get('procMobileNo')?.value.trim() || '',
-            patient_type: ctx.get('piType')?.innerText || 'General',
-            address: ctx.get('piAddress')?.innerText !== '-' ? ctx.get('piAddress')?.innerText : null,
+            patient_type: ctx.currentPatientProfile?.patient_type || ctx.get('piType')?.textContent?.trim() || 'General',
+            address: ctx.currentPatientProfile?.address || (ctx.get('piAddress')?.textContent?.trim() !== '-' ? ctx.get('piAddress')?.textContent?.trim() : null),
             department_id: deptSel?.value || null,
             department_name: deptSel?.selectedIndex > 0 ? deptSel.options[deptSel.selectedIndex]?.text : null,
             unit_name: ctx.get('procUnit')?.value || 'Unit-1',
@@ -1762,17 +2255,63 @@ async function saveProcedureReceipt(ctxArg = null) {
 
         ctx.currentAdviceOrder = null;
         showToast(`Receipt ${res.receipt_no} generated successfully!`, 'success');
-        openProcPrintModal(res.receipt_id, res.receipt_no, payload);
+        const printData = { ...payload, ...(res.receipt || {}), items: payload.items };
+        openProcPrintModal(res.receipt_id, res.receipt_no, printData);
+
+        clearProcedureForm(ctx, { silent: true });
+        const searchUhidEl = ctx.get('procSearchQuery');
+        window._pendingProcPostPrintFocusEl = searchUhidEl || null;
+        if (searchUhidEl) {
+            searchUhidEl.focus();
+            if (typeof searchUhidEl.select === 'function') searchUhidEl.select();
+        }
     } catch (e) {
         console.error("Save Procedure Receipt Error:", e);
         showToast('Server error while saving procedure receipt.', 'error');
     } finally {
         ctx.isSubmitting = false;
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Receipt';
+        }
     }
+}
+
+function resolveReceiptPatientIds(data = {}) {
+    const d = data || {};
+    const rawFrom = String(
+        (d.patient_from && d.patient_from !== 'Select')
+            ? d.patient_from
+            : (d.source || d.encounter_type || '')
+    ).trim().toUpperCase();
+    const hasExplicitNonIpd = Boolean(rawFrom) && rawFrom !== 'IPD' && rawFrom !== 'SELECT';
+    const isIpd = rawFrom === 'IPD' || (!hasExplicitNonIpd && Boolean(d.ipd_number));
+    const uhid = String(d.uhid || '').trim();
+    const regNo = String(d.registration_no || '').trim();
+    const rawIpd = String(d.ipd_number || '').trim();
+    const ipdNumber = isIpd
+        ? (rawIpd || (regNo && regNo !== uhid ? regNo : '') || '')
+        : '';
+    return { isIpd, uhid, ipdNumber };
+}
+
+function buildReceiptPatientIdsHtml(data = {}, options = {}) {
+    const { uhidFallback = '-', ipdFallback = '-', opdSpanFull = false } = options;
+    const esc = typeof sanitizeHtml === 'function' ? sanitizeHtml : (v => String(v ?? ''));
+    const { isIpd, uhid, ipdNumber } = resolveReceiptPatientIds(data);
+    if (isIpd) {
+        return `
+            <div><strong>UHID No.:</strong> ${esc(uhid || uhidFallback)}</div>
+            <div><strong>IPD No.:</strong> ${esc(ipdNumber || ipdFallback)}</div>
+        `;
+    }
+    const spanAttr = opdSpanFull ? ' style="grid-column: 1 / -1;"' : '';
+    return `<div${spanAttr}><strong>UHID No.:</strong> ${esc(uhid || uhidFallback)}</div>`;
 }
 
 // Receipt Print Preview Modal
 function openProcPrintModal(receiptId, receiptNo, data) {
+    window._pendingProcPostPrintFocusEl = null;
     const modal = document.getElementById('procReceiptModal');
     const printArea = document.getElementById('procReceiptPrintArea');
     if (!modal || !printArea) return;
@@ -1794,7 +2333,7 @@ function openProcPrintModal(receiptId, receiptNo, data) {
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:11.5px; border-bottom:1px solid #cbd5e1; padding-bottom:10px; margin-bottom:10px;">
                 <div>
                     <div><strong>Receipt No:</strong> <span style="font-family:monospace; color:#1e3a8a; font-weight:700;">${sanitizeHtml(receiptNo)}</span></div>
-                    <div><strong>UHID / CR:</strong> ${sanitizeHtml(data.uhid || 'Walk-in')}</div>
+                    ${buildReceiptPatientIdsHtml(data, { uhidFallback: 'Walk-in', ipdFallback: '-' })}
                     <div><strong>Patient Name:</strong> <span style="font-weight:600;">${sanitizeHtml(data.patient_name || '-')}</span></div>
                     <div><strong>Age / Gender:</strong> ${data.age || '-'} Y / ${data.gender || '-'}</div>
                 </div>
@@ -1868,6 +2407,12 @@ function openProcPrintModal(receiptId, receiptNo, data) {
 function closeProcPrintModal() {
     const modal = document.getElementById('procReceiptModal');
     if (modal) modal.style.display = 'none';
+    const nextFocus = window._pendingProcPostPrintFocusEl;
+    window._pendingProcPostPrintFocusEl = null;
+    if (nextFocus && typeof nextFocus.focus === 'function') {
+        nextFocus.focus();
+        if (typeof nextFocus.select === 'function') nextFocus.select();
+    }
 }
 
 function printProcReceipt() {
@@ -1902,6 +2447,211 @@ function printProcReceipt() {
 // 6. PROCEDURE BILLING — UPDATE RECEIPT INSTANCE LOGIC
 // =========================================================================
 
+function setUpdReceiptsTableVisibility(ctxArg, visible) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const wrap = ctx.get('procUpdReceiptsTableWrap');
+    const tbody = ctx.get('procUpdReceiptsTableBody');
+    if (wrap) {
+        wrap.style.display = visible ? 'block' : 'none';
+    }
+    if (!visible && tbody) {
+        tbody.innerHTML = '';
+    }
+}
+
+function setSelectValueWithFallback(selectEl, value, label = null) {
+    if (!selectEl) return false;
+    const raw = value !== null && value !== undefined ? String(value).trim() : '';
+    if (!raw) {
+        selectEl.value = '';
+        return false;
+    }
+    const opts = Array.from(selectEl.options || []);
+    const matched = opts.find(o => o.value === raw || o.value.toLowerCase() === raw.toLowerCase());
+    if (matched) {
+        selectEl.value = matched.value;
+        return true;
+    }
+    const opt = document.createElement('option');
+    opt.value = raw;
+    opt.text = label || raw;
+    selectEl.appendChild(opt);
+    selectEl.value = raw;
+    return true;
+}
+
+function renderUpdReceiptsSearchResults(ctxArg, receipts) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const tbody = ctx.get('procUpdReceiptsTableBody');
+    if (!tbody) return;
+
+    tbody.innerHTML = receipts.map(rcp => {
+        const rcpId = rcp.id;
+        const rcpNo = sanitizeHtml(rcp.receipt_no);
+        const uhidCr = sanitizeHtml(rcp.uhid || rcp.registration_no || '-');
+        const ptName = sanitizeHtml(rcp.patient_name || '-');
+        const ptType = sanitizeHtml(rcp.patient_type || 'General');
+        const source = sanitizeHtml(rcp.patient_from || 'OPD');
+        const age = rcp.age ? rcp.age : '-';
+        const sex = sanitizeHtml(rcp.gender || '-');
+        const co = sanitizeHtml(rcp.guardian_name || '-');
+        const addr = sanitizeHtml(rcp.address || '-');
+        const doc = sanitizeHtml(rcp.doctor_name || '-');
+        const unit = sanitizeHtml(rcp.unit_name || 'Unit-1');
+        const dateStr = sanitizeHtml(formatGlobalDate(rcp.receipt_date || '') || rcp.receipt_date || '-');
+
+        return `
+            <tr style="cursor:pointer;" onclick="loadReceiptForUpdate(${rcpId}, '${ctx.instanceId}')" title="Click to edit receipt ${rcpNo}">
+                <td>${dateStr}</td>
+                <td style="font-weight:600; color:#1e3a8a;">${rcpNo}</td>
+                <td>${uhidCr}</td>
+                <td style="font-weight:600;">${ptName}</td>
+                <td>${ptType}</td>
+                <td><span style="background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:3px; font-size:10.5px;">${source}</span></td>
+                <td>${age}</td>
+                <td>${sex}</td>
+                <td>${co}</td>
+                <td>${addr}</td>
+                <td>${doc}</td>
+                <td>${unit}</td>
+                <td style="text-align:center;" onclick="event.stopPropagation(); loadReceiptForUpdate(${rcpId}, '${ctx.instanceId}')">
+                    <button type="button" class="proc-search-btn" style="padding:2px 8px; font-size:10.5px;" title="Load Receipt">
+                        <i class="fa-solid fa-hand-pointer"></i> Select
+                    </button>
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+function onUpdReceiptNoKeyDown(event, target = null) {
+    if (!event || event.key !== 'Enter') return;
+    event.preventDefault();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    const val = target?.value ?? ctx.get('procUpdSearchReceiptNo')?.value ?? '';
+    lookupAndLoadProcedureReceiptByNo(ctx, val, { force: true, emptyAction: 'warn' });
+}
+
+function onUpdReceiptNoChange(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    const val = target?.value ?? ctx.get('procUpdSearchReceiptNo')?.value ?? '';
+    lookupAndLoadProcedureReceiptByNo(ctx, val, { force: false, emptyAction: 'clearIfLoaded' });
+}
+
+function onUpdReceiptNoBlur(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    const val = target?.value ?? ctx.get('procUpdSearchReceiptNo')?.value ?? '';
+    lookupAndLoadProcedureReceiptByNo(ctx, val, { force: false, emptyAction: 'clearIfLoaded' });
+}
+
+function onUpdPatientFromChange(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    // Allow editing Patient From on a loaded receipt without overwriting form edits
+    if (ctx.currentUpdLoadedReceipt) return;
+    const uhid = (ctx.get('procUpdSearchUhid')?.value || '').trim();
+    if (uhid) {
+        searchUpdateReceipts(ctx);
+    }
+}
+
+async function lookupAndLoadProcedureReceiptByNo(ctxArg = null, receiptNoRaw = null, options = {}) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    const { force = false, emptyAction = 'ignore' } = options;
+    const inputEl = ctx.get('procUpdSearchReceiptNo');
+    const rNo = String(receiptNoRaw !== null && receiptNoRaw !== undefined ? receiptNoRaw : (inputEl?.value || '')).trim();
+    const normalizedKey = rNo.toUpperCase();
+
+    if (!rNo) {
+        setUpdReceiptsTableVisibility(ctx, false);
+        const hadLoaded = Boolean(ctx.currentUpdLoadedReceipt || ctx.get('procUpdCurrentReceiptId')?.value);
+        const hadAttempted = Boolean(ctx.lastAttemptedUpdReceiptNo);
+        ctx.lastAttemptedUpdReceiptNo = null;
+        ctx.updLookupSeq = (ctx.updLookupSeq || 0) + 1;
+
+        if (emptyAction === 'warn') {
+            if (hadLoaded) resetUpdateReceiptFields(ctx, { preserveSearchInputs: true });
+            showToast('Please enter a Receipt No. to fetch receipt details.', 'warning');
+        } else if (emptyAction === 'clearIfLoaded' && (hadLoaded || hadAttempted)) {
+            resetUpdateReceiptFields(ctx, { preserveSearchInputs: true });
+            if (hadLoaded) showToast('Receipt No. cleared.', 'info');
+        }
+        return;
+    }
+
+    if (!force && ctx.lastAttemptedUpdReceiptNo === normalizedKey) {
+        return;
+    }
+
+    ctx.lastAttemptedUpdReceiptNo = normalizedKey;
+    const seq = (ctx.updLookupSeq = (ctx.updLookupSeq || 0) + 1);
+    setUpdReceiptsTableVisibility(ctx, false);
+
+    try {
+        const authHeaders = getBillingAuthHeaders();
+
+        // Direct exact fetch by Receipt No.
+        const directResp = await fetch(`/api/billing/procedure-receipts/${encodeURIComponent(rNo)}`, {
+            credentials: 'include',
+            headers: authHeaders
+        });
+        if (seq !== ctx.updLookupSeq) return;
+
+        let directData = null;
+        try {
+            directData = await directResp.json();
+        } catch (_) { }
+
+        if (directResp.ok && directData && directData.success && directData.receipt) {
+            await populateUpdateFormWithReceipt(ctx, directData.receipt, directData.items || []);
+            return;
+        }
+
+        // Fallback search for partial Receipt No. matches
+        const searchRes = await fetch(`/api/billing/procedure-receipts?receipt_no=${encodeURIComponent(rNo)}&limit=30`, {
+            credentials: 'include',
+            headers: authHeaders
+        }).then(r => r.json());
+        if (seq !== ctx.updLookupSeq) return;
+
+        const matches = (searchRes && searchRes.success && Array.isArray(searchRes.receipts)) ? searchRes.receipts : [];
+
+        if (matches.length === 1) {
+            await loadReceiptForUpdate(matches[0].id, ctx);
+            return;
+        }
+
+        if (matches.length > 1) {
+            const exactMatch = matches.find(m => String(m.receipt_no || '').trim().toUpperCase() === normalizedKey);
+            if (exactMatch) {
+                await loadReceiptForUpdate(exactMatch.id, ctx);
+                return;
+            }
+            // Multi-match fallback: show middle results table for disambiguation
+            renderUpdReceiptsSearchResults(ctx, matches);
+            setUpdReceiptsTableVisibility(ctx, true);
+            showToast(`Multiple receipts matched "${rNo}". Please select one from the list.`, 'info');
+            return;
+        }
+
+        resetUpdateReceiptFields(ctx, { preserveSearchInputs: true });
+        setUpdReceiptsTableVisibility(ctx, false);
+        showToast(`Receipt "${rNo}" not found.`, 'warning');
+    } catch (e) {
+        if (seq !== ctx.updLookupSeq) return;
+        console.error("Direct Receipt Lookup Error:", e);
+        setUpdReceiptsTableVisibility(ctx, false);
+        showToast('Error fetching receipt details. Please try again.', 'error');
+    }
+}
+
 // Search Procedure Receipts for Update
 async function searchUpdateReceipts(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
@@ -1911,77 +2661,237 @@ async function searchUpdateReceipts(ctxArg = null) {
     const uhid = (ctx.get('procUpdSearchUhid')?.value || '').trim();
     const patientFrom = ctx.get('procUpdPatientFrom')?.value || 'Select';
 
+    // When a Receipt No. is provided, directly look up and populate the form
+    if (rNo) {
+        await lookupAndLoadProcedureReceiptByNo(ctx, rNo, { force: true, emptyAction: 'warn' });
+        return;
+    }
+
+    if (!uhid && (!patientFrom || patientFrom === 'Select')) {
+        setUpdReceiptsTableVisibility(ctx, false);
+        if (ctx.currentUpdLoadedReceipt || ctx.get('procUpdCurrentReceiptId')?.value) {
+            resetUpdateReceiptFields(ctx, { preserveSearchInputs: true });
+        }
+        showToast('Please enter a Receipt No. or UHID / Patient Name to search.', 'warning');
+        return;
+    }
+
+    const seq = (ctx.updLookupSeq = (ctx.updLookupSeq || 0) + 1);
     let url = `/api/billing/procedure-receipts?limit=30`;
-    if (rNo) url += `&receipt_no=${encodeURIComponent(rNo)}`;
     if (uhid) url += `&query=${encodeURIComponent(uhid)}`;
     if (patientFrom && patientFrom !== 'Select') url += `&patient_from=${encodeURIComponent(patientFrom)}`;
-
-    const tbody = ctx.get('procUpdReceiptsTableBody');
-    if (!tbody) return;
-
-    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:10px; color:#1e40af;"><i class="fa-solid fa-spinner fa-spin"></i> Searching procedure receipts...</td></tr>`;
 
     try {
         const res = await fetch(url, {
             credentials: 'include',
             headers: getBillingAuthHeaders()
         }).then(r => r.json());
+        if (seq !== ctx.updLookupSeq) return;
 
-        if (!res.success || !res.receipts || res.receipts.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; color:#64748b; padding:12px; font-style:italic;">No matching procedure receipts found</td></tr>`;
+        const receipts = (res && res.success && Array.isArray(res.receipts)) ? res.receipts : [];
+
+        if (receipts.length === 0) {
+            resetUpdateReceiptFields(ctx, { preserveSearchInputs: true });
+            setUpdReceiptsTableVisibility(ctx, false);
+            showToast('No matching procedure receipts found.', 'warning');
             return;
         }
 
-        tbody.innerHTML = res.receipts.map(rcp => {
-            const rcpId = rcp.id;
-            const rcpNo = sanitizeHtml(rcp.receipt_no);
-            const uhidCr = sanitizeHtml(rcp.uhid || rcp.registration_no || '-');
-            const ptName = sanitizeHtml(rcp.patient_name || '-');
-            const ptType = sanitizeHtml(rcp.patient_type || 'General');
-            const source = sanitizeHtml(rcp.patient_from || 'OPD');
-            const age = rcp.age ? rcp.age : '-';
-            const sex = sanitizeHtml(rcp.gender || '-');
-            const co = sanitizeHtml(rcp.guardian_name || '-');
-            const addr = sanitizeHtml(rcp.address || '-');
-            const doc = sanitizeHtml(rcp.doctor_name || '-');
-            const unit = sanitizeHtml(rcp.unit_name || 'Unit-1');
-            const dateStr = sanitizeHtml(rcp.receipt_date || '-');
+        if (receipts.length === 1) {
+            setUpdReceiptsTableVisibility(ctx, false);
+            await loadReceiptForUpdate(receipts[0].id, ctx);
+            return;
+        }
 
-            return `
-                <tr style="cursor:pointer;" onclick="loadReceiptForUpdate(${rcpId}, '${ctx.instanceId}')" title="Click to edit receipt ${rcpNo}">
-                    <td>${dateStr}</td>
-                    <td style="font-weight:600; color:#1e3a8a;">${rcpNo}</td>
-                    <td>${uhidCr}</td>
-                    <td style="font-weight:600;">${ptName}</td>
-                    <td>${ptType}</td>
-                    <td><span style="background:#e0f2fe; color:#0369a1; padding:1px 6px; border-radius:3px; font-size:10.5px;">${source}</span></td>
-                    <td>${age}</td>
-                    <td>${sex}</td>
-                    <td>${co}</td>
-                    <td>${addr}</td>
-                    <td>${doc}</td>
-                    <td>${unit}</td>
-                    <td style="text-align:center;" onclick="event.stopPropagation(); loadReceiptForUpdate(${rcpId}, '${ctx.instanceId}')">
-                        <button type="button" class="proc-search-btn" style="padding:2px 8px; font-size:10.5px;" title="Load Receipt">
-                            <i class="fa-solid fa-hand-pointer"></i> Select
-                        </button>
-                    </td>
-                </tr>
-            `;
-        }).join('');
+        renderUpdReceiptsSearchResults(ctx, receipts);
+        setUpdReceiptsTableVisibility(ctx, true);
+        showToast(`${receipts.length} matching receipts found. Please select one.`, 'info');
     } catch (e) {
+        if (seq !== ctx.updLookupSeq) return;
         console.error("Search Update Receipts Error:", e);
-        tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; color:#dc2626; padding:10px;">Error searching receipts. Please try again.</td></tr>`;
+        setUpdReceiptsTableVisibility(ctx, false);
+        showToast('Error searching receipts. Please try again.', 'error');
+    }
+}
+
+async function populateUpdateFormWithReceipt(ctx, rcp, items = [], options = {}) {
+    if (!ctx || !rcp) return;
+
+    if (!procMasterLoaded) {
+        await loadProcedureMasters();
+    }
+    const deptSel = ctx.get('procUpdDepartment');
+    if (deptSel && deptSel.options.length <= 1 && allDepartments.length > 0) {
+        populateInstanceMasters(ctx);
+    }
+
+    ctx.currentUpdLoadedReceipt = rcp;
+    ctx.lastAttemptedUpdReceiptNo = String(rcp.receipt_no || '').trim().toUpperCase() || null;
+    setUpdReceiptsTableVisibility(ctx, false);
+
+    if (ctx.get('procUpdCurrentReceiptId')) ctx.get('procUpdCurrentReceiptId').value = rcp.id;
+
+    // Header / Search filters
+    if (ctx.get('procUpdPatientFrom')) {
+        if (rcp.patient_from) {
+            setSelectValueWithFallback(ctx.get('procUpdPatientFrom'), rcp.patient_from);
+        } else {
+            ctx.get('procUpdPatientFrom').value = 'Select';
+        }
+    }
+    if (ctx.get('procUpdSearchReceiptNo')) ctx.get('procUpdSearchReceiptNo').value = rcp.receipt_no || '';
+    if (ctx.get('procUpdSearchUhid')) ctx.get('procUpdSearchUhid').value = rcp.uhid || rcp.registration_no || '';
+    if (ctx.get('procUpdMlc')) ctx.get('procUpdMlc').checked = (rcp.mlc == 1);
+
+    // Patient info form
+    if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = rcp.patient_name || '';
+    if (ctx.get('procUpdGuardian')) ctx.get('procUpdGuardian').value = rcp.guardian_name || '';
+    if (ctx.get('procUpdAge')) ctx.get('procUpdAge').value = rcp.age ?? '';
+    if (ctx.get('procUpdSex')) {
+        const g = (rcp.gender || '').trim();
+        const matchOpt = Array.from(ctx.get('procUpdSex').options).find(o => o.value.toLowerCase() === g.toLowerCase());
+        ctx.get('procUpdSex').value = matchOpt ? matchOpt.value : (g || '');
+    }
+    const formattedReceiptDate = formatGlobalDate(rcp.receipt_date || '') || rcp.receipt_date || '';
+    if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = formattedReceiptDate;
+
+    // Department & Consultant
+    if (deptSel) {
+        if (rcp.department_id) {
+            deptSel.value = String(rcp.department_id);
+        } else if (rcp.department_name) {
+            const matchedDept = allDepartments.find(d => String(d.name || '').trim().toLowerCase() === String(rcp.department_name).trim().toLowerCase());
+            if (matchedDept) {
+                deptSel.value = String(matchedDept.id);
+            } else {
+                deptSel.value = '';
+            }
+        } else {
+            deptSel.value = '';
+        }
+        populateUpdDoctorDropdown(ctx, deptSel.value || null);
+    }
+
+    const docSel = ctx.get('procUpdConsultant');
+    if (docSel) {
+        let docMatched = false;
+        if (rcp.doctor_id) {
+            docSel.value = String(rcp.doctor_id);
+            docMatched = (docSel.value === String(rcp.doctor_id));
+            if (!docMatched) {
+                // Doctor may belong to another department; repopulate unfiltered list
+                populateUpdDoctorDropdown(ctx, null);
+                docSel.value = String(rcp.doctor_id);
+                docMatched = (docSel.value === String(rcp.doctor_id));
+            }
+        }
+        if (!docMatched && rcp.doctor_name) {
+            const targetName = String(rcp.doctor_name).trim().toLowerCase();
+            let matchedDoc = allDoctors.find(doc => String(doc.name || '').trim().toLowerCase() === targetName);
+            if (matchedDoc) {
+                if (!Array.from(docSel.options).some(o => o.value === String(matchedDoc.id))) {
+                    populateUpdDoctorDropdown(ctx, null);
+                }
+                docSel.value = String(matchedDoc.id);
+                docMatched = (docSel.value === String(matchedDoc.id));
+            }
+            if (!docMatched) {
+                // Preserve historical doctor name when not in doctors master table
+                const existingCustom = Array.from(docSel.options).find(o => o.dataset.customDoc === '1');
+                if (existingCustom) existingCustom.remove();
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.text = rcp.doctor_name;
+                opt.dataset.customDoc = '1';
+                docSel.appendChild(opt);
+                docSel.selectedIndex = docSel.options.length - 1;
+                docMatched = true;
+            }
+        }
+        if (!docMatched) {
+            docSel.value = '';
+        }
+    }
+
+    if (ctx.get('procUpdUnit')) {
+        setSelectValueWithFallback(ctx.get('procUpdUnit'), rcp.unit_name || 'Unit-1');
+    }
+    if (ctx.get('procUpdBillDate')) ctx.get('procUpdBillDate').value = formattedReceiptDate;
+    if (ctx.get('procUpdBillTime')) ctx.get('procUpdBillTime').value = rcp.receipt_time || '';
+    if (ctx.get('procUpdDiscountBy')) {
+        if (rcp.discount_by) {
+            setSelectValueWithFallback(ctx.get('procUpdDiscountBy'), rcp.discount_by);
+        } else {
+            ctx.get('procUpdDiscountBy').value = '';
+        }
+    }
+
+    // Panel
+    if (ctx.get('procUpdBillingCategory')) {
+        setSelectValueWithFallback(ctx.get('procUpdBillingCategory'), rcp.billing_category || 'Normal');
+    }
+    if (ctx.get('procUpdPanelName')) {
+        setSelectValueWithFallback(ctx.get('procUpdPanelName'), rcp.panel_name || 'MGU Hospital');
+    }
+
+    // Payment details
+    if (ctx.get('procUpdPaymentMode')) {
+        setSelectValueWithFallback(ctx.get('procUpdPaymentMode'), rcp.payment_mode || 'Cash');
+    }
+    onUpdPaymentModeChange(ctx);
+    if (ctx.get('procUpdTransactionRef')) ctx.get('procUpdTransactionRef').value = rcp.transaction_ref_no || '';
+    if (ctx.get('procUpdRemarks')) ctx.get('procUpdRemarks').value = rcp.remarks || rcp.discount_remarks || rcp.discount_reason || '';
+
+    // Procedure items
+    ctx.currentUpdProcedureItems = (items || []).map(it => ({
+        procedure_id: it.procedure_id,
+        procedure_code: it.procedure_code,
+        procedure_name: it.procedure_name,
+        rate: parseFloat(it.rate || 0),
+        quantity: parseInt(it.quantity || 1, 10),
+        discount_percent: parseFloat(it.discount_percent || 0),
+        discount_amount: parseFloat(it.discount_amount || 0),
+        net_amount: parseFloat(it.net_amount || 0)
+    }));
+    renderUpdProcedureItemsTable(ctx);
+
+    // Totals
+    if (ctx.get('procUpdTotalCharge')) ctx.get('procUpdTotalCharge').value = parseFloat(rcp.subtotal_amount || 0).toFixed(2);
+    if (ctx.get('procUpdDiscountRs')) ctx.get('procUpdDiscountRs').value = parseFloat(rcp.discount_amount || 0).toFixed(2);
+    if (ctx.get('procUpdNetPayable')) ctx.get('procUpdNetPayable').value = parseFloat(rcp.net_amount || 0).toFixed(2);
+    if (ctx.get('procUpdPayAmount')) ctx.get('procUpdPayAmount').value = parseFloat(rcp.paid_amount || 0).toFixed(2);
+    if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = parseFloat(rcp.balance_amount || 0).toFixed(2);
+    if (ctx.get('procUpdPaymentStatus')) {
+        setSelectValueWithFallback(ctx.get('procUpdPaymentStatus'), rcp.status || 'Paid');
+    }
+
+    // Fetch patient's other receipts for left column history
+    if (rcp.uhid) {
+        fetch(`/api/billing/procedure-receipts?uhid=${encodeURIComponent(rcp.uhid)}&limit=15`, {
+            credentials: 'include',
+            headers: getBillingAuthHeaders()
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) renderUpdPrevReceipts(ctx, data.receipts || [], rcp.receipt_no);
+            })
+            .catch(() => { });
+    } else {
+        renderUpdPrevReceipts(ctx, [rcp], rcp.receipt_no);
+    }
+
+    if (!options.silent) {
+        showToast(`Receipt ${rcp.receipt_no} loaded for editing.`, 'info');
     }
 }
 
 // Load a specific receipt into Update Form
-async function loadReceiptForUpdate(receiptId, ctxArg = null) {
+async function loadReceiptForUpdate(receiptId, ctxArg = null, options = {}) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
 
     try {
-        const res = await fetch(`/api/billing/procedure-receipts/${receiptId}`, {
+        const res = await fetch(`/api/billing/procedure-receipts/${encodeURIComponent(receiptId)}`, {
             credentials: 'include',
             headers: getBillingAuthHeaders()
         }).then(r => r.json());
@@ -1991,98 +2901,7 @@ async function loadReceiptForUpdate(receiptId, ctxArg = null) {
             return;
         }
 
-        const rcp = res.receipt;
-        ctx.currentUpdLoadedReceipt = rcp;
-        if (ctx.get('procUpdCurrentReceiptId')) ctx.get('procUpdCurrentReceiptId').value = rcp.id;
-
-        // Header / Search filters
-        if (rcp.patient_from && ctx.get('procUpdPatientFrom')) ctx.get('procUpdPatientFrom').value = rcp.patient_from;
-        if (ctx.get('procUpdSearchReceiptNo')) ctx.get('procUpdSearchReceiptNo').value = rcp.receipt_no;
-        if (ctx.get('procUpdSearchUhid')) ctx.get('procUpdSearchUhid').value = rcp.uhid || rcp.registration_no || '';
-        if (ctx.get('procUpdMlc')) ctx.get('procUpdMlc').checked = (rcp.mlc == 1);
-
-        // Patient info form
-        if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = rcp.patient_name || '';
-        if (ctx.get('procUpdGuardian')) ctx.get('procUpdGuardian').value = rcp.guardian_name || '';
-        if (ctx.get('procUpdAge')) ctx.get('procUpdAge').value = rcp.age || '';
-        if (ctx.get('procUpdSex')) {
-            const g = (rcp.gender || '').trim();
-            const matchOpt = Array.from(ctx.get('procUpdSex').options).find(o => o.value.toLowerCase() === g.toLowerCase());
-            ctx.get('procUpdSex').value = matchOpt ? matchOpt.value : (g || '');
-        }
-        if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = rcp.receipt_date || '';
-
-        // Department & Consultant
-        if (rcp.department_id) {
-            if (ctx.get('procUpdDepartment')) ctx.get('procUpdDepartment').value = rcp.department_id;
-            populateUpdDoctorDropdown(ctx, rcp.department_id);
-        } else if (rcp.department_name) {
-            const matchedDept = allDepartments.find(d => d.name === rcp.department_name);
-            if (matchedDept && ctx.get('procUpdDepartment')) {
-                ctx.get('procUpdDepartment').value = matchedDept.id;
-                populateUpdDoctorDropdown(ctx, matchedDept.id);
-            }
-        }
-
-        if (rcp.doctor_id) {
-            if (ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = rcp.doctor_id;
-        } else if (rcp.doctor_name) {
-            const matchedDoc = allDoctors.find(doc => doc.name === rcp.doctor_name);
-            if (matchedDoc && ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = matchedDoc.id;
-        }
-
-        if (ctx.get('procUpdUnit')) ctx.get('procUpdUnit').value = rcp.unit_name || 'Unit-1';
-        if (ctx.get('procUpdBillDate')) ctx.get('procUpdBillDate').value = rcp.receipt_date || '';
-        if (ctx.get('procUpdBillTime')) ctx.get('procUpdBillTime').value = rcp.receipt_time || '';
-        if (ctx.get('procUpdDiscountBy')) ctx.get('procUpdDiscountBy').value = rcp.discount_by || '';
-
-        // Panel
-        if (ctx.get('procUpdBillingCategory')) ctx.get('procUpdBillingCategory').value = rcp.billing_category || 'Normal';
-        if (ctx.get('procUpdPanelName')) ctx.get('procUpdPanelName').value = rcp.panel_name || 'MGU Hospital';
-
-        // Payment details
-        if (ctx.get('procUpdPaymentMode')) ctx.get('procUpdPaymentMode').value = rcp.payment_mode || 'Cash';
-        onUpdPaymentModeChange(ctx);
-        if (ctx.get('procUpdTransactionRef')) ctx.get('procUpdTransactionRef').value = rcp.transaction_ref_no || '';
-        if (ctx.get('procUpdRemarks')) ctx.get('procUpdRemarks').value = rcp.remarks || '';
-
-        // Procedure items
-        ctx.currentUpdProcedureItems = (res.items || []).map(it => ({
-            procedure_id: it.procedure_id,
-            procedure_code: it.procedure_code,
-            procedure_name: it.procedure_name,
-            rate: parseFloat(it.rate || 0),
-            quantity: parseInt(it.quantity || 1, 10),
-            discount_percent: parseFloat(it.discount_percent || 0),
-            discount_amount: parseFloat(it.discount_amount || 0),
-            net_amount: parseFloat(it.net_amount || 0)
-        }));
-        renderUpdProcedureItemsTable(ctx);
-
-        // Totals
-        if (ctx.get('procUpdTotalCharge')) ctx.get('procUpdTotalCharge').value = parseFloat(rcp.subtotal_amount || 0).toFixed(2);
-        if (ctx.get('procUpdDiscountRs')) ctx.get('procUpdDiscountRs').value = parseFloat(rcp.discount_amount || 0).toFixed(2);
-        if (ctx.get('procUpdNetPayable')) ctx.get('procUpdNetPayable').value = parseFloat(rcp.net_amount || 0).toFixed(2);
-        if (ctx.get('procUpdPayAmount')) ctx.get('procUpdPayAmount').value = parseFloat(rcp.paid_amount || 0).toFixed(2);
-        if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = parseFloat(rcp.balance_amount || 0).toFixed(2);
-        if (ctx.get('procUpdPaymentStatus')) ctx.get('procUpdPaymentStatus').value = rcp.status || 'Paid';
-
-        // Fetch patient's other receipts for left column history
-        if (rcp.uhid) {
-            fetch(`/api/billing/procedure-receipts?uhid=${encodeURIComponent(rcp.uhid)}&limit=15`, {
-                credentials: 'include',
-                headers: getBillingAuthHeaders()
-            })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.success) renderUpdPrevReceipts(ctx, data.receipts || [], rcp.receipt_no);
-                })
-                .catch(() => {});
-        } else {
-            renderUpdPrevReceipts(ctx, [rcp], rcp.receipt_no);
-        }
-
-        showToast(`Receipt ${rcp.receipt_no} loaded for editing.`, 'info');
+        await populateUpdateFormWithReceipt(ctx, res.receipt, res.items || [], options);
     } catch (e) {
         console.error("Load Receipt Error:", e);
         showToast('Error loading receipt data.', 'error');
@@ -2109,7 +2928,7 @@ function renderUpdPrevReceipts(ctxArg, receipts, activeReceiptNo = '') {
 
         return `
             <tr style="cursor:pointer; ${bg}" onclick="loadReceiptForUpdate(${r.id}, '${ctx.instanceId}')" title="Click to view/edit this receipt">
-                <td>${sanitizeHtml(r.receipt_date || '-')}</td>
+                <td>${sanitizeHtml(formatGlobalDate(r.receipt_date || '') || r.receipt_date || '-')}</td>
                 <td style="color:#1e3a8a; font-weight:600;">${sanitizeHtml(r.receipt_no || '-')}</td>
                 <td style="max-width:90px; overflow:hidden; text-overflow:ellipsis;" title="${sanitizeHtml(r.procedure_names || 'Procedure')}">
                     ${sanitizeHtml(r.procedure_names || 'Procedure')}
@@ -2377,8 +3196,7 @@ async function submitUpdateProcedureReceipt(ctxArg = null) {
 
         showToast(res.message || 'Receipt updated successfully!', 'success');
 
-        searchUpdateReceipts(ctx);
-        loadReceiptForUpdate(receiptId, ctx);
+        await loadReceiptForUpdate(receiptId, ctx, { silent: true });
     } catch (e) {
         console.error("Submit Update Procedure Receipt Error:", e);
         showToast('Network error while updating receipt.', 'error');
@@ -2387,15 +3205,16 @@ async function submitUpdateProcedureReceipt(ctxArg = null) {
     }
 }
 
-// Clear Update Procedure Form
-function clearUpdateProcedureForm(ctxArg = null, silent = false) {
+function resetUpdateReceiptFields(ctxArg = null, { preserveSearchInputs = false } = {}) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
 
     if (ctx.get('procUpdCurrentReceiptId')) ctx.get('procUpdCurrentReceiptId').value = '';
-    if (ctx.get('procUpdPatientFrom')) ctx.get('procUpdPatientFrom').value = 'Select';
-    if (ctx.get('procUpdSearchReceiptNo')) ctx.get('procUpdSearchReceiptNo').value = '';
-    if (ctx.get('procUpdSearchUhid')) ctx.get('procUpdSearchUhid').value = '';
+    if (!preserveSearchInputs) {
+        if (ctx.get('procUpdPatientFrom')) ctx.get('procUpdPatientFrom').value = 'Select';
+        if (ctx.get('procUpdSearchReceiptNo')) ctx.get('procUpdSearchReceiptNo').value = '';
+        if (ctx.get('procUpdSearchUhid')) ctx.get('procUpdSearchUhid').value = '';
+    }
     if (ctx.get('procUpdMlc')) ctx.get('procUpdMlc').checked = false;
 
     if (ctx.get('procUpdPtName')) ctx.get('procUpdPtName').value = '';
@@ -2405,10 +3224,21 @@ function clearUpdateProcedureForm(ctxArg = null, silent = false) {
     if (ctx.get('procUpdVisitDate')) ctx.get('procUpdVisitDate').value = '';
     if (ctx.get('procUpdDepartment')) ctx.get('procUpdDepartment').value = '';
     if (ctx.get('procUpdUnit')) ctx.get('procUpdUnit').value = '';
-    if (ctx.get('procUpdConsultant')) ctx.get('procUpdConsultant').value = '';
+
+    const docSel = ctx.get('procUpdConsultant');
+    if (docSel) {
+        Array.from(docSel.options).filter(o => o.dataset.customDoc === '1').forEach(o => o.remove());
+        if (allDoctors.length > 0) {
+            populateUpdDoctorDropdown(ctx, null);
+        }
+        docSel.value = '';
+    }
+
     if (ctx.get('procUpdBillDate')) ctx.get('procUpdBillDate').value = '';
     if (ctx.get('procUpdBillTime')) ctx.get('procUpdBillTime').value = '';
     if (ctx.get('procUpdDiscountBy')) ctx.get('procUpdDiscountBy').value = '';
+    if (ctx.get('procUpdBillingCategory')) ctx.get('procUpdBillingCategory').value = 'Normal';
+    if (ctx.get('procUpdPanelName')) ctx.get('procUpdPanelName').value = 'MGU Hospital';
     if (ctx.get('procUpdRemarks')) ctx.get('procUpdRemarks').value = '';
 
     if (ctx.get('procUpdSelectProcedure')) ctx.get('procUpdSelectProcedure').value = '';
@@ -2434,9 +3264,22 @@ function clearUpdateProcedureForm(ctxArg = null, silent = false) {
     if (ctx.get('procUpdPayAmount')) ctx.get('procUpdPayAmount').value = '0.0';
     if (ctx.get('procUpdBalanceAmount')) ctx.get('procUpdBalanceAmount').value = '0.0';
     if (ctx.get('procUpdPaymentStatus')) ctx.get('procUpdPaymentStatus').value = 'Paid';
+}
+
+// Clear Update Procedure Form
+function clearUpdateProcedureForm(ctxArg = null, silent = false) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+
+    ctx.lastAttemptedUpdReceiptNo = null;
+    ctx.updLookupSeq = (ctx.updLookupSeq || 0) + 1;
+    setUpdReceiptsTableVisibility(ctx, false);
+    resetUpdateReceiptFields(ctx, { preserveSearchInputs: false });
 
     if (!silent) {
         showToast('Update form cleared.', 'info');
+        const sq = ctx.get('procUpdSearchReceiptNo');
+        if (sq) sq.focus();
     }
 }
 
@@ -2842,7 +3685,7 @@ function showProcRefundPrintModal(data) {
                 <div>
                     <div><strong>Voucher No:</strong> <span style="font-family:monospace; color:#b91c1c; font-weight:700;">${data.refund_no}</span></div>
                     <div><strong>Original Receipt No:</strong> <span style="font-family:monospace; color:#1e3a8a; font-weight:700;">${receipt.receipt_no || '-'}</span></div>
-                    <div><strong>UHID:</strong> ${receipt.uhid || '--'}</div>
+                    ${buildReceiptPatientIdsHtml(receipt, { uhidFallback: '--', ipdFallback: '--' })}
                     <div><strong>Patient Name:</strong> <span style="font-weight:600;">${receipt.patient_name || '--'}</span></div>
                     <div><strong>Age / Gender:</strong> ${receipt.age || '--'} / ${receipt.gender || '--'}</div>
                 </div>
@@ -3213,6 +4056,7 @@ async function billProcedureAdvice(orderId) {
         else if (encType.includes('EMERG')) patientFromEl.value = 'Emergency';
         else patientFromEl.value = 'OPD';
     }
+    syncProcPatientTypeIndicator(newCtx);
 
     const searchBox = newCtx.get('procSearchQuery');
     if (searchBox) searchBox.value = ord.uhid || ord.opd_number || ord.ipd_number || '';
@@ -3232,6 +4076,7 @@ async function billProcedureAdvice(orderId) {
     setInner('piDept', ord.department_name || '-');
     setInner('piUnit', 'Unit-1');
     setInner('piConsultant', ord.doctor_name || '-');
+    setProcPatientSummaryVisibility(newCtx, true);
 
     // 5. Fill Middle Column - Previous Visit Information Form
     const setVal = (id, val) => { const el = newCtx.get(id); if (el) el.value = val !== null && val !== undefined ? val : ''; };
@@ -3244,6 +4089,7 @@ async function billProcedureAdvice(orderId) {
     }
     setVal('procVisitDate', visitDateStr);
     setVal('procMobileNo', ord.mobile_no || ord.phone || '');
+    setVal('procUnit', ord.unit_name || 'Unit-1');
 
     // Select Department
     if (ord.department_id) {
@@ -3450,6 +4296,9 @@ async function viewBilledReceipt(receiptNo) {
                 age: r.age,
                 gender: r.gender,
                 uhid: r.uhid,
+                patient_from: r.patient_from || 'OPD',
+                ipd_number: r.ipd_number || null,
+                registration_no: r.registration_no || null,
                 department_name: r.department_name,
                 doctor_name: r.doctor_name,
                 panel_name: r.panel_name || 'MGU Hospital',
@@ -3466,7 +4315,7 @@ async function viewBilledReceipt(receiptNo) {
         } else {
             showToast(`Could not load receipt ${receiptNo}`, 'warning');
         }
-    } catch(e) {
+    } catch (e) {
         console.error("View billed receipt error:", e);
         showToast('Error loading receipt details.', 'error');
     }
@@ -3489,13 +4338,13 @@ async function populateInvAdviceDepartments(ctxArg = null) {
             if (data.success && Array.isArray(data.departments)) {
                 allDepartments = data.departments;
             }
-        } catch(e) {}
+        } catch (e) { }
     }
-    
+
     // Preserve current selection
     const currVal = deptSel.value || 'All';
     deptSel.innerHTML = '<option value="All">All Departments</option>';
-    
+
     if (Array.isArray(allDepartments) && allDepartments.length > 0) {
         allDepartments.forEach(dept => {
             const opt = document.createElement('option');
@@ -3778,18 +4627,19 @@ async function billInvestigationAdvice(orderId) {
 
     // 3. Set Patient From & Encounter details
     const encType = (ord.encounter_type || (ord.ipd_number ? 'IPD' : 'OPD')).toUpperCase();
+    const resolvedInvSrc = encType.includes('IPD') ? 'IPD' : (encType.includes('EMERG') ? 'Emergency' : 'OPD');
     const patientFromEl = newCtx.get('invPatientFrom');
-    if (patientFromEl) {
-        if (encType.includes('IPD')) patientFromEl.value = 'IPD';
-        else if (encType.includes('EMERG')) patientFromEl.value = 'Emergency';
-        else patientFromEl.value = 'OPD';
-    }
+    if (patientFromEl) patientFromEl.value = resolvedInvSrc;
+    if (newCtx.get('invSource')) newCtx.get('invSource').value = resolvedInvSrc;
+    syncProcPatientTypeIndicator(newCtx);
 
     const searchBox = newCtx.get('invSearchQuery');
     if (searchBox) searchBox.value = ord.uhid || ord.opd_number || ord.ipd_number || '';
 
     const regNoBox = newCtx.get('invRegNoDisplay');
-    if (regNoBox) regNoBox.value = ord.uhid || ord.opd_number || ord.ipd_number || '';
+    if (regNoBox) {
+        regNoBox.value = (resolvedInvSrc === 'IPD' ? ord.ipd_number : ord.opd_number) || ord.uhid || '';
+    }
 
     // 4. Fill Patient Details Form
     const setVal = (id, val) => { const el = newCtx.get(id); if (el) el.value = val !== null && val !== undefined ? val : ''; };
@@ -3800,7 +4650,7 @@ async function billInvestigationAdvice(orderId) {
         const g = ord.gender.toLowerCase();
         setVal('invSex', g.startsWith('f') ? 'Female' : 'Male');
     }
-    
+
     const wardBedStr = (ord.ward || ord.bed_number) ? `${ord.ward || ''} / ${ord.bed_number || ''}`.trim() : '';
     setVal('invRoomNo', wardBedStr);
     setVal('invCity', ord.city || '');
@@ -4126,22 +4976,16 @@ function onInvPatientFromChange(ctxArg = null) {
     if (pFrom && pFrom !== 'Select') {
         const src = ctx.get('invSource');
         if (src) src.value = pFrom;
-    }
-}
-
-function toggleInvPatientEdit(ctxArg = null) {
-    const ctx = resolveContext(ctxArg);
-    if (!ctx) return;
-    const fields = ['invPtName', 'invGuardian', 'invRoomNo', 'invAge', 'invCity', 'invContact', 'invAddress', 'invDiagnosis'];
-    fields.forEach(f => {
-        const el = ctx.get(f);
-        if (el) {
-            el.readOnly = !el.readOnly;
-            if (!el.readOnly) el.style.background = '#ffffff';
+        const prof = ctx.currentPatientProfile;
+        const regEl = ctx.get('invRegNoDisplay');
+        if (prof && regEl) {
+            if (pFrom === 'IPD') {
+                regEl.value = prof.ipd_number || prof.available_ipd_number || prof.uhid || '';
+            } else {
+                regEl.value = prof.opd_number || prof.uhid || '';
+            }
         }
-    });
-    const pt = ctx.get('invPtName');
-    if (pt) pt.focus();
+    }
 }
 
 async function searchInvestigationPatient(ctxArg = null) {
@@ -4172,7 +5016,19 @@ async function searchInvestigationPatient(ctxArg = null) {
         const p = res.patient;
         ctx.currentPatientProfile = p;
 
-        if (ctx.get('invRegNoDisplay')) ctx.get('invRegNoDisplay').value = p.registration_no || p.uhid || '';
+        const resolvedSrc = p.source || (patientFrom !== 'Select' ? patientFrom : 'OPD');
+        const pfSel = ctx.get('invPatientFrom');
+        if (pfSel && resolvedSrc) {
+            const matchedPf = Array.from(pfSel.options).find(
+                o => o.value !== 'Select' && o.value.toLowerCase() === String(resolvedSrc).trim().toLowerCase()
+            );
+            if (matchedPf && (pfSel.value === 'Select' || resolvedSrc.toUpperCase() === 'IPD')) {
+                pfSel.value = matchedPf.value;
+            }
+        }
+        if (ctx.get('invRegNoDisplay')) {
+            ctx.get('invRegNoDisplay').value = p.registration_no || (String(resolvedSrc).toUpperCase() === 'IPD' ? (p.ipd_number || p.uhid) : (p.opd_number || p.uhid)) || '';
+        }
         if (ctx.get('invPtName')) ctx.get('invPtName').value = p.patient_name || '';
         if (ctx.get('invGuardian')) ctx.get('invGuardian').value = p.guardian_name || '';
         if (ctx.get('invRoomNo')) ctx.get('invRoomNo').value = p.room_number || '-';
@@ -4185,7 +5041,7 @@ async function searchInvestigationPatient(ctxArg = null) {
         if (ctx.get('invContact')) ctx.get('invContact').value = p.phone || p.contact || '';
         if (ctx.get('invAddress')) ctx.get('invAddress').value = p.address || p.area_village || '';
         if (ctx.get('invDiagnosis')) ctx.get('invDiagnosis').value = p.provisional_diagnosis || '';
-        if (ctx.get('invSource') && p.source) ctx.get('invSource').value = p.source;
+        if (ctx.get('invSource') && resolvedSrc) ctx.get('invSource').value = resolvedSrc;
         if (ctx.get('invUnit') && p.unit_name) ctx.get('invUnit').value = p.unit_name;
         if (ctx.get('invPanelName') && p.panel) ctx.get('invPanelName').value = p.panel;
 
@@ -4205,6 +5061,335 @@ async function searchInvestigationPatient(ctxArg = null) {
     }
 }
 
+function parseInvDiscountValue(rawVal, cost) {
+    const str = String(rawVal ?? '').replace(/%/g, '').trim();
+    const parsedCost = Math.max(0, parseFloat(cost) || 0);
+    if (!str) return { discountRs: 0, isPercent: true, percent: 0 };
+
+    const pct = parseFloat(str);
+    if (!Number.isFinite(pct) || pct <= 0) {
+        return { discountRs: 0, isPercent: true, percent: 0 };
+    }
+    const clampedPct = Math.min(100, Math.max(0, pct));
+    const discountRs = Math.min(parsedCost, (parsedCost * clampedPct) / 100);
+    return {
+        discountRs: Number(discountRs.toFixed(2)),
+        isPercent: true,
+        percent: clampedPct
+    };
+}
+
+function clampInvDiscountPercentField(discEl, { normalizeEmpty = false, defaultStr = '0' } = {}) {
+    if (!discEl) return 0;
+    const rawStr = String(discEl.value ?? '').replace(/%/g, '').trim();
+    if (!rawStr) {
+        if (normalizeEmpty) discEl.value = defaultStr;
+        return 0;
+    }
+    const num = parseFloat(rawStr);
+    if (!Number.isFinite(num) || num <= 0) {
+        if (normalizeEmpty || num < 0) discEl.value = defaultStr;
+        return 0;
+    }
+    if (num > 100) {
+        discEl.value = '100';
+        return 100;
+    }
+    return num;
+}
+
+function normalizeInvDiscountPercentInput(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    clampInvDiscountPercentField(ctx.get('invTestDiscount'), { normalizeEmpty: true });
+    recalcInvEntryLine(ctx);
+}
+
+function getInvTestCatalogOptions(ctx) {
+    if (Array.isArray(allInvestigations) && allInvestigations.length > 0) {
+        return allInvestigations.map(t => ({
+            id: String(t.id),
+            name: t.test_name || '',
+            code: t.test_code || '',
+            category: t.category || 'Laboratory',
+            subCategory: t.sub_category || '',
+            rate: parseFloat(t.standard_rate || 0)
+        }));
+    }
+    const sel = ctx.get('invSelectTest');
+    if (!sel) return [];
+    return Array.from(sel.options || [])
+        .filter(o => Boolean(o.value))
+        .map(o => ({
+            id: String(o.value),
+            name: o.dataset?.name || o.innerText || '',
+            code: o.dataset?.code || '',
+            category: o.dataset?.category || 'Laboratory',
+            subCategory: o.dataset?.subCategory || '',
+            rate: parseFloat(o.dataset?.rate || 0)
+        }));
+}
+
+function filterInvTypeaheadTests(ctx, rawQuery) {
+    return rankCatalogMatches(getInvTestCatalogOptions(ctx), rawQuery, ['name', 'code', 'category', 'subCategory']);
+}
+
+function renderInvTestSuggestions(ctx, matches, activeIdx = 0) {
+    const box = ctx.get('invTestSuggestions');
+    if (!box) return;
+
+    ctx.invTypeaheadMatches = matches;
+    if (!matches || matches.length === 0) {
+        ctx.invTypeaheadIndex = -1;
+        box.innerHTML = '<div style="padding:8px 10px; font-size:11.5px; color:#64748b; font-style:italic;">No matching tests found</div>';
+        box.style.display = 'block';
+        return;
+    }
+
+    const boundedIdx = Math.max(0, Math.min(activeIdx, matches.length - 1));
+    ctx.invTypeaheadIndex = boundedIdx;
+
+    box.innerHTML = matches.map((m, idx) => {
+        const isActive = idx === boundedIdx;
+        const bg = isActive ? '#dbeafe' : '#ffffff';
+        const borderLeft = isActive ? '3px solid #2563eb' : '3px solid transparent';
+        const subPart = m.subCategory ? ` • ${escapeHtml(m.subCategory)}` : '';
+        return `
+            <div data-inv-idx="${idx}"
+                onmousedown="event.preventDefault(); selectInvTypeaheadItem(${idx}, '${ctx.instanceId}')"
+                onmouseenter="highlightInvTypeaheadIndex(${idx}, '${ctx.instanceId}')"
+                style="padding:5px 8px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px solid #f1f5f9; border-left:${borderLeft}; background:${bg}; font-size:11.5px;">
+                <div style="min-width:0; flex:1;">
+                    <div style="font-weight:600; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(m.name)}</div>
+                    <div style="font-size:10px; color:#475569;">${escapeHtml(m.category)}${subPart}${m.code ? ` (${escapeHtml(m.code)})` : ''}</div>
+                </div>
+                <span style="font-weight:700; color:#15803d; white-space:nowrap; font-size:11px;">₹${m.rate.toFixed(2)}</span>
+            </div>
+        `;
+    }).join('');
+    box.style.display = 'block';
+
+    const activeEl = box.querySelector(`[data-inv-idx="${boundedIdx}"]`);
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function hideInvTestSuggestions(ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const box = ctx.get('invTestSuggestions');
+    if (box) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+    }
+    ctx.invTypeaheadMatches = [];
+    ctx.invTypeaheadIndex = -1;
+}
+
+function highlightInvTypeaheadIndex(idx, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx || !Array.isArray(ctx.invTypeaheadMatches) || ctx.invTypeaheadMatches.length === 0) return;
+    renderInvTestSuggestions(ctx, ctx.invTypeaheadMatches, idx);
+}
+
+function toggleInvTestSuggestions(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    const box = ctx.get('invTestSuggestions');
+    const searchEl = ctx.get('invTestSearchInput');
+    if (box && box.style.display === 'block') {
+        hideInvTestSuggestions(ctx);
+        return;
+    }
+    const q = (searchEl?.value || '').trim();
+    const sel = ctx.get('invSelectTest');
+    const selectedName = sel?.selectedOptions?.[0]?.dataset?.name || '';
+    const effectiveQuery = (sel?.value && q === selectedName) ? '' : q;
+    const matches = filterInvTypeaheadTests(ctx, effectiveQuery);
+    renderInvTestSuggestions(ctx, matches, 0);
+    if (searchEl) searchEl.focus();
+}
+
+function selectInvTypeaheadItem(idx, ctxArg = null) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx || !Array.isArray(ctx.invTypeaheadMatches)) return;
+    const item = ctx.invTypeaheadMatches[idx];
+    if (!item) return;
+
+    const sel = ctx.get('invSelectTest');
+    if (sel) {
+        sel.value = String(item.id);
+    }
+    const searchEl = ctx.get('invTestSearchInput');
+    if (searchEl) searchEl.value = item.name;
+
+    if (ctx.get('invTestGroup')) ctx.get('invTestGroup').value = item.category || 'Laboratory';
+    if (ctx.get('invTestSubGroup')) ctx.get('invTestSubGroup').value = item.subCategory || '';
+    if (ctx.get('invTestCost')) ctx.get('invTestCost').value = item.rate.toFixed(2);
+    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0';
+    if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = item.rate.toFixed(2);
+
+    hideInvTestSuggestions(ctx);
+
+    const discEl = ctx.get('invTestDiscount');
+    if (discEl) {
+        discEl.focus();
+        if (typeof discEl.select === 'function') discEl.select();
+    }
+}
+
+function onInvTestTypeaheadInput(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    const searchEl = ctx.get('invTestSearchInput');
+    const q = (searchEl?.value || '').trim();
+
+    const sel = ctx.get('invSelectTest');
+    if (sel && sel.value) {
+        const selectedName = sel.selectedOptions?.[0]?.dataset?.name || '';
+        if (q !== selectedName) {
+            sel.value = '';
+        }
+    }
+
+    if (!q) {
+        hideInvTestSuggestions(ctx);
+        return;
+    }
+
+    const matches = filterInvTypeaheadTests(ctx, q);
+    renderInvTestSuggestions(ctx, matches, 0);
+}
+
+function onInvTestTypeaheadKeyDown(event, target = null) {
+    if (!event) return;
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+
+    const box = ctx.get('invTestSuggestions');
+    const isOpen = Boolean(box && box.style.display === 'block');
+    const matches = Array.isArray(ctx.invTypeaheadMatches) ? ctx.invTypeaheadMatches : [];
+
+    if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (!isOpen) {
+            const q = (ctx.get('invTestSearchInput')?.value || '').trim();
+            const list = filterInvTypeaheadTests(ctx, q);
+            renderInvTestSuggestions(ctx, list, 0);
+        } else if (matches.length > 0) {
+            const nextIdx = (ctx.invTypeaheadIndex + 1) % matches.length;
+            renderInvTestSuggestions(ctx, matches, nextIdx);
+        }
+        return;
+    }
+
+    if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!isOpen) {
+            const q = (ctx.get('invTestSearchInput')?.value || '').trim();
+            const list = filterInvTypeaheadTests(ctx, q);
+            renderInvTestSuggestions(ctx, list, Math.max(0, list.length - 1));
+        } else if (matches.length > 0) {
+            const prevIdx = ctx.invTypeaheadIndex <= 0 ? matches.length - 1 : ctx.invTypeaheadIndex - 1;
+            renderInvTestSuggestions(ctx, matches, prevIdx);
+        }
+        return;
+    }
+
+    if (event.key === 'Escape') {
+        if (isOpen) {
+            event.preventDefault();
+            hideInvTestSuggestions(ctx);
+        }
+        return;
+    }
+
+    if (event.key === 'Tab' && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (isOpen) hideInvTestSuggestions(ctx);
+        const saveBtn = ctx.get('invSaveReceiptBtn') || ctx.winEl.querySelector('.proc-btn-save');
+        if (saveBtn) saveBtn.focus();
+        return;
+    }
+
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        if (isOpen && matches.length > 0) {
+            const pickIdx = ctx.invTypeaheadIndex >= 0 ? ctx.invTypeaheadIndex : 0;
+            selectInvTypeaheadItem(pickIdx, ctx);
+            return;
+        }
+        const q = (ctx.get('invTestSearchInput')?.value || '').trim();
+        if (q) {
+            const list = filterInvTypeaheadTests(ctx, q);
+            if (list.length > 0) {
+                ctx.invTypeaheadMatches = list;
+                selectInvTypeaheadItem(0, ctx);
+                return;
+            }
+        }
+        if (ctx.get('invSelectTest')?.value) {
+            const discEl = ctx.get('invTestDiscount');
+            if (discEl) {
+                discEl.focus();
+                if (typeof discEl.select === 'function') discEl.select();
+            }
+        }
+    }
+}
+
+function onInvTestTypeaheadBlur(target = null) {
+    const ctx = resolveContext(target);
+    if (!ctx) return;
+    setTimeout(() => hideInvTestSuggestions(ctx), 150);
+}
+
+function onInvCostKeyDown(event, target = null) {
+    if (!event || event.key !== 'Enter') return;
+    event.preventDefault();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    recalcInvEntryLine(ctx);
+    const discEl = ctx.get('invTestDiscount');
+    if (discEl) {
+        discEl.focus();
+        if (typeof discEl.select === 'function') discEl.select();
+    }
+}
+
+function onInvDiscountKeyDown(event, target = null) {
+    if (!event || event.key !== 'Enter') return;
+    event.preventDefault();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    clampInvDiscountPercentField(ctx.get('invTestDiscount'), { normalizeEmpty: true });
+    recalcInvEntryLine(ctx);
+    const paidEl = ctx.get('invTestPaid');
+    if (paidEl) {
+        paidEl.focus();
+        if (typeof paidEl.select === 'function') paidEl.select();
+    }
+}
+
+function onInvPaidKeyDown(event, target = null) {
+    if (!event || event.key !== 'Enter') return;
+    event.preventDefault();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    addInvestigationItemToList(ctx);
+}
+
+function onInvSaveButtonKeyDown(event, target = null) {
+    if (!event || (event.key !== 'Enter' && event.key !== 'NumpadEnter')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ctx = resolveContext(target || event.target);
+    if (!ctx) return;
+    return saveInvestigationReceipt(ctx);
+}
+
 function onInvestigationTestSelectChange(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
@@ -4216,19 +5401,23 @@ function onInvestigationTestSelectChange(ctxArg = null) {
         return;
     }
     const rate = parseFloat(opt.dataset.rate || 0);
+    if (ctx.get('invTestSearchInput')) ctx.get('invTestSearchInput').value = opt.dataset.name || '';
     if (ctx.get('invTestGroup')) ctx.get('invTestGroup').value = opt.dataset.category || 'Laboratory';
     if (ctx.get('invTestSubGroup')) ctx.get('invTestSubGroup').value = opt.dataset.subCategory || '';
     if (ctx.get('invTestCost')) ctx.get('invTestCost').value = rate.toFixed(2);
-    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0.00';
+    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0';
     if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = rate.toFixed(2);
+    hideInvTestSuggestions(ctx);
 }
 
 function recalcInvEntryLine(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
-    const cost = parseFloat(ctx.get('invTestCost')?.value || 0);
-    const disc = parseFloat(ctx.get('invTestDiscount')?.value || 0);
-    const paid = Math.max(0, cost - disc);
+    const cost = Math.max(0, parseFloat(ctx.get('invTestCost')?.value || 0) || 0);
+    const discEl = ctx.get('invTestDiscount');
+    clampInvDiscountPercentField(discEl, { normalizeEmpty: false });
+    const { discountRs } = parseInvDiscountValue(discEl?.value, cost);
+    const paid = Math.max(0, cost - discountRs);
     if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = paid.toFixed(2);
 }
 
@@ -4238,6 +5427,8 @@ function addInvestigationItemToList(ctxArg = null) {
     const sel = ctx.get('invSelectTest');
     if (!sel || !sel.value) {
         showToast('Please select a test from the dropdown.', 'warning');
+        const searchEl = ctx.get('invTestSearchInput');
+        if (searchEl) searchEl.focus();
         return;
     }
     const opt = sel.selectedOptions[0];
@@ -4246,9 +5437,11 @@ function addInvestigationItemToList(ctxArg = null) {
     const testCode = opt.dataset.code || '';
     const group = ctx.get('invTestGroup')?.value || opt.dataset.category || 'Laboratory';
     const subGroup = ctx.get('invTestSubGroup')?.value || opt.dataset.subCategory || '';
-    const cost = parseFloat(ctx.get('invTestCost')?.value || 0);
-    const discount = parseFloat(ctx.get('invTestDiscount')?.value || 0);
-    const paid = Math.max(0, cost - discount);
+    const cost = Math.max(0, parseFloat(ctx.get('invTestCost')?.value || 0) || 0);
+    const discEl = ctx.get('invTestDiscount');
+    clampInvDiscountPercentField(discEl, { normalizeEmpty: true });
+    const { discountRs, percent } = parseInvDiscountValue(discEl?.value, cost);
+    const paid = Math.max(0, cost - discountRs);
 
     ctx.currentInvestigationItems.push({
         id: testId,
@@ -4257,14 +5450,17 @@ function addInvestigationItemToList(ctxArg = null) {
         group: group,
         sub_group: subGroup,
         cost: cost,
-        discount: discount,
+        discount: discountRs,
+        discount_percent: percent,
         paid: paid
     });
 
     renderInvSelectedItems(ctx);
     recalcInvTotals(ctx);
     clearInvestigationEntryFields(ctx);
-    if (sel) sel.focus();
+    const searchEl = ctx.get('invTestSearchInput');
+    if (searchEl) searchEl.focus();
+    else if (sel) sel.focus();
 }
 
 function removeInvestigationItem(idx, target) {
@@ -4275,14 +5471,35 @@ function removeInvestigationItem(idx, target) {
     recalcInvTotals(ctx);
 }
 
+function clearInvestigationTestsAndTotals(ctxArg = null, options = {}) {
+    const ctx = resolveContext(ctxArg);
+    if (!ctx) return;
+    const { focusSearch = true } = options || {};
+    ctx.currentInvestigationItems = [];
+    clearInvestigationEntryFields(ctx);
+    renderInvSelectedItems(ctx);
+
+    const paidEl = ctx.get('invPaidAmount');
+    if (paidEl) paidEl.dataset.manual = 'false';
+
+    recalcInvTotals(ctx);
+
+    if (focusSearch) {
+        const searchEl = ctx.get('invTestSearchInput');
+        if (searchEl) searchEl.focus();
+    }
+}
+
 function clearInvestigationEntryFields(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
     if (ctx.get('invSelectTest')) ctx.get('invSelectTest').value = '';
+    if (ctx.get('invTestSearchInput')) ctx.get('invTestSearchInput').value = '';
+    hideInvTestSuggestions(ctx);
     if (ctx.get('invTestGroup')) ctx.get('invTestGroup').value = '';
     if (ctx.get('invTestSubGroup')) ctx.get('invTestSubGroup').value = '';
     if (ctx.get('invTestCost')) ctx.get('invTestCost').value = '0.00';
-    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0.00';
+    if (ctx.get('invTestDiscount')) ctx.get('invTestDiscount').value = '0';
     if (ctx.get('invTestPaid')) ctx.get('invTestPaid').value = '0.00';
 }
 
@@ -4296,6 +5513,9 @@ function renderInvSelectedItems(ctx) {
     }
     let html = '';
     items.forEach((it, idx) => {
+        const discRs = parseFloat(it.discount || 0);
+        const pctVal = parseFloat(it.discount_percent || 0);
+        const pctStr = pctVal > 0 ? ` <span style="font-size:9.5px; color:#64748b;">(${Number(pctVal.toFixed(2))}%)</span>` : '';
         html += `
             <tr>
                 <td style="text-align:center; font-weight:600; color:#64748b;">${idx + 1}</td>
@@ -4303,7 +5523,7 @@ function renderInvSelectedItems(ctx) {
                 <td style="color:#1e3a8a; font-size:10.5px;">${escapeHtml(it.group || '')}</td>
                 <td style="color:#475569; font-size:10.5px;">${escapeHtml(it.sub_group || '')}</td>
                 <td style="text-align:right; font-weight:600;">₹${parseFloat(it.cost || 0).toFixed(2)}</td>
-                <td style="text-align:right; color:#b91c1c;">₹${parseFloat(it.discount || 0).toFixed(2)}</td>
+                <td style="text-align:right; color:#b91c1c;" title="${pctVal}% discount">₹${discRs.toFixed(2)}${pctStr}</td>
                 <td style="text-align:right; font-weight:700; color:#15803d;">₹${parseFloat(it.paid || 0).toFixed(2)}</td>
                 <td style="text-align:center;">
                     <button type="button" onclick="removeInvestigationItem(${idx}, this)" title="Remove item" style="border:none; background:transparent; color:#dc2626; cursor:pointer; font-size:12px; padding:2px 4px;">
@@ -4316,32 +5536,18 @@ function renderInvSelectedItems(ctx) {
     tbody.innerHTML = html;
 }
 
-function recalcInvTotals(ctx) {
+function recalcInvBalanceAndStatus(ctx) {
     if (!ctx) return;
-    const items = ctx.currentInvestigationItems || [];
-    let gross = 0;
-    let disc = 0;
-    items.forEach(it => {
-        gross += parseFloat(it.cost || 0);
-        disc += parseFloat(it.discount || 0);
-    });
-
-    const totalChargeEl = ctx.get('invTotalCharge');
-    const discountRsEl = ctx.get('invDiscountRs');
-    const netPayableEl = ctx.get('invNetPayable');
+    const net = Math.max(0, parseFloat(ctx.get('invNetPayable')?.value || 0) || 0);
     const paidAmountEl = ctx.get('invPaidAmount');
     const balanceAmountEl = ctx.get('invBalanceAmount');
     const statusEl = ctx.get('invPaymentStatus');
 
-    if (totalChargeEl) totalChargeEl.value = gross.toFixed(2);
-    if (discountRsEl) discountRsEl.value = disc.toFixed(2);
-
-    const net = Math.max(0, gross - disc);
-    if (netPayableEl) netPayableEl.value = net.toFixed(2);
-
-    // Default paid amount to net payable if paid was 0 or untouched
-    let currentPaid = parseFloat(paidAmountEl?.value || 0);
-    if (paidAmountEl && (currentPaid === 0 || currentPaid > net || items.length === 1)) {
+    let currentPaid = Math.max(0, parseFloat(paidAmountEl?.value || 0) || 0);
+    if (paidAmountEl && paidAmountEl.dataset.manual !== 'true') {
+        paidAmountEl.value = net.toFixed(2);
+        currentPaid = net;
+    } else if (paidAmountEl && currentPaid > net) {
         paidAmountEl.value = net.toFixed(2);
         currentPaid = net;
     }
@@ -4360,28 +5566,46 @@ function recalcInvTotals(ctx) {
     }
 }
 
+function recalcInvTotals(ctx) {
+    if (!ctx) return;
+    const items = ctx.currentInvestigationItems || [];
+    let gross = 0;
+    let disc = 0;
+    items.forEach(it => {
+        gross += parseFloat(it.cost || 0);
+        disc += parseFloat(it.discount || 0);
+    });
+
+    const totalChargeEl = ctx.get('invTotalCharge');
+    const discountRsEl = ctx.get('invDiscountRs');
+    const netPayableEl = ctx.get('invNetPayable');
+
+    if (totalChargeEl) totalChargeEl.value = gross.toFixed(2);
+    if (discountRsEl) discountRsEl.value = disc.toFixed(2);
+
+    const net = Math.max(0, gross - disc);
+    if (netPayableEl) netPayableEl.value = net.toFixed(2);
+
+    recalcInvBalanceAndStatus(ctx);
+}
+
 function onInvTotalDiscountChange(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
-    const gross = parseFloat(ctx.get('invTotalCharge')?.value || 0);
-    const disc = parseFloat(ctx.get('invDiscountRs')?.value || 0);
+    const gross = Math.max(0, parseFloat(ctx.get('invTotalCharge')?.value || 0) || 0);
+    const rawDisc = Math.max(0, parseFloat(ctx.get('invDiscountRs')?.value || 0) || 0);
+    const disc = Math.min(gross, rawDisc);
     const net = Math.max(0, gross - disc);
     if (ctx.get('invNetPayable')) ctx.get('invNetPayable').value = net.toFixed(2);
-    if (ctx.get('invPaidAmount')) ctx.get('invPaidAmount').value = net.toFixed(2);
-    if (ctx.get('invBalanceAmount')) ctx.get('invBalanceAmount').value = '0.00';
-    if (ctx.get('invPaymentStatus')) ctx.get('invPaymentStatus').value = 'Paid';
+    recalcInvBalanceAndStatus(ctx);
 }
 
 function onInvPaidAmountChange(ctxArg = null) {
     const ctx = resolveContext(ctxArg);
     if (!ctx) return;
-    const net = parseFloat(ctx.get('invNetPayable')?.value || 0);
-    const paid = parseFloat(ctx.get('invPaidAmount')?.value || 0);
-    const bal = Math.max(0, net - paid);
-    if (ctx.get('invBalanceAmount')) ctx.get('invBalanceAmount').value = bal.toFixed(2);
-    if (ctx.get('invPaymentStatus')) {
-        ctx.get('invPaymentStatus').value = (bal === 0 ? 'Paid' : (paid > 0 ? 'Partial' : 'Due'));
-    }
+    const paidEl = ctx.get('invPaidAmount');
+    if (paidEl) paidEl.dataset.manual = 'true';
+    recalcInvBalanceAndStatus(ctx);
 }
 
 function onInvPaymentModeChange(ctxArg = null) {
@@ -4559,18 +5783,36 @@ async function saveInvestigationReceipt(ctxArg = null) {
     }
 
     ctx.isSubmitting = true;
-    const saveBtn = ctx.winEl.querySelector('.proc-btn-save');
+    const saveBtn = ctx.get('invSaveReceiptBtn') || ctx.winEl.querySelector('.proc-btn-save');
     if (saveBtn) {
         saveBtn.disabled = true;
         saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
     }
 
     try {
+        const rawPatientFrom = ctx.get('invPatientFrom')?.value || 'Select';
+        const rawSource = ctx.get('invSource')?.value || 'OPD';
+        const resolvedPatientFrom = (rawPatientFrom && rawPatientFrom !== 'Select') ? rawPatientFrom : rawSource;
+        const resolvedSource = (rawPatientFrom && rawPatientFrom !== 'Select') ? rawPatientFrom : (rawSource || 'OPD');
+        const isIpdBilling = String(resolvedPatientFrom).trim().toUpperCase() === 'IPD' || String(resolvedSource).trim().toUpperCase() === 'IPD';
+        const prof = ctx.currentPatientProfile || {};
+        const regDisplay = (ctx.get('invRegNoDisplay')?.value || '').trim();
+        const searchVal = (ctx.get('invSearchQuery')?.value || '').trim();
+        const looksLikeIpdSearch = /^ip/i.test(searchVal);
+        const resolvedUhid = prof.uhid || (!looksLikeIpdSearch && searchVal ? searchVal : null);
+        const resolvedIpdNo = isIpdBilling
+            ? (prof.ipd_number || prof.available_ipd_number || (regDisplay && regDisplay !== resolvedUhid ? regDisplay : null) || ((looksLikeIpdSearch || (searchVal && searchVal !== resolvedUhid)) ? searchVal : null) || null)
+            : null;
+        const resolvedRegNo = isIpdBilling
+            ? (resolvedIpdNo || regDisplay || resolvedUhid || null)
+            : (prof.opd_number || regDisplay || resolvedUhid || null);
+
         const payload = {
             panel_name: ctx.get('invPanelName')?.value || 'MGU Hospital',
-            patient_from: ctx.get('invPatientFrom')?.value || 'OPD',
-            uhid: ctx.currentPatientProfile?.uhid || ctx.get('invSearchQuery')?.value || null,
-            registration_no: ctx.get('invRegNoDisplay')?.value || ctx.currentPatientProfile?.uhid || null,
+            patient_from: resolvedPatientFrom,
+            uhid: resolvedUhid,
+            ipd_number: resolvedIpdNo,
+            registration_no: resolvedRegNo,
             patient_name: ptName,
             guardian_name: ctx.get('invGuardian')?.value || null,
             room_number: ctx.get('invRoomNo')?.value || null,
@@ -4584,7 +5826,7 @@ async function saveInvestigationReceipt(ctxArg = null) {
             city: ctx.get('invCity')?.value || null,
             mobile_no: ctx.get('invContact')?.value || null,
             address: ctx.get('invAddress')?.value || null,
-            source: ctx.get('invSource')?.value || 'OPD',
+            source: resolvedSource,
             provisional_diagnosis: ctx.get('invDiagnosis')?.value || null,
             discount_by: ctx.get('invDiscountBy')?.value || null,
             discount_remarks: ctx.get('invDiscountRemarks')?.value || null,
@@ -4603,6 +5845,7 @@ async function saveInvestigationReceipt(ctxArg = null) {
                 sub_group: it.sub_group,
                 cost: it.cost,
                 discount: it.discount,
+                discount_percent: it.discount_percent || 0,
                 paid: it.paid,
                 quantity: 1
             })),
@@ -4635,8 +5878,14 @@ async function saveInvestigationReceipt(ctxArg = null) {
             }
         });
 
-        // Reset form for next receipt
+        // Reset form for next receipt and return focus to Enter UHID / C.R.No.
         clearInvestigationForm(ctx);
+        const searchUhidEl = ctx.get('invSearchQuery');
+        window._pendingInvPostPrintFocusEl = searchUhidEl || null;
+        if (searchUhidEl) {
+            searchUhidEl.focus();
+            if (typeof searchUhidEl.select === 'function') searchUhidEl.select();
+        }
 
     } catch (e) {
         console.error("Save investigation receipt error:", e);
@@ -4668,15 +5917,7 @@ function clearInvestigationForm(ctxArg = null) {
     if (ctx.get('invAddress')) ctx.get('invAddress').value = '';
     if (ctx.get('invDiagnosis')) ctx.get('invDiagnosis').value = '';
 
-    clearInvestigationEntryFields(ctx);
-    renderInvSelectedItems(ctx);
-
-    if (ctx.get('invTotalCharge')) ctx.get('invTotalCharge').value = '0.00';
-    if (ctx.get('invDiscountRs')) ctx.get('invDiscountRs').value = '0.00';
-    if (ctx.get('invNetPayable')) ctx.get('invNetPayable').value = '0.00';
-    if (ctx.get('invPaidAmount')) ctx.get('invPaidAmount').value = '0.00';
-    if (ctx.get('invBalanceAmount')) ctx.get('invBalanceAmount').value = '0.00';
-    if (ctx.get('invPaymentStatus')) ctx.get('invPaymentStatus').value = 'Paid';
+    clearInvestigationTestsAndTotals(ctx, { focusSearch: false });
     if (ctx.get('invDiscountRemarks')) ctx.get('invDiscountRemarks').value = '';
 }
 
@@ -5240,6 +6481,7 @@ function clearUpdateInvestigationForm(ctxArg = null, silent = false) {
 }
 
 function showInvReceiptPrintModal(receipt, items, isDuplicate = false) {
+    window._pendingInvPostPrintFocusEl = null;
     const modal = document.getElementById('invReceiptModal');
     const printArea = document.getElementById('invReceiptPrintArea');
     if (!modal || !printArea) return;
@@ -5283,8 +6525,7 @@ function showInvReceiptPrintModal(receipt, items, isDuplicate = false) {
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:11.5px; margin-bottom:12px; background:#f8fafc; padding:8px; border-radius:4px; border:1px solid #e2e8f0;">
                 <div><strong>Receipt No:</strong> <span style="font-family:monospace; font-weight:bold; color:#1e3a8a;">${r.receipt_no || '-'}</span></div>
                 <div><strong>Date & Time:</strong> ${formatGlobalDate(r.receipt_date || '')} ${r.receipt_time || ''}</div>
-                <div><strong>UHID / C.R. No:</strong> ${r.uhid || '-'}</div>
-                <div><strong>Registration No:</strong> ${r.registration_no || '-'}</div>
+                ${buildReceiptPatientIdsHtml(r, { uhidFallback: '-', ipdFallback: '-', opdSpanFull: true })}
                 <div><strong>Patient Name:</strong> <span style="font-weight:bold; text-transform:uppercase;">${escapeHtml(r.patient_name || '-')}</span></div>
                 <div><strong>Age / Sex:</strong> ${r.age || '-'} Yrs / ${r.gender || '-'}</div>
                 <div><strong>Guardian:</strong> ${escapeHtml(r.guardian_name || '-')}</div>
@@ -5355,6 +6596,12 @@ function showInvReceiptPrintModal(receipt, items, isDuplicate = false) {
 function closeInvPrintModal() {
     const modal = document.getElementById('invReceiptModal');
     if (modal) modal.style.display = 'none';
+    const nextFocus = window._pendingInvPostPrintFocusEl;
+    window._pendingInvPostPrintFocusEl = null;
+    if (nextFocus && typeof nextFocus.focus === 'function') {
+        nextFocus.focus();
+        if (typeof nextFocus.select === 'function') nextFocus.select();
+    }
 }
 
 function printInvReceipt() {
@@ -5397,7 +6644,7 @@ async function viewBilledInvReceipt(receiptNo) {
         } else {
             showToast(`Could not load receipt ${receiptNo}`, 'warning');
         }
-    } catch(e) {
+    } catch (e) {
         console.error("View billed investigation receipt error:", e);
     }
 }
@@ -5611,112 +6858,6 @@ function printInvestigationDuplicateReceipt(target) {
 function closeInvestigationDuplicateReceipt(target) {
     const ctx = resolveContext(target);
     if (ctx) closeBillingWindow(ctx.instanceId);
-}
-
-// -------------------------------------------------------------
-// INVESTIGATION RECEIPT LOOKUP / BROWSE MODAL HANDLERS
-// -------------------------------------------------------------
-
-let _activeInvLookupTarget = null;
-let _invLookupDebounceTimer = null;
-
-function openInvReceiptLookupModal(ctxArg = null) {
-    const ctx = resolveContext(ctxArg);
-    if (ctx) {
-        _activeInvLookupTarget = ctx.instanceId;
-    }
-    const modal = document.getElementById('invReceiptLookupModal');
-    if (!modal) return;
-    modal.style.display = 'flex';
-    const qEl = document.getElementById('invReceiptLookupQuery');
-    if (qEl) {
-        qEl.value = '';
-        qEl.focus();
-    }
-    fetchAndRenderInvReceiptLookupTable('');
-}
-
-function closeInvReceiptLookupModal() {
-    const modal = document.getElementById('invReceiptLookupModal');
-    if (modal) modal.style.display = 'none';
-}
-
-function filterInvReceiptLookupTable() {
-    clearTimeout(_invLookupDebounceTimer);
-    _invLookupDebounceTimer = setTimeout(() => {
-        const query = document.getElementById('invReceiptLookupQuery')?.value || '';
-        fetchAndRenderInvReceiptLookupTable(query);
-    }, 250);
-}
-
-async function fetchAndRenderInvReceiptLookupTable(query = '') {
-    const tbody = document.getElementById('invReceiptLookupTableBody');
-    if (!tbody) return;
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:15px; color:#64748b;"><i class="fa-solid fa-spinner fa-spin"></i> Loading investigation receipts...</td></tr>';
-
-    try {
-        const res = await fetch(`/api/billing/investigation-receipts?query=${encodeURIComponent(query)}&limit=50`, {
-            credentials: 'include',
-            headers: getBillingAuthHeaders()
-        }).then(r => r.json());
-
-        if (!res.success || !res.receipts || res.receipts.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:15px; color:#94a3b8;">No investigation receipts found.</td></tr>';
-            return;
-        }
-
-        let html = '';
-        res.receipts.forEach(rcp => {
-            const dStr = formatGlobalDate(rcp.receipt_date || rcp.created_at || '');
-            const tStr = rcp.receipt_time || '';
-            const statusClass = rcp.status === 'Paid' ? 'background:#dcfce7; color:#15803d;' : (rcp.status === 'Partial' ? 'background:#fef3c7; color:#b45309;' : 'background:#fee2e2; color:#b91c1c;');
-            html += `
-                <tr style="border-bottom:1px solid #e2e8f0; font-size:11.5px;">
-                    <td style="text-align:center;">
-                        <button type="button" class="proc-btn" style="padding:2px 8px; font-size:11px;" onclick="selectReceiptFromInvLookup('${rcp.receipt_no}')">
-                            <i class="fa-solid fa-check"></i> Select
-                        </button>
-                    </td>
-                    <td style="font-family:monospace; font-weight:700; color:#1e3a8a;">${rcp.receipt_no}</td>
-                    <td style="color:#475569;">${dStr} ${tStr}</td>
-                    <td style="font-weight:600; color:#0f172a;">${rcp.uhid || '-'}</td>
-                    <td style="font-weight:600; color:#0f172a;">${escapeHtml(rcp.patient_name || '-')}</td>
-                    <td style="color:#475569;">${escapeHtml(rcp.department_name || '-')}</td>
-                    <td style="text-align:right; font-weight:600;">₹${parseFloat(rcp.net_amount || 0).toFixed(2)}</td>
-                    <td style="text-align:right; font-weight:600; color:#15803d;">₹${parseFloat(rcp.paid_amount || 0).toFixed(2)}</td>
-                    <td style="text-align:right; font-weight:600; color:#b91c1c;">₹${parseFloat(rcp.balance_amount || 0).toFixed(2)}</td>
-                    <td style="text-align:center;">
-                        <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:10px; ${statusClass}">
-                            ${rcp.status || 'Paid'}
-                        </span>
-                    </td>
-                </tr>
-            `;
-        });
-        tbody.innerHTML = html;
-    } catch (e) {
-        console.error("Fetch investigation lookup receipts error:", e);
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:15px; color:#b91c1c;">Error loading receipts.</td></tr>';
-    }
-}
-
-function selectReceiptFromInvLookup(receiptNo) {
-    closeInvReceiptLookupModal();
-    const ctx = _activeInvLookupTarget ? billingInstances.get(_activeInvLookupTarget) : resolveContext();
-    if (ctx) {
-        if (ctx.type === 'investigation_refund') {
-            searchAndLoadInvRefundReceipt(receiptNo, ctx);
-        } else if (ctx.type === 'investigation_update') {
-            searchInvestigationUpdateReceipts(ctx, receiptNo);
-        } else {
-            searchInvestigationDuplicateReceipt(receiptNo, ctx);
-        }
-    } else {
-        openInvestigationDuplicateReceipt();
-        setTimeout(() => {
-            searchInvestigationDuplicateReceipt(receiptNo);
-        }, 300);
-    }
 }
 
 // =========================================================================
@@ -6227,7 +7368,7 @@ function showInvRefundPrintModal(data) {
                 <div>
                     <div><strong>Voucher No:</strong> <span style="font-family:monospace; color:#b91c1c; font-weight:700;">${data.refund_no}</span></div>
                     <div><strong>Lab Receipt No:</strong> <span style="font-family:monospace; color:#1e3a8a; font-weight:700;">${receipt.receipt_no || '-'}</span></div>
-                    <div><strong>UHID:</strong> ${receipt.uhid || '--'}</div>
+                    ${buildReceiptPatientIdsHtml(receipt, { uhidFallback: '--', ipdFallback: '--' })}
                     <div><strong>Patient Name:</strong> <span style="font-weight:600;">${receipt.patient_name || '--'}</span></div>
                     <div><strong>Age / Gender:</strong> ${receipt.age || '--'} / ${receipt.gender || '--'}</div>
                 </div>
@@ -6254,10 +7395,10 @@ function showInvRefundPrintModal(data) {
                 </thead>
                 <tbody>
                     ${(data.items || []).map(it => {
-                        const rate = parseFloat(it.rate || it.cost || 0);
-                        const dis = parseFloat(it.discount_amount || it.discount || 0);
-                        const net = parseFloat(it.net_amount || it.paid || (rate - dis));
-                        return `
+        const rate = parseFloat(it.rate || it.cost || 0);
+        const dis = parseFloat(it.discount_amount || it.discount || 0);
+        const net = parseFloat(it.net_amount || it.paid || (rate - dis));
+        return `
                         <tr style="border-bottom:1px solid #f1f5f9;">
                             <td style="padding:4px 6px; font-weight:600;">${escapeHtml(it.investigation_name || it.test_name || 'Investigation Test')}</td>
                             <td style="padding:4px 6px; color:#475569;">${escapeHtml(it.category || '-')}</td>
@@ -6266,7 +7407,7 @@ function showInvRefundPrintModal(data) {
                             <td style="padding:4px 6px; text-align:right; font-weight:700; color:#15803d;">₹${net.toFixed(2)}</td>
                         </tr>
                         `;
-                    }).join('')}
+    }).join('')}
                 </tbody>
             </table>
 

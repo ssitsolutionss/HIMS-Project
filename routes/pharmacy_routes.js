@@ -6,6 +6,7 @@
 
 const express = require('express');
 const { requirePermission } = require('../middleware/auth_middleware');
+const { getReqLocationId, buildReportLocationFilter, isSameLocationRecord } = require('../middleware/location_helper');
 
 function initPharmacyRoutes(app, getDb) {
     const router = express.Router();
@@ -165,6 +166,7 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/dashboard/stats', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { filter, startDate, endDate } = req.query;
 
             let dateCondition = "date(sale_date) = date('now', 'localtime')";
@@ -242,24 +244,24 @@ function initPharmacyRoutes(app, getDb) {
             const salesRes = await d.get(`
                 SELECT SUM(net_amount) as total 
                 FROM pharmacy_sales 
-                WHERE status = 'Completed' AND ${dateCondition}
-            `);
+                WHERE status = 'Completed' AND location_id = ? AND ${dateCondition}
+            `, [locId]);
             const periodSales = salesRes && salesRes.total ? Math.round(salesRes.total * 100) / 100 : 0;
 
             // 5. Collections in period
             const payRes = await d.get(`
                 SELECT SUM(amount) as total 
                 FROM pharmacy_payments 
-                WHERE party_type = 'PATIENT' AND ${payDateCond}
-            `);
+                WHERE party_type = 'PATIENT' AND location_id = ? AND ${payDateCond}
+            `, [locId]);
             const periodCollections = payRes && payRes.total ? Math.round(payRes.total * 100) / 100 : 0;
 
             // 6. Returns in period
             const retRes = await d.get(`
                 SELECT SUM(refund_amount) as total 
                 FROM pharmacy_sales_returns 
-                WHERE ${returnDateCond}
-            `);
+                WHERE location_id = ? AND ${returnDateCond}
+            `, [locId]);
             const periodReturns = retRes && retRes.total ? Math.round(retRes.total * 100) / 100 : 0;
 
             // 7. Low Stock Medicines (Total current stock across batches <= min_stock)
@@ -300,23 +302,23 @@ function initPharmacyRoutes(app, getDb) {
             const pendingSupplierPayments = supDueRes && supDueRes.due ? Math.round(supDueRes.due * 100) / 100 : 0;
 
             // 11. Patient Outstanding
-            const patDueRes = await d.get("SELECT SUM(balance_amount) as due FROM pharmacy_sales WHERE balance_amount > 0 AND status = 'Completed'");
+            const patDueRes = await d.get("SELECT SUM(balance_amount) as due FROM pharmacy_sales WHERE balance_amount > 0 AND status = 'Completed' AND location_id = ?", [locId]);
             const patientOutstanding = patDueRes && patDueRes.due ? Math.round(patDueRes.due * 100) / 100 : 0;
 
             // 12. OPD Issues
             const opdRes = await d.get(`
                 SELECT COUNT(*) as count 
                 FROM pharmacy_sales 
-                WHERE patient_type = 'OPD' AND status = 'Completed' AND ${dateCondition}
-            `);
+                WHERE patient_type = 'OPD' AND status = 'Completed' AND location_id = ? AND ${dateCondition}
+            `, [locId]);
             const opdIssues = opdRes ? opdRes.count : 0;
 
             // 13. IPD Issues
             const ipdRes = await d.get(`
                 SELECT COUNT(*) as count 
                 FROM pharmacy_sales 
-                WHERE patient_type = 'IPD' AND status = 'Completed' AND ${dateCondition}
-            `);
+                WHERE patient_type = 'IPD' AND status = 'Completed' AND location_id = ? AND ${dateCondition}
+            `, [locId]);
             const ipdIssues = ipdRes ? ipdRes.count : 0;
 
             res.json({
@@ -346,6 +348,7 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/dashboard/charts', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { filter, startDate, endDate } = req.query;
 
             let dailyWhere = "date(sale_date) >= date('now', 'localtime', '-6 days')";
@@ -390,19 +393,19 @@ function initPharmacyRoutes(app, getDb) {
             const dailySales = await d.all(`
                 SELECT date(sale_date) as date, COALESCE(SUM(net_amount), 0) as amount
                 FROM pharmacy_sales
-                WHERE status = 'Completed' AND ${dailyWhere}
+                WHERE status = 'Completed' AND location_id = ? AND ${dailyWhere}
                 GROUP BY date(sale_date)
                 ORDER BY date(sale_date) ASC
-            `);
+            `, [locId]);
 
             // 2. Monthly Pharmacy Sales
             const monthlySales = await d.all(`
                 SELECT strftime('%Y-%m', sale_date) as month, COALESCE(SUM(net_amount), 0) as amount
                 FROM pharmacy_sales
-                WHERE status = 'Completed' AND ${monthlySalesWhere}
+                WHERE status = 'Completed' AND location_id = ? AND ${monthlySalesWhere}
                 GROUP BY strftime('%Y-%m', sale_date)
                 ORDER BY month ASC
-            `);
+            `, [locId]);
 
             // 3. Purchase vs Sales
             const monthlyPurchases = await d.all(`
@@ -428,11 +431,11 @@ function initPharmacyRoutes(app, getDb) {
                 SELECT i.medicine_name, SUM(i.quantity) as total_qty, SUM(i.line_total) as total_revenue
                 FROM pharmacy_sale_items i
                 JOIN pharmacy_sales s ON i.sale_id = s.id
-                WHERE s.status = 'Completed'
+                WHERE s.status = 'Completed' AND s.location_id = ?
                 GROUP BY i.medicine_id
                 ORDER BY total_qty DESC
                 LIMIT 5
-            `);
+            `, [locId]);
 
             // 6. Slow-moving Medicines (With stock but lowest sales)
             const slowMoving = await d.all(`
@@ -472,27 +475,27 @@ function initPharmacyRoutes(app, getDb) {
             const paymentModes = await d.all(`
                 SELECT payment_mode, COUNT(*) as count, SUM(amount) as total_amount
                 FROM pharmacy_payments
-                WHERE party_type = 'PATIENT'
+                WHERE party_type = 'PATIENT' AND location_id = ?
                 GROUP BY payment_mode
-            `);
+            `, [locId]);
 
             // 9. Department-wise Medicine Consumption
             const deptConsumption = await d.all(`
                 SELECT COALESCE(department_name, 'Direct / Counter') as dept, COUNT(*) as invoices, SUM(net_amount) as total_amount
                 FROM pharmacy_sales
-                WHERE status = 'Completed'
+                WHERE status = 'Completed' AND location_id = ?
                 GROUP BY dept
                 ORDER BY total_amount DESC
                 LIMIT 6
-            `);
+            `, [locId]);
 
             // 10. OPD versus IPD Issues
             const opdIpdComparison = await d.all(`
                 SELECT patient_type, COUNT(*) as count, SUM(net_amount) as total_amount
                 FROM pharmacy_sales
-                WHERE status = 'Completed'
+                WHERE status = 'Completed' AND location_id = ?
                 GROUP BY patient_type
-            `);
+            `, [locId]);
 
             res.json({
                 success: true,
@@ -1758,6 +1761,7 @@ function initPharmacyRoutes(app, getDb) {
     router.post('/sales', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const body = req.body;
 
             if (!body.items || !body.items.length) {
@@ -1766,6 +1770,25 @@ function initPharmacyRoutes(app, getDb) {
 
             if (!body.patient_name || !body.patient_name.trim()) {
                 return res.status(400).json({ success: false, message: 'Patient name is required.' });
+            }
+
+            if (body.uhid && String(body.uhid).trim()) {
+                const pat = await d.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [String(body.uhid).trim()]);
+                if (pat && !isSameLocationRecord(req, pat.location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to a different environment/location.' });
+                }
+            }
+            if (body.ipd_number && String(body.ipd_number).trim()) {
+                const adm = await d.get('SELECT ipd_number, location_id FROM ipd_admissions WHERE ipd_number = ?', [String(body.ipd_number).trim()]);
+                if (adm && !isSameLocationRecord(req, adm.location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to a different environment/location.' });
+                }
+            }
+            if (body.opd_number && String(body.opd_number).trim()) {
+                const opd = await d.get('SELECT opd_number, location_id FROM opd_visits WHERE opd_number = ?', [String(body.opd_number).trim()]);
+                if (opd && !isSameLocationRecord(req, opd.location_id)) {
+                    return res.status(403).json({ success: false, message: 'Access Denied: OPD visit belongs to a different environment/location.' });
+                }
             }
 
             const responsePayload = await withTransaction(async () => {
@@ -1883,8 +1906,8 @@ function initPharmacyRoutes(app, getDb) {
                  patient_age, opd_number, ipd_number, doctor_id, doctor_name, department_id, department_name,
                  ward_bed, prescription_no, gross_amount, discount_amount, taxable_amount, cgst_amount,
                  sgst_amount, igst_amount, round_off, net_amount, paid_amount, balance_amount, payment_mode,
-                 payment_status, status, billed_by)
-                VALUES (?, datetime('now', 'localtime'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?)
+                 payment_status, status, billed_by, location_id)
+                VALUES (?, datetime('now', 'localtime'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Completed', ?, ?)
             `, [
                 invoiceNo, body.patient_type || 'COUNTER', body.uhid || null, body.patient_name.trim(),
                 body.patient_phone || null, body.patient_gender || null, body.patient_age || null,
@@ -1892,7 +1915,7 @@ function initPharmacyRoutes(app, getDb) {
                 body.department_id || null, body.department_name || null, body.ward_bed || null,
                 body.prescription_no || null, grossAmount, totalDiscAmount, finalTaxable, cgstAmount,
                 sgstAmount, igstAmount, roundOff, netAmount, paidAmount, balanceAmount, body.payment_mode || 'Cash',
-                paymentStatus, body.username || 'PHARMACIST'
+                paymentStatus, body.username || 'PHARMACIST', locId
             ]);
 
             const saleId = saleRes.lastID;
@@ -1938,11 +1961,11 @@ function initPharmacyRoutes(app, getDb) {
                         await d.run(`
                             INSERT INTO pharmacy_payments 
                             (receipt_number, payment_type, reference_type, reference_no, reference_id, party_type,
-                             party_id, party_name, amount, payment_mode, transaction_ref, payment_date, notes, received_by)
-                            VALUES (?, 'PATIENT_SALE', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, ?, date('now', 'localtime'), 'Sale invoice payment', ?)
+                             party_id, party_name, amount, payment_mode, transaction_ref, payment_date, notes, received_by, location_id)
+                            VALUES (?, 'PATIENT_SALE', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, ?, date('now', 'localtime'), 'Sale invoice payment', ?, ?)
                         `, [
                             recNo, invoiceNo, saleId, body.uhid || '', body.patient_name, paidAmount,
-                            body.payment_mode || 'Cash', body.transaction_ref || '', body.username || 'PHARMACIST'
+                            body.payment_mode || 'Cash', body.transaction_ref || '', body.username || 'PHARMACIST', locId
                         ]);
                         paymentInserted = true;
                     } catch (payErr) {
@@ -1962,11 +1985,11 @@ function initPharmacyRoutes(app, getDb) {
                 try {
                     await d.run(`
                         INSERT INTO ipd_patient_services 
-                        (ipd_number, uhid, service_name, service_date, service_type, amount, discount, paid_amount, status)
-                        VALUES (?, ?, ?, date('now', 'localtime'), 'Pharmacy', ?, ?, ?, ?)
+                        (ipd_number, uhid, service_name, service_date, service_type, amount, discount, paid_amount, status, location_id)
+                        VALUES (?, ?, ?, date('now', 'localtime'), 'Pharmacy', ?, ?, ?, ?, ?)
                     `, [
                         body.ipd_number, body.uhid, `Pharmacy Medicine Bill #${invoiceNo}`,
-                        netAmount, totalDiscAmount, paidAmount, paymentStatus === 'Paid' ? 'Paid' : 'Unpaid'
+                        netAmount, totalDiscAmount, paidAmount, paymentStatus === 'Paid' ? 'Paid' : 'Unpaid', locId
                     ]);
                 } catch (ipdPostErr) {
                     console.warn("Could not link to ipd_patient_services:", ipdPostErr.message);
@@ -1998,10 +2021,11 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/sales', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { search, patient_type, startDate, endDate, status, page = 1, limit = 50 } = req.query;
 
-            let query = `SELECT * FROM pharmacy_sales WHERE 1=1`;
-            const params = [];
+            let query = `SELECT * FROM pharmacy_sales WHERE location_id = ?`;
+            const params = [locId];
 
             if (search) {
                 query += ` AND (invoice_number LIKE ? OR patient_name LIKE ? OR uhid LIKE ? OR opd_number LIKE ? OR ipd_number LIKE ?)`;
@@ -2043,6 +2067,9 @@ function initPharmacyRoutes(app, getDb) {
             const d = db();
             const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ? OR invoice_number = ?', [req.params.id, req.params.id]);
             if (!sale) return res.status(404).json({ success: false, message: 'Invoice not found' });
+            if (!isSameLocationRecord(req, sale.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Invoice belongs to a different environment/location.' });
+            }
 
             const items = await d.all('SELECT * FROM pharmacy_sale_items WHERE sale_id = ?', [sale.id]);
             const payments = await d.all('SELECT * FROM pharmacy_payments WHERE reference_no = ?', [sale.invoice_number]);
@@ -2064,6 +2091,9 @@ function initPharmacyRoutes(app, getDb) {
 
             const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ?', [saleId]);
             if (!sale) return res.status(404).json({ success: false, message: 'Invoice not found' });
+            if (!isSameLocationRecord(req, sale.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Invoice belongs to a different environment/location.' });
+            }
 
             if (sale.status === 'Cancelled') {
                 return res.status(400).json({ success: false, message: 'Invoice is already cancelled' });
@@ -2099,8 +2129,8 @@ function initPharmacyRoutes(app, getDb) {
             if (sale.patient_type === 'IPD' && sale.ipd_number) {
                 await d.run(`
                     DELETE FROM ipd_patient_services 
-                    WHERE ipd_number = ? AND service_name LIKE ?
-                `, [sale.ipd_number, `%${sale.invoice_number}%`]);
+                    WHERE ipd_number = ? AND service_name LIKE ? AND COALESCE(location_id, ?) = ?
+                `, [sale.ipd_number, `%${sale.invoice_number}%`, getReqLocationId(req), getReqLocationId(req)]);
             }
 
             await d.run('COMMIT');
@@ -2126,6 +2156,10 @@ function initPharmacyRoutes(app, getDb) {
 
             const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ?', [sale_id]);
             if (!sale) return res.status(404).json({ success: false, message: 'Original invoice not found' });
+            if (!isSameLocationRecord(req, sale.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Invoice belongs to a different environment/location.' });
+            }
+            const locId = getReqLocationId(req);
 
             await d.run('BEGIN TRANSACTION');
 
@@ -2135,11 +2169,11 @@ function initPharmacyRoutes(app, getDb) {
             const retHeaderRes = await d.run(`
                 INSERT INTO pharmacy_sales_returns 
                 (return_number, sale_id, invoice_number, return_date, patient_name, uhid,
-                 refund_amount, refund_mode, reason, stock_action, created_by)
-                VALUES (?, ?, ?, datetime('now', 'localtime'), ?, ?, 0, ?, ?, ?, ?)
+                 refund_amount, refund_mode, reason, stock_action, created_by, location_id)
+                VALUES (?, ?, ?, datetime('now', 'localtime'), ?, ?, 0, ?, ?, ?, ?, ?)
             `, [
                 returnNo, sale.id, sale.invoice_number, sale.patient_name, sale.uhid,
-                refund_mode || 'Cash', reason || 'Patient medicine return', stock_action || 'Restock', username || 'PHARMACIST'
+                refund_mode || 'Cash', reason || 'Patient medicine return', stock_action || 'Restock', username || 'PHARMACIST', locId
             ]);
 
             const returnId = retHeaderRes.lastID;
@@ -2199,11 +2233,11 @@ function initPharmacyRoutes(app, getDb) {
                     await d.run(`
                         INSERT INTO pharmacy_payments 
                         (receipt_number, payment_type, reference_type, reference_no, reference_id, party_type,
-                         party_id, party_name, amount, payment_mode, payment_date, notes, received_by)
-                        VALUES (?, 'REFUND', 'SALES_RETURN', ?, ?, 'PATIENT', ?, ?, ?, ?, date('now', 'localtime'), 'Refund for returned medicines', ?)
+                         party_id, party_name, amount, payment_mode, payment_date, notes, received_by, location_id)
+                        VALUES (?, 'REFUND', 'SALES_RETURN', ?, ?, 'PATIENT', ?, ?, ?, ?, date('now', 'localtime'), 'Refund for returned medicines', ?, ?)
                     `, [
                         recNo, returnNo, returnId, sale.uhid || '', sale.patient_name, totalRefund,
-                        refund_mode || 'Cash', username || 'PHARMACIST'
+                        refund_mode || 'Cash', username || 'PHARMACIST', locId
                     ]);
                     refundPayInserted = true;
                 } catch (payErr) {
@@ -2236,6 +2270,7 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/patient/search', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { q } = req.query;
             if (!q || !q.trim()) return res.json({ success: true, patients: [] });
 
@@ -2248,19 +2283,21 @@ function initPharmacyRoutes(app, getDb) {
                 LEFT JOIN (
                     SELECT uhid, opd_number, doctor_id, department_id 
                     FROM opd_visits 
+                    WHERE location_id = ?
                     ORDER BY created_at DESC LIMIT 1
                 ) opd ON p.uhid = opd.uhid
                 LEFT JOIN (
                     SELECT uhid, ipd_number, ward, bed_number, status 
                     FROM ipd_admissions 
-                    WHERE status = 'Admitted'
+                    WHERE status = 'Admitted' AND location_id = ?
                     ORDER BY admission_date DESC LIMIT 1
                 ) ipd ON p.uhid = ipd.uhid
-                WHERE p.uhid LIKE ? OR p.patient_name LIKE ? OR p.phone LIKE ?
-                   OR p.uhid IN (SELECT uhid FROM opd_visits WHERE opd_number LIKE ?)
-                   OR p.uhid IN (SELECT uhid FROM ipd_admissions WHERE ipd_number LIKE ?)
+                WHERE p.location_id = ?
+                  AND (p.uhid LIKE ? OR p.patient_name LIKE ? OR p.phone LIKE ?
+                   OR p.uhid IN (SELECT uhid FROM opd_visits WHERE location_id = ? AND opd_number LIKE ?)
+                   OR p.uhid IN (SELECT uhid FROM ipd_admissions WHERE location_id = ? AND ipd_number LIKE ?))
                 LIMIT 20
-            `, [`%${term}%`, `%${term}%`, `%${term}%`, `%${term}%`, `%${term}%`]);
+            `, [locId, locId, locId, `%${term}%`, `%${term}%`, `%${term}%`, locId, `%${term}%`, locId, `%${term}%`]);
 
             res.json({ success: true, patients: results });
         } catch (e) {
@@ -2272,6 +2309,7 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/ipd/admissions', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { q, search, department, ward, date, status } = req.query;
             const searchTerm = (q || search || '').trim();
             const filterDept = (department || '').trim();
@@ -2279,8 +2317,8 @@ function initPharmacyRoutes(app, getDb) {
             const filterDate = (date || '').trim();
             const filterStatus = (status || 'Admitted').trim();
 
-            let whereClauses = [];
-            let params = [];
+            let whereClauses = ['a.location_id = ?', 'p.location_id = ?'];
+            let params = [locId, locId];
 
             // Status filter: defaults to 'Admitted' (active admissions)
             if (filterStatus && filterStatus !== 'ALL') {
@@ -2344,19 +2382,19 @@ function initPharmacyRoutes(app, getDb) {
                 SELECT DISTINCT d.name 
                 FROM ipd_admissions a
                 JOIN departments d ON a.department_id = d.id
-                WHERE a.status = 'Admitted' AND d.name IS NOT NULL
+                WHERE a.status = 'Admitted' AND a.location_id = ? AND d.name IS NOT NULL
                 ORDER BY d.name
-            `);
+            `, [locId]);
 
             const wards = await d.all(`
                 SELECT DISTINCT a.ward 
                 FROM ipd_admissions a
-                WHERE a.status = 'Admitted' AND a.ward IS NOT NULL AND a.ward != ''
+                WHERE a.status = 'Admitted' AND a.location_id = ? AND a.ward IS NOT NULL AND a.ward != ''
                 ORDER BY a.ward
-            `);
+            `, [locId]);
 
             // Total count of all currently active admitted inpatients in the hospital
-            const countRow = await d.get(`SELECT COUNT(*) as active_count FROM ipd_admissions WHERE status = 'Admitted'`);
+            const countRow = await d.get(`SELECT COUNT(*) as active_count FROM ipd_admissions WHERE status = 'Admitted' AND location_id = ?`, [locId]);
 
             res.json({
                 success: true,
@@ -2376,9 +2414,11 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/ipd/admissions/:ipd_number', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const ipdNumber = req.params.ipd_number;
             const admission = await d.get(`
                 SELECT a.ipd_number, a.uhid, a.ward, a.bed_number, a.admission_date, a.status, a.discharge_date,
+                       a.location_id, p.location_id as patient_location_id,
                        p.patient_name, p.gender, p.age, p.age_unit, p.phone, p.address, p.city, p.patient_category,
                        p.guardian_name, p.guardian_relation,
                        d.name as department, d.name as department_name, 
@@ -2393,6 +2433,9 @@ function initPharmacyRoutes(app, getDb) {
             if (!admission) {
                 return res.status(404).json({ success: false, message: 'Inpatient admission record not found' });
             }
+            if (!isSameLocationRecord(req, admission.location_id ?? admission.patient_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: IPD admission belongs to a different environment/location.' });
+            }
 
             // Linked pharmacy sales / medicine issues for this IPD admission
             const issuedMedicines = await d.all(`
@@ -2400,10 +2443,10 @@ function initPharmacyRoutes(app, getDb) {
                        i.medicine_name, i.quantity, i.unit, i.rate, i.rate as sale_rate, i.line_total, i.line_total as total_amount, i.batch_number
                 FROM pharmacy_sales s
                 JOIN pharmacy_sale_items i ON s.id = i.sale_id
-                WHERE s.ipd_number = ? OR (s.uhid = ? AND s.patient_type = 'IPD')
+                WHERE (s.ipd_number = ? OR (s.uhid = ? AND s.patient_type = 'IPD')) AND s.location_id = ?
                 ORDER BY s.sale_date DESC
                 LIMIT 20
-            `, [ipdNumber, admission.uhid]);
+            `, [ipdNumber, admission.uhid, locId]);
 
             res.json({
                 success: true,
@@ -2421,7 +2464,13 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/patient/:uhid/history', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const uhid = req.params.uhid;
+
+            const pat = await d.get('SELECT uhid, location_id FROM patients WHERE uhid = ?', [uhid]);
+            if (pat && !isSameLocationRecord(req, pat.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Patient belongs to a different environment/location.' });
+            }
 
             const sales = await d.all(`
                 SELECT s.invoice_number, s.sale_date, s.patient_type, s.opd_number, s.ipd_number,
@@ -2429,9 +2478,9 @@ function initPharmacyRoutes(app, getDb) {
                        i.medicine_name, i.batch_number, i.quantity, i.unit, i.rate, i.line_total, i.returned_qty
                 FROM pharmacy_sales s
                 JOIN pharmacy_sale_items i ON s.id = i.sale_id
-                WHERE s.uhid = ?
+                WHERE s.uhid = ? AND s.location_id = ?
                 ORDER BY s.sale_date DESC
-            `, [uhid]);
+            `, [uhid, locId]);
 
             res.json({ success: true, history: sales });
         } catch (e) {
@@ -2451,6 +2500,7 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/prescriptions', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const {
                 q, search, status, uhid, patient_type, encounter_type,
                 department, doctor, startDate, endDate, date_from, date_to
@@ -2464,8 +2514,8 @@ function initPharmacyRoutes(app, getDb) {
             const fromDate = (startDate || date_from || '').trim();
             const toDate = (endDate || date_to || '').trim();
 
-            let whereClauses = [];
-            let params = [];
+            let whereClauses = ['COALESCE(dp.location_id, p.location_id) = ?'];
+            let params = [locId];
 
             // Status filter (by default exclude Drafts unless explicitly requested)
             if (filterStatus && filterStatus !== 'ALL') {
@@ -2545,28 +2595,33 @@ function initPharmacyRoutes(app, getDb) {
             const stats = await d.get(`
                 SELECT 
                     COUNT(*) as total,
-                    SUM(CASE WHEN status IN ('Submitted', 'Pending') THEN 1 ELSE 0 END) as pending_count,
-                    SUM(CASE WHEN status = 'Partially Dispensed' THEN 1 ELSE 0 END) as partial_count,
-                    SUM(CASE WHEN status = 'Fully Dispensed' THEN 1 ELSE 0 END) as full_count,
-                    COUNT(DISTINCT doctor_name) as doctor_count
-                FROM doctor_prescriptions
-                WHERE status != 'Draft'
-            `);
+                    SUM(CASE WHEN dp.status IN ('Submitted', 'Pending') THEN 1 ELSE 0 END) as pending_count,
+                    SUM(CASE WHEN dp.status = 'Partially Dispensed' THEN 1 ELSE 0 END) as partial_count,
+                    SUM(CASE WHEN dp.status = 'Fully Dispensed' THEN 1 ELSE 0 END) as full_count,
+                    COUNT(DISTINCT dp.doctor_name) as doctor_count
+                FROM doctor_prescriptions dp
+                JOIN patients p ON dp.uhid = p.uhid
+                WHERE dp.status != 'Draft' AND COALESCE(dp.location_id, p.location_id) = ?
+            `, [locId]);
 
             // Distinct departments & doctors for filter dropdowns
             const depts = await d.all(`
                 SELECT DISTINCT COALESCE(dp.department_name, dept.name) as name
                 FROM doctor_prescriptions dp
+                JOIN patients p ON dp.uhid = p.uhid
                 LEFT JOIN departments dept ON dp.department_id = dept.id
-                WHERE dp.status != 'Draft' AND (dp.department_name IS NOT NULL OR dept.name IS NOT NULL)
-            `);
+                WHERE dp.status != 'Draft' AND COALESCE(dp.location_id, p.location_id) = ?
+                  AND (dp.department_name IS NOT NULL OR dept.name IS NOT NULL)
+            `, [locId]);
 
             const doctors = await d.all(`
-                SELECT DISTINCT doctor_name as name
-                FROM doctor_prescriptions
-                WHERE status != 'Draft' AND doctor_name IS NOT NULL AND doctor_name != ''
-                ORDER BY doctor_name
-            `);
+                SELECT DISTINCT dp.doctor_name as name
+                FROM doctor_prescriptions dp
+                JOIN patients p ON dp.uhid = p.uhid
+                WHERE dp.status != 'Draft' AND COALESCE(dp.location_id, p.location_id) = ?
+                  AND dp.doctor_name IS NOT NULL AND dp.doctor_name != ''
+                ORDER BY dp.doctor_name
+            `, [locId]);
 
             res.json({
                 success: true,
@@ -2590,9 +2645,11 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/prescriptions/:id', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const id = req.params.id;
             const rx = await d.get(`
                 SELECT dp.*, 
+                       COALESCE(dp.location_id, p.location_id) as effective_location_id,
                        p.gender, p.age, p.phone, p.address, p.city, p.patient_category,
                        COALESCE(dp.department_name, dept.name, 'General') as department
                 FROM doctor_prescriptions dp
@@ -2604,10 +2661,13 @@ function initPharmacyRoutes(app, getDb) {
             if (!rx) {
                 return res.status(404).json({ success: false, message: 'Prescription record not found' });
             }
+            if (!isSameLocationRecord(req, rx.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Prescription belongs to a different environment/location.' });
+            }
 
             // If IPD, fetch ward and bed number
             if (rx.encounter_type === 'IPD' && rx.ipd_number) {
-                const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ?', [rx.ipd_number]);
+                const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ? AND location_id = ?', [rx.ipd_number, locId]);
                 rx.ward = adm ? (adm.ward || 'Not Assigned') : 'Not Assigned';
                 rx.bed_number = adm ? (adm.bed_number || 'Not Assigned') : 'Not Assigned';
             } else {
@@ -2675,11 +2735,11 @@ function initPharmacyRoutes(app, getDb) {
                        i.medicine_name, i.batch_number, i.quantity, i.rate, i.line_total
                 FROM pharmacy_sales s
                 JOIN pharmacy_sale_items i ON s.id = i.sale_id
-                WHERE (s.order_source = 'DOCTOR_RX' AND s.order_id = ?)
+                WHERE ((s.order_source = 'DOCTOR_RX' AND s.order_id = ?)
                    OR s.prescription_no = ?
-                   OR s.order_number = ?
+                   OR s.order_number = ?) AND s.location_id = ?
                 ORDER BY s.sale_date DESC, s.id DESC
-            `, [rx.id, rx.prescription_number, rx.prescription_number]);
+            `, [rx.id, rx.prescription_number, rx.prescription_number, locId]);
 
             rx.items = items;
             rx.dispensing_history = dispensingHistory;
@@ -2700,6 +2760,7 @@ function initPharmacyRoutes(app, getDb) {
     router.post('/prescriptions/:id/dispense', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const rxId = req.params.id;
             const { items, payment_mode, paid_amount, notes, username } = req.body;
 
@@ -2707,9 +2768,17 @@ function initPharmacyRoutes(app, getDb) {
                 return res.status(400).json({ success: false, message: 'No items selected for dispensing' });
             }
 
-            const rx = await d.get('SELECT * FROM doctor_prescriptions WHERE id = ?', [rxId]);
+            const rx = await d.get(`
+                SELECT dp.*, COALESCE(dp.location_id, p.location_id) as effective_location_id
+                FROM doctor_prescriptions dp
+                LEFT JOIN patients p ON dp.uhid = p.uhid
+                WHERE dp.id = ?
+            `, [rxId]);
             if (!rx) {
                 return res.status(404).json({ success: false, message: 'Prescription not found' });
+            }
+            if (!isSameLocationRecord(req, rx.effective_location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Prescription belongs to a different environment/location.' });
             }
 
             if (rx.status === 'Draft') {
@@ -2853,7 +2922,7 @@ function initPharmacyRoutes(app, getDb) {
 
                 let wardBedStr = '';
                 if (rx.encounter_type === 'IPD' && rx.ipd_number) {
-                    const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ?', [rx.ipd_number]);
+                    const adm = await d.get('SELECT ward, bed_number FROM ipd_admissions WHERE ipd_number = ? AND location_id = ?', [rx.ipd_number, locId]);
                     if (adm) wardBedStr = `${adm.ward || ''} / ${adm.bed_number || ''}`.trim();
                 }
 
@@ -2864,14 +2933,14 @@ function initPharmacyRoutes(app, getDb) {
                      prescription_no, gross_amount, discount_amount, taxable_amount,
                      cgst_amount, sgst_amount, igst_amount, round_off, net_amount,
                      paid_amount, balance_amount, payment_mode, payment_status,
-                     status, billed_by, order_source, order_id, order_number)
-                    VALUES (?, datetime('now', 'localtime'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 'Completed', ?, 'DOCTOR_RX', ?, ?)
+                     status, billed_by, order_source, order_id, order_number, location_id)
+                    VALUES (?, datetime('now', 'localtime'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, 'Completed', ?, 'DOCTOR_RX', ?, ?, ?)
                 `, [
                     invNo, rx.encounter_type || 'OPD', rx.uhid, rx.patient_name,
                     rx.opd_number || null, rx.ipd_number || null, rx.doctor_id || null, rx.doctor_name || '', wardBedStr,
                     rx.prescription_number, grossTotal, (netTotal - gstTotal), (gstTotal / 2), (gstTotal / 2),
                     netTotal, paidAmt, balAmt, payment_mode || 'Cash', payStatus,
-                    username || 'PHARMACIST', rx.id, rx.prescription_number
+                    username || 'PHARMACIST', rx.id, rx.prescription_number, locId
                 ]);
 
                 const saleId = resSale.lastID;
@@ -2897,10 +2966,10 @@ function initPharmacyRoutes(app, getDb) {
                     await d.run(`
                         INSERT INTO pharmacy_payments 
                         (receipt_number, payment_type, reference_type, reference_no, reference_id, party_type,
-                         party_id, party_name, amount, payment_mode, payment_date, notes, received_by)
-                        VALUES (?, 'SALE', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, date('now', 'localtime'), 'Prescription dispensing invoice settlement', ?)
+                         party_id, party_name, amount, payment_mode, payment_date, notes, received_by, location_id)
+                        VALUES (?, 'SALE', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, date('now', 'localtime'), 'Prescription dispensing invoice settlement', ?, ?)
                     `, [
-                        recNo, invNo, saleId, rx.uhid, rx.patient_name, paidAmt, payment_mode || 'Cash', username || 'PHARMACIST'
+                        recNo, invNo, saleId, rx.uhid, rx.patient_name, paidAmt, payment_mode || 'Cash', username || 'PHARMACIST', locId
                     ]);
                 }
 
@@ -2936,9 +3005,10 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/payments', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const { party_type, payment_mode, startDate, endDate } = req.query;
-            let query = `SELECT * FROM pharmacy_payments WHERE 1=1`;
-            const params = [];
+            let query = `SELECT * FROM pharmacy_payments WHERE (party_type != 'PATIENT' OR location_id = ?)`;
+            const params = [locId];
 
             if (party_type) { query += ` AND party_type = ?`; params.push(party_type); }
             if (payment_mode) { query += ` AND payment_mode = ?`; params.push(payment_mode); }
@@ -2970,6 +3040,10 @@ function initPharmacyRoutes(app, getDb) {
 
             const sale = await d.get('SELECT * FROM pharmacy_sales WHERE id = ?', [invoice_id]);
             if (!sale) return res.status(404).json({ success: false, message: 'Invoice not found' });
+            if (!isSameLocationRecord(req, sale.location_id)) {
+                return res.status(403).json({ success: false, message: 'Access Denied: Invoice belongs to a different environment/location.' });
+            }
+            const locId = getReqLocationId(req);
 
             if (sale.balance_amount <= 0) {
                 return res.status(400).json({ success: false, message: 'Invoice has zero balance due' });
@@ -2985,11 +3059,11 @@ function initPharmacyRoutes(app, getDb) {
                     await d.run(`
                         INSERT INTO pharmacy_payments 
                         (receipt_number, payment_type, reference_type, reference_no, reference_id, party_type,
-                         party_id, party_name, amount, payment_mode, transaction_ref, payment_date, notes, received_by)
-                        VALUES (?, 'PATIENT_DUES', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, ?, date('now', 'localtime'), 'Outstanding dues clearance', ?)
+                         party_id, party_name, amount, payment_mode, transaction_ref, payment_date, notes, received_by, location_id)
+                        VALUES (?, 'PATIENT_DUES', 'SALE_INVOICE', ?, ?, 'PATIENT', ?, ?, ?, ?, ?, date('now', 'localtime'), 'Outstanding dues clearance', ?, ?)
                     `, [
                         recNo, sale.invoice_number, sale.id, sale.uhid || '', sale.patient_name, amt,
-                        payment_mode || 'Cash', transaction_ref || '', username || 'PHARMACIST'
+                        payment_mode || 'Cash', transaction_ref || '', username || 'PHARMACIST', locId
                     ]);
                     duePayInserted = true;
                 } catch (payErr) {
@@ -3027,26 +3101,27 @@ function initPharmacyRoutes(app, getDb) {
     router.get('/payments/daily-summary', async (req, res) => {
         try {
             const d = db();
+            const locId = getReqLocationId(req);
             const date = req.query.date || getTodayStr();
 
             const summary = await d.all(`
                 SELECT payment_mode, party_type, payment_type, COUNT(*) as tx_count, SUM(amount) as total_amount
                 FROM pharmacy_payments
-                WHERE date(payment_date) = ?
+                WHERE date(payment_date) = ? AND (party_type != 'PATIENT' OR location_id = ?)
                 GROUP BY payment_mode, party_type, payment_type
-            `, [date]);
+            `, [date, locId]);
 
             const totalInflow = await d.get(`
                 SELECT SUM(amount) as total 
                 FROM pharmacy_payments 
-                WHERE date(payment_date) = ? AND payment_type IN ('PATIENT_SALE', 'PATIENT_DUES')
-            `, [date]);
+                WHERE date(payment_date) = ? AND party_type = 'PATIENT' AND location_id = ? AND payment_type IN ('PATIENT_SALE', 'PATIENT_DUES')
+            `, [date, locId]);
 
             const totalOutflow = await d.get(`
                 SELECT SUM(amount) as total 
                 FROM pharmacy_payments 
-                WHERE date(payment_date) = ? AND payment_type IN ('SUPPLIER_PAYMENT', 'REFUND')
-            `, [date]);
+                WHERE date(payment_date) = ? AND (party_type != 'PATIENT' OR location_id = ?) AND payment_type IN ('SUPPLIER_PAYMENT', 'REFUND')
+            `, [date, locId]);
 
             res.json({
                 success: true,
@@ -3066,7 +3141,11 @@ function initPharmacyRoutes(app, getDb) {
         try {
             const d = db();
             const type = req.params.type;
-            const { startDate, endDate, filter, search } = req.query;
+            const { startDate, endDate, filter, search, location_scope } = req.query;
+            const sLoc = buildReportLocationFilter(req, '', location_scope);
+            const aliasSLoc = buildReportLocationFilter(req, 's', location_scope);
+            const aliasSrLoc = buildReportLocationFilter(req, 'sr', location_scope);
+            const isAllLocScope = sLoc.effectiveScope === 'ALL';
 
             let sDate = startDate || '2020-01-01';
             let eDate = endDate || '2030-12-31';
@@ -3097,12 +3176,13 @@ function initPharmacyRoutes(app, getDb) {
                         SELECT date(sale_date) as date, COUNT(id) as invoice_count,
                                SUM(gross_amount) as gross, SUM(discount_amount) as discount,
                                SUM(taxable_amount) as taxable, SUM(cgst_amount + sgst_amount + igst_amount) as tax,
-                               SUM(net_amount) as net_sales, SUM(paid_amount) as collected, SUM(balance_amount) as outstanding
+                               SUM(net_amount) as net_sales, SUM(paid_amount) as collected, SUM(balance_amount) as outstanding,
+                               CASE WHEN location_id = 2 THEN 'Location 2 (DUMMY)' WHEN location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
                         FROM pharmacy_sales
-                        WHERE status = 'Completed' AND date(sale_date) BETWEEN ? AND ?
-                        GROUP BY date(sale_date)
+                        WHERE status = 'Completed' AND date(sale_date) BETWEEN ? AND ? AND ${sLoc.clause}
+                        GROUP BY date(sale_date)${isAllLocScope ? ', location_id' : ''}
                         ORDER BY date DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...sLoc.params]);
                     break;
                 }
                 case 'monthly-sales': {
@@ -3110,12 +3190,13 @@ function initPharmacyRoutes(app, getDb) {
                         SELECT strftime('%Y-%m', sale_date) as month, COUNT(id) as invoice_count,
                                SUM(gross_amount) as gross, SUM(discount_amount) as discount,
                                SUM(taxable_amount) as taxable, SUM(cgst_amount + sgst_amount + igst_amount) as tax,
-                               SUM(net_amount) as net_sales, SUM(paid_amount) as collected
+                               SUM(net_amount) as net_sales, SUM(paid_amount) as collected,
+                               CASE WHEN location_id = 2 THEN 'Location 2 (DUMMY)' WHEN location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
                         FROM pharmacy_sales
-                        WHERE status = 'Completed' AND date(sale_date) BETWEEN ? AND ?
-                        GROUP BY month
+                        WHERE status = 'Completed' AND date(sale_date) BETWEEN ? AND ? AND ${sLoc.clause}
+                        GROUP BY month${isAllLocScope ? ', location_id' : ''}
                         ORDER BY month DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...sLoc.params]);
                     break;
                 }
                 case 'purchase-register': {
@@ -3140,11 +3221,12 @@ function initPharmacyRoutes(app, getDb) {
                 }
                 case 'sales-returns': {
                     data = await d.all(`
-                        SELECT sr.*
+                        SELECT sr.*,
+                               CASE WHEN sr.location_id = 2 THEN 'Location 2 (DUMMY)' WHEN sr.location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
                         FROM pharmacy_sales_returns sr
-                        WHERE date(sr.return_date) BETWEEN ? AND ?
+                        WHERE date(sr.return_date) BETWEEN ? AND ? AND ${aliasSrLoc.clause}
                         ORDER BY sr.return_date DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...aliasSrLoc.params]);
                     break;
                 }
                 case 'current-stock': {
@@ -3205,28 +3287,30 @@ function initPharmacyRoutes(app, getDb) {
                                COUNT(DISTINCT s.id) as orders_count
                         FROM pharmacy_sale_items i
                         JOIN pharmacy_sales s ON i.sale_id = s.id
-                        WHERE s.status = 'Completed' AND date(s.sale_date) BETWEEN ? AND ?
+                        WHERE s.status = 'Completed' AND date(s.sale_date) BETWEEN ? AND ? AND ${aliasSLoc.clause}
                         GROUP BY i.medicine_id
                         ORDER BY total_dispensed DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...aliasSLoc.params]);
                     break;
                 }
                 case 'opd-pharmacy': {
                     data = await d.all(`
-                        SELECT s.*
+                        SELECT s.*,
+                               CASE WHEN s.location_id = 2 THEN 'Location 2 (DUMMY)' WHEN s.location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
                         FROM pharmacy_sales s
-                        WHERE s.patient_type = 'OPD' AND date(s.sale_date) BETWEEN ? AND ?
+                        WHERE s.patient_type = 'OPD' AND date(s.sale_date) BETWEEN ? AND ? AND ${aliasSLoc.clause}
                         ORDER BY s.sale_date DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...aliasSLoc.params]);
                     break;
                 }
                 case 'ipd-pharmacy': {
                     data = await d.all(`
-                        SELECT s.*
+                        SELECT s.*,
+                               CASE WHEN s.location_id = 2 THEN 'Location 2 (DUMMY)' WHEN s.location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
                         FROM pharmacy_sales s
-                        WHERE s.patient_type = 'IPD' AND date(s.sale_date) BETWEEN ? AND ?
+                        WHERE s.patient_type = 'IPD' AND date(s.sale_date) BETWEEN ? AND ? AND ${aliasSLoc.clause}
                         ORDER BY s.sale_date DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...aliasSLoc.params]);
                     break;
                 }
                 case 'tax-summary': {
@@ -3237,12 +3321,13 @@ function initPharmacyRoutes(app, getDb) {
                                SUM(sgst_amount) as total_sgst,
                                SUM(igst_amount) as total_igst,
                                SUM(cgst_amount + sgst_amount + igst_amount) as total_tax,
-                               SUM(net_amount) as total_invoice_amount
+                               SUM(net_amount) as total_invoice_amount,
+                               CASE WHEN location_id = 2 THEN 'Location 2 (DUMMY)' WHEN location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
                         FROM pharmacy_sales
-                        WHERE status = 'Completed' AND date(sale_date) BETWEEN ? AND ?
-                        GROUP BY month
+                        WHERE status = 'Completed' AND date(sale_date) BETWEEN ? AND ? AND ${sLoc.clause}
+                        GROUP BY month${isAllLocScope ? ', location_id' : ''}
                         ORDER BY month DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...sLoc.params]);
                     break;
                 }
                 case 'profitability': {
@@ -3256,26 +3341,30 @@ function initPharmacyRoutes(app, getDb) {
                         FROM pharmacy_sale_items i
                         JOIN pharmacy_sales s ON i.sale_id = s.id
                         JOIN pharmacy_batches b ON i.batch_id = b.id
-                        WHERE s.status = 'Completed' AND date(s.sale_date) BETWEEN ? AND ?
+                        WHERE s.status = 'Completed' AND date(s.sale_date) BETWEEN ? AND ? AND ${aliasSLoc.clause}
                         GROUP BY i.medicine_id
                         ORDER BY gross_profit DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...aliasSLoc.params]);
                     break;
                 }
                 case 'cancelled-bills': {
                     data = await d.all(`
-                        SELECT * FROM pharmacy_sales 
-                        WHERE status = 'Cancelled' AND date(sale_date) BETWEEN ? AND ?
+                        SELECT *, CASE WHEN location_id = 2 THEN 'Location 2 (DUMMY)' WHEN location_id = 1 THEN 'Location 1 (REAL)' ELSE 'Unassigned' END as location_source
+                        FROM pharmacy_sales 
+                        WHERE status = 'Cancelled' AND date(sale_date) BETWEEN ? AND ? AND ${sLoc.clause}
                         ORDER BY sale_date DESC
-                    `, [sDate, eDate]);
+                    `, [sDate, eDate, ...sLoc.params]);
                     break;
                 }
                 case 'audit-report': {
                     data = await d.all(`
-                        SELECT * FROM pharmacy_audit_logs 
-                        WHERE date(created_at) BETWEEN ? AND ?
-                        ORDER BY id DESC LIMIT 200
-                    `, [sDate, eDate]);
+                        SELECT a.*
+                        FROM pharmacy_audit_logs a
+                        LEFT JOIN pharmacy_sales s ON a.entity_type = 'SALE' AND a.entity_id = s.id
+                        WHERE date(a.created_at) BETWEEN ? AND ?
+                          AND (a.entity_type != 'SALE' OR s.id IS NULL OR ${aliasSLoc.clause})
+                        ORDER BY a.id DESC LIMIT 200
+                    `, [sDate, eDate, ...aliasSLoc.params]);
                     break;
                 }
                 default:
