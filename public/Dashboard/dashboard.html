@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HIMS Dashboard - MGU Hospital</title>
+    <!-- Include FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js for graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Flatpickr CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="css/global.css">
+    <style>
+        :root {
+            --header-bg: #2b577a;
+            --sidebar-bg: #6db6e6;
+            --main-bg: #d1e9fa;
+            --card-bg: #ffffff;
+            --text-dark: #123456;
+            --text-muted: #3a6b8c;
+            --primary-blue: #1c72b8;
+            --logout-red: #d9534f;
+            --shadow: 0 4px 6px rgba(0,0,0,0.08);
+            --border-radius: 8px;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100vw;
+            max-width: 100%;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            background: linear-gradient(to bottom right, #e2f0fb, #c6e3f7);
+            color: var(--text-dark);
+            overflow: hidden;
+        }
+
+        /* Top Header */
+        header {
+            background-color: var(--header-bg);
+            color: white;
+            padding: 0 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 45px;
+            width: 100%;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 10;
+            position: relative;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            font-size: 13px;
+        }
+
+        .header-right button {
+            background-color: var(--logout-red);
+            color: white;
+            border: 1px solid #c9302c;
+            padding: 4px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            transition: background 0.3s;
+        }
+
+        .header-right button:hover {
+            background-color: #c9302c;
+        }
+
+        /* Layout Container */
+        .app-container {
+            display: flex;
+            height: calc(100vh - 75px); /* 45px header + 30px footer */
+            width: 100%;
+            overflow: hidden;
+        }
+
+        /* Sidebar Navigation */
+        .sidebar {
+            width: 220px;
+            flex-shrink: 0;
+            background-color: var(--sidebar-bg);
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            gap: 12px;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        .sidebar a {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 12px 15px;
+            text-decoration: none;
+            color: #1a4a6e;
+            font-weight: 600;
+            font-size: 14px;
+            border-radius: 8px;
+            background: white;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.2s;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .sidebar a:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+        }
+
+        .sidebar a i {
+            font-size: 18px;
+            color: #0d84a3;
+            width: 25px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+
+        /* Main Dashboard Area */
+        .main-dashboard {
+            flex: 1;
+            min-width: 0;
+            padding: 15px 25px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .dashboard-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .dashboard-title h2 {
+            margin: 0;
+            color: #032b4d;
+            font-size: 26px;
+            font-weight: 700;
+        }
+
+        .dashboard-title p {
+            margin: 4px 0 0 0;
+            color: #2c638f;
+            font-size: 15px;
+            font-weight: 500;
+        }
+        
+        .hospital-branding {
+            background: white;
+            padding: 10px 20px;
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow);
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .hospital-branding i {
+            font-size: 30px;
+            color: #1282a2;
+        }
+
+        .hospital-branding-text h3 {
+            margin: 0;
+            color: #032b4d;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+        
+        .hospital-branding-text p {
+            margin: 2px 0 0 0;
+            color: #4a84b0;
+            font-size: 10px;
+            font-weight: 600;
+        }
+
+        /* Top Summary Cards */
+        .summary-cards {
+            display: grid;
+            grid-template-columns: 2fr 1.1fr 1.1fr 1.2fr 1fr;
+            gap: 12px;
+            width: 100%;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            padding: 12px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            color: #0b3d60;
+            margin-bottom: 8px;
+            font-size: 14px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .card-header i {
+            color: #0076c0;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .mini-chart-container {
+            flex: 1;
+            min-height: 140px;
+            position: relative;
+            width: 100%;
+        }
+
+        /* Bottom Charts Row */
+        .charts-row {
+            display: grid;
+            grid-template-columns: 2.5fr 1fr;
+            gap: 15px;
+            flex: 1;
+            min-height: 320px;
+            width: 100%;
+        }
+        
+        .chart-card {
+            background: var(--card-bg);
+            border-radius: var(--border-radius);
+            padding: 15px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        
+        .chart-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            min-height: 250px;
+        }
+
+        /* Footer */
+        footer {
+            height: 30px;
+            background-color: white;
+            box-shadow: 0 -1px 3px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 20px;
+            font-size: 12px;
+            color: #3b5f7a;
+            width: 100%;
+            z-index: 10;
+        }
+
+        .footer-left strong {
+            color: #123456;
+            margin-right: 15px;
+        }
+
+        .footer-left a {
+            color: #3b5f7a;
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .footer-left a:hover {
+            color: var(--primary-blue);
+            text-decoration: underline;
+        }
+        
+        /* ========================================================================= */
+        /* CHANGE PASSWORD MODAL STYLES                                              */
+        /* ========================================================================= */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(2px);
+            z-index: 9999;
+            justify-content: center;
+            align-items: center;
+            padding: 16px;
+        }
+        .modal-overlay.show {
+            display: flex;
+        }
+        .modal-container {
+            background: #ffffff;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 440px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.25);
+            animation: modalFadeIn 0.2s ease-out;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #cbd5e1;
+        }
+        @keyframes modalFadeIn {
+            from { transform: scale(0.96); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        .modal-header {
+            background: var(--header-bg);
+            color: white;
+            padding: 13px 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .modal-header h3 {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #ffffff;
+        }
+        .modal-close-btn {
+            background: transparent;
+            border: none;
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+            line-height: 1;
+            opacity: 0.85;
+            transition: opacity 0.15s;
+        }
+        .modal-close-btn:hover {
+            opacity: 1;
+        }
+        .modal-body {
+            padding: 18px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .form-group label {
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #334155;
+        }
+        .password-input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        .password-input-wrapper input {
+            width: 100%;
+            padding: 8px 36px 8px 10px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 13.5px;
+            outline: none;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .password-input-wrapper input:focus {
+            border-color: var(--primary-blue);
+            box-shadow: 0 0 0 3px rgba(28, 114, 184, 0.15);
+        }
+        .password-toggle-btn {
+            position: absolute;
+            right: 8px;
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            color: #64748b;
+            padding: 4px 6px;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .password-toggle-btn:hover {
+            color: #1e293b;
+        }
+        .modal-message {
+            padding: 9px 12px;
+            border-radius: 6px;
+            font-size: 12.5px;
+            display: none;
+            line-height: 1.4;
+        }
+        .modal-message.error {
+            display: block;
+            background: #fee2e2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+        }
+        .modal-message.success {
+            display: block;
+            background: #dcfce7;
+            border: 1px solid #bbf7d0;
+            color: #166534;
+        }
+        .modal-footer {
+            padding: 12px 18px;
+            border-top: 1px solid #e2e8f0;
+            background: #f8fafc;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        .btn-modal {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s;
+        }
+        .btn-modal-cancel {
+            background: #e2e8f0;
+            color: #334155;
+        }
+        .btn-modal-cancel:hover {
+            background: #cbd5e1;
+        }
+        .btn-modal-submit {
+            background: var(--primary-blue);
+            color: white;
+        }
+        .btn-modal-submit:hover {
+            background: #155d96;
+        }
+        .btn-modal-submit:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+    </style>
+</head>
+<body>
+
+    <header>
+        <div style="display: flex; align-items: center; gap: 15px;">
+            <h1 style="margin: 0;">HIMS Modules</h1>
+        </div>
+        <div class="header-right">
+            <span id="headerDateTimeDisplay">23/09/2026, 11:30:32 AM</span>
+            <button onclick="logout()"><i class="fas fa-sign-out-alt"></i> Log Out</button>
+        </div>
+    </header>
+
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <div class="sidebar">
+            <a href="opd.html" data-module="OPD"><i class="fas fa-stethoscope"></i> Out Patient</a>
+            <a href="ipd.html" data-module="IPD"><i class="fas fa-procedures"></i> In Patient</a>
+            <a href="billing.html" data-module="Billing"><i class="fas fa-file-invoice-dollar"></i> Patient Billing</a>
+            <a href="emr.html" data-module="M.R.D"><i class="fas fa-notes-medical"></i> E.M.R</a>
+            <a href="nursing.html" data-module="N Desk" style="background: #eef6fc; border-left: 4px solid #0284c7;"><i class="fas fa-user-nurse" style="color: #0284c7;"></i> Nursing Desk</a>
+            <a href="doctor.html" data-module="Doctor Desk" style="background: #eef6fc; border-left: 4px solid #16a34a;"><i class="fas fa-user-md" style="color: #16a34a;"></i> Doctor Desk</a>
+            <a href="ot.html" data-module="OT"><i class="fas fa-syringe"></i> OT</a>
+            <a href="pharmacy.html" data-module="Pharmacy"><i class="fas fa-pills"></i> Pharmacy</a>
+            <a href="admin.html" data-module="Admin"><i class="fas fa-user-shield"></i> Admin</a>
+            <a href="mail_helpdesk.html" data-module="Mail & Helpdesk" id="sidebarLinkMailHelpdesk" style="background: #eef6fc; border-left: 4px solid #8b5cf6;"><i class="fas fa-envelope-open-text" style="color: #8b5cf6;"></i> Mail & Helpdesk</a>
+            <a href="lis.html" data-module="Laboratory"><i class="fas fa-flask"></i> LIS</a>
+            <a href="ris.html" data-module="Radiology"><i class="fas fa-x-ray"></i> RIS</a>
+        </div>
+
+        <!-- Main Dashboard -->
+        <div class="main-dashboard">
+            
+            <!-- Dashboard Title -->
+            <div class="dashboard-header">
+                <div class="dashboard-title">
+                    <h2>Hospital Dashboard</h2>
+                    <p>Welcome to Hospital Information Management System</p>
+                </div>
+                <div class="hospital-branding">
+                    <i class="far fa-hospital"></i>
+                    <div class="hospital-branding-text">
+                        <h3>MGU HOSPITAL</h3>
+                        <p>Caring Today for a Healthier Tomorrow</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="summary-cards">
+                <!-- Total OPD -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-flask"></i> Total OPD</div>
+                    <div class="mini-chart-container">
+                        <canvas id="opdChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Total Admissions -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-bed"></i> Total Admissions</div>
+                    <div class="mini-chart-container">
+                        <canvas id="admChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Total Discharges -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-sign-out-alt" style="color: #4cd137;"></i> Total Discharges</div>
+                    <div class="mini-chart-container">
+                        <canvas id="disChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Total Births -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-baby" style="color: #ff4d4d;"></i> Total Births</div>
+                    <div class="mini-chart-container">
+                        <canvas id="birthChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Total Deaths -->
+                <div class="card">
+                    <div class="card-header"><i class="fas fa-shoe-prints" style="color: #576574;"></i> Total Deaths</div>
+                    <div class="mini-chart-container">
+                        <canvas id="deathChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div class="charts-row">
+                <!-- Lab Tests -->
+                <div class="chart-card">
+                    <div class="card-header"><i class="fas fa-vial"></i> Total Lab Tests</div>
+                    <div class="chart-container">
+                        <canvas id="labChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Radiology Tests -->
+                <div class="chart-card">
+                    <div class="card-header"><i class="fas fa-radiation"></i> Total Radiology Tests</div>
+                    <div class="chart-container">
+                        <canvas id="radChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer>
+        <div class="footer-left">
+            <i class="fas fa-user" style="color: #0d84a3;"></i> User Name : <strong id="footerUserName">USER</strong>
+            <span id="footerLocationBadge" style="display:none; margin-left:8px; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:700;"></span>
+            | <a href="javascript:void(0)" onclick="openChangePasswordModal()" id="footerChangePasswordLink"><i class="fas fa-lock" style="color: #636e72;"></i> Change Password</a>
+        </div>
+        <div class="footer-right" id="footerDateTimeDisplay">
+            <!-- Date/Time will populate here -->
+        </div>
+    </footer>
+
+    <!-- Change Password Modal -->
+    <div id="changePasswordModal" class="modal-overlay" onclick="handlePasswordModalBackdropClick(event)">
+        <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="changePasswordModalTitle">
+            <div class="modal-header">
+                <h3 id="changePasswordModalTitle"><i class="fas fa-key"></i> Change Password</h3>
+                <button type="button" class="modal-close-btn" onclick="closeChangePasswordModal()" aria-label="Close modal">&times;</button>
+            </div>
+            <form id="changePasswordForm" onsubmit="submitChangePassword(event)" autocomplete="off">
+                <div class="modal-body">
+                    <div id="passwordModalMessage" class="modal-message"></div>
+
+                    <div class="form-group">
+                        <label for="currentPassword">Current Password <span style="color:#e11d48;">*</span></label>
+                        <div class="password-input-wrapper">
+                            <input type="password" id="currentPassword" name="currentPassword" placeholder="Enter current password" required autocomplete="current-password">
+                            <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('currentPassword', this)" title="Show/Hide password" aria-label="Toggle Current Password visibility">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="newPassword">New Password <span style="color:#e11d48;">*</span></label>
+                        <div class="password-input-wrapper">
+                            <input type="password" id="newPassword" name="newPassword" placeholder="Enter new password (min. 4 characters)" required autocomplete="new-password">
+                            <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('newPassword', this)" title="Show/Hide password" aria-label="Toggle New Password visibility">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="confirmNewPassword">Confirm New Password <span style="color:#e11d48;">*</span></label>
+                        <div class="password-input-wrapper">
+                            <input type="password" id="confirmNewPassword" name="confirmNewPassword" placeholder="Re-enter new password" required autocomplete="new-password">
+                            <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('confirmNewPassword', this)" title="Show/Hide password" aria-label="Toggle Confirm New Password visibility">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-modal btn-modal-cancel" onclick="closeChangePasswordModal()">
+                        <i class="fas fa-times"></i> Cancel
+                    </button>
+                    <button type="submit" id="btnSubmitPassword" class="btn-modal btn-modal-submit">
+                        <i class="fas fa-check"></i> Change Password
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Check Authentication
+        let userData = localStorage.getItem('himsUser');
+        let loggedInUser = 'USER';
+        
+        if (!userData) {
+            window.location.href = 'login.html';
+        } else {
+            try {
+                const userObj = JSON.parse(userData);
+                loggedInUser = userObj.username || 'USER';
+            } catch (e) {
+                console.error('Failed to parse user data');
+            }
+            document.getElementById('footerUserName').innerText = loggedInUser.toUpperCase();
+        }
+
+        // Live Date & Time
+        function updateDateTime() {
+            const now = new Date();
+            const optionsDate = { day: '2-digit', month: 'short', year: 'numeric' };
+            const optionsTime = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            const dateStr = now.toLocaleDateString('en-GB', optionsDate).replace(/ /g, '-');
+            const timeStr = now.toLocaleTimeString('en-US', optionsTime);
+            const dayStr = now.toLocaleDateString('en-US', { weekday: 'long' });
+            
+            document.getElementById('headerDateTimeDisplay').innerText = `${dateStr}, ${timeStr}`;
+            document.getElementById('footerDateTimeDisplay').innerHTML = `<i class="far fa-calendar-alt"></i> Date : ${dateStr} &nbsp;&nbsp;|&nbsp;&nbsp; Day : ${dayStr}`;
+        }
+        setInterval(updateDateTime, 1000);
+        updateDateTime();
+
+        async function logout() {
+            try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
+            localStorage.removeItem('himsUser');
+            window.location.href = '/login.html';
+        }
+
+        // Global Chart Defaults
+        Chart.defaults.font.family = 'Cambria, Georgia, "Times New Roman", serif';
+        Chart.defaults.plugins.legend.display = false;
+        Chart.defaults.maintainAspectRatio = false;
+        
+        let charts = {};
+
+        const barLabelsPlugin = {
+            id: 'barLabels',
+            afterDraw(chart, args, options) {
+                const { ctx } = chart;
+                ctx.save();
+                ctx.font = 'bold 11px Cambria, Georgia, "Times New Roman", serif';
+                ctx.fillStyle = '#111';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'bottom';
+                
+                chart.data.datasets.forEach((dataset, i) => {
+                    const meta = chart.getDatasetMeta(i);
+                    if (!meta.hidden) {
+                        meta.data.forEach((element, index) => {
+                            const dataString = dataset.data[index].toString();
+                            ctx.fillText(dataString, element.x, element.y - 4);
+                        });
+                    }
+                });
+                ctx.restore();
+            }
+        };
+
+        function createBarChart(ctxId, labels, data, bgColors) {
+            const ctx = document.getElementById(ctxId).getContext('2d');
+            if(charts[ctxId]) charts[ctxId].destroy();
+            
+            charts[ctxId] = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: bgColors,
+                        borderWidth: 0,
+                        barPercentage: 0.75,
+                        categoryPercentage: 0.85
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        tooltip: { enabled: true }
+                    },
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            display: true, 
+                            grid: { color: '#eef2f5' },
+                            border: { display: true, color: '#999' },
+                            ticks: { font: { size: 10, weight: '500' }, color: '#333' }
+                        },
+                        x: { 
+                            grid: { display: false }, 
+                            border: { display: true, color: '#999' },
+                            ticks: { font: { size: 10, weight: '500' }, color: '#333', maxRotation: 0 } 
+                        }
+                    },
+                    layout: {
+                        padding: { top: 25 }
+                    }
+                },
+                plugins: [barLabelsPlugin]
+            });
+        }
+
+        function createDoughnutChart(ctxId, labels, data) {
+            const ctx = document.getElementById(ctxId).getContext('2d');
+            if(charts[ctxId]) charts[ctxId].destroy();
+            
+            const total = data.reduce((a, b) => a + b, 0);
+
+            charts[ctxId] = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: data,
+                        backgroundColor: ['#3498db', '#2ecc71', '#f1c40f', '#e74c3c', '#9b59b6', '#ff9f43', '#1dd1a1'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '60%',
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    layout: {
+                        padding: 10
+                    }
+                },
+                plugins: [{
+                    id: 'textCenter',
+                    beforeDraw: function(chart) {
+                        var width = chart.width, height = chart.height, ctx = chart.ctx;
+                        ctx.restore();
+                        var fontSize = (height / 150).toFixed(2);
+                        ctx.font = "600 " + fontSize + "em Cambria, Georgia, 'Times New Roman', serif";
+                        ctx.textBaseline = "middle";
+                        ctx.fillStyle = "#111";
+                        
+                        var text1 = "Total",
+                            text2 = total.toString();
+                        
+                        ctx.fillText(text1, Math.round((width - ctx.measureText(text1).width) / 2), height/2 - 12);
+                        
+                        ctx.font = "bold " + (fontSize*1.3).toFixed(2) + "em Cambria, Georgia, 'Times New Roman', serif";
+                        ctx.fillText(text2, Math.round((width - ctx.measureText(text2).width) / 2), height/2 + 10);
+                        ctx.save();
+                    }
+                }]
+            });
+        }
+
+        // Fetch Live Data
+        async function fetchDashboardStats() {
+            try {
+                const today = new Date().toISOString().split('T')[0];
+                const res = await fetch('/api/dashboard/stats?date=' + today);
+                const data = await res.json();
+                
+                if (data.success) {
+                    renderCharts(data);
+                }
+            } catch (error) {
+                console.error("Failed to load dashboard stats", error);
+            }
+        }
+
+        function renderCharts(data) {
+            // OPD Chart
+            createBarChart('opdChart', 
+                ['New', 'Old', 'Male', 'Female', 'Total'], 
+                [
+                    data.opd.new_male + data.opd.new_female,
+                    data.opd.old_male + data.opd.old_female,
+                    data.opd.new_male + data.opd.old_male,
+                    data.opd.new_female + data.opd.old_female,
+                    data.opd.total
+                ], 
+                ['#3498db', '#2ecc71', '#ff7f50', '#a29bfe', '#f1c40f']
+            );
+
+            // Admissions Chart
+            createBarChart('admChart', ['Total'], [data.admissions], ['#2980b9']);
+            
+            // Discharges Chart
+            createBarChart('disChart', ['Total'], [data.discharges], ['#2ecc71']);
+
+            // Births Chart
+            createBarChart('birthChart', ['LSCS', 'ND', 'Total'], [data.births.lscs, data.births.nd, data.births.total], ['#ff4757', '#1e90ff', '#9b59b6']);
+
+            // Deaths Chart
+            createBarChart('deathChart', ['Total'], [data.deaths], ['#576574']);
+
+            // Lab Tests Chart
+            const labLabels = data.labTests.length ? data.labTests.map(l => l.service_name.substring(0, 15).toUpperCase()) : ['BIOCHEMISTRY', ['CLINICAL', 'PATHOLOGY'], 'CYTOLOGY', 'HAEMATOLOGY', 'HISTOPATHOLOGY', 'BACTERIOLOGY', 'IMMUNOLOGY'];
+            const labCounts = data.labTests.length ? data.labTests.map(l => l.count) : [2120, 1129, 718, 295, 295, 226, 257];
+            createBarChart('labChart', labLabels, labCounts, ['#0984e3', '#00cec9', '#55efc4', '#fab1a0', '#fd79a8', '#6c5ce7', '#a29bfe']);
+
+            // Radiology Tests Chart
+            const radLabels = data.radiologyTests.length ? data.radiologyTests.map(r => r.service_name) : ['X-ray', 'C.T. Scan', 'Ultrasound', 'MRI', '25L'];
+            const radCounts = data.radiologyTests.length ? data.radiologyTests.map(r => r.count) : [310, 280, 190, 160, 160];
+            createDoughnutChart('radChart', radLabels, radCounts);
+        }
+
+        // Enforce Global Module Permissions Authoritatively
+        async function enforceGlobalPermissions() {
+            try {
+                const res = await fetch('/api/user/permissions');
+                if (res.status === 401) {
+                    window.location.href = '/login.html';
+                    return;
+                }
+                const data = await res.json();
+                if (!data.success || !data.user) return;
+
+                const user = data.user;
+                const perms = user.permissions || {};
+                const isAdmin = user.isAdmin;
+
+                // Cache authoritative user profile locally
+                localStorage.setItem('himsUser', JSON.stringify(user));
+
+                const footerUserEl = document.getElementById('footerUserName');
+                if (footerUserEl && user.username) {
+                    footerUserEl.innerText = String(user.username).toUpperCase();
+                }
+                const locBadgeEl = document.getElementById('footerLocationBadge');
+                if (locBadgeEl) {
+                    const isDummy = Number(user.location_id) === 2;
+                    locBadgeEl.style.display = 'inline-block';
+                    locBadgeEl.textContent = isDummy ? 'Location 2 (DUMMY)' : 'Location 1 (REAL)';
+                    locBadgeEl.style.background = isDummy ? '#fef3c7' : '#dcfce7';
+                    locBadgeEl.style.color = isDummy ? '#92400e' : '#166534';
+                    locBadgeEl.style.border = isDummy ? '1px solid #f59e0b' : '1px solid #86efac';
+                }
+
+                const sidebarLinks = document.querySelectorAll('.sidebar a[data-module]');
+                sidebarLinks.forEach(link => {
+                    const mod = link.getAttribute('data-module');
+                    let isAllowed = false;
+
+                    if (mod === 'Admin') {
+                        isAllowed = Boolean(isAdmin && perms['Admin']);
+                    } else if (mod === 'Mail & Helpdesk') {
+                        const mh = user.mailHelpdesk;
+                        isAllowed = Boolean(perms['Mail & Helpdesk'] && mh && mh.canMail);
+                    } else {
+                        isAllowed = Boolean(perms[mod]);
+                    }
+
+                    if (!isAllowed) {
+                        link.style.display = 'none';
+                        link.classList.add('permission-disabled');
+                        link.setAttribute('tabindex', '-1');
+                        link.setAttribute('aria-disabled', 'true');
+                        link.setAttribute('title', `Access Denied: '${mod}' permission is set to No in Admin Management System`);
+                        link.onclick = (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            return false;
+                        };
+                    } else {
+                        link.style.display = 'flex';
+                        link.classList.remove('permission-disabled');
+                        link.removeAttribute('tabindex');
+                        link.removeAttribute('aria-disabled');
+                        link.removeAttribute('title');
+                        link.onclick = null;
+                    }
+                });
+            } catch (e) {
+                console.error("Error loading user permissions:", e);
+            }
+        }
+
+        // Listen for real-time permission updates from Admin window
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'himsPermissionsUpdated' || e.key === 'himsUser') {
+                enforceGlobalPermissions();
+            }
+        });
+
+        // ===============================================================
+        // CHANGE PASSWORD MODAL LOGIC
+        // ===============================================================
+        function openChangePasswordModal() {
+            const modal = document.getElementById('changePasswordModal');
+            const form = document.getElementById('changePasswordForm');
+            const msgBox = document.getElementById('passwordModalMessage');
+            const submitBtn = document.getElementById('btnSubmitPassword');
+
+            if (form) form.reset();
+            if (msgBox) {
+                msgBox.className = 'modal-message';
+                msgBox.textContent = '';
+                msgBox.style.display = 'none';
+            }
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = '<i class="fas fa-check"></i> Change Password';
+            }
+
+            // Reset password field types and eye icons
+            ['currentPassword', 'newPassword', 'confirmNewPassword'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.type = 'password';
+                    el.disabled = false;
+                    const icon = el.parentElement.querySelector('.password-toggle-btn i');
+                    if (icon) {
+                        icon.className = 'fas fa-eye';
+                    }
+                }
+            });
+
+            if (modal) {
+                modal.classList.add('show');
+                setTimeout(() => {
+                    const curInput = document.getElementById('currentPassword');
+                    if (curInput) curInput.focus();
+                }, 100);
+            }
+        }
+
+        function closeChangePasswordModal() {
+            const modal = document.getElementById('changePasswordModal');
+            if (modal) {
+                modal.classList.remove('show');
+            }
+            const form = document.getElementById('changePasswordForm');
+            if (form) form.reset();
+            const msgBox = document.getElementById('passwordModalMessage');
+            if (msgBox) {
+                msgBox.className = 'modal-message';
+                msgBox.textContent = '';
+                msgBox.style.display = 'none';
+            }
+        }
+
+        function handlePasswordModalBackdropClick(event) {
+            if (event.target && event.target.id === 'changePasswordModal') {
+                closeChangePasswordModal();
+            }
+        }
+
+        function togglePasswordVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            const icon = btn.querySelector('i');
+            if (input.type === 'password') {
+                input.type = 'text';
+                if (icon) {
+                    icon.classList.remove('fa-eye');
+                    icon.classList.add('fa-eye-slash');
+                }
+            } else {
+                input.type = 'password';
+                if (icon) {
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                }
+            }
+        }
+
+        function showPasswordModalMessage(text, type) {
+            const msgBox = document.getElementById('passwordModalMessage');
+            if (!msgBox) return;
+            msgBox.className = `modal-message ${type}`;
+            msgBox.textContent = text;
+            msgBox.style.display = 'block';
+        }
+
+        async function submitChangePassword(event) {
+            event.preventDefault();
+
+            const curInput = document.getElementById('currentPassword');
+            const newInput = document.getElementById('newPassword');
+            const confInput = document.getElementById('confirmNewPassword');
+            const submitBtn = document.getElementById('btnSubmitPassword');
+
+            const currentPassword = curInput ? curInput.value : '';
+            const newPassword = newInput ? newInput.value : '';
+            const confirmNewPassword = confInput ? confInput.value : '';
+
+            // Validation rules
+            if (!currentPassword || !newPassword || !confirmNewPassword) {
+                showPasswordModalMessage('All fields are required.', 'error');
+                return;
+            }
+
+            if (newPassword !== confirmNewPassword) {
+                showPasswordModalMessage('New password and confirm password do not match.', 'error');
+                return;
+            }
+
+            if (newPassword.length < 4) {
+                showPasswordModalMessage('New password must be at least 4 characters long.', 'error');
+                return;
+            }
+
+            if (currentPassword === newPassword) {
+                showPasswordModalMessage('New password cannot be the same as current password.', 'error');
+                return;
+            }
+
+            // Disable button & show spinner
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Changing...';
+            }
+
+            try {
+                const response = await fetch('/api/user/change-password', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        currentPassword,
+                        newPassword,
+                        confirmPassword: confirmNewPassword
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    showPasswordModalMessage(data.message || 'Failed to change password. Please check your current password.', 'error');
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = '<i class="fas fa-check"></i> Change Password';
+                    }
+                    return;
+                }
+
+                // Success
+                showPasswordModalMessage(data.message || 'Password changed successfully!', 'success');
+                if (curInput) curInput.disabled = true;
+                if (newInput) newInput.disabled = true;
+                if (confInput) confInput.disabled = true;
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = '<i class="fas fa-check-circle"></i> Password Changed';
+                }
+
+                // Close modal after brief delay so user sees confirmation
+                setTimeout(() => {
+                    closeChangePasswordModal();
+                }, 1600);
+
+            } catch (err) {
+                console.error('Password change error:', err);
+                showPasswordModalMessage('Network error occurred. Please try again.', 'error');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-check"></i> Change Password';
+                }
+            }
+        }
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('changePasswordModal');
+                if (modal && modal.classList.contains('show')) {
+                    closeChangePasswordModal();
+                }
+            }
+        });
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            enforceGlobalPermissions();
+            fetchDashboardStats();
+            // Auto refresh every 30 seconds
+            setInterval(fetchDashboardStats, 30000);
+        });
+
+    </script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script src="js/hims_window_manager.js"></script>
+<script src="js/hims_state_manager.js"></script>
+<script src="js/global_location.js"></script>
+<script src="js/global_date.js"></script>
+</body>
+</html>

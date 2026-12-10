@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OT Department</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="css/global.css">
+    <style>
+        :root {
+            --menu-bg: #e0e0e0;
+            --menu-hover: #d0d0d0;
+            --status-bg: #228B22; 
+            --border-dark: #888;
+            --form-bg: #e6f0fa;
+            --header-text: #1a4980;
+            --label-color: #1a4980;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Top Menu Bar */
+        .top-menu {
+            background-color: var(--menu-bg);
+            border-bottom: 2px solid var(--border-dark);
+            display: flex;
+            padding: 5px 10px;
+            font-size: 13px;
+        }
+
+        .menu-item {
+            padding: 5px 15px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #000;
+            font-weight: 500;
+            border: 1px solid transparent;
+            position: relative;
+        }
+
+        .menu-item:hover {
+            background-color: var(--menu-hover);
+            border: 1px solid #aaa;
+        }
+        .menu-item i { color: #004080; }
+        .menu-item .fa-xmark { color: red; }
+
+        .dropdown { position: relative; }
+        .dropdown-content {
+            display: none;
+            position: absolute;
+            background-color: #f9f9f9;
+            min-width: 220px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+            z-index: 1000;
+            top: 100%;
+            left: 0;
+            border: 1px solid #ccc;
+        }
+        .dropdown:hover .dropdown-content { display: block; }
+        .dropdown-content div {
+            color: black;
+            padding: 8px 16px;
+            text-decoration: none;
+            display: block;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .dropdown-content div:hover { background-color: #f1f1f1; color: #004080; }
+
+        /* Workspace */
+        .workspace {
+            flex: 1;
+            /* Added dark overlay for readability + user provided image */
+            background: linear-gradient(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.4)), url('images/ot-bg.jpg') no-repeat center center;
+            background-size: cover;
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* Window/Modal Styles */
+        .modal-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            bottom: 20px;
+            background-color: #fff;
+            border: 2px solid #004080;
+            box-shadow: 5px 5px 15px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            z-index: 10;
+        }
+
+        .window-header-modern {
+            background: linear-gradient(to bottom, #dbe9f4 0%, #b9d2e8 100%);
+            border: 1px solid #7a9cba;
+            padding: 5px 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+        }
+        .window-header-modern .title { color: var(--header-text); font-weight: bold; display: flex; align-items: center; gap: 5px; }
+        .window-header-modern .controls button {
+            background: none; border: none; cursor: pointer; padding: 2px 5px; color: #444; margin-left: 2px;
+        }
+        .window-header-modern .controls button:hover { background: #e81123; color: white; }
+
+        .modal-body {
+            padding: 15px;
+            flex: 1;
+            overflow-y: auto;
+            background: var(--form-bg);
+            font-size: 12px;
+        }
+
+        /* Status Bar */
+        .status-bar {
+            background-color: var(--status-bg);
+            color: white;
+            padding: 5px 10px;
+            font-size: 12px;
+            display: flex;
+            justify-content: flex-start;
+            gap: 15px;
+        }
+    </style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+</head>
+<body>
+
+    <!-- Top Menu -->
+    <div class="top-menu">
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-address-card"></i> Registration</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('otRegistrationWindow', 'OT Registration')">OT Registration</div>
+                <div onclick="openWindow('otUpdateWindow', 'Edit Registration')">Edit Registration</div>
+                <div onclick="openWindow('deliveryEntryWindow', 'Delivery Entry')">Delivery Entry</div>
+                <div onclick="openWindow('deliveryEntryWindow', 'Edit Delivery')">Edit Delivery</div>
+            </div>
+        </div>
+
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-file-medical"></i> Patient Report</div>
+            <div class="dropdown-content" style="min-width: 230px;">
+                <div onclick="openOperationDetailReport()">Operation Detail Report</div>
+                <div onclick="openOperationCensusReport()">Operation Census Report</div>
+                <div onclick="openBirthDetailReport()">Birth Detail Report</div>
+                <div onclick="openBirthSummaryReport()">Birth Summary Report</div>
+                <div onclick="openDeliveryCensusReport()">Delivery Census Report</div>
+            </div>
+        </div>
+
+
+        <div class="menu-item" onclick="openWindow('otSearchWindow', 'OT Patient Search')"><i class="fa-solid fa-magnifying-glass"></i> OT Patient Search</div>
+
+        <div class="dropdown">
+            <div class="menu-item"><i class="fa-solid fa-gear"></i> Utility</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('roomMasterWindow', 'OT Room Master')">OT Room Master</div>
+                <div onclick="openWindow('operationMasterWindow', 'Operation Master')">Operation Master</div>
+                <div onclick="openWindow('surgeonMasterWindow', 'Surgeon Master')">Surgeon Master</div>
+                <div onclick="openWindow('anaesthetistMasterWindow', 'Anaesthetist Master')">Anaesthetist Master</div>
+            </div>
+        </div>
+
+        <div class="menu-item" onclick="window.location.href='/dashboard.html'" title="Close Module"><i class="fa-solid fa-xmark"></i> Close</div>
+    </div>
+
+    <!-- Workspace -->
+    <div class="workspace" id="workspace">
+        <!-- New Background Image Applied via CSS -->
+    </div>
+
+    <!-- Edit Registration Window -->
+    <div class="modal-overlay" id="otUpdateWindow" style="display: none; width: 850px; height: 85vh; max-height: 90vh; margin: auto; position: fixed; left: calc(50% - 425px); top: 55px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="otUpdateWindowHeader" style="cursor: move; flex-shrink: 0; user-select: none;">
+            <div class="title"><i class="fa-solid fa-pen-to-square"></i> <span id="otUpdateWindowTitle">OT Edit Registration</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otUpdateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otUpdateWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto;">
+            <style>
+                .search-bar-edit { display: flex; gap: 10px; align-items: flex-end; background: #e6f0fa; padding: 10px; border-radius: 5px; border: 1px solid #b3d4f5; margin-bottom: 10px; }
+            </style>
+            
+            <div class="search-bar-edit">
+                <div class="form-group" style="width: 350px;">
+                    <label>Patient Registration No. (OPD/IPD No.)</label>
+                    <div style="display: flex; gap: 5px;">
+                        <input type="text" id="edit_opd_search_reg" placeholder="Enter OPD No. or IPD No." onkeypress="if(event.key === 'Enter') searchForEditOT()">
+                        <button class="btn-primary" onclick="searchForEditOT()"><i class="fa-solid fa-search"></i> Search</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <h3>Patient Details (Auto-fetched)</h3>
+                <div class="ot-grid">
+                    <div class="form-group"><label>UHID / C.R. No.</label><input type="text" id="edit_ot_uhid" readonly></div>
+                    <div class="form-group"><label>OPD/IPD No.</label><input type="text" id="edit_ot_reg_no" readonly></div>
+                    <div class="form-group"><label>Patient Name</label><input type="text" id="edit_ot_patient_name" readonly></div>
+                    <div class="form-group"><label>Guardian Name</label><input type="text" id="edit_ot_guardian" readonly></div>
+                    
+                    <div class="form-group"><label>Age</label><input type="text" id="edit_ot_age" readonly></div>
+                    <div class="form-group"><label>Sex</label><input type="text" id="edit_ot_sex" readonly></div>
+                    <div class="form-group"><label>Address</label><input type="text" id="edit_ot_address" readonly></div>
+                    <div class="form-group"><label>City / State</label><input type="text" id="edit_ot_city_state" readonly></div>
+                    
+                    <div class="form-group"><label>Department</label><input type="text" id="edit_ot_patient_dept" readonly></div>
+                    <div class="form-group"><label>Unit</label><input type="text" id="edit_ot_patient_unit" readonly></div>
+                    <div class="form-group"><label>Consultant</label><input type="text" id="edit_ot_consultant" readonly></div>
+                    <div class="form-group"><label>Admission / Reg Date</label><input type="text" id="edit_ot_adm_date" readonly></div>
+                    
+                    <div class="form-group"><label>Bed / Ward</label><input type="text" id="edit_ot_bed_ward" readonly></div>
+                    <div class="form-group"><label>Patient Type</label><input type="text" id="edit_ot_patient_type" readonly></div>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <div class="ot-grid cols-3" style="margin-bottom: 10px; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <h3 style="margin: 0; flex: 1; border-bottom: 2px solid #004080; padding-bottom: 3px; display: inline-block;">OT Registration Details</h3>
+                        <div class="form-group" style="flex: 1; flex-direction: row; align-items: center; gap: 5px;">
+                            <label style="margin: 0; font-size: 12px; white-space: nowrap; font-weight: bold; color: #1a4980;">Op Date <span style="color:red">*</span></label>
+                            <input type="date" id="edit_ot_op_date" style="margin: 0; flex: 1; padding: 3px 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; height: 26px; box-sizing: border-box;">
+                        </div>
+                    </div>
+                </div>
+                <div class="ot-grid cols-3">
+                    <!-- Row 1 -->
+                    <div style="display: flex; gap: 10px;">
+                        <div class="form-group" style="flex: 1;"><label>Operation Dept. <span style="color:red">*</span></label>
+                            <select id="edit_ot_op_dept">
+                                <option value="">Select</option>
+                                <option value="General Surgery">General Surgery</option>
+                                <option value="Orthopedics">Orthopedics</option>
+                                <option value="Obstetrics & Gynecology">Obstetrics & Gynecology</option>
+                                <option value="Ophthalmology">Ophthalmology</option>
+                                <option value="ENT">ENT</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="flex: 1;"><label>Unit</label>
+                            <select id="edit_ot_op_unit">
+                                <option value="">Select</option>
+                                <option value="Unit 1">Unit 1</option>
+                                <option value="Unit 2">Unit 2</option>
+                                <option value="Unit 3">Unit 3</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group"><label>Anaesthetist <span style="color:red">*</span></label><input type="text" id="edit_ot_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Cons. Doctor <span style="color:red">*</span></label><input type="text" id="edit_ot_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 2 -->
+                    <div class="form-group"><label>Diagnosis <span style="color:red">*</span></label><input type="text" id="edit_ot_diagnosis"></div>
+                    <div class="form-group"><label>Asst. Anaesthetist <span style="color:red">*</span></label><input type="text" id="edit_ot_asst_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Asst. Cons. Doctor</label><input type="text" id="edit_ot_asst_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 3 -->
+                    <div class="form-group"><label>Operation / Procedure <span style="color:red">*</span></label><input type="text" id="edit_ot_procedure"></div>
+                    <div class="form-group"><label>Type of Surgical</label>
+                        <select id="edit_ot_surgical_type">
+                            <option value="">Select</option>
+                            <option value="OPEN">OPEN</option>
+                            <option value="laparoscopic">laparoscopic</option>
+                            <option value="T.T.">T.T.</option>
+                        </select>
+                    </div>
+                    <div class="form-group"><label>HPE</label>
+                        <select id="edit_ot_hpe">
+                            <option value="">Select</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                        </select>
+                    </div>
+                    
+                    <!-- Row 4 -->
+                    <div class="form-group"><label>Type of Anaesthesia</label>
+                        <select id="edit_ot_anaesthesia_type">
+                            <option value="">Select</option>
+                            <option value="General">General</option>
+                            <option value="Local">Local</option>
+                            <option value="Spinal">Spinal</option>
+                            <option value="Epidural">Epidural</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <input type="hidden" id="edit_ot_id_pk" value="">
+                <button class="btn-primary" onclick="updateOTRegistrationRecord()">UPDATE</button>
+                <button class="btn-secondary" onclick="clearEditOTForm()"><i class="fa-solid fa-eraser"></i> Clear</button>
+                <button class="btn-secondary" onclick="closeWindow('otUpdateWindow')"><i class="fa-solid fa-times"></i> Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Search Result Modal -->
+    <div class="modal-overlay" id="otMultiSearchWindow" style="display: none; width: 700px; height: 400px; margin: auto; top: 100px; left: 0; right: 0; bottom: auto; z-index: 10000;">
+        <div class="window-header-modern" id="otMultiSearchWindowHeader" style="cursor: move;">
+            <div class="title"><i class="fa-solid fa-list"></i> Select OT Registration</div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otMultiSearchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otMultiSearchWindow')" title="Maximize">□</button><button type="button" onclick="closeWindow('otMultiSearchWindow')" style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; font-size:11px; font-weight:bold; background:#dc3545; color:#fff; border:1px solid #b91c1c; border-radius:3px; cursor:pointer; margin-left:4px;"><i class="fa-solid fa-times"></i> Close</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: white; padding: 10px; overflow-y: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: left;">
+                <thead>
+                    <tr style="background: #e6f0fa; border-bottom: 2px solid #b3d4f5;">
+                        <th style="padding: 5px;">S.No.</th>
+                        <th style="padding: 5px;">OPD/IPD No.</th>
+                        <th style="padding: 5px;">Patient Name</th>
+                        <th style="padding: 5px;">OT Date</th>
+                        <th style="padding: 5px;">Operation / Procedure</th>
+                        <th style="padding: 5px;">Operating Doctor</th>
+                        <th style="padding: 5px;">Anaesthetist</th>
+                        <th style="padding: 5px;">Edit</th>
+                    </tr>
+                </thead>
+                <tbody id="otMultiSearchResults">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- OT Registration Window -->
+    <div class="modal-overlay" id="otRegistrationWindow" style="display: none; width: 850px; height: 85vh; max-height: 90vh; margin: auto; position: fixed; left: calc(50% - 425px); top: 55px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="otRegistrationWindowHeader" style="cursor: move; flex-shrink: 0; user-select: none;">
+            <div class="title"><i class="fa-solid fa-bed-pulse"></i> <span id="otRegWindowTitle">OT Registration</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otRegistrationWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otRegistrationWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto;">
+            <style>
+                .ot-form-section { background: white; border: 1px solid #c0d8f0; padding: 10px; margin-bottom: 10px; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+                .ot-form-section h3 { margin-top: 0; color: #1a4980; font-size: 13px; border-bottom: 1px solid #eee; padding-bottom: 3px; margin-bottom: 10px; }
+                .ot-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+                .ot-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+                .ot-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+                .form-group { display: flex; flex-direction: column; }
+                .form-group label { font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px; }
+                .form-group input, .form-group select { padding: 3px 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; height: 26px; box-sizing: border-box; }
+                .form-group input[readonly] { background-color: #e9ecef; border-color: #d0d0d0; }
+                .search-bar { display: flex; gap: 10px; align-items: flex-end; background: #e6f0fa; padding: 10px; border-radius: 5px; border: 1px solid #b3d4f5; margin-bottom: 10px; }
+                .btn-primary { background: #0056b3; color: white; border: none; padding: 4px 12px; height: 28px; cursor: pointer; border-radius: 3px; font-weight: bold; font-size: 11px; }
+                .btn-secondary { background: #6c757d; color: white; border: none; padding: 4px 12px; height: 28px; cursor: pointer; border-radius: 3px; font-weight: bold; font-size: 11px; }
+                .action-buttons { display: flex; gap: 10px; justify-content: flex-end; margin-top: 10px; }
+            </style>
+
+            <div class="search-bar" style="display: flex; gap: 15px; align-items: flex-end; background: #e6f0fa; padding: 12px 15px; border-radius: 4px; border: 1px solid #b3d4f5; margin-bottom: 12px; flex-wrap: nowrap;">
+                <div class="form-group" style="width: 300px; margin-bottom: 0;">
+                    <label style="font-weight: 600; color: #444; margin-bottom: 4px;">Patient No. (OPD/IPD No.)</label>
+                    <div style="display: flex; gap: 8px;">
+                        <input type="text" id="otSearchRegNo" placeholder="Enter OPD No. or IPD No." style="flex: 1; height: 28px; box-sizing: border-box;" onkeypress="if(event.key === 'Enter') fetchPatientForOT()">
+                        <button class="btn-primary" style="height: 28px; padding: 0 12px; font-weight: bold; flex-shrink: 0;" onclick="fetchPatientForOT()"><i class="fa-solid fa-search"></i> Search</button>
+                    </div>
+                </div>
+                
+                <div class="form-group" style="width: 150px; margin-bottom: 0;">
+                    <label style="font-weight: 600; color: #444; margin-bottom: 4px;">Type of Surgery</label>
+                    <select id="ot_surgery_type" style="height: 28px; width: 100%; box-sizing: border-box;">
+                        <option value="">Select</option>
+                        <option value="Major">Major</option>
+                        <option value="Minor">Minor</option>
+                    </select>
+                </div>
+                <div class="form-group" style="width: 150px; margin-bottom: 0;">
+                    <label style="font-weight: 600; color: #444; margin-bottom: 4px;">OT Source</label>
+                    <select id="ot_source" style="height: 28px; width: 100%; box-sizing: border-box;">
+                        <option value="">Select</option>
+                        <option value="Emergency">Emergency</option>
+                        <option value="Elective">Elective</option>
+                        <option value="Septic">Septic</option>
+                    </select>
+                </div>
+                
+                <div style="display: flex; gap: 10px; margin-left: auto; align-items: flex-end; padding-bottom: 1px;">
+                    <button type="button" style="background: #6c757d; color: white; border: 1px solid #5a6268; border-radius: 4px; height: 28px; padding: 0 15px; font-weight: 600; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center;" onclick="alert('Delete Min. Entry is under construction.')">Delete Min. Entry</button>
+                    <button type="button" style="background: #6c757d; color: white; border: 1px solid #5a6268; border-radius: 4px; height: 28px; padding: 0 15px; font-weight: 600; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center;" onclick="alert('Delete Maj. Entry is under construction.')">Delete Maj. Entry</button>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <h3>Patient Details (Auto-fetched)</h3>
+                <div class="ot-grid">
+                    <div class="form-group"><label>UHID / C.R. No.</label><input type="text" id="ot_uhid" readonly></div>
+                    <div class="form-group"><label>OPD/IPD No.</label><input type="text" id="ot_reg_no" readonly></div>
+                    <div class="form-group"><label>Patient Name</label><input type="text" id="ot_patient_name" readonly></div>
+                    <div class="form-group"><label>Guardian Name</label><input type="text" id="ot_guardian" readonly></div>
+                    
+                    <div class="form-group"><label>Age</label><input type="text" id="ot_age" readonly></div>
+                    <div class="form-group"><label>Sex</label><input type="text" id="ot_sex" readonly></div>
+                    <div class="form-group"><label>Address</label><input type="text" id="ot_address" readonly></div>
+                    <div class="form-group"><label>City / State</label><input type="text" id="ot_city_state" readonly></div>
+                    
+                    <div class="form-group"><label>Department</label><input type="text" id="ot_patient_dept" readonly></div>
+                    <div class="form-group"><label>Unit</label><input type="text" id="ot_patient_unit" readonly></div>
+                    <div class="form-group"><label>Consultant</label><input type="text" id="ot_consultant" readonly></div>
+                    <div class="form-group"><label>Admission / Reg Date</label><input type="text" id="ot_adm_date" readonly></div>
+                    
+                    <div class="form-group"><label>Bed / Ward</label><input type="text" id="ot_bed_ward" readonly></div>
+                    <div class="form-group"><label>Patient Type</label><input type="text" id="ot_patient_type" readonly></div>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <div class="ot-grid cols-3" style="margin-bottom: 10px; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <h3 style="margin: 0; flex: 1; border-bottom: 2px solid #004080; padding-bottom: 3px; display: inline-block;">OT Registration Details</h3>
+                        <div class="form-group" style="flex: 1; flex-direction: row; align-items: center; gap: 5px;">
+                            <label style="margin: 0; font-size: 12px; white-space: nowrap; font-weight: bold; color: #1a4980;">Op Date <span style="color:red">*</span></label>
+                            <input type="date" id="ot_op_date" style="margin: 0; flex: 1; padding: 3px 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; height: 26px; box-sizing: border-box;">
+                        </div>
+                    </div>
+                </div>
+                <div class="ot-grid cols-3">
+                    <!-- Row 1 -->
+                    <div style="display: flex; gap: 10px;">
+                        <div class="form-group" style="flex: 1;"><label>Operation Dept. <span style="color:red">*</span></label>
+                            <select id="ot_op_dept">
+                                <option value="">Select</option>
+                                <option value="General Surgery">General Surgery</option>
+                                <option value="Orthopedics">Orthopedics</option>
+                                <option value="Obstetrics & Gynecology">Obstetrics & Gynecology</option>
+                                <option value="Ophthalmology">Ophthalmology</option>
+                                <option value="ENT">ENT</option>
+                            </select>
+                        </div>
+                        <div class="form-group" style="flex: 1;"><label>Unit</label>
+                            <select id="ot_op_unit">
+                                <option value="">Select</option>
+                                <option value="Unit 1">Unit 1</option>
+                                <option value="Unit 2">Unit 2</option>
+                                <option value="Unit 3">Unit 3</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group"><label>Anaesthetist <span style="color:red">*</span></label><input type="text" id="ot_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Cons. Doctor <span style="color:red">*</span></label><input type="text" id="ot_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 2 -->
+                    <div class="form-group"><label>Diagnosis <span style="color:red">*</span></label><input type="text" id="ot_diagnosis"></div>
+                    <div class="form-group"><label>Asst. Anaesthetist <span style="color:red">*</span></label><input type="text" id="ot_asst_anaesthetist" placeholder="Type anaesthetist name..."></div>
+                    <div class="form-group"><label>Asst. Cons. Doctor</label><input type="text" id="ot_asst_surgeon" placeholder="Type doctor name..."></div>
+                    
+                    <!-- Row 3 -->
+                    <div class="form-group"><label>Operation / Procedure <span style="color:red">*</span></label><input type="text" id="ot_procedure"></div>
+                    <div class="form-group"><label>Type of Surgical</label>
+                        <select id="ot_surgical_type">
+                            <option value="">Select</option>
+                            <option value="OPEN">OPEN</option>
+                            <option value="laparoscopic">laparoscopic</option>
+                            <option value="T.T.">T.T.</option>
+                        </select>
+                    </div>
+                    <div class="form-group"><label>HPE</label>
+                        <select id="ot_hpe">
+                            <option value="">Select</option>
+                            <option value="Yes">Yes</option>
+                            <option value="No">No</option>
+                        </select>
+                    </div>
+                    
+                    <!-- Row 4 -->
+                    <div class="form-group"><label>Type of Anaesthesia</label>
+                        <select id="ot_anaesthesia_type">
+                            <option value="">Select</option>
+                            <option value="General">General</option>
+                            <option value="Local">Local</option>
+                            <option value="Spinal">Spinal</option>
+                            <option value="Epidural">Epidural</option>
+                        </select>
+                    </div>
+                    <!-- Remarks removed as per instructions -->
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <input type="hidden" id="ot_edit_id" value="">
+                <button class="btn-primary" id="otSaveBtn" onclick="saveOrUpdateOTRegistration()"><i class="fa-solid fa-save"></i> Save</button>
+                <button class="btn-secondary" id="otClearBtn" onclick="clearOTForm()"><i class="fa-solid fa-eraser"></i> Clear</button>
+                <button class="btn-secondary" onclick="closeWindow('otRegistrationWindow')"><i class="fa-solid fa-times"></i> Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delivery Entry Window -->
+    <div class="modal-overlay" id="deliveryEntryWindow" style="display: none; width: 880px; max-width: 90vw; max-height: 88vh; position: fixed; left: calc(50% - 440px); top: 70px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="deliveryEntryWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-baby"></i> <span id="deliveryWindowTitle">Delivery Entry</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('deliveryEntryWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('deliveryEntryWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" id="deliveryModalBody" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; max-height: calc(88vh - 85px);">
+            <div class="search-bar-edit" style="margin-bottom: 8px; padding: 8px 10px; display: flex; justify-content: space-between; align-items: flex-end;">
+                <div style="display: flex; gap: 20px;">
+                    <div class="form-group" style="width: 300px;">
+                        <label>Enter Patient IPD No. <span style="color:red">*</span></label>
+                        <div style="display: flex; gap: 5px;">
+                            <input type="text" id="del_search_ipd" placeholder="IPD No." onkeypress="if(event.key === 'Enter') searchDeliveryPatient()">
+                            <button class="btn-primary" onclick="searchDeliveryPatient()"><i class="fa-solid fa-search"></i> Search</button>
+                        </div>
+                    </div>
+                    <div class="form-group" style="width: 200px;">
+                        <label>Source</label>
+                        <select id="del_source" style="height: 28px; width: 100%; border: 1px solid #ccc; border-radius: 3px; padding: 2px 5px; font-size: 12px; font-family: inherit; box-sizing: border-box;">
+                            <option value="">Select</option>
+                            <option value="Emergency">Emergency</option>
+                            <option value="Elective">Elective</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="padding-bottom: 2px;">
+                    <button type="button" id="delDeleteBtn" style="background: #6c757d; color: white; border: 1px solid #5a6268; border-radius: 4px; height: 28px; padding: 0 15px; font-weight: 600; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center;" onclick="deleteDeliveryEntry()">Delete Entry</button>
+                </div>
+            </div>
+
+            <div class="ot-form-section">
+                <h3>Patient Information</h3>
+                <div class="ot-grid cols-3">
+                    <div class="form-group"><label>CR No.</label><input type="text" id="del_cr_no" readonly></div>
+                    <div class="form-group"><label>Admit Date</label><input type="text" id="del_admit_date" readonly></div>
+                    <div class="form-group"><label>City</label><input type="text" id="del_city" readonly></div>
+                    
+                    <div class="form-group"><label>Patient Name</label><input type="text" id="del_patient_name" readonly></div>
+                    <div class="form-group"><label>State</label><input type="text" id="del_state" readonly></div>
+                    <div class="form-group"><label>Department</label><input type="text" id="del_dept" readonly></div>
+                    
+                    <div class="form-group"><label>Guardian</label><input type="text" id="del_guardian" readonly></div>
+                    <div class="form-group"><label>Consultant</label><input type="text" id="del_consultant" readonly></div>
+                    <div class="form-group"><label>Address</label><input type="text" id="del_address" readonly></div>
+                    
+                    <div class="form-group"><label>Age</label><input type="text" id="del_age" readonly></div>
+                    <div class="form-group"><label>Sex</label><input type="text" id="del_sex" readonly></div>
+                    <div class="form-group"><label>Bed Detail</label><input type="text" id="del_bed" readonly></div>
+                </div>
+            </div>
+
+            <div class="ot-form-section" style="background: white; border: 1px solid #c0d8f0; padding: 15px; margin-bottom: 10px; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px;">
+                    <!-- Left Column: Delivery Details -->
+                    <div>
+                        <h3 style="margin-top: 0; color: #1a4980; font-size: 14px; font-weight: bold; margin-bottom: 5px; border: none; padding: 0;">Delivery Details</h3>
+                        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 13px; font-weight: bold; color: #000; margin-bottom: 4px; display: block;">Diagnosis</label>
+                            <input type="text" id="del_diagnosis" placeholder="" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Surgeon Name 1 <span style="color:red">*</span></label>
+                            <input type="text" id="del_surgeon1" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+                        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Surgeon Name 2</label>
+                            <input type="text" id="del_surgeon2" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+                        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Anaesthetist</label>
+                            <input type="text" id="del_anaesthetist" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+                        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Asst. Anaesthetist</label>
+                            <input type="text" id="del_asst_anaesthetist" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+                        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Delivery Type <span style="color:red">*</span></label>
+                            <select id="del_type" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                                <option value="">Select</option>
+                                <option value="Normal">Normal</option>
+                                <option value="LSCS">LSCS</option>
+                                <option value="Assisted">Assisted</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Child details -->
+                    <div>
+                        <!-- Invisible spacer to align with the left column's Delivery Details heading -->
+                        <h3 style="margin-top: 0; font-size: 14px; font-weight: bold; margin-bottom: 5px; border: none; padding: 0; visibility: hidden;">Spacer</h3>
+                        
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Delivery Date <span style="color:red">*</span></label>
+                            <input type="date" id="del_date" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+                        
+                        <div class="form-group" style="margin-bottom: 14px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Delivery Time</label>
+                            <input type="time" id="del_time" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                        </div>
+
+                        <h3 style="margin-top: 10px; color: #1a4980; font-size: 14px; font-weight: bold; margin-bottom: 12px; border: none; padding: 0;">Child Details</h3>
+
+                        <!-- Child Row 1 -->
+                        <div style="display: flex; align-items: flex-end; gap: 8px; margin-bottom: 10px;">
+                            <div style="font-weight: bold; font-size: 14px; color: #000; width: 15px; padding-bottom: 4px; text-align: right;">1.</div>
+                            <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                                <div>
+                                    <label style="font-size: 12px; font-weight: bold; color: #000; margin-bottom: 4px; display: block;">Weight</label>
+                                    <input type="text" id="del_child_weight" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                                </div>
+                                <div>
+                                    <label style="font-size: 12px; font-weight: bold; color: #000; margin-bottom: 4px; display: block;">Sex</label>
+                                    <select id="del_child_sex" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                                        <option value="">Select</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Child Row 2 -->
+                        <div style="display: flex; align-items: flex-end; gap: 8px; margin-bottom: 12px;">
+                            <div style="font-weight: bold; font-size: 14px; color: #000; width: 15px; padding-bottom: 4px; text-align: right;">2.</div>
+                            <div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                                <div>
+                                    <label style="font-size: 12px; font-weight: bold; color: #000; margin-bottom: 4px; display: block;">Weight</label>
+                                    <input type="text" id="del_child_weight_2" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                                </div>
+                                <div>
+                                    <label style="font-size: 12px; font-weight: bold; color: #000; margin-bottom: 4px; display: block;">Sex</label>
+                                    <select id="del_child_sex_2" style="height: 28px; border: 1px solid #ccc; border-radius: 4px; padding: 4px 8px; width: 100%; box-sizing: border-box;">
+                                        <option value="">Select</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="form-group" style="margin-bottom: 10px;">
+                            <label style="font-size: 12px; font-weight: 500; color: #333; margin-bottom: 4px; display: block;">Remark</label>
+                            <textarea id="del_remark" rows="2" style="width: 100%; height: 38px; border: 1px solid #ccc; border-radius: 4px; padding: 6px 8px; font-family: inherit; font-size: 12px; resize: vertical; box-sizing: border-box;"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sticky Modal Footer -->
+        <div class="modal-footer-modern" style="flex-shrink: 0; background: #e6f0fa; border-top: 1px solid #b3d4f5; padding: 8px 15px; display: flex; justify-content: flex-end; align-items: center; z-index: 5;">
+            <div style="display: flex; gap: 10px;">
+                <input type="hidden" id="del_entry_id" value="">
+                <button class="btn-primary" id="delSaveBtn" onclick="saveDeliveryEntry()"><i class="fa-solid fa-save"></i> Save</button>
+                <button class="btn-secondary" onclick="closeWindow('deliveryEntryWindow')"><i class="fa-solid fa-times"></i> Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Delivery Report Window -->
+    <div class="modal-overlay" id="deliveryReportWindow" style="display: none; width: 960px; max-width: 95vw; height: 85vh; max-height: 90vh; position: fixed; left: calc(50% - 480px); top: 55px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="deliveryReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-file-invoice"></i> <span id="deliveryReportWindowTitle">Delivery Report</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('deliveryReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('deliveryReportWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column;">
+            <!-- Filter Bar -->
+            <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+                <div class="form-group" style="width: 140px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
+                    <input type="date" id="del_rep_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 140px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
+                    <input type="date" id="del_rep_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 150px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Delivery Type</label>
+                    <select id="del_rep_type" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                        <option value="">All Types</option>
+                        <option value="Normal">Normal</option>
+                        <option value="LSCS">LSCS</option>
+                        <option value="Assisted">Assisted</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group" style="width: 200px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Search (IPD / Name / Diagnosis)</label>
+                    <input type="text" id="del_rep_search" placeholder="Type to filter..." onkeypress="if(event.key === 'Enter') loadDeliveryReport()" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                </div>
+                <div style="display: flex; gap: 6px;">
+                    <button class="btn-primary" onclick="loadDeliveryReport()" style="height: 28px; padding: 4px 14px; font-size: 12px;"><i class="fa-solid fa-search"></i> Search</button>
+                    <button class="btn-secondary" onclick="resetDeliveryReportFilters()" style="height: 28px; padding: 4px 12px; font-size: 12px;"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+                    <button class="btn-secondary" onclick="printDeliveryReport()" style="height: 28px; padding: 4px 12px; font-size: 12px; background: #28a745;"><i class="fa-solid fa-print"></i> Print</button>
+                </div>
+            </div>
+
+            <!-- Report Table -->
+            <div style="flex: 1 1 auto; background: white; border: 1px solid #c0d8f0; border-radius: 4px; overflow: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: max-content; min-width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; white-space: nowrap;" id="deliveryReportTable">
+                    <thead>
+                        <tr style="background: #e6f0fa; border-bottom: 2px solid #b3d4f5; position: sticky; top: 0; z-index: 2;">
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 50px; width: 50px; text-align: center;">S. No.</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 110px;">OPD/ UHID No.</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 90px;">IPD No.</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 110px;">Admission Date</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 140px;">Mother Name</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 50px;">Age</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 140px;">Father Name</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 160px;">Address</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; background: #dceaf7; font-weight: 700; color: #004080; min-width: 140px;">Diagnosis</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 140px;">Doctor Name</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 90px;">Delivery Date</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 90px;">Delivery Type</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 70px;">Baby Sex</th>
+                            <th style="padding: 8px 10px; text-align: center; min-width: 60px;">Weight</th>
+                        </tr>
+                    </thead>
+                    <tbody id="deliveryReportTbody">
+                        <tr><td colspan="14" style="text-align: center; padding: 20px; color: #666;">Click Search to load Delivery Records</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="delReportSummary" style="margin-top: 8px; font-size: 12px; color: #333; font-weight: 600;">Total Records: 0</div>
+        </div>
+        <div class="modal-footer-modern" style="flex-shrink: 0; background: #e6f0fa; border-top: 1px solid #b3d4f5; padding: 8px 15px; display: flex; justify-content: flex-end; align-items: center; z-index: 5;">
+            <button class="btn-secondary" onclick="closeWindow('deliveryReportWindow')"><i class="fa-solid fa-times"></i> Close</button>
+        </div>
+    </div>
+
+    <!-- Operation Detail Report Window -->
+    <div class="modal-overlay" id="operationDetailReportWindow" style="display: none; width: 96vw; max-width: 1320px; height: 88vh; max-height: 92vh; position: fixed; left: calc(50% - min(48vw, 660px)); top: 40px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="operationDetailReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-file-invoice"></i> <span>Operation Detail Report</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('operationDetailReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('operationDetailReportWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 8px 12px; flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column;">
+            <!-- Top Filter / Action Bar (Single horizontal line, cleanly aligned) -->
+            <div style="background: linear-gradient(180deg, #e4effc 0%, #c9def5 100%); border: 1px solid #99bfeb; border-radius: 4px; padding: 5px 10px; margin-bottom: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
+                <div style="display: flex; align-items: center; gap: 4px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">From date:</label>
+                    <input type="date" id="op_det_from_date" style="padding: 2px 4px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 85px; box-sizing: border-box;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 4px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">To Date:</label>
+                    <input type="date" id="op_det_to_date" style="padding: 2px 4px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 85px; box-sizing: border-box;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 4px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">Operation Type:</label>
+                    <select id="op_det_type" onchange="loadOperationDetailReport()" style="padding: 2px 4px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 80px; box-sizing: border-box;">
+                        <option value="All">All</option>
+                        <option value="Major" selected>Major</option>
+                        <option value="Minor">Minor</option>
+                    </select>
+                </div>
+                <div style="display: flex; align-items: center; gap: 4px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">Department:</label>
+                    <select id="op_det_dept" onchange="loadOperationDetailReport()" style="padding: 2px 4px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 135px; box-sizing: border-box;">
+                        <option value="All">All</option>
+                        <option value="Casualty">Casualty</option>
+                        <option value="Emergency Medicine">Emergency Medicine</option>
+                        <option value="General Surgery">General Surgery</option>
+                        <option value="Orthopaedics">Orthopaedics</option>
+                        <option value="Ophthalmology">Ophthalmology</option>
+                        <option value="ENT">ENT</option>
+                        <option value="Gynaecology">Gynaecology</option>
+                        <option value="Obstetrics">Obstetrics</option>
+                    </select>
+                </div>
+                <button class="btn-primary" onclick="loadOperationDetailReport()" style="height: 25px; padding: 2px 12px; font-size: 11px; font-weight: bold; display: flex; align-items: center; gap: 5px; white-space: nowrap; background: #0056b3; border: 1px solid #004085; border-radius: 3px; color: white; cursor: pointer;">
+                    <i class="fa-solid fa-magnifying-glass"></i> Show
+                </button>
+                <button class="btn-secondary" onclick="printOperationDetailReport()" style="height: 25px; padding: 2px 12px; font-size: 11px; font-weight: bold; display: flex; align-items: center; gap: 5px; white-space: nowrap; background: #28a745; border: 1px solid #1e7e34; border-radius: 3px; color: white; cursor: pointer;">
+                    <i class="fa-solid fa-print"></i> Print
+                </button>
+                <button class="btn-secondary" onclick="closeWindow('operationDetailReportWindow')" style="height: 25px; padding: 2px 12px; font-size: 11px; font-weight: bold; display: flex; align-items: center; gap: 5px; white-space: nowrap; background: #dc3545; border: 1px solid #bd2130; border-radius: 3px; color: white; cursor: pointer;">
+                    <i class="fa-solid fa-xmark"></i> Close
+                </button>
+            </div>
+
+            <!-- Table Container (Horizontal and Vertical scrollable with fixed header) -->
+            <div style="flex: 1 1 auto; background: white; border: 1px solid #a8c7ed; border-radius: 3px; overflow: auto; min-height: 200px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 11px; text-align: left; white-space: nowrap;" id="opDetReportTable">
+                    <thead>
+                        <tr style="background: linear-gradient(180deg, #d8e8f8 0%, #c4ddf6 100%); border-bottom: 2px solid #8ab0dc; position: sticky; top: 0; z-index: 5; color: #003366;">
+                            <th style="padding: 6px 4px; border: 1px solid #a3c2e6; text-align: center; width: 40px;">S.No.</th>
+                            <th style="padding: 6px 5px; border: 1px solid #a3c2e6; width: 75px;">C.R.No</th>
+                            <th style="padding: 6px 5px; border: 1px solid #a3c2e6; width: 85px;">I.P. No</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 140px;">Pt.Name</th>
+                            <th style="padding: 6px 4px; border: 1px solid #a3c2e6; text-align: center; width: 65px;">Age/Sex</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 130px;">Address</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 110px;">Department</th>
+                            <th style="padding: 6px 4px; border: 1px solid #a3c2e6; text-align: center; width: 80px;">O.T. Date</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 80px;">OP.Source</th>
+                            <th style="padding: 6px 4px; border: 1px solid #a3c2e6; text-align: center; width: 75px;">O.T. Type</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 140px;">Pro. Diag</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 150px;">Procedure</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 120px;">Consultant</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 110px;">Anaesthetist</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 110px;">Type of Anaesthesia</th>
+                            <th style="padding: 6px 6px; border: 1px solid #a3c2e6; width: 95px;">Type of Surgical</th>
+                            <th style="padding: 6px 4px; border: 1px solid #a3c2e6; text-align: center; width: 55px;">HPE</th>
+                        </tr>
+                    </thead>
+                    <tbody id="opDetReportTbody">
+                        <tr><td colspan="17" style="text-align: center; padding: 25px; color: #666;">Click Show to load records</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Patient Search Bar (Search by C.R.No / I.P.No with checkboxes) -->
+            <div style="background: #eaf1fa; border: 1px solid #b3d1f0; border-radius: 3px; padding: 5px 12px; margin-top: 6px; display: flex; align-items: center; gap: 30px; font-size: 11px; flex-shrink: 0;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <input type="checkbox" id="chk_op_det_cr" onchange="toggleOpSearchInput('cr')" style="cursor: pointer; margin: 0;">
+                    <label for="chk_op_det_cr" style="cursor: pointer; font-weight: bold; color: #003366; user-select: none;">Search By C.R.No :-</label>
+                    <input type="text" id="op_det_search_cr" disabled placeholder="Enter C.R.No" oninput="debounceOpDetailSearch()" onkeypress="if(event.key === 'Enter') loadOperationDetailReport()" style="padding: 2px 6px; height: 24px; font-size: 11px; border: 1px solid #a0b8d4; border-radius: 3px; width: 150px; background: #e9ecef; box-sizing: border-box;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <input type="checkbox" id="chk_op_det_ip" onchange="toggleOpSearchInput('ip')" style="cursor: pointer; margin: 0;">
+                    <label for="chk_op_det_ip" style="cursor: pointer; font-weight: bold; color: #003366; user-select: none;">Search By I.P.No :-</label>
+                    <input type="text" id="op_det_search_ip" disabled placeholder="Enter I.P.No" oninput="debounceOpDetailSearch()" onkeypress="if(event.key === 'Enter') loadOperationDetailReport()" style="padding: 2px 6px; height: 24px; font-size: 11px; border: 1px solid #a0b8d4; border-radius: 3px; width: 150px; background: #e9ecef; box-sizing: border-box;">
+                </div>
+            </div>
+
+            <!-- Report Summary Bar -->
+            <div id="opDetReportSummary" style="background: #e4effc; border: 1px solid #99bfeb; border-radius: 3px; padding: 6px 14px; margin-top: 6px; font-size: 12px; font-weight: bold; color: #002b5e; display: flex; align-items: center; gap: 15px; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.04);">
+                <span>No. of patient -&gt; <span id="op_sum_patient">0</span>;</span>
+                <span>Major -&gt; <span id="op_sum_major">0</span>;</span>
+                <span>Minor -&gt; <span id="op_sum_minor">0</span>;</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Operation Census Report Window -->
+    <div class="modal-overlay" id="operationCensusReportWindow" style="display: none; width: 95vw; max-width: 1080px; height: 86vh; max-height: 90vh; position: fixed; left: calc(50% - min(47.5vw, 540px)); top: 45px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="operationCensusReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-chart-pie"></i> <span>Operation Census Report</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('operationCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('operationCensusReportWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 8px 12px; flex: 1 1 auto; overflow: hidden; display: flex; flex-direction: column;">
+            <!-- Top Filter / Action Bar (Exact order specified) -->
+            <div style="background: linear-gradient(180deg, #e4effc 0%, #c9def5 100%); border: 1px solid #99bfeb; border-radius: 4px; padding: 5px 12px; margin-bottom: 8px; display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.06);">
+                <div style="display: flex; align-items: center; gap: 5px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">From date :</label>
+                    <input type="date" id="op_cen_from_date" style="padding: 2px 5px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 115px; box-sizing: border-box;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 5px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">To Date :</label>
+                    <input type="date" id="op_cen_to_date" style="padding: 2px 5px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 115px; box-sizing: border-box;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 5px; white-space: nowrap;">
+                    <label style="font-size: 11px; font-weight: bold; color: #1a4980;">Operation Type :</label>
+                    <select id="op_cen_type" onchange="loadOperationCensusReport()" style="padding: 2px 6px; height: 25px; font-size: 11px; border: 1px solid #8ab0dc; border-radius: 3px; background: white; width: 85px; font-weight: 600; box-sizing: border-box;">
+                        <option value="Major" selected>Major</option>
+                        <option value="Minor">Minor</option>
+                    </select>
+                </div>
+                <button class="btn-primary" onclick="loadOperationCensusReport()" style="height: 25px; padding: 2px 14px; font-size: 11px; font-weight: bold; display: flex; align-items: center; gap: 5px; white-space: nowrap; background: #0056b3; border: 1px solid #004085; border-radius: 3px; color: white; cursor: pointer;">
+                    <i class="fa-solid fa-magnifying-glass"></i> Show
+                </button>
+                <button class="btn-secondary" onclick="printOperationCensusReport()" style="height: 25px; padding: 2px 14px; font-size: 11px; font-weight: bold; display: flex; align-items: center; gap: 5px; white-space: nowrap; background: #28a745; border: 1px solid #1e7e34; border-radius: 3px; color: white; cursor: pointer;">
+                    <i class="fa-solid fa-print"></i> Print
+                </button>
+                <button class="btn-secondary" onclick="closeWindow('operationCensusReportWindow')" style="height: 25px; padding: 2px 14px; font-size: 11px; font-weight: bold; display: flex; align-items: center; gap: 5px; white-space: nowrap; background: #dc3545; border: 1px solid #bd2130; border-radius: 3px; color: white; cursor: pointer;">
+                    <i class="fa-solid fa-xmark"></i> Close
+                </button>
+            </div>
+
+            <!-- Table Container (Horizontal and Vertical scrollable, green borders) -->
+            <div style="flex: 1 1 auto; background: white; border: 1px solid #4a7c59; border-radius: 3px; overflow: auto; min-height: 250px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);" id="opCenTableContainer">
+                <div style="text-align: center; padding: 40px; color: #666; font-size: 12px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading Census...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Birth Summary Report Window -->
+    <div class="modal-overlay" id="birthSummaryReportWindow" style="display: none; width: 920px; max-width: 95vw; height: 85vh; max-height: 90vh; position: fixed; left: calc(50% - 460px); top: 55px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="birthSummaryReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-chart-column"></i> <span>Birth Summary Report</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('birthSummaryReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('birthSummaryReportWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column;">
+            <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+                <div class="form-group" style="width: 140px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
+                    <input type="date" id="birth_sum_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 140px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
+                    <input type="date" id="birth_sum_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div style="display: flex; gap: 6px;">
+                    <button class="btn-primary" onclick="loadBirthSummaryReport()" style="height: 28px; padding: 4px 14px; font-size: 12px;"><i class="fa-solid fa-chart-pie"></i> Generate Summary</button>
+                    <button class="btn-secondary" onclick="resetBirthSummaryReport()" style="height: 28px; padding: 4px 12px; font-size: 12px;"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+                    <button class="btn-secondary" onclick="window.print()" style="height: 28px; padding: 4px 12px; font-size: 12px; background: #28a745;"><i class="fa-solid fa-print"></i> Print</button>
+                </div>
+            </div>
+
+            <!-- KPI Cards -->
+            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 15px;">
+                <div style="background: white; border: 1px solid #c0d8f0; border-left: 4px solid #004080; border-radius: 4px; padding: 12px; text-align: center;">
+                    <div style="font-size: 11px; color: #666; font-weight: 600;">Total Deliveries</div>
+                    <div id="bs_kpi_total_del" style="font-size: 22px; font-weight: bold; color: #004080; margin-top: 4px;">0</div>
+                </div>
+                <div style="background: white; border: 1px solid #c0d8f0; border-left: 4px solid #28a745; border-radius: 4px; padding: 12px; text-align: center;">
+                    <div style="font-size: 11px; color: #666; font-weight: 600;">Total Children Born</div>
+                    <div id="bs_kpi_total_born" style="font-size: 22px; font-weight: bold; color: #28a745; margin-top: 4px;">0</div>
+                </div>
+                <div style="background: white; border: 1px solid #c0d8f0; border-left: 4px solid #17a2b8; border-radius: 4px; padding: 12px; text-align: center;">
+                    <div style="font-size: 11px; color: #666; font-weight: 600;">Live Born</div>
+                    <div id="bs_kpi_total_alive" style="font-size: 22px; font-weight: bold; color: #17a2b8; margin-top: 4px;">0</div>
+                </div>
+                <div style="background: white; border: 1px solid #c0d8f0; border-left: 4px solid #dc3545; border-radius: 4px; padding: 12px; text-align: center;">
+                    <div style="font-size: 11px; color: #666; font-weight: 600;">Still Births</div>
+                    <div id="bs_kpi_total_dead" style="font-size: 22px; font-weight: bold; color: #dc3545; margin-top: 4px;">0</div>
+                </div>
+            </div>
+
+            <!-- Two Column Breakdown -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; flex: 1 1 auto;">
+                <div style="background: white; border: 1px solid #c0d8f0; border-radius: 4px; padding: 12px; overflow-y: auto;">
+                    <h4 style="margin: 0 0 10px 0; color: #004080; font-size: 13px; border-bottom: 2px solid #e6f0fa; padding-bottom: 5px;"><i class="fa-solid fa-list-check"></i> Deliveries by Mode</h4>
+                    <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                        <thead>
+                            <tr style="background: #e6f0fa; border-bottom: 1px solid #b3d4f5;">
+                                <th style="padding: 6px; text-align: left;">Delivery Type</th>
+                                <th style="padding: 6px; text-align: center; width: 60px;">Count</th>
+                                <th style="padding: 6px; text-align: right; width: 60px;">Share</th>
+                            </tr>
+                        </thead>
+                        <tbody id="birthSumDelTypeTbody">
+                            <tr><td colspan="3" style="text-align: center; padding: 15px; color: #777;">No data</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div style="background: white; border: 1px solid #c0d8f0; border-radius: 4px; padding: 12px; overflow-y: auto;">
+                    <h4 style="margin: 0 0 10px 0; color: #004080; font-size: 13px; border-bottom: 2px solid #e6f0fa; padding-bottom: 5px;"><i class="fa-solid fa-venus-mars"></i> Newborns by Gender</h4>
+                    <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                        <thead>
+                            <tr style="background: #e6f0fa; border-bottom: 1px solid #b3d4f5;">
+                                <th style="padding: 6px; text-align: left;">Gender</th>
+                                <th style="padding: 6px; text-align: center; width: 60px;">Count</th>
+                                <th style="padding: 6px; text-align: right; width: 60px;">Share</th>
+                            </tr>
+                        </thead>
+                        <tbody id="birthSumGenderTbody">
+                            <tr><td colspan="3" style="text-align: center; padding: 15px; color: #777;">No data</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer-modern" style="flex-shrink: 0; background: #e6f0fa; border-top: 1px solid #b3d4f5; padding: 8px 15px; display: flex; justify-content: flex-end; align-items: center; z-index: 5;">
+            <button class="btn-secondary" onclick="closeWindow('birthSummaryReportWindow')"><i class="fa-solid fa-times"></i> Close</button>
+        </div>
+    </div>
+
+    <!-- Delivery Census Report Window -->
+    <div class="modal-overlay" id="deliveryCensusReportWindow" style="display: none; width: 940px; max-width: 95vw; height: 85vh; max-height: 90vh; position: fixed; left: calc(50% - 470px); top: 55px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="deliveryCensusReportWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-calendar-check"></i> <span>Delivery Census Report</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('deliveryCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('deliveryCensusReportWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column;">
+            <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+                <div class="form-group" style="width: 140px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
+                    <input type="date" id="del_cen_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 140px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
+                    <input type="date" id="del_cen_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 160px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Delivery Type</label>
+                    <select id="del_cen_type" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                        <option value="">All Types</option>
+                        <option value="Normal">Normal</option>
+                        <option value="LSCS">LSCS</option>
+                        <option value="Assisted">Assisted</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 6px;">
+                    <button class="btn-primary" onclick="loadDeliveryCensusReport()" style="height: 28px; padding: 4px 14px; font-size: 12px;"><i class="fa-solid fa-calendar-days"></i> Generate Census</button>
+                    <button class="btn-secondary" onclick="resetDeliveryCensusReport()" style="height: 28px; padding: 4px 12px; font-size: 12px;"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+                    <button class="btn-secondary" onclick="printGenericReport('delCenReportTable', 'Delivery Census Report')" style="height: 28px; padding: 4px 12px; font-size: 12px; background: #28a745;"><i class="fa-solid fa-print"></i> Print</button>
+                </div>
+            </div>
+
+            <!-- Table -->
+            <div style="flex: 1 1 auto; background: white; border: 1px solid #c0d8f0; border-radius: 4px; overflow: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: 100%; border-collapse: collapse; font-size: 12px; text-align: left;" id="delCenReportTable">
+                    <thead>
+                        <tr style="background: #e6f0fa; border-bottom: 2px solid #b3d4f5; position: sticky; top: 0; z-index: 2;">
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; width: 40px; text-align: center;">S.No.</th>
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; width: 100px;">Date</th>
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; text-align: center; width: 100px;">Total Deliveries</th>
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; text-align: center; width: 85px;">Normal</th>
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; text-align: center; width: 85px;">LSCS</th>
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; text-align: center; width: 85px;">Assisted/Other</th>
+                            <th style="padding: 8px 6px; border-right: 1px solid #d0e0f0; text-align: center; width: 80px;">Male Born</th>
+                            <th style="padding: 8px 6px; text-align: center; width: 85px;">Female Born</th>
+                        </tr>
+                    </thead>
+                    <tbody id="delCenReportTbody">
+                        <tr><td colspan="8" style="text-align: center; padding: 25px; color: #666;">Click Generate Census to load data</td></tr>
+                    </tbody>
+                    <tfoot id="delCenReportTfoot"></tfoot>
+                </table>
+            </div>
+            <div id="delCenReportSummary" style="margin-top: 8px; font-size: 12px; color: #333; font-weight: 600;">Total Deliveries: 0</div>
+        </div>
+        <div class="modal-footer-modern" style="flex-shrink: 0; background: #e6f0fa; border-top: 1px solid #b3d4f5; padding: 8px 15px; display: flex; justify-content: flex-end; align-items: center; z-index: 5;">
+            <button class="btn-secondary" onclick="closeWindow('deliveryCensusReportWindow')"><i class="fa-solid fa-times"></i> Close</button>
+        </div>
+    </div>
+
+    <!-- OT Patient Search Window -->
+    <div class="modal-overlay" id="otSearchWindow" style="display: none; width: 1050px; max-width: 95vw; height: 85vh; position: fixed; left: calc(50% - 525px); top: 50px; margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 2px solid #004080; border-radius: 4px; overflow: hidden; flex-direction: column; z-index: 1000;">
+        <div class="window-header-modern" id="otSearchWindowHeader" style="cursor: move; user-select: none; flex-shrink: 0;">
+            <div class="title"><i class="fa-solid fa-magnifying-glass"></i> <span id="otSearchWindowTitle">OT Patient Search</span></div>
+            <div class="controls">
+                <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('otSearchWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('otSearchWindow')" title="Maximize">□</button></div>
+            </div>
+        </div>
+        <div class="modal-body" style="background: #f4f8fb; padding: 12px 15px; flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden;">
+            
+            <!-- Filters -->
+            <div style="background: #e6f0fa; border: 1px solid #b3d4f5; border-radius: 5px; padding: 10px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+                <div class="form-group" style="width: 120px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">From Date</label>
+                    <input type="date" id="search_from_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 120px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">To Date</label>
+                    <input type="date" id="search_to_date" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 135px;">
+                </div>
+                <div class="form-group" style="width: 130px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Patient OPD/IPD No.</label>
+                    <input type="text" id="search_ipd_no" placeholder="Enter OPD/IPD No." onkeypress="if(event.key === 'Enter') searchOTPatients()" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                </div>
+                <div class="form-group" style="width: 130px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">UHID / C.R. No.</label>
+                    <input type="text" id="search_cr_no" placeholder="Enter UHID/C.R.No" onkeypress="if(event.key === 'Enter') searchOTPatients()" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                </div>
+                <div class="form-group" style="width: 160px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Patient Name</label>
+                    <input type="text" id="search_patient_name" placeholder="Enter Patient Name" onkeypress="if(event.key === 'Enter') searchOTPatients()" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                </div>
+                <div class="form-group" style="width: 130px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Department</label>
+                    <select id="search_department" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                        <option value="">All Departments</option>
+                    </select>
+                </div>
+                <div class="form-group" style="width: 120px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">Type of Surgery</label>
+                    <select id="search_surgery_type" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                        <option value="">All</option>
+                        <option value="Major">Major</option>
+                        <option value="Minor">Minor</option>
+                    </select>
+                </div>
+                <div class="form-group" style="width: 110px;">
+                    <label style="font-size: 11px; font-weight: bold; color: #555; margin-bottom: 2px;">OT Source</label>
+                    <select id="search_ot_source" style="padding: 3px 6px; height: 28px; font-size: 12px; border: 1px solid #ccc; border-radius: 3px; box-sizing: border-box; width: 100%;">
+                        <option value="">All</option>
+                        <option value="Emergency">Emergency</option>
+                        <option value="Elective">Elective</option>
+                        <option value="Septic">Septic</option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button class="btn-primary" onclick="searchOTPatients()" style="height: 28px; padding: 4px 14px; font-size: 12px;"><i class="fa-solid fa-search"></i> Search</button>
+                    <button class="btn-secondary" onclick="clearOTSearch()" style="height: 28px; padding: 4px 12px; font-size: 12px;"><i class="fa-solid fa-rotate-left"></i> Clear</button>
+                </div>
+            </div>
+
+            <!-- Report Table -->
+            <div style="flex: 1 1 auto; background: white; border: 1px solid #c0d8f0; border-radius: 4px; overflow: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <table style="width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; white-space: nowrap;" id="otSearchTable">
+                    <thead>
+                        <tr style="background: #e6f0fa; border-bottom: 2px solid #b3d4f5; position: sticky; top: 0; z-index: 2;">
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; width: 50px; text-align: center;">S.No.</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 100px;">UHID / C.R. No.</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 90px;">OPD/IPD No.</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 140px;">Patient Name</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 70px;">Age/Sex</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 130px;">Guardian</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 120px;">Department</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 80px;">Unit</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 90px;">OT Date</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 90px;">OT Source</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 80px;">Type</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 150px;">Diagnosis</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 150px;">Operation / Procedure</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 140px;">Consultant</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 140px;">Anaesthetist</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 130px;">Type of Anaesthesia</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 120px;">Type of Surgical</th>
+                            <th style="padding: 8px 10px; border-right: 1px solid #d0e0f0; min-width: 80px;">HPE</th>
+                        </tr>
+                    </thead>
+                    <tbody id="otSearchTbody">
+                        <tr><td colspan="18" style="text-align: center; padding: 25px; color: #666;">Enter criteria and click Search to load OT Patients</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                <div id="otSearchSummary" style="font-size: 13px; color: #333; font-weight: bold;">Total Patients: 0</div>
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn-secondary" onclick="printOTSearch()" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #28a745; border-color: #28a745; color: white;"><i class="fa-solid fa-print"></i> Print</button>
+                    <button type="button" class="btn-secondary" onclick="exportOTSearch()" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #17a2b8; border-color: #17a2b8; color: white;"><i class="fa-solid fa-file-excel"></i> Export</button>
+                    <button type="button" class="btn-secondary" onclick="closeWindow('otSearchWindow')" style="height: 30px; padding: 0 15px; font-size: 12px; font-weight: 600; background: #6c757d; border-color: #6c757d; color: white; cursor: pointer;"><i class="fa-solid fa-times"></i> Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Bottom Status Bar -->
+    <div class="status-bar">
+        <div>| Press F1 - Help |</div>
+        <div>User :- <span id="displayUser">Admin</span> |</div>
+        <div id="statusDateTime">Date/Time :- Loading... |</div>
+    </div>
+
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/hims_window_manager.js?v=ot_no_tab"></script>
+    <script src="js/hims_state_manager.js"></script>
+    <script src="js/global_location.js"></script>
+    <script src="js/global_date.js"></script>
+    <script src="js/ot.js?v=ot_no_tab"></script>
+    <script src="js/delivery.js"></script>
+    <script src="js/reports.js"></script>
+</body>
+
+</html>

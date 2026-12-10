@@ -1,0 +1,3165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>In Patient Department (IPD)</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="css/global.css">
+    <style>
+        :root {
+            --menu-bg: #e0e0e0;
+            --menu-hover: #d0d0d0;
+            --status-bg: #228B22; 
+            --border-dark: #888;
+            --form-bg: #e6f0fa;
+            --header-text: #1a4980;
+            --label-color: #1a4980;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Top Menu Bar */
+        .top-menu {
+            background: linear-gradient(to bottom, #dedede, #bcbcbc);
+            border-bottom: 1px solid #777;
+            display: flex;
+            padding: 8px 10px;
+            font-size: 13px;
+            align-items: center;
+        }
+
+        .menu-item {
+            padding: 2px 10px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            color: #000;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            font-size: 14px;
+            font-weight: normal;
+            border: 1px solid transparent;
+        }
+
+        .menu-separator {
+            color: #b0c4de;
+            margin: 0 2px;
+            font-size: 14px;
+        }
+
+        .menu-item:hover {
+            background-color: var(--menu-hover);
+            border: 1px solid #aaa;
+        }
+        .menu-item i { color: #004080; }
+        .menu-item .fa-xmark { color: red; }
+
+        /* Dropdown Styles */
+        .dropdown {
+            position: relative;
+            display: inline-block;
+        }
+        .dropdown-content {
+            display: none;
+            position: absolute;
+            background-color: #ffffff;
+            min-width: 180px;
+            box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+            z-index: 1000;
+            top: 100%;
+            left: 0;
+            border: 1px solid #ccc;
+        }
+        .dropdown-content div {
+            color: black;
+            padding: 8px 16px;
+            text-decoration: none;
+            display: block;
+            font-size: 14px;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            border-bottom: 1px solid #ddd;
+            cursor: pointer;
+        }
+        .dropdown-content div:last-child {
+            border-bottom: none;
+        }
+        .dropdown-content div:hover {
+            background-color: #cce5ff;
+        }
+        .menu-item:hover .dropdown-content {
+            display: block;
+        }
+
+        /* Main Workspace */
+        .workspace {
+            flex: 1;
+            position: relative;
+            background-image: url('images/desktop-bg.jpg');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            position: relative;
+        }
+
+        /* Status Bar */
+        .status-bar {
+            background-color: var(--status-bg);
+            color: white;
+            padding: 5px 15px;
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid #006400;
+        }
+
+        /* Windows/Modals */
+        .modal-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            width: 100%; height: 100%;
+            max-width: none;
+            transform: none;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* All IPD Report Windows - Movable, Compact, Resizable */
+        .ipd-report-window, #departmentOccupancyReportWindow {
+            position: fixed !important;
+            width: 950px;
+            max-width: 96vw;
+            height: 520px;
+            max-height: 86vh;
+            min-width: min(520px, 95vw);
+            min-height: min(280px, 85vh);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+            border: 1px solid #7ba7d7;
+            border-radius: 6px;
+            background: #ffffff;
+            z-index: 1050;
+            overflow: hidden;
+            display: none;
+            flex-direction: column;
+            box-sizing: border-box;
+            resize: none;
+        }
+
+        .ipd-report-window .window-header, #departmentOccupancyReportWindow .window-header, #departmentOccupancyReportWindow #dorWindowHeader {
+            background: linear-gradient(to bottom, #d0e4f5, #a3cbf0);
+            padding: 6px 12px;
+            border-bottom: 1px solid #999;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: move;
+            user-select: none;
+            flex-shrink: 0;
+        }
+
+        .ipd-report-window .window-title, #departmentOccupancyReportWindow .window-title {
+            font-weight: bold;
+            color: #1a4980;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            user-select: none;
+        }
+
+        .ipd-report-window .win-btn, #departmentOccupancyReportWindow .win-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: #d9534f;
+            font-size: 14px;
+            padding: 2px 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .ipd-report-window .win-btn:hover, #departmentOccupancyReportWindow .win-btn:hover {
+            color: #b52b27;
+            background: rgba(0, 0, 0, 0.05);
+            border-radius: 3px;
+        }
+
+        .ipd-report-window .window-content, #departmentOccupancyReportWindow .window-content {
+            padding: 0 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+            max-height: none !important;
+            background: #ffffff;
+        }
+
+        /* Toolbars / filter rows stay visible and pinned at top */
+        .ipd-report-window .window-content > div:not([id*="printable_area"]):not([id*="grid"]):not([style*="overflow"]):not([id$="_table_container"]),
+        #departmentOccupancyReportWindow .window-content > div:first-child {
+            flex-shrink: 0 !important;
+        }
+
+        /* Scrollable report table container */
+        .ipd-report-window .window-content > div[id*="printable_area"],
+        .ipd-report-window .window-content > div[id*="grid"],
+        .ipd-report-window .window-content > div[style*="overflow"],
+        #departmentOccupancyReportWindow #dor_grid_container {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow: auto !important;
+            background: white;
+        }
+
+        /* Sticky table headers in all report tables */
+        .ipd-report-window table thead th,
+        #departmentOccupancyReportWindow table thead th {
+            background: #e0e0e0;
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+
+        /* 8-direction resizers for all IPD report windows */
+        .ipd-resizer, .dor-resizer {
+            position: absolute;
+            z-index: 120;
+        }
+        .ipd-resizer-t, .dor-resizer-t {
+            top: 0; left: 8px; right: 8px; height: 6px; cursor: n-resize;
+        }
+        .ipd-resizer-b, .dor-resizer-b {
+            bottom: 0; left: 8px; right: 8px; height: 6px; cursor: s-resize;
+        }
+        .ipd-resizer-l, .dor-resizer-l {
+            top: 8px; bottom: 8px; left: 0; width: 6px; cursor: w-resize;
+        }
+        .ipd-resizer-r, .dor-resizer-r {
+            top: 8px; bottom: 8px; right: 0; width: 6px; cursor: e-resize;
+        }
+        .ipd-resizer-tl, .dor-resizer-tl {
+            top: 0; left: 0; width: 12px; height: 12px; cursor: nw-resize; z-index: 121;
+        }
+        .ipd-resizer-tr, .dor-resizer-tr {
+            top: 0; right: 0; width: 12px; height: 12px; cursor: ne-resize; z-index: 121;
+        }
+        .ipd-resizer-bl, .dor-resizer-bl {
+            bottom: 0; left: 0; width: 12px; height: 12px; cursor: sw-resize; z-index: 121;
+        }
+        .ipd-resizer-br, .dor-resizer-br {
+            bottom: 0; right: 0; width: 12px; height: 12px; cursor: se-resize; z-index: 121;
+        }
+        .ipd-resizer-br::after, .dor-resizer-br::after {
+            content: '';
+            position: absolute;
+            right: 3px;
+            bottom: 3px;
+            width: 6px;
+            height: 6px;
+            border-right: 2px solid #5b87b7;
+            border-bottom: 2px solid #5b87b7;
+        }
+
+        
+        .window-header {
+            background: linear-gradient(to bottom, #d0e4f5, #a3cbf0);
+            padding: 5px 10px;
+            border-bottom: 1px solid #999;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .window-title {
+            font-weight: bold;
+            color: #333;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .win-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            color: #d9534f;
+        }
+
+        .window-content {
+            padding: 15px;
+            background: white;
+            flex: 1;
+            overflow-y: auto;
+            max-height: 70vh;
+        }
+
+        /* Forms */
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .form-group label {
+            font-size: 12px;
+            color: var(--label-color);
+            margin-bottom: 3px;
+        }
+
+        .form-group input, .form-group select {
+            padding: 4px;
+            border: 1px solid #aaa;
+            font-size: 12px;
+            border-radius: 2px;
+        }
+        
+        /* Table */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+        
+        table th, table td {
+            border: 1px solid #ccc;
+            padding: 6px;
+            text-align: left;
+        }
+        table th { background: #e0e0e0; }
+
+        .btn {
+            padding: 5px 15px;
+            background-color: #f0f0f0;
+            border: 1px solid #aaa;
+            cursor: pointer;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .btn:hover { background-color: #e0e0e0; }
+        .btn-primary { background-color: #0056b3; color: white; border-color: #004494;}
+        .btn-primary:hover { background-color: #004494; }
+
+        /* New Registration Layout Styles */
+        .reg-modal {
+            background: linear-gradient(to bottom right, #e3f2fd, #bbdefb, #90caf9);
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            border: 2px solid #fff;
+            padding: 10px;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            width: 980px; height: 600px;
+            max-width: 98%; max-height: 98%;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 100;
+        }
+        .reg-header {
+            font-size: 16px;
+            color: #0d47a1;
+            padding: 5px 10px;
+            background: transparent;
+            display: flex; justify-content: space-between;
+            cursor: move;
+        }
+        .reg-body {
+            display: flex;
+            gap: 15px;
+            flex: 1;
+            overflow: hidden;
+        }
+        /* Column 1 */
+        .col-form {
+            flex: 1.6;
+            min-width: 320px;
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: 8px;
+            padding: 10px;
+            display: flex; flex-direction: column; gap: 8px;
+            overflow-y: auto;
+        }
+        .f-row {
+            display: flex; align-items: center; gap: 5px;
+            font-size: 12px; color: #0d47a1; font-weight: 600;
+        }
+        .f-row label {
+            width: 120px; text-align: right;
+        }
+        .f-row input, .f-row select {
+            flex: 1;
+            padding: 4px;
+            border: 1px solid #ccc;
+            border: 1px solid #ccc;
+            border-radius: 3px;
+        }
+        .f-row input[readonly] {
+            background-color: #f0f0f0;
+            color: #0d47a1;
+            font-weight: bold;
+        }
+        .f-btn {
+            background: #26a69a; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 11px;
+        }
+        .f-btn.red { background: #ef5350; }
+        .f-btn.green { background: #4db6ac; }
+        .f-btn.yellow { background: #ffee58; color: black; }
+        .f-btn.light { background: #e0e0e0; color: black; }
+        /* Column 2 */
+        .col-dept {
+            flex: 0.5;
+            min-width: 120px;
+            background: linear-gradient(to bottom, #1976d2, #42a5f5, #64b5f6);
+            border-radius: 8px;
+            display: flex; flex-direction: column;
+            padding: 10px; gap: 4px;
+            overflow-y: auto;
+        }
+        .col-dept h4 { margin: 0 0 5px 0; color: white; font-weight: normal; font-size: 14px;}
+        .dept-item {
+            background: white; padding: 3px 10px; border-radius: 4px; font-size: 12px; cursor: pointer; color: #333;
+            border: 1px solid #ccc;
+        }
+        /* Column 3 */
+        .col-bed {
+            flex: 1.5;
+            min-width: 350px;
+            display: flex; flex-direction: column; gap: 10px;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        .bed-table {
+            background: white; border-radius: 8px; flex: 1; padding: 10px; border: 1px solid #ccc; overflow-y: auto; min-height: 0;
+        }
+        .bed-table table { border: none; width: 100%; }
+        .bed-table th { background: transparent; font-weight: normal; border: 1px solid #ccc; font-size: 12px;}
+        .bed-table td { border: 1px solid #ccc; height: 30px;}
+        
+        .bed-details {
+            background: rgba(255,255,255,0.7); border-radius: 8px; padding: 10px; font-size: 12px;
+        }
+        .bed-details h4 { margin: 0 0 10px 0; font-weight: normal; color: #333; font-size: 14px;}
+        .b-row { display: flex; gap: 10px; margin-bottom: 8px; align-items: center; }
+        .b-row select, .b-row input { padding: 4px; border: 1px solid #ccc; border-radius: 3px; flex: 1;}
+
+        /* ========================================================================= */
+        /* CANCEL DISCHARGE MODAL RESPONSIVE ENHANCEMENTS                            */
+        /* ========================================================================= */
+        #cancelDischargeWindow {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            width: 100vw; height: 100vh;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(2px);
+            z-index: 105;
+            padding: 15px 10px;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        #cancelDischargeWindow #cancelRegModal {
+            position: relative !important;
+            top: auto !important;
+            left: auto !important;
+            transform: none !important;
+            margin: auto !important;
+            width: min(94vw, 620px) !important;
+            max-width: 620px !important;
+            max-height: calc(100vh - 90px) !important;
+            height: auto !important;
+            display: flex !important;
+            flex-direction: column !important;
+            background: linear-gradient(to bottom right, #e3f2fd, #bbdefb, #90caf9);
+            border: 2px solid #fff;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+            padding: 0 !important;
+            box-sizing: border-box !important;
+            overflow: hidden !important;
+        }
+
+        #cancelDischargeWindow #cancelRegHeader {
+            background: #ef5350 !important;
+            color: #ffffff !important;
+            padding: 9px 16px !important;
+            display: flex !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+            flex-shrink: 0 !important;
+            border-radius: 10px 10px 0 0 !important;
+            font-size: 15px;
+            font-weight: 700;
+        }
+
+        #cancelDischargeWindow #ipdCancelDischargeForm {
+            display: flex !important;
+            flex-direction: column !important;
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            overflow: hidden !important;
+        }
+
+        #cancelDischargeWindow .cancel-discharge-body {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow-y: auto !important;
+            overflow-x: hidden !important;
+            padding: 12px 18px !important;
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 7px !important;
+        }
+
+        #cancelDischargeWindow .cancel-discharge-footer {
+            flex-shrink: 0 !important;
+            padding: 10px 18px 12px 18px !important;
+            background: rgba(255, 255, 255, 0.85) !important;
+            border-top: 1px solid #90caf9 !important;
+            border-radius: 0 0 10px 10px !important;
+            display: flex !important;
+            justify-content: flex-end !important;
+            align-items: center !important;
+            gap: 10px !important;
+            flex-wrap: wrap !important;
+            box-sizing: border-box !important;
+        }
+
+        #cancelDischargeWindow .cancel-discharge-footer .f-btn {
+            padding: 6px 14px !important;
+            font-size: 12px !important;
+            font-weight: 600 !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+        }
+
+        #cancelDischargeWindow .f-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: #0d47a1;
+            font-weight: 600;
+        }
+
+        #cancelDischargeWindow .f-row label {
+            width: 140px;
+            text-align: right;
+            flex-shrink: 0;
+            color: #0d47a1;
+        }
+
+        #cancelDischargeWindow .f-row input {
+            flex: 1;
+            min-width: 0;
+            padding: 5px 8px;
+            border: 1px solid #90caf9;
+            border-radius: 4px;
+            font-size: 12px;
+            background: #ffffff;
+            outline: none;
+        }
+
+        #cancelDischargeWindow .f-row input:focus {
+            border-color: #1976d2;
+            box-shadow: 0 0 0 2px rgba(25, 118, 210, 0.2);
+        }
+
+        #cancelDischargeWindow .f-row input[readonly] {
+            background-color: #f1f5f9;
+            color: #0f172a;
+            font-weight: 600;
+            border-color: #cbd5e1;
+        }
+
+        #cancelDischargeWindow .cd-search-box {
+            background: rgba(255, 255, 255, 0.7);
+            border: 1px solid #90caf9;
+            padding: 6px 10px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        #cancelDischargeWindow .cd-search-box label {
+            width: auto;
+            text-align: left;
+            font-weight: 700;
+            color: #0d47a1;
+        }
+
+        #cancelDischargeWindow .cd-search-box input {
+            width: 150px;
+            flex: none;
+        }
+
+        @media (max-width: 520px) {
+            #cancelDischargeWindow #cancelRegModal {
+                width: 96vw !important;
+                max-height: calc(100vh - 40px) !important;
+            }
+            #cancelDischargeWindow .f-row {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 3px;
+            }
+            #cancelDischargeWindow .f-row label {
+                width: auto;
+                text-align: left;
+            }
+            #cancelDischargeWindow .cancel-discharge-footer {
+                justify-content: stretch;
+            }
+            #cancelDischargeWindow .cancel-discharge-footer .f-btn {
+                flex: 1 1 auto;
+                justify-content: center;
+                text-align: center;
+            }
+        }
+
+        /* ======================================================== */
+        /* DOCTOR ADMISSION ADVICE VIEW POPUP RESPONSIVE STYLING   */
+        /* ======================================================== */
+        #viewAdmissionAdviceModal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(15, 23, 42, 0.72);
+            z-index: 1200;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(3px);
+            box-sizing: border-box;
+            padding: 16px;
+        }
+
+        #viewAdmissionAdviceModal * {
+            box-sizing: border-box;
+        }
+
+        #viewAdmissionAdviceModal .advice-modal-container {
+            width: 92vw;
+            max-width: 1040px;
+            height: 90vh;
+            max-height: 90vh;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.4);
+            border: 1px solid #cbd5e1;
+            overflow: hidden;
+            position: relative;
+            margin: auto;
+        }
+
+        #viewAdmissionAdviceModal .advice-modal-header {
+            background: #004080;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 16px;
+            flex-shrink: 0;
+            border-bottom: 1px solid #002d5a;
+        }
+
+        #viewAdmissionAdviceModal .advice-modal-header .modal-title {
+            font-size: 14.5px;
+            font-weight: 600;
+            letter-spacing: 0.3px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        #viewAdmissionAdviceModal .advice-modal-header .close-btn {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            color: #ffffff;
+            border-radius: 4px;
+            padding: 4px 8px;
+            cursor: pointer;
+            line-height: 1;
+            transition: background 0.15s ease;
+        }
+
+        #viewAdmissionAdviceModal .advice-modal-header .close-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        #viewAdmissionAdviceModal #printAdmissionAdviceSlipArea {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 24px 28px;
+            background: #ffffff;
+            font-family: Cambria, Georgia, "Times New Roman", serif;
+            width: 100%;
+        }
+
+        #viewAdmissionAdviceModal .advice-details-table {
+            width: 100%;
+            max-width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 14px;
+            border: 1px solid #cbd5e1;
+            table-layout: fixed;
+            background: #ffffff;
+        }
+
+        #viewAdmissionAdviceModal .advice-details-table td {
+            padding: 7px 11px;
+            font-size: 13px;
+            line-height: 1.4;
+            border: 1px solid #cbd5e1;
+            vertical-align: middle;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            white-space: normal;
+        }
+
+        #viewAdmissionAdviceModal .advice-details-table td.advice-label {
+            font-weight: 600;
+            color: #334155;
+            background-color: #f8fafc;
+        }
+
+        #viewAdmissionAdviceModal .advice-details-table td.advice-val {
+            color: #0f172a;
+        }
+
+        #viewAdmissionAdviceModal .advice-details-table td.advice-highlight {
+            color: #004080;
+            font-weight: 700;
+        }
+
+        #viewAdmissionAdviceModal .clinical-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 12px;
+            margin-bottom: 12px;
+            width: 100%;
+        }
+
+        #viewAdmissionAdviceModal .clinical-box {
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            overflow: hidden;
+            background: #ffffff;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #viewAdmissionAdviceModal .clinical-box-header {
+            background: #f1f5f9;
+            padding: 6px 12px;
+            font-weight: 700;
+            font-size: 12.5px;
+            border-bottom: 1px solid #cbd5e1;
+            color: #1e293b;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        #viewAdmissionAdviceModal .clinical-box-content {
+            padding: 10px 12px;
+            font-size: 13px;
+            line-height: 1.45;
+            color: #1e293b;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            white-space: pre-wrap;
+            min-height: 38px;
+            flex: 1 1 auto;
+        }
+
+        #viewAdmissionAdviceModal .advice-modal-footer {
+            background: #f8fafc;
+            padding: 10px 18px;
+            border-top: 1px solid #cbd5e1;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 12px;
+        }
+
+        @media screen and (max-width: 768px) {
+            #viewAdmissionAdviceModal {
+                padding: 8px;
+            }
+            #viewAdmissionAdviceModal .advice-modal-container {
+                width: 96vw;
+                height: 94vh;
+                max-height: 94vh;
+                border-radius: 6px;
+            }
+            #viewAdmissionAdviceModal #printAdmissionAdviceSlipArea {
+                padding: 14px 14px;
+            }
+            #viewAdmissionAdviceModal .advice-details-table colgroup col:nth-child(1),
+            #viewAdmissionAdviceModal .advice-details-table colgroup col:nth-child(3) {
+                width: 25% !important;
+            }
+            #viewAdmissionAdviceModal .advice-details-table colgroup col:nth-child(2),
+            #viewAdmissionAdviceModal .advice-details-table colgroup col:nth-child(4) {
+                width: 25% !important;
+            }
+            #viewAdmissionAdviceModal .clinical-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+</head>
+<body>
+
+    <!-- Top Menu -->
+    <div class="top-menu">
+        <div class="menu-item dropdown">
+            <div><i class="fa-solid fa-user-plus" style="color: #2e7d32;"></i> Patient Registration</div>
+            <div class="dropdown-content">
+                <div onclick="openWindow('admissionWindow'); loadNextIPDNumber();">New Registration</div>
+                <div onclick="openWindow('admissionAdviceWindow'); loadAdmissionAdviceList();">Admission Advice</div>
+                <div onclick="openWindow('editAdmissionWindow')">Edit Registration</div>
+                <div onclick="openWindow('deptTransferWindow')">Dept Transfer</div>
+                <div onclick="openWindow('dischargeWindow')">Discharge</div>
+                <div onclick="openWindow('dischargeAdviceWindow'); loadDischargeAdviceList();">Discharge Advice</div>
+            </div>
+        </div>
+        <span class="menu-separator">|</span>
+        <div class="menu-item" onclick="openWindow('inPatientSearchWindow')">
+            <i class="fa-solid fa-binoculars" style="color: #1565c0;"></i> In Patient Search
+        </div>
+        <span class="menu-separator">|</span>
+        <div class="menu-item dropdown" id="menuInPatientReport">
+            <div><i class="fa-solid fa-file-medical" style="color: #1565c0;"></i> In Patient Report</div>
+            <div class="dropdown-content">
+                <div onclick="openDateWiseAdmissionReport()">Date Wise Admission</div>
+                <div onclick="openDepartmentWiseAdmissionReport()">Department Wise Admission</div>
+                <div onclick="openTimeWiseAdmissionReport()">Time Wise Admission</div>
+                <div onclick="openMaleFemaleAdmissionReport()">Male/Female Admission</div>
+                <div onclick="openPatientAdmitReport()">Patient Admit Report</div>
+                <div onclick="openPatientDischargeReport()">Patient Discharge</div>
+                <div onclick="openDepartmentCensusReport()">Department Census Report</div>
+                <div id="menuDeptOccupancyRate" onclick="openDepartmentOccupancyReport()">Department Occupancy Rate</div>
+                <div onclick="openWardOccupancyReport()">Ward/Bed Occupancy Rate</div>
+                <div onclick="openPatientAvgRateReport()">Patient Avg Rate</div>
+                <div onclick="openPatientMonthRateReport()">Patient Month Rate</div>
+                <div onclick="openPatientDeathReport()">Patient Death Report</div>
+                <div onclick="openIcdReport()">ICD Report</div>
+                <div onclick="openIcdCensusReport()">ICD Census Report</div>
+                <div onclick="openDiagnosisWiseReport()">Diagnosis Wise Report</div>
+            </div>
+        </div>
+        <span class="menu-separator">|</span>
+        <div class="menu-item">
+            <i class="fa-solid fa-wrench" style="color: #757575;"></i> Utility
+        </div>
+        <span class="menu-separator">|</span>
+        <div class="menu-item" onclick="window.location.href='dashboard.html'" title="Close Module">
+            <i class="fa-solid fa-xmark" style="color: #c62828;"></i> Close
+        </div>
+    </div>
+
+    <!-- Workspace -->
+    <div class="workspace">
+
+        <!-- Admission Window -->
+        <div id="admissionWindow" class="modal-overlay" style="display:none;">
+            <div id="regModal" class="reg-modal">
+                <div id="regHeader" class="reg-header">
+                    <span>New Registration</span>
+
+                </div>
+                <div class="reg-body">
+                    <!-- Column 1: Form Fields -->
+                    <div class="col-form">
+                        <form id="ipdAdmissionForm" style="display: flex; flex-direction: column; gap: 8px;">
+                            <div class="f-row">
+                                <label>Source* :</label>
+                                <select><option>Normal</option><option>Emergency</option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>UHID/OPD :</label>
+                                <input type="text" id="uhid" name="uhid" placeholder="Enter" onblur="fetchPatientDetails()" onkeydown="if(event.key === 'Enter'){ event.preventDefault(); fetchPatientDetails(); }" style="width: 100px; flex: none;">
+                                <button type="button" class="f-btn">Search</button>
+                                <button type="button" class="f-btn red">Refer List</button>
+                            </div>
+                            <div class="f-row">
+                                <label>Patient type* :</label>
+                                <select><option>General</option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Patient ID:</label>
+                                <input type="text" id="ipd_number" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Name* :</label>
+                                <input type="text" id="patientName" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Guardian Name* :</label>
+                                <input type="text" id="guardianName" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Address* :</label>
+                                <input type="text" id="address" readonly>
+                            </div>
+
+                            <div class="f-row">
+                                <label>State* :</label>
+                                <input type="text" id="state" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Phone* :</label>
+                                <input type="text" id="phone" readonly style="width: 70px; flex: none;">
+                                <label style="width: auto;">Sex:</label>
+                                <input type="text" id="gender" readonly style="width: 60px; flex: none;">
+                                <label style="width: auto;">Age:</label>
+                                <input type="text" id="age" readonly style="width: 60px; flex: none;">
+                            </div>
+                            <div class="f-row">
+                                <label>Phase* :</label>
+                                <input type="text" value="01-08-2026" style="width: 70px; flex: none;">
+                                <input type="text" value="11:08 AM" style="width: 60px; flex: none;">
+                                <select style="width: 30px; flex: none;"><option></option></select>
+                            </div>
+
+                            <div class="f-row">
+                                <label>Pro. Diagnosis:</label>
+                                <input type="text" id="diagnosis" name="diagnosis" placeholder="Provisional Diagnosis" style="width: 100%;">
+                            </div>
+                            <div class="f-row">
+                                <label>Unit:</label>
+                                <input type="text" id="unit" name="unit" placeholder="Unit" style="width: 100%;">
+                            </div>
+                            <div class="f-row">
+                                <label>Doctor Name:</label>
+                                <select id="doctor_id" name="doctor_id"></select>
+                            </div>
+                            <!-- Hidden inputs for Admission Advice & Department integration -->
+                            <input type="hidden" id="admission_advice_number" name="admission_advice_number" value="">
+                            <input type="hidden" id="department_id" name="department_id" value="">
+                            <input type="hidden" id="admission_ward" name="ward" value="">
+                            <input type="hidden" id="admission_bed_number" name="bed_number" value="">
+
+                        </form>
+                    </div>
+
+                    <!-- Column 2: Department -->
+                    <div class="col-dept" id="new_reg_dept_list">
+                        <h4>Department</h4>
+                        <div class="dept-item">BURN</div>
+                        <div class="dept-item">Dermatology</div>
+                        <div class="dept-item">Emergency Medicine</div>
+                        <div class="dept-item">ENT</div>
+                        <div class="dept-item">General Medicine</div>
+                        <div class="dept-item">General Surgery</div>
+                        <div class="dept-item">Gynaecology</div>
+                        <div class="dept-item">ICCU</div>
+                        <div class="dept-item">MICU</div>
+                        <div class="dept-item">NICU</div>
+                        <div class="dept-item">OBST-HDU/ICU</div>
+                    </div>
+
+                    <!-- Column 3: Bed and Actions -->
+                    <div class="col-bed">
+                        <div class="bed-table">
+                            <table>
+                                <tr><th>Ward:</th><th>Bed no</th><th>Allocated</th></tr>
+                                <tr><td></td><td></td><td></td></tr>
+                                <tr><td></td><td></td><td></td></tr>
+                                <tr><td></td><td></td><td></td></tr>
+                            </table>
+                        </div>
+                        <div class="bed-details">
+                            <h4>Bed Details</h4>
+                            <div class="b-row">
+                                <input type="text" id="ui_ward_input" placeholder="Ward" style="width: 120px; flex: none;" oninput="document.getElementById('admission_ward').value = this.value">
+                            </div>
+                            <div class="b-row">
+                                <span style="width:40px;">Bed No</span>
+                                <input type="text" id="ui_bed_input" style="width: 80px; flex: none;" oninput="document.getElementById('admission_bed_number').value = this.value">
+                                <input type="text" style="width: 80px; flex: none;">
+                            </div>
+                            <div class="b-row" style="margin-top: 15px; justify-content: flex-start;">
+                                <button type="button" class="f-btn yellow">Advance/Cash Payment</button>
+                            </div>
+                            <div class="b-row" style="margin-top: 5px;">
+                                <button type="button" class="f-btn green">Remark</button>
+                                <input type="text">
+                            </div>
+                            <div class="b-row" style="margin-top: 15px; justify-content: flex-end; gap: 10px;">
+                                <button type="button" class="f-btn light" onclick="document.getElementById('ipdAdmissionForm').reset()"><i class="fa-solid fa-eraser"></i> Clear</button>
+                                <button type="button" class="f-btn light" onclick="document.getElementById('ipdAdmissionForm').dispatchEvent(new Event('submit'))"><i class="fa-solid fa-save"></i> Save</button>
+                                <button type="button" class="f-btn light" onclick="closeWindow('admissionWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit Registration Window -->
+        <div id="editAdmissionWindow" class="modal-overlay" style="display:none;">
+            <div id="editRegModal" class="reg-modal">
+                <div id="editRegHeader" class="reg-header">
+                    <span>Edit Registration</span>
+                </div>
+                <div class="reg-body">
+                    <!-- Column 1: Form Fields -->
+                    <div class="col-form">
+                        <form id="ipdEditForm" style="display: flex; flex-direction: column; gap: 8px;">
+                            <div class="f-row">
+                                <label>Enter Patient ID :</label>
+                                <input type="text" id="search_ipd_number" placeholder="Enter IPD No" style="width: 100px; flex: none;">
+                                <button type="button" class="f-btn" onclick="searchEditPatient('ipd')">Search</button>
+                            </div>
+                            <div class="f-row">
+                                <label>UHID/C.R. No* :</label>
+                                <input type="text" id="search_edit_uhid" placeholder="Enter UHID" style="width: 100px; flex: none;">
+                                <button type="button" class="f-btn" onclick="searchEditPatient('uhid')">Search</button>
+                            </div>
+                            <div class="f-row">
+                                <label>Source* :</label>
+                                <select id="edit_source"><option>Normal</option><option>Emergency</option></select>
+                                <button type="button" class="f-btn green" onclick="alert('Update Panel Detail - Feature coming soon')">Update Panel Detail</button>
+                            </div>
+                            <div class="f-row">
+                                <label>Patient type* :</label>
+                                <select id="edit_patient_type" name="patient_type"><option value="General">General</option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Patient ID:</label>
+                                <input type="text" id="edit_ipd_number" name="ipd_number" readonly>
+                                <input type="hidden" id="edit_uhid" name="uhid">
+                            </div>
+                            <div class="f-row">
+                                <label>Name* :</label>
+                                <select id="edit_name_title" style="width:60px; flex:none;"><option>Mr.</option><option>Mrs.</option><option>Master</option><option>Miss</option></select>
+                                <input type="text" id="edit_patientName" name="patient_name">
+                            </div>
+                            <div class="f-row">
+                                <label>Guardian Name* :</label>
+                                <select style="width:60px; flex:none;"><option>S/o</option><option>W/o</option><option>D/o</option></select>
+                                <input type="text" id="edit_guardianName" name="guardian_name">
+                            </div>
+                            <div class="f-row">
+                                <label>Address* :</label>
+                                <input type="text" id="edit_address" name="address">
+                            </div>
+                            <div class="f-row">
+                                <label>City/Village* :</label>
+                                <input type="text" id="edit_city" name="city">
+                            </div>
+                            <div class="f-row">
+                                <label>State* :</label>
+                                <input type="text" id="edit_state" name="state">
+                            </div>
+                            <div class="f-row">
+                                <label>Phone* :</label>
+                                <input type="text" id="edit_phone" name="phone" style="width: 70px; flex: none;">
+                                <label style="width: auto;">Sex:</label>
+                                <select id="edit_gender" name="gender" style="width: 60px; flex: none;"><option>M</option><option>F</option></select>
+                                <label style="width: auto;">Age:</label>
+                                <input type="text" id="edit_age" name="age" style="width: 30px; flex: none;">
+                                <select id="edit_age_unit" name="age_unit" style="width: 50px; flex: none;"><option value="Year">Year</option><option value="Month">Month</option><option value="Days">Days</option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Date of visit* :</label>
+                                <input type="text" id="edit_date_of_visit" readonly style="width: 140px; flex: none;">
+                            </div>
+                            <div class="f-row">
+                                <label>Blood Group:</label>
+                                <select><option>Unknown</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option><option>O+</option><option>O-</option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Pro. Diagnosis:</label>
+                                <select><option>Unknown</option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Department:</label>
+                                <select id="edit_department_id" name="department_id"></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Unit:</label>
+                                <select><option></option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Doctor Name* :</label>
+                                <select id="edit_doctor_id" name="doctor_id"></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Specialty:</label>
+                                <input type="text" readonly>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Column 2: Department -->
+                    <div class="col-dept">
+                        <h4>Department</h4>
+                        <div id="edit_dept_list">
+                            <!-- Injected by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Column 3: Bed and Actions -->
+                    <div class="col-bed">
+                        <div class="bed-table">
+                            <table>
+                                <tr><th>Department</th><th>Ward</th><th>Bed no</th><th>Bed charge</th><th>Allocated</th></tr>
+                                <tr>
+                                    <td id="e_grid_dept"></td>
+                                    <td id="e_grid_ward"></td>
+                                    <td id="e_grid_bed"></td>
+                                    <td id="e_grid_charge"></td>
+                                    <td id="e_grid_alloc"></td>
+                                </tr>
+                            </table>
+                        </div>
+                        <div class="bed-details">
+                            <h4>Bed Details</h4>
+                            <div class="b-row">
+                                <span style="width:40px;">Floor:</span>
+                                <select style="width: 120px; flex: none;"><option>Select Floor</option></select>
+                            </div>
+                            <div class="b-row">
+                                <input type="text" id="edit_ward" name="ward" placeholder="Ward" form="ipdEditForm" style="width: 120px; flex: none;">
+                            </div>
+                            <div class="b-row">
+                                <input type="text" id="edit_dept_text" placeholder="Dept" readonly style="width: 120px; flex: none;">
+                            </div>
+                            <div class="b-row">
+                                <span style="width:40px;">Bed No</span>
+                                <input type="text" id="edit_bed_number" name="bed_number" form="ipdEditForm" style="width: 80px; flex: none;">
+                            </div>
+                            
+                            <div class="b-row" style="margin-top: 15px; justify-content: flex-end; gap: 10px;">
+                                <button type="button" class="f-btn light" onclick="document.getElementById('ipdEditForm').dispatchEvent(new Event('submit'))"><i class="fa-solid fa-save"></i> Update</button>
+                                <button type="button" class="f-btn light" onclick="closeWindow('editAdmissionWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dept Transfer Window -->
+        <div id="deptTransferWindow" class="modal-overlay" style="display:none;">
+            <div id="transferRegModal" class="reg-modal">
+                <div id="transferRegHeader" class="reg-header">
+                    <span>Dept Transfer</span>
+                </div>
+                <div class="reg-body">
+                    <!-- Column 1: Form Fields -->
+                    <div class="col-form">
+                        <form id="ipdTransferForm" style="display: flex; flex-direction: column; gap: 8px;">
+                            <div class="f-row" style="background:#e3f2fd; padding:5px; border-radius:4px; font-weight:bold;">
+                                <label>Enter I.P. No* :</label>
+                                <input type="text" id="t_search_ipd_number" placeholder="Enter IPD No" style="width: 120px; flex: none;">
+                                <button type="button" class="f-btn" onclick="searchTransferPatient()">Search</button>
+                            </div>
+                            <div class="f-row">
+                                <label>Source* :</label>
+                                <input type="text" id="t_source" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Patient type* :</label>
+                                <input type="text" id="t_patient_type" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Patient ID:</label>
+                                <input type="text" id="t_ipd_number" name="ipd_number" readonly>
+                                <input type="hidden" id="t_uhid" name="uhid">
+                            </div>
+                            <div class="f-row">
+                                <label>Name* :</label>
+                                <input type="text" id="t_patientName" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Guardian Name* :</label>
+                                <input type="text" id="t_guardianName" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Address* :</label>
+                                <input type="text" id="t_address" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>City/Village* :</label>
+                                <input type="text" id="t_city" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>State* :</label>
+                                <input type="text" id="t_state" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Age:</label>
+                                <input type="text" id="t_age" readonly style="width: 60px; flex: none;">
+                                <label style="width: auto;">Sex:</label>
+                                <input type="text" id="t_gender" readonly style="width: 60px; flex: none;">
+                            </div>
+                            <div class="f-row">
+                                <label>Phone* :</label>
+                                <input type="text" id="t_phone" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Date Of Transfer* :</label>
+                                <input type="text" id="t_date_of_transfer" value="" style="width: 140px; flex: none;">
+                            </div>
+                            <div class="f-row">
+                                <label>Current Dept:</label>
+                                <input type="text" id="t_current_dept" readonly style="background:#ffcdd2; color:#b71c1c;">
+                                <input type="hidden" id="t_current_dept_id">
+                            </div>
+                            <div class="f-row">
+                                <label>Department* :</label>
+                                <select id="t_new_department_id" name="new_department_id"></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Unit* :</label>
+                                <select id="t_new_unit_id"><option></option></select>
+                            </div>
+                            <div class="f-row">
+                                <label>Doctor Name* :</label>
+                                <select id="t_new_doctor_id" name="new_doctor_id"></select>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Column 2: Department -->
+                    <div class="col-dept">
+                        <h4>Bed History</h4>
+                        <div class="bed-table" style="max-height:120px; min-height:80px; margin-bottom:10px;">
+                            <table id="t_history_table">
+                                <thead>
+                                    <tr><th>Floor</th><th>Dept</th><th>Ward</th><th>Bed No</th><th>Status</th><th>Comment</th></tr>
+                                </thead>
+                                <tbody>
+                                </tbody>
+                            </table>
+                        </div>
+                        <h4>Department</h4>
+                        <div id="t_dept_list">
+                            <!-- Injected by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Column 3: Bed and Actions -->
+                    <div class="col-bed">
+                        <div class="bed-table">
+                            <table>
+                                <tr><th>Department</th><th>Ward</th><th>Bed no</th><th>Bed charge</th><th>Allocated</th></tr>
+                                <tr>
+                                    <td id="t_grid_dept"></td>
+                                    <td id="t_grid_ward"></td>
+                                    <td id="t_grid_bed"></td>
+                                    <td id="t_grid_charge"></td>
+                                    <td id="t_grid_alloc"></td>
+                                </tr>
+                            </table>
+                        </div>
+                        <div class="bed-details">
+                            <h4>Bed Details</h4>
+                            <div class="b-row">
+                                <span style="width:40px;">Floor:</span>
+                                <select style="width: 120px; flex: none;"><option>Select Floor</option></select>
+                            </div>
+                            <div class="b-row">
+                                <input type="text" id="t_new_ward" name="new_ward" placeholder="Ward" form="ipdTransferForm" style="width: 120px; flex: none;">
+                            </div>
+                            <div class="b-row">
+                                <span style="width:40px;">Bed No</span>
+                                <input type="text" id="t_new_bed_number" name="new_bed_number" form="ipdTransferForm" style="width: 80px; flex: none;">
+                            </div>
+                            <div class="b-row">
+                                <span style="width:40px;">Comment</span>
+                                <input type="text" id="t_comment" name="comment" form="ipdTransferForm" style="width: 150px; flex: none;">
+                            </div>
+                            
+                            <div class="b-row" style="margin-top: 15px; justify-content: flex-end; gap: 10px;">
+                                <button type="button" class="f-btn light" onclick="document.getElementById('ipdTransferForm').dispatchEvent(new Event('submit'))"><i class="fa-solid fa-save"></i> Transfer</button>
+                                <button type="button" class="f-btn light" onclick="printTransferCasePaper()"><i class="fa-solid fa-print"></i> Print Transfer Case Paper</button>
+                                <button type="button" class="f-btn light" onclick="closeWindow('deptTransferWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Discharge Window -->
+        <div id="dischargeWindow" class="modal-overlay" style="display:none;">
+            <div id="dischargeRegModal" class="reg-modal">
+                <div id="dischargeRegHeader" class="reg-header">
+                    <span>Discharge</span>
+                    <button class="f-btn red" onclick="closeWindow('dischargeWindow'); openWindow('cancelDischargeWindow');" style="margin-left:auto; margin-right:10px;">Cancel Discharge</button>
+                </div>
+                <div class="reg-body">
+                    <!-- Column 1: Patient Information -->
+                    <div class="col-form" style="flex:1.2;">
+                        <form id="ipdDischargeForm" style="display: flex; flex-direction: column; gap: 8px;">
+                            <div class="f-row" style="background:#e3f2fd; padding:5px; border-radius:4px; font-weight:bold;">
+                                <label>Enter Patient IPD No. :</label>
+                                <input type="text" id="d_search_ipd_number" placeholder="Enter IPD No" style="width: 120px; flex: none;">
+                                <button type="button" class="f-btn" onclick="searchDischargePatient('discharge')">Search</button>
+                            </div>
+                            <div class="f-row">
+                                <label>UHID/C.R.No. :</label>
+                                <input type="text" id="d_uhid" readonly>
+                                <input type="hidden" id="d_ipd_number" name="ipd_number">
+                            </div>
+                            <div class="f-row">
+                                <label>Admission Date :</label>
+                                <input type="text" id="d_adm_date" readonly style="width: 80px; flex: none;">
+                                <label style="width: auto;">Time :</label>
+                                <input type="text" id="d_adm_time" readonly style="width: 80px; flex: none;">
+                            </div>
+                            <div class="f-row">
+                                <label>Patient Name :</label>
+                                <input type="text" id="d_patientName" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Guardian :</label>
+                                <input type="text" id="d_guardianName" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Age/Sex :</label>
+                                <input type="text" id="d_age_sex" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Address :</label>
+                                <input type="text" id="d_address" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>City :</label>
+                                <input type="text" id="d_city" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>State :</label>
+                                <input type="text" id="d_state" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Dept :</label>
+                                <input type="text" id="d_department" readonly>
+                            </div>
+                            <div class="f-row">
+                                <label>Bed Detail :</label>
+                                <input type="text" id="d_bed_detail" readonly>
+                            </div>
+                            
+                            <div id="d_advice_status_banner" style="display:none; padding:6px 10px; border-radius:4px; font-size:12px; margin-top:6px;"></div>
+
+                            <h4 style="margin:10px 0 5px 0; color:#0d47a1;">Patient Discharge Details</h4>
+                            <div class="f-row">
+                                <label>Discharge Date :</label>
+                                <input type="date" id="d_discharge_date" name="discharge_date" required style="width: 120px; flex: none;">
+                                <label style="width: auto;">Time :</label>
+                                <input type="time" id="d_discharge_time" name="discharge_time" required style="width: 100px; flex: none;">
+                            </div>
+                            <div class="f-row">
+                                <label>Discharge Status :</label>
+                                <select id="d_discharge_status" name="discharge_status">
+                                    <option value="NORMAL">NORMAL</option>
+                                    <option value="LAMA">LAMA</option>
+                                    <option value="DAMA">DAMA</option>
+                                    <option value="TRANSFER">TRANSFER</option>
+                                    <option value="DEATH">DEATH</option>
+                                </select>
+                            </div>
+                            <div class="f-row">
+                                <label>ICD-X :</label>
+                                <input type="text" id="d_icd_code" name="icd_code">
+                            </div>
+                            <div class="f-row">
+                                <label>Final Diagnosis :</label>
+                                <input type="text" id="d_final_diagnosis" name="final_diagnosis">
+                                <button type="button" class="f-btn">Add</button>
+                            </div>
+                            <div class="f-row">
+                                <label>Remark :</label>
+                                <input type="text" id="d_remark" name="remark">
+                            </div>
+                            
+                            <div class="b-row" style="margin-top: 15px; justify-content: flex-end; gap: 10px;">
+                                <button type="button" class="f-btn light" onclick="submitDischarge('POST')"><i class="fa-solid fa-save"></i> Save</button>
+                                <button type="button" class="f-btn light" onclick="submitDischarge('PUT')"><i class="fa-solid fa-edit"></i> Update</button>
+                                <button type="button" class="f-btn light" onclick="printDischargeSummary()"><i class="fa-solid fa-print"></i> Print</button>
+                                <button type="button" class="f-btn light" onclick="closeWindow('dischargeWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Column 2: Grids -->
+                    <div class="col-bed" style="flex:2.5; flex-direction:row;">
+                        <div style="flex:1; display:flex; flex-direction:column; gap:10px;">
+                            <div class="bed-details">
+                                <h4 style="margin:0 0 5px 0;">Bed Details</h4>
+                                <div class="bed-table" style="max-height:200px; overflow-y:auto; border:1px solid #ccc; background:white;">
+                                    <table id="d_history_table">
+                                        <thead>
+                                            <tr><th>Dept</th><th>Ward</th><th>Date</th><th>Bed No</th><th>Status</th></tr>
+                                        </thead>
+                                        <tbody></tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        <div style="flex:1.5; display:flex; flex-direction:column; gap:10px;">
+                            <div class="bed-details">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+                                    <h4 style="margin:0;">Patient Service Details</h4>
+                                    <button class="f-btn green" onclick="alert('Cash Receipt module opening...')">Cash Receipt</button>
+                                </div>
+                                <div class="bed-table" style="max-height:200px; overflow-y:auto; border:1px solid #ccc; background:white;">
+                                    <table>
+                                        <thead>
+                                            <tr><th>Service</th><th>Service No.</th><th>Service Type</th><th>Amt</th><th>Dis.</th><th>Pay</th><th>Status</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr><td colspan="7" style="text-align:center; color:#888;">No active services to bill</td></tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- IPD Discharge Success Modal -->
+        <div id="ipdDischargeSuccessModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:10000; justify-content:center; align-items:center;" onclick="if(event.target === this) closeDischargeSuccessModal();">
+            <div style="background:#ffffff; border-radius:10px; width:440px; max-width:92%; padding:26px 28px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.3); font-family:Cambria, Georgia, 'Times New Roman', serif; text-align:center; position:relative;">
+                
+                
+
+                <div style="width:58px; height:58px; margin:0 auto 16px auto; background:#dcfce7; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#16a34a; font-size:30px;">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+
+                <h3 id="ipdDischargeSuccessTitle" style="margin:0 0 10px 0; color:#0f172a; font-size:18px; font-weight:700;">
+                    Patient Discharged Successfully
+                </h3>
+
+                <p id="ipdDischargeSuccessMessage" style="margin:0 0 20px 0; color:#475569; font-size:14px; line-height:1.5;">
+                    Patient has been discharged successfully.
+                </p>
+
+                <div style="display:flex; justify-content:center;">
+                    <button type="button" class="btn btn-primary" id="btnDischargeSuccessOk" style="background:#16a34a; border-color:#16a34a; color:#fff; padding:8px 36px; font-size:14px; font-weight:600; min-width:120px; cursor:pointer; border-radius:5px;" onclick="closeDischargeSuccessModal()">
+                        OK
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- IPD Discharge Error Modal -->
+        <div id="ipdDischargeErrorModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(15,23,42,0.6); z-index:10001; justify-content:center; align-items:center;" onclick="if(event.target === this) closeDischargeErrorModal();">
+            <div style="background:#ffffff; border-radius:10px; width:440px; max-width:92%; padding:26px 28px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.3); font-family:Cambria, Georgia, 'Times New Roman', serif; text-align:center; position:relative;">
+                
+                
+
+                <div style="width:58px; height:58px; margin:0 auto 16px auto; background:#fee2e2; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#dc2626; font-size:30px;">
+                    <i class="fa-solid fa-circle-exclamation"></i>
+                </div>
+
+                <h3 id="ipdDischargeErrorTitle" style="margin:0 0 10px 0; color:#0f172a; font-size:18px; font-weight:700;">
+                    Discharge Failed
+                </h3>
+
+                <p id="ipdDischargeErrorMessage" style="margin:0 0 20px 0; color:#475569; font-size:14px; line-height:1.5;">
+                    Unable to process discharge.
+                </p>
+
+                <div style="display:flex; justify-content:center;">
+                    <button type="button" class="btn" id="btnDischargeErrorOk" style="background:#dc2626; color:white; border-color:#dc2626; padding:8px 36px; font-size:14px; font-weight:600; min-width:120px; cursor:pointer; border-radius:5px;" onclick="closeDischargeErrorModal()">
+                        OK
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cancel Discharge Window -->
+        <div id="cancelDischargeWindow" class="modal-overlay" style="display:none;">
+            <div id="cancelRegModal" class="reg-modal">
+                <div id="cancelRegHeader" class="reg-header">
+                    <span><i class="fa-solid fa-ban" style="margin-right:6px;"></i> Cancel Discharge</span>
+                    
+                </div>
+                <form id="ipdCancelDischargeForm">
+                    <div class="cancel-discharge-body">
+                        <div class="f-row cd-search-box">
+                            <label>Enter Patient IPD No. :</label>
+                            <input type="text" id="cd_search_ipd_number" placeholder="Enter IPD No" style="width: 150px; flex: none;">
+                            <button type="button" class="f-btn" onclick="searchDischargePatient('cancel')"><i class="fa-solid fa-search"></i> Search</button>
+                        </div>
+                        <div class="f-row"><label>UHID/C.R.No. :</label><input type="text" id="cd_uhid" readonly></div>
+                        <div class="f-row"><label>Patient Name :</label><input type="text" id="cd_patientName" readonly></div>
+                        <div class="f-row"><label>Guardian :</label><input type="text" id="cd_guardianName" readonly></div>
+                        <div class="f-row"><label>Admission Date :</label><input type="text" id="cd_adm_date" readonly></div>
+                        <div class="f-row"><label>Department :</label><input type="text" id="cd_department" readonly></div>
+                        <div class="f-row"><label>Bed Detail :</label><input type="text" id="cd_bed_detail" readonly></div>
+                        <hr style="margin: 4px 0; border: none; border-top: 1px solid rgba(13, 71, 161, 0.2);">
+                        <div class="f-row"><label>Discharge Date :</label><input type="text" id="cd_discharge_date" readonly></div>
+                        <div class="f-row"><label>Discharge Time :</label><input type="text" id="cd_discharge_time" readonly></div>
+                        <div class="f-row"><label>Discharge Status :</label><input type="text" id="cd_discharge_status" readonly></div>
+                        <div class="f-row"><label>Final Diagnosis :</label><input type="text" id="cd_final_diagnosis" readonly></div>
+                        <div class="f-row"><label>Remark :</label><input type="text" id="cd_remark" readonly></div>
+                        
+                        <div class="f-row" style="margin-top:4px;">
+                            <label style="color:#c62828;">Cancellation Reason* :</label>
+                            <input type="text" id="cd_cancellation_reason" name="cancellation_reason" required style="border-color:#c62828;">
+                            <input type="hidden" id="cd_ipd_number" name="ipd_number">
+                        </div>
+                    </div>
+                    
+                    <div class="cancel-discharge-footer">
+                        <button type="button" class="f-btn red" onclick="submitCancelDischarge()"><i class="fa-solid fa-ban"></i> Cancel Discharge</button>
+                        <button type="button" class="f-btn light" onclick="closeWindow('cancelDischargeWindow'); openWindow('dischargeWindow');"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- In Patient Search Window -->
+        <div id="inPatientSearchWindow" class="modal-overlay" style="display:none;">
+            <div id="inPatientSearchModal" class="reg-modal" style="width: 800px; height: 90vh;">
+                <div id="searchHeader" class="reg-header">
+                    <span>In Patient Search</span>
+                </div>
+                <div class="reg-body" style="display: flex; flex-direction: column; gap: 10px;">
+                    <!-- Top Search Bar -->
+                    <div style="background:#e3f2fd; padding:10px; border-radius:4px; font-weight:bold; display:flex; align-items:center; gap:10px;">
+                        <label>Enter UHID/C.R.No :</label>
+                        <input type="text" id="ips_uhid" placeholder="Enter UHID">
+                        <button type="button" class="f-btn" onclick="executeInPatientSearch()">Search</button>
+                        <button type="button" class="f-btn light" style="margin-left:auto;" onclick="closeWindow('inPatientSearchWindow')">Close</button>
+                    </div>
+
+                    <!-- Top Split: Patient Details (Left/Right) & Bed History (Middle conceptually) -->
+                    <div style="display: flex; gap: 15px; flex-wrap: wrap;">
+                        <!-- Left Demographics -->
+                        <div class="col-form" style="flex:1;">
+                            <form style="display: flex; flex-direction: column; gap: 5px;">
+                                <div class="f-row"><label>I.P. No :</label><input type="text" id="ips_ipd_number" readonly></div>
+                                <div class="f-row"><label>Patient Name :</label><input type="text" id="ips_patient_name" readonly></div>
+                                <div class="f-row"><label>Guardian :</label><input type="text" id="ips_guardian" readonly></div>
+                                <div class="f-row">
+                                    <label>Age :</label><input type="text" id="ips_age" readonly style="width:50px; flex:none;">
+                                    <label style="width:auto; margin-left:5px;">Sex :</label><input type="text" id="ips_sex" readonly style="width:40px; flex:none;">
+                                </div>
+                            </form>
+                        </div>
+                        <!-- Right Demographics -->
+                        <div class="col-form" style="flex:1;">
+                            <form style="display: flex; flex-direction: column; gap: 5px;">
+                                <div class="f-row"><label>City :</label><input type="text" id="ips_city" readonly></div>
+                                <div class="f-row"><label>State :</label><input type="text" id="ips_state" readonly></div>
+                                <div class="f-row"><label>Address :</label><input type="text" id="ips_address" readonly></div>
+                                <div class="f-row"><label>Source :</label><input type="text" id="ips_source" readonly></div>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Middle: Bed History -->
+                    <div>
+                        <h4 style="margin: 0 0 5px 0; color: #0d47a1;">Bed History</h4>
+                        <div class="bed-table" style="max-height: 150px; overflow-y: auto; border: 1px solid #ccc;">
+                            <table id="ips_bed_history">
+                                <thead>
+                                    <tr>
+                                        <th>Floor</th>
+                                        <th style="text-align:left;">Dept</th>
+                                        <th style="text-align:left;">Ward</th>
+                                        <th style="text-align:center;">Date</th>
+                                        <th style="text-align:center;">Bed No</th>
+                                        <th style="text-align:center;">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Dynamic rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Bottom: Service History -->
+                    <div style="flex: 1; display: flex; flex-direction: column;">
+                        <h4 style="margin: 0 0 5px 0; color: #0d47a1;">Service History</h4>
+                        <div class="bed-table" style="flex: 1; min-height: 150px; overflow-y: auto; border: 1px solid #ccc;">
+                            <table id="ips_service_history">
+                                <thead>
+                                    <tr>
+                                        <th style="text-align:left;">Service Name</th>
+                                        <th style="text-align:center;">Service Date</th>
+                                        <th style="text-align:left;">Service Type</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- Dynamic rows -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================================================== -->
+        <!-- IPD ADMISSION ADVICE WINDOW (RECEPTION / IPD MODULE)       -->
+        <!-- ======================================================== -->
+        <div id="admissionAdviceWindow" class="modal-overlay" style="display:none;">
+            <div id="admissionAdviceModal" class="reg-modal" style="width: 1320px; max-width: 96vw; height: 92vh; display: flex; flex-direction: column;">
+                <div id="admissionAdviceHeader" class="reg-header" style="background:#004080; color:#fff; display:flex; align-items:center; justify-content:space-between; padding:8px 14px;">
+                    <span><i class="fa-solid fa-hospital-user" style="color: #60a5fa; margin-right:6px;"></i> Doctor Admission Advice & Reception Registration</span>
+                    <button type="button" class="f-btn light" style="margin-left:auto; padding:2px 8px;" onclick="closeWindow('admissionAdviceWindow')"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="reg-body" style="display: flex; flex-direction: column; gap: 8px; flex: 1; overflow: hidden; padding: 10px;">
+                    <!-- Filter Toolbar -->
+                    <div style="background:#f1f5f9; padding:8px 12px; border:1px solid #cbd5e1; border-radius:4px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">Search:</label>
+                            <input type="text" id="aaSearchInput" placeholder="UHID / Name / Advice No..." style="width:190px; padding:3px 6px;" oninput="loadAdmissionAdviceList()">
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">Department:</label>
+                            <select id="aaDeptFilter" style="width:145px; padding:3px 4px;" onchange="loadAdmissionAdviceList()">
+                                <option value="">All Departments</option>
+                            </select>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">Status:</label>
+                            <select id="aaStatusFilter" style="width:170px; padding:3px 4px;" onchange="loadAdmissionAdviceList()">
+                                <option value="Pending Reception" selected>Pending Reception (Default)</option>
+                                <option value="Admitted">Admitted</option>
+                                <option value="Cancelled">Cancelled</option>
+                                <option value="all">All Statuses</option>
+                            </select>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">From:</label>
+                            <input type="date" id="aaFromDate" style="padding:2px 4px;" onchange="loadAdmissionAdviceList()">
+                            <label style="font-weight:bold; font-size:12px;">To:</label>
+                            <input type="date" id="aaToDate" style="padding:2px 4px;" onchange="loadAdmissionAdviceList()">
+                        </div>
+                        <div style="margin-left:auto; display:flex; gap:6px;">
+                            <button type="button" class="f-btn" onclick="loadAdmissionAdviceList()"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
+                            <button type="button" class="f-btn light" onclick="resetAdmissionAdviceFilters()"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+                            <button type="button" class="f-btn light" onclick="loadAdmissionAdviceList()"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button>
+                            <button type="button" class="f-btn light" onclick="closeWindow('admissionAdviceWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                        </div>
+                    </div>
+
+                    <!-- 14-Column Admission Advice Table Container -->
+                    <div style="flex:1; overflow:auto; border:1px solid #ccc; background:#fff;">
+                        <table id="admissionAdviceTable" style="width:100%; min-width:1300px; border-collapse:collapse; font-size:12px; text-align:left;">
+                            <thead style="background:#004080; color:#fff; position:sticky; top:0; z-index:2;">
+                                <tr>
+                                    <th style="padding:6px; width:45px; text-align:center;">S.No.</th>
+                                    <th style="padding:6px; width:110px;">Advice No.</th>
+                                    <th style="padding:6px; width:90px;">Advice Date</th>
+                                    <th style="padding:6px; width:80px;">Advice Time</th>
+                                    <th style="padding:6px; width:85px;">UHID No.</th>
+                                    <th style="padding:6px; width:140px;">Patient Name</th>
+                                    <th style="padding:6px; width:75px;">Age/Sex</th>
+                                    <th style="padding:6px; width:120px;">Department</th>
+                                    <th style="padding:6px; width:140px;">Attending/Admitting Doctor</th>
+                                    <th style="padding:6px; width:130px;">Provisional Diagnosis</th>
+                                    <th style="padding:6px; width:95px; text-align:center;">Admission Priority</th>
+                                    <th style="padding:6px; min-width:140px;">Clinical Reason</th>
+                                    <th style="padding:6px; width:100px; text-align:center;">Advice Status</th>
+                                    <th style="padding:6px; width:150px; text-align:center;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="admissionAdviceTableBody">
+                                <tr>
+                                    <td colspan="14" style="text-align:center; padding:20px; color:#64748b;">Loading admission advice records...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div id="aaEmptyState" style="display:none; text-align:center; padding:40px 20px; color:#64748b;">
+                            <i class="fa-solid fa-inbox" style="font-size:36px; color:#cbd5e1; display:block; margin-bottom:10px;"></i>
+                            <div style="font-size:14px; font-weight:bold; color:#475569;">No Admission Advice Records Found</div>
+                            <div style="font-size:12px; margin-top:4px;">No doctor admission advice records match the selected filter criteria.</div>
+                        </div>
+                    </div>
+
+                    <!-- Footer / Summary Info -->
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#475569; padding:2px 4px;">
+                        <div>Total Advice Records: <strong id="aaTotalCount">0</strong> | Showing Doctor Admission Advice Records</div>
+                        <div>Tip: Click <strong>Admit Patient</strong> on pending advice to pre-fill registration and admit to ward.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW ADMISSION ADVICE DETAILS MODAL -->
+        <div id="viewAdmissionAdviceModal" style="display:none;">
+            <div class="advice-modal-container">
+                <!-- Modal Header -->
+                <div class="advice-modal-header">
+                    <span class="modal-title"><i class="fa-solid fa-file-medical"></i> Doctor Admission Advice Details</span>
+                    <button type="button" class="close-btn" onclick="closeWindow('viewAdmissionAdviceModal')" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+
+                <!-- Printable Document Area -->
+                <div id="printAdmissionAdviceSlipArea">
+                    <!-- Slip Header -->
+                    <div style="text-align:center; border-bottom:2px solid #0f172a; padding-bottom:12px; margin-bottom:16px; width:100%;">
+                        <h2 style="margin:0; font-size:21px; color:#004080; font-weight:800; letter-spacing:0.5px;">MGU HOSPITAL</h2>
+                        <h4 style="margin:3px 0 0 0; font-size:13px; color:#334155; font-weight:normal;">A unit of Mansarovar Group (Run by Sri Sai Gramothan samiti)</h4>
+                        <div style="font-size:11.5px; color:#64748b; margin-top:3px;">Address : 56/3, Village Gadia, Bilkisganj, Sehore, (M.P.) Pin: 466111 | Ph.: 0756 2298295</div>
+                        <div style="margin-top:9px; display:inline-block; padding:3px 14px; background:#e0f2fe; border:1px solid #bae6fd; border-radius:4px;">
+                            <span style="font-size:13.5px; font-weight:700; color:#0369a1; text-transform:uppercase; letter-spacing:0.8px;">Doctor's Admission Advice Order</span>
+                        </div>
+                    </div>
+
+                    <!-- Metadata Table Grid -->
+                    <table class="advice-details-table">
+                        <colgroup>
+                            <col style="width: 18%;">
+                            <col style="width: 32%;">
+                            <col style="width: 18%;">
+                            <col style="width: 32%;">
+                        </colgroup>
+                        <tbody>
+                            <tr>
+                                <td class="advice-label">Advice No:</td>
+                                <td class="advice-val advice-highlight" id="viewAdviceNo">--</td>
+                                <td class="advice-label">Date &amp; Time:</td>
+                                <td class="advice-val" id="viewAdviceDateTime">--</td>
+                            </tr>
+                            <tr>
+                                <td class="advice-label">UHID No:</td>
+                                <td class="advice-val" style="font-weight:700;" id="viewAdviceUhid">--</td>
+                                <td class="advice-label">OPD No:</td>
+                                <td class="advice-val" id="viewAdviceOpdNo">--</td>
+                            </tr>
+                            <tr>
+                                <td class="advice-label">Patient Name:</td>
+                                <td class="advice-val advice-highlight" id="viewAdvicePatientName">--</td>
+                                <td class="advice-label">Age / Sex:</td>
+                                <td class="advice-val" id="viewAdviceAgeSex">--</td>
+                            </tr>
+                            <tr>
+                                <td class="advice-label">Guardian Name:</td>
+                                <td class="advice-val" id="viewAdviceGuardian">--</td>
+                                <td class="advice-label">Phone / Contact:</td>
+                                <td class="advice-val" id="viewAdvicePhone">--</td>
+                            </tr>
+                            <tr>
+                                <td class="advice-label">Recommended Dept:</td>
+                                <td class="advice-val" id="viewAdviceDept">--</td>
+                                <td class="advice-label">Attending Doctor:</td>
+                                <td class="advice-val" style="font-weight:700; color:#0f172a;" id="viewAdviceDoctor">--</td>
+                            </tr>
+                            <tr>
+                                <td class="advice-label">Admission Priority:</td>
+                                <td class="advice-val" id="viewAdvicePriority">--</td>
+                                <td class="advice-label">Advice Status:</td>
+                                <td class="advice-val" id="viewAdviceStatus">--</td>
+                            </tr>
+                            <tr id="viewAdviceAdmittedRow" style="display:none; background:#ecfdf5;">
+                                <td class="advice-label" style="color:#065f46;">Admitted IPD No:</td>
+                                <td class="advice-val" style="font-weight:700; color:#065f46;" id="viewAdviceIpdNo">--</td>
+                                <td class="advice-label" style="color:#065f46;">Admitted At:</td>
+                                <td class="advice-val" style="color:#065f46;" id="viewAdviceAdmittedAt">--</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <!-- Clinical Findings (2-column responsive grid) -->
+                    <div class="clinical-grid">
+                        <div class="clinical-box">
+                            <div class="clinical-box-header"><i class="fa-solid fa-stethoscope"></i> Provisional Diagnosis</div>
+                            <div id="viewAdviceProvisionalDiagnosis" class="clinical-box-content">--</div>
+                        </div>
+                        <div class="clinical-box">
+                            <div class="clinical-box-header"><i class="fa-solid fa-hospital-user"></i> Clinical Reason for Admission</div>
+                            <div id="viewAdviceClinicalReason" class="clinical-box-content">--</div>
+                        </div>
+                    </div>
+
+                    <!-- Clinical Notes & Special Instructions (Full Width) -->
+                    <div class="clinical-box" style="margin-bottom:16px;">
+                        <div class="clinical-box-header"><i class="fa-solid fa-notes-medical"></i> Clinical Notes &amp; Special Instructions</div>
+                        <div id="viewAdviceClinicalNotes" class="clinical-box-content">--</div>
+                    </div>
+
+                    <!-- Doctor Signature & Verification Row -->
+                    <div style="margin-top:22px; padding-top:12px; display:flex; justify-content:space-between; align-items:flex-end; width:100%;">
+                        <div style="font-size:11px; color:#64748b; line-height:1.4;">
+                            <div>Generated via: <strong>MGU HIMS - IPD Admission Advice &amp; Reception</strong></div>
+                            <div>Document Type: Official Hospital Medical Admission Order</div>
+                        </div>
+                        <div style="text-align:center; min-width:240px; border-top:1.5px solid #0f172a; padding-top:6px;">
+                            <div style="font-weight:700; font-size:13.5px; color:#0f172a;" id="viewAdviceDoctorSig">Doctor Signature</div>
+                            <div style="font-size:11.5px; color:#475569; margin-top:2px;">Attending / Recommending Doctor</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal Footer -->
+                <div class="advice-modal-footer">
+                    <div id="viewAdviceActionSlot"></div>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <button type="button" class="f-btn" style="background:#0284c7; color:#fff; font-weight:600; padding:6px 14px; border:none; border-radius:4px; cursor:pointer; font-size:12px; display:inline-flex; align-items:center; gap:6px;" onclick="printAdmissionAdviceOrderSlip()"><i class="fa-solid fa-print"></i> Print Slip</button>
+                        <button type="button" class="f-btn light" style="padding:6px 16px; cursor:pointer; font-size:12px; font-weight:600; border-radius:4px;" onclick="closeWindow('viewAdmissionAdviceModal')"><i class="fa-solid fa-xmark"></i> Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================================================== -->
+        <!-- IPD DISCHARGE ADVICE WINDOW (RECEPTION / IPD MODULE)     -->
+        <!-- ======================================================== -->
+        <div id="dischargeAdviceWindow" class="modal-overlay" style="display:none;">
+            <div id="dischargeAdviceModal" class="reg-modal" style="width: 1280px; max-width: 96vw; height: 92vh; display: flex; flex-direction: column;">
+                <div id="dischargeAdviceHeader" class="reg-header">
+                    <span><i class="fa-solid fa-file-waveform" style="color: #d84315;"></i> Inpatient Discharge Advice & Orders</span>
+                    <button type="button" class="f-btn light" style="margin-left:auto; padding:2px 8px;" onclick="closeWindow('dischargeAdviceWindow')"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="reg-body" style="display: flex; flex-direction: column; gap: 8px; flex: 1; overflow: hidden; padding: 10px;">
+                    <!-- Filter Toolbar -->
+                    <div style="background:#f1f5f9; padding:8px 12px; border:1px solid #cbd5e1; border-radius:4px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">Search:</label>
+                            <input type="text" id="daSearchInput" placeholder="IPD No / UHID / Name / Advice No..." style="width:210px; padding:3px 6px;" oninput="loadDischargeAdviceList()">
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">Department:</label>
+                            <select id="daDeptFilter" style="width:150px; padding:3px 4px;" onchange="loadDischargeAdviceList()">
+                                <option value="">All Departments</option>
+                            </select>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">Status:</label>
+                            <select id="daStatusFilter" style="width:160px; padding:3px 4px;" onchange="loadDischargeAdviceList()">
+                                <option value="pending" selected>Pending Discharge (Admitted)</option>
+                                <option value="discharged">Discharged</option>
+                                <option value="cancelled">Cancelled</option>
+                                <option value="all">All Advice Orders</option>
+                            </select>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <label style="font-weight:bold; font-size:12px;">From:</label>
+                            <input type="date" id="daFromDate" style="padding:2px 4px;" onchange="loadDischargeAdviceList()">
+                            <label style="font-weight:bold; font-size:12px;">To:</label>
+                            <input type="date" id="daToDate" style="padding:2px 4px;" onchange="loadDischargeAdviceList()">
+                        </div>
+                        <div style="margin-left:auto; display:flex; gap:6px;">
+                            <button type="button" class="f-btn" onclick="loadDischargeAdviceList()"><i class="fa-solid fa-filter"></i> Filter</button>
+                            <button type="button" class="f-btn light" onclick="resetDischargeAdviceFilters()">Reset</button>
+                            <button type="button" class="f-btn light" onclick="closeWindow('dischargeAdviceWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                        </div>
+                    </div>
+
+                    <!-- 14-Column Discharge Advice Table Container -->
+                    <div style="flex:1; overflow:auto; border:1px solid #ccc; background:#fff;">
+                        <table id="dischargeAdviceTable" style="width:100%; border-collapse:collapse; font-size:12px; text-align:left;">
+                            <thead style="background:#004080; color:#fff; position:sticky; top:0; z-index:2;">
+                                <tr>
+                                    <th style="padding:6px; width:35px; text-align:center;">S.No.</th>
+                                    <th style="padding:6px; width:85px;">IPD No</th>
+                                    <th style="padding:6px; width:70px;">UHID</th>
+                                    <th style="padding:6px;">Patient Name</th>
+                                    <th style="padding:6px; width:65px;">Age/Sex</th>
+                                    <th style="padding:6px; width:85px;">Ward</th>
+                                    <th style="padding:6px; width:65px;">Bed No</th>
+                                    <th style="padding:6px;">Department</th>
+                                    <th style="padding:6px;">Consultant Doctor</th>
+                                    <th style="padding:6px; width:85px;">Advice Date</th>
+                                    <th style="padding:6px; width:80px; text-align:center;">Summary Status</th>
+                                    <th style="padding:6px; width:85px; text-align:center;">Advice Status</th>
+                                    <th style="padding:6px; width:80px; text-align:center;">Discharge Status</th>
+                                    <th style="padding:6px; width:220px; text-align:center;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dischargeAdviceTableBody">
+                                <tr>
+                                    <td colspan="14" style="text-align:center; padding:20px; color:#64748b;">Loading discharge advice records...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div id="daEmptyState" style="display:none; text-align:center; padding:40px 20px; color:#64748b;">
+                            <i class="fa-solid fa-inbox" style="font-size:36px; color:#cbd5e1; display:block; margin-bottom:10px;"></i>
+                            <div style="font-size:14px; font-weight:bold; color:#475569;">No Discharge Advice Records Found</div>
+                            <div style="font-size:12px; margin-top:4px;">No doctor discharge advice matches the selected filter criteria.</div>
+                        </div>
+                    </div>
+
+                    <!-- Footer / Summary Info -->
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#475569; padding:2px 4px;">
+                        <div>Total Records: <strong id="daTotalCount">0</strong> | Showing Pending Discharge Advice issued by Doctors</div>
+                        <div>Tip: Click <strong>Proceed to Discharge</strong> to automatically complete final administrative discharge in the IPD system.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW DISCHARGE ADVICE SLIP MODAL -->
+        <div id="viewDischargeAdviceModal" class="modal-overlay" style="display:none;">
+            <div class="reg-modal" style="width:720px; max-width:92vw; max-height:90vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
+                <div class="reg-header" style="background:#004080; color:#fff; display:flex; align-items:center; justify-content:space-between; padding:8px 14px;">
+                    <span><i class="fa-solid fa-file-waveform"></i> Official Discharge Advice Slip</span>
+                    <button type="button" class="f-btn light" style="padding:2px 6px;" onclick="closeWindow('viewDischargeAdviceModal')"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="reg-body" id="printAdviceSlipArea" style="flex:1; overflow-y:auto; padding:20px; background:#fff; font-family:Cambria, Georgia, 'Times New Roman', serif;">
+                    <!-- Slip Header -->
+                    <div style="text-align:center; border-bottom:2px solid #000; padding-bottom:8px; margin-bottom:12px;">
+                        <h2 style="margin:0; font-size:20px; color:#000;">MGU HOSPITAL</h2>
+                        <h4 style="margin:2px 0 0 0; font-size:13px; color:#333;">A unit of Mansarovar Group (Run by Sri Sai Gramothan samiti)</h4>
+                        <div style="font-size:11px; color:#555;">Address : 56/3, Village Gadia, Bilkisganj, Sehore, (M.P.) Pin: 466111 | Ph.: 0756 2298295</div>
+                        <h3 style="margin:8px 0 0 0; font-size:16px; font-weight:bold; text-decoration:underline;">DOCTOR'S DISCHARGE ADVICE / ORDER SLIP</h3>
+                    </div>
+
+                    <!-- Metadata Grid -->
+                    <table style="width:100%; font-size:12.5px; border-collapse:collapse; margin-bottom:12px; border:1px solid #ddd;">
+                        <tr style="background:#f8fafc;">
+                            <td style="padding:4px 8px; width:22%; font-weight:bold;">Advice No:</td>
+                            <td style="padding:4px 8px; width:28%; color:#004080; font-weight:bold;" id="slipAdviceNo">--</td>
+                            <td style="padding:4px 8px; width:22%; font-weight:bold;">Date & Time:</td>
+                            <td style="padding:4px 8px; width:28%;" id="slipDateTime">--</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:4px 8px; font-weight:bold;">IPD Number:</td>
+                            <td style="padding:4px 8px; font-weight:bold;" id="slipIpdNumber">--</td>
+                            <td style="padding:4px 8px; font-weight:bold;">UHID No:</td>
+                            <td style="padding:4px 8px;" id="slipUhid">--</td>
+                        </tr>
+                        <tr style="background:#f8fafc;">
+                            <td style="padding:4px 8px; font-weight:bold;">Patient Name:</td>
+                            <td style="padding:4px 8px; font-weight:bold;" id="slipPatientName">--</td>
+                            <td style="padding:4px 8px; font-weight:bold;">Age / Sex:</td>
+                            <td style="padding:4px 8px;" id="slipAgeSex">--</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:4px 8px; font-weight:bold;">Ward & Bed:</td>
+                            <td style="padding:4px 8px;" id="slipWardBed">--</td>
+                            <td style="padding:4px 8px; font-weight:bold;">Admission Date:</td>
+                            <td style="padding:4px 8px;" id="slipAdmDate">--</td>
+                        </tr>
+                        <tr style="background:#f8fafc;">
+                            <td style="padding:4px 8px; font-weight:bold;">Department:</td>
+                            <td style="padding:4px 8px;" id="slipDepartment">--</td>
+                            <td style="padding:4px 8px; font-weight:bold;">Issuing Doctor:</td>
+                            <td style="padding:4px 8px; font-weight:bold;" id="slipDoctor">--</td>
+                        </tr>
+                    </table>
+
+                    <!-- Clinical Findings Block -->
+                    <div style="margin-bottom:10px;">
+                        <div style="font-weight:bold; font-size:12.5px; border-bottom:1px solid #000; margin-bottom:4px;">1. Clinical Diagnosis:</div>
+                        <div id="slipDiagnosis" style="font-size:12.5px; padding-left:8px; white-space:pre-wrap;">--</div>
+                    </div>
+
+                    <div style="margin-bottom:10px;">
+                        <div style="font-weight:bold; font-size:12.5px; border-bottom:1px solid #000; margin-bottom:4px;">2. Doctor's Discharge Order & Clinical Instructions:</div>
+                        <div id="slipAdviceNotes" style="font-size:12.5px; padding-left:8px; white-space:pre-wrap;">--</div>
+                    </div>
+
+                    <div style="margin-bottom:10px;">
+                        <div style="font-weight:bold; font-size:12.5px; border-bottom:1px solid #000; margin-bottom:4px;">3. Treatment Advised / Discharge Medications:</div>
+                        <div id="slipTreatmentAdvised" style="font-size:12px; padding-left:8px; white-space:pre-wrap;">--</div>
+                    </div>
+
+                    <div style="margin-bottom:14px;">
+                        <div style="font-weight:bold; font-size:12.5px; border-bottom:1px solid #000; margin-bottom:4px;">4. Follow-up & Emergency Instructions:</div>
+                        <div id="slipFollowUp" style="font-size:12px; padding-left:8px; white-space:pre-wrap;">--</div>
+                    </div>
+
+                    <!-- Signatures -->
+                    <div style="display:flex; justify-content:space-between; margin-top:30px; padding-top:10px; font-size:12px;">
+                        <div>
+                            <div>Prepared by: IPD Staff</div>
+                            <div style="color:#64748b; font-size:11px;">MGU Hospital System Generated</div>
+                        </div>
+                        <div style="text-align:right;">
+                            <div style="border-top:1px solid #000; width:180px; text-align:center; padding-top:4px;">
+                                <strong id="slipDoctorSig">Authorized Doctor</strong><br>
+                                <span style="font-size:11px;">Signature & Stamp</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div style="background:#f1f5f9; padding:8px 14px; border-top:1px solid #cbd5e1; display:flex; justify-content:flex-end; gap:8px;">
+                    <button type="button" class="f-btn" onclick="printDischargeAdviceSlipDirect()"><i class="fa-solid fa-print"></i> Print Advice Slip</button>
+                    <button type="button" class="f-btn light" onclick="closeWindow('viewDischargeAdviceModal')">Close</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW DISCHARGE SUMMARY MODAL (READ-ONLY FOR RECEPTION) -->
+        <div id="viewDischargeSummaryModal" class="modal-overlay" style="display:none;">
+            <div class="reg-modal" style="width:1150px; max-width:96vw; height:94vh; display:flex; flex-direction:column; padding:0; overflow:hidden;">
+                <div class="reg-header" style="background:#0f172a; color:#fff; display:flex; align-items:center; justify-content:space-between; padding:8px 14px;">
+                    <span><i class="fa-solid fa-file-lines" style="color:#38bdf8;"></i> MGU Hospital Discharge Summary (Authorized Clinical Record)</span>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="f-btn" onclick="printDischargeSummaryIframe()"><i class="fa-solid fa-print"></i> Print Summary</button>
+                        <button type="button" class="f-btn light" style="padding:2px 6px;" onclick="closeWindow('viewDischargeSummaryModal')"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                </div>
+                <div style="flex:1; overflow:hidden;">
+                    <iframe id="viewDischargeSummaryIframe" src="" style="width:100%; height:100%; border:none;"></iframe>
+                </div>
+            </div>
+        </div>
+        <div id="patientListWindow" class="modal-overlay" style="display:none; width: 90%;">
+            <div class="window-header">
+                <div class="window-title"><i class="fa-solid fa-list-ul"></i> Admitted Patients</div>
+                <div class="window-controls"><button type="button" class="f-btn light" style="padding: 2px 10px; font-size: 11px; font-weight: bold;" onclick="closeWindow('patientListWindow')"><i class="fa-solid fa-times"></i> Close</button></div>
+            </div>
+            <div class="window-content" style="padding: 0;">
+                <table id="ipdTable">
+                    <thead>
+                        <tr>
+                            <th>IPD Number</th>
+                            <th>UHID</th>
+                            <th>Patient Name</th>
+                            <th>Department</th>
+                            <th>Doctor</th>
+                            <th>Ward</th>
+                            <th>Bed No</th>
+                            <th>Admission Date</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Rows will be populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <!-- Date Wise Admission Report Window -->
+    <div id="dateWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-calendar-days"></i> Date Wise Admission</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('dateWiseAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('dateWiseAdmissionReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="dwa_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To Date :</span>
+                <input type="date" id="dwa_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchDateWiseAdmissions()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <select id="dwa_sort_dept" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchDateWiseAdmissions()">
+                    <option value="">Sort By Dept</option>
+                    <option value="ASC">Dept (A-Z)</option>
+                    <option value="DESC">Dept (Z-A)</option>
+                </select>
+                
+                <select id="dwa_sort_ward" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchDateWiseAdmissions()">
+                    <option value="">Sort By Ward</option>
+                    <option value="ASC">Ward (A-Z)</option>
+                    <option value="DESC">Ward (Z-A)</option>
+                </select>
+                
+                <button type="button" class="f-btn light" onclick="closeWindow('dateWiseAdmissionReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <span style="margin-left: auto; font-weight: bold;">No. -> <span id="dwa_total_count">0</span></span>
+            </div>
+            
+            <!-- Search Strip -->
+            <div style="background: #fff9c4; padding: 10px; border-bottom: 1px solid #ccc; display: flex; align-items: center; gap: 20px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span>Search by patient Id.</span>
+                    <input type="text" id="dwa_search_id" oninput="fetchDateWiseAdmissions()" style="padding: 4px; border: 1px solid #ccc; width: 200px;">
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <span>Search by patient name</span>
+                    <input type="text" id="dwa_search_name" oninput="fetchDateWiseAdmissions()" style="padding: 4px; border: 1px solid #ccc; width: 200px;">
+                </div>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="dwa_table" style="width: 100%; min-width: 1400px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th>S.No</th>
+                            <th>UHID/C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th>Age/Sex</th>
+                            <th>Guardian</th>
+                            <th>Address</th>
+                            <th>Adm. date/Time</th>
+                            <th>Bed no</th>
+                            <th>Unit</th>
+                            <th>Consultant</th>
+                            <th>Pro. Diag.</th>
+                            <th>Type</th>
+                            <th>Dept</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Footer Toolbar -->
+            <div style="padding: 10px; background: #eee; border-top: 1px solid #ccc; text-align: center;">
+                <button type="button" class="f-btn" onclick="printDateWiseAdmissions()"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Wise Admission Report Window -->
+    <div id="departmentWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-building-user"></i> Department Wise Admission</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentWiseAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentWiseAdmissionReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="dept_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To Date :</span>
+                <input type="date" id="dept_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchDepartmentWiseAdmissions()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <select id="dept_sort_dept" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchDepartmentWiseAdmissions()">
+                    <option value="">Sort By Dept</option>
+                    <!-- Populated by JS -->
+                </select>
+                
+                <select id="dept_sort_ward" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchDepartmentWiseAdmissions()">
+                    <option value="">Search By Ward</option>
+                    <!-- Populated by JS -->
+                </select>
+                
+                <button type="button" class="f-btn light" onclick="closeWindow('departmentWiseAdmissionReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <span style="margin-left: auto; font-weight: bold;">No. -> <span id="dept_total_count">0</span></span>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="dept_table" style="width: 100%; min-width: 1400px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th>S.No</th>
+                            <th>UHID/C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th>Age/Sex</th>
+                            <th>Address</th>
+                            <th>Adm. date/Time</th>
+                            <th>Dis. date/Time</th>
+                            <th>Ward</th>
+                            <th>Bed no</th>
+                            <th>Unit</th>
+                            <th>Consultant</th>
+                            <th>Final Diag</th>
+                            <th>Type</th>
+                            <th>Panel</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Footer Toolbar -->
+            <div style="padding: 10px; background: #eee; border-top: 1px solid #ccc; text-align: center;">
+                <button type="button" class="f-btn" onclick="printDepartmentWiseAdmissions()"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn" onclick="exportDepartmentWiseAdmissions()"><i class="fa-solid fa-file-export"></i> Export</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Male/Female Admission Report Window -->
+    <div id="maleFemaleAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-venus-mars"></i> Male/Female Admission</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('maleFemaleAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('maleFemaleAdmissionReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="mf_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To Date :</span>
+                <input type="date" id="mf_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>Gender:</span>
+                <select id="mf_gender" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchMaleFemaleAdmissions()">
+                    <option value="ALL">ALL</option>
+                    <option value="MALE">MALE</option>
+                    <option value="FEMALE">FEMALE</option>
+                </select>
+                
+                <button type="button" class="f-btn" onclick="fetchMaleFemaleAdmissions()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <button type="button" class="f-btn light" onclick="closeWindow('maleFemaleAdmissionReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <span style="margin-left: auto; font-weight: bold;">No. of patient -> <span id="mf_total_count">0</span></span>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="mf_table" style="width: 100%; min-width: 1200px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th>S.No</th>
+                            <th>UHID/C.R.N.</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th>Guardian</th>
+                            <th>Address</th>
+                            <th>Age/Sex</th>
+                            <th>Adm. date</th>
+                            <th>Dis. date</th>
+                            <th>Bed no</th>
+                            <th>Department</th>
+                            <th>Source</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Footer Toolbar -->
+            <div style="padding: 10px; background: #eee; border-top: 1px solid #ccc; text-align: center;">
+                <button type="button" class="f-btn" onclick="printMaleFemaleAdmissions()"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Admit Report Window -->
+    <div id="patientAdmitReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Patient Admit Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAdmitReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAdmitReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>Select date :</span>
+                <input type="date" id="pa_selected_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchPatientAdmitReport()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <span>Department:</span>
+                <select id="pa_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchPatientAdmitReport()">
+                    <option value="All Departments">All Departments</option>
+                </select>
+                
+                <span>Ward:</span>
+                <select id="pa_ward" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchPatientAdmitReport()">
+                    <option value="All Wards">All Wards</option>
+                </select>
+                
+                <button type="button" class="f-btn light" onclick="closeWindow('patientAdmitReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <span style="margin-left: auto; font-weight: bold;">No. of patient -> <span id="pa_total_count">0</span></span>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="pa_table" style="width: 100%; min-width: 1300px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th>S.no</th>
+                            <th>CR_No</th>
+                            <th>Patient_id</th>
+                            <th>Name, c/o, address</th>
+                            <th>Age</th>
+                            <th>Sex</th>
+                            <th>Admit_Date</th>
+                            <th>Dept</th>
+                            <th>Unit</th>
+                            <th>Ward</th>
+                            <th>Bed No</th>
+                            <th>Pro_Diag</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Bottom Search & Print Section -->
+            <div style="padding: 10px; background: #fff9c4; border-top: 1px solid #fbc02d; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <label style="display: flex; align-items: center; gap: 5px;">
+                        <input type="checkbox" id="pa_search_id_check" onchange="togglePaSearch()"> Search by patient Id.
+                    </label>
+                    <input type="text" id="pa_search_id" disabled onkeyup="if(event.key==='Enter') fetchPatientAdmitReport()" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;" placeholder="...">
+                    
+                    <label style="display: flex; align-items: center; gap: 5px; margin-left: 15px;">
+                        <input type="checkbox" id="pa_search_name_check" onchange="togglePaSearch()"> Search by patient name
+                    </label>
+                    <input type="text" id="pa_search_name" disabled onkeyup="if(event.key==='Enter') fetchPatientAdmitReport()" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;" placeholder="...">
+                </div>
+                
+                <div style="display: flex; gap: 10px;">
+                    <button type="button" class="f-btn" onclick="printPatientAdmitReport('ALL')">All Dept Print</button>
+                    <button type="button" class="f-btn" onclick="printPatientAdmitReport('DEPT')">Dept Wise Print</button>
+                    <button type="button" class="f-btn" onclick="printPatientAdmitReport('WARD')">Ward Wise</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Transfer Report Window -->
+    <div id="patientTransferReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-truck-medical"></i> Patient Transfer Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientTransferReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientTransferReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>Start date :</span>
+                <input type="date" id="ptr_start_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <select id="ptr_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchPatientTransferReport()">
+                    <option value="All Departments">Select Department</option>
+                </select>
+                
+                <select id="ptr_ward" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchPatientTransferReport()">
+                    <option value="All Wards">Ward</option>
+                </select>
+                
+                <button type="button" class="f-btn" onclick="fetchPatientTransferReport()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <button type="button" class="f-btn light" onclick="closeWindow('patientTransferReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <span style="margin-left: auto; font-weight: bold;">No. of patient -> <span id="ptr_total_count">0</span></span>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="ptr_table" style="width: 100%; min-width: 1400px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th>S.No</th>
+                            <th>C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th>Age/Sex</th>
+                            <th>Adm. date</th>
+                            <th>Adm.In/T Time</th>
+                            <th>Dept</th>
+                            <th>Unit</th>
+                            <th>Bed No</th>
+                            <th>Ward</th>
+                            <th>T/D/d-Time</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Footer Toolbar -->
+            <div style="padding: 10px; background: #eee; border-top: 1px solid #ccc; text-align: center;">
+                <button type="button" class="f-btn" onclick="printPatientTransferReport()"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Discharge Report Window -->
+    <div id="patientDischargeReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-file-medical"></i> Patient Discharge Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDischargeReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDischargeReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="pdr_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To Date :</span>
+                <input type="date" id="pdr_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchPatientDischargeReport()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <select id="pdr_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchPatientDischargeReport()">
+                    <option value="All Departments">Department</option>
+                </select>
+                
+                <select id="pdr_ward" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;" onchange="fetchPatientDischargeReport()">
+                    <option value="All Wards">Ward</option>
+                </select>
+                
+                <button type="button" class="f-btn light" onclick="closeWindow('patientDischargeReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <span style="margin-left: auto; font-weight: bold;">No. of patient -> <span id="pdr_total_count">0</span></span>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="pdr_table" style="width: 100%; min-width: 1800px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th>S.No.</th>
+                            <th>C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th>Guardian</th>
+                            <th>Age/Sex</th>
+                            <th>Adm. date</th>
+                            <th>Dis. date</th>
+                            <th>D.Time</th>
+                            <th>Bed no</th>
+                            <th>Ward</th>
+                            <th>Department</th>
+                            <th>Unit</th>
+                            <th>Diag.</th>
+                            <th>Status</th>
+                            <th>Type</th>
+                            <th>Consultant</th>
+                            <th>User</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+            
+            <!-- Footer Toolbar -->
+            <div style="padding: 10px; background: #eee; border-top: 1px solid #ccc; text-align: center;">
+                <button type="button" class="f-btn" onclick="printPatientDischargeReport()"><i class="fa-solid fa-print"></i> Print</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Occupancy Report Window -->
+    <div id="departmentOccupancyReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <!-- 8 Resizer Handles for Edges and Corners -->
+        <div class="dor-resizer dor-resizer-t" data-direction="top"></div>
+        <div class="dor-resizer dor-resizer-r" data-direction="right"></div>
+        <div class="dor-resizer dor-resizer-b" data-direction="bottom"></div>
+        <div class="dor-resizer dor-resizer-l" data-direction="left"></div>
+        <div class="dor-resizer dor-resizer-tl" data-direction="top-left"></div>
+        <div class="dor-resizer dor-resizer-tr" data-direction="top-right"></div>
+        <div class="dor-resizer dor-resizer-bl" data-direction="bottom-left"></div>
+        <div class="dor-resizer dor-resizer-br" data-direction="bottom-right"></div>
+
+        <div class="window-header" id="dorWindowHeader">
+            <div class="window-title"><i class="fa-solid fa-bed"></i> Department Occupancy Rate</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentOccupancyReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentOccupancyReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; max-height: none;">
+            
+            <!-- ToolBar -->
+            <div id="dor_toolbar" style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="dor_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To date :</span>
+                <input type="date" id="dor_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchDepartmentOccupancyReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn" onclick="printDepartmentOccupancyReport()"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('departmentOccupancyReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <!-- Data Grid -->
+            <div id="dor_grid_container" style="flex: 1 1 auto; min-height: 0; overflow: auto; background: white;">
+                <table class="grid-table" id="dor_table" style="width: 100%; min-width: 650px; border-collapse: collapse;">
+                    <thead style="position: sticky; top: 0; z-index: 10; background: #e0e0e0;">
+                        <tr>
+                            <th style="width: 50px; text-align: center; background: #e0e0e0;">S.No.</th>
+                            <th style="background: #e0e0e0;">Service</th>
+                            <th style="text-align: center; background: #e0e0e0;">Available beds</th>
+                            <th style="text-align: center; background: #e0e0e0;">Male Occupied</th>
+                            <th style="text-align: center; background: #e0e0e0;">Female Occupied</th>
+                            <th style="text-align: center; background: #e0e0e0;">Occupied beds</th>
+                            <th style="text-align: center; background: #e0e0e0;">Bed Occupancy (%)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                    <tfoot style="position: sticky; bottom: 0; z-index: 10; font-weight: bold; background-color: #e8f5e9;">
+                        <tr>
+                            <td colspan="2" style="text-align: right; padding: 10px; background-color: #e8f5e9;">GRAND TOTAL</td>
+                            <td id="dor_total_available" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_male" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_female" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_occupied" style="text-align: center; background-color: #e8f5e9;">0</td>
+                            <td id="dor_total_percent" style="text-align: center; background-color: #e8f5e9;">0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ward/Bed Occupancy Report Window -->
+    <div id="wardOccupancyReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Ward/Bed Occupancy Rate</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('wardOccupancyReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('wardOccupancyReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px;">
+                <span>From date :</span>
+                <input type="date" id="wor_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To date :</span>
+                <input type="date" id="wor_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchWardOccupancyReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn" onclick="printWardOccupancyReport()"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('wardOccupancyReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="wor_table" style="width: 100%;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px; text-align: center;">S.No.</th>
+                            <th>Department</th>
+                            <th>Ward</th>
+                            <th style="text-align: center;">Available beds</th>
+                            <th style="text-align: center;">Occupied beds</th>
+                            <th style="text-align: center;">Bed Occupancy (%)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                    <tfoot style="position: sticky; bottom: 0; z-index: 10; font-weight: bold; background-color: #e8f5e9;">
+                        <tr>
+                            <td colspan="3" style="text-align: right; padding: 10px;">GRAND TOTAL</td>
+                            <td id="wor_total_available" style="text-align: center;">0</td>
+                            <td id="wor_total_occupied" style="text-align: center;">0</td>
+                            <td id="wor_total_percent" style="text-align: center;">0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Avg Rate Report Window -->
+    <div id="patientAvgRateReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Avg. Rate</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAvgRateReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAvgRateReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px;">
+                <span>From date :</span>
+                <input type="date" id="par_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To date :</span>
+                <input type="date" id="par_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchPatientAvgRateReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn" onclick="printPatientAvgRateReport()"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('patientAvgRateReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="par_table" style="width: 100%;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px; text-align: center;">S.No.</th>
+                            <th>Department</th>
+                            <th style="text-align: center;">Admission</th>
+                            <th style="text-align: center;">Avg/Day(Admission)</th>
+                            <th style="text-align: center;">Discharge</th>
+                            <th style="text-align: center;">Avg/Day(Discharge)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                    <tfoot style="position: sticky; bottom: 0; z-index: 10; font-weight: bold; background-color: #e8f5e9;">
+                        <tr>
+                            <td colspan="2" style="text-align: right; padding: 10px;">GRAND TOTAL</td>
+                            <td id="par_total_adm" style="text-align: center;">0</td>
+                            <td id="par_avg_adm" style="text-align: center;">0</td>
+                            <td id="par_total_dis" style="text-align: center;">0</td>
+                            <td id="par_avg_dis" style="text-align: center;">0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Avg Rate Ward Report Window -->
+    <div id="patientAvgRateWardReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Avg Rate-Ward</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientAvgRateWardReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientAvgRateWardReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px;">
+                <span>From date :</span>
+                <input type="date" id="parw_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To date :</span>
+                <input type="date" id="parw_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchPatientAvgRateWardReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn" onclick="printPatientAvgRateWardReport()"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('patientAvgRateWardReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="parw_table" style="width: 100%;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px; text-align: center;">S.No.</th>
+                            <th>Department</th>
+                            <th>Wards</th>
+                            <th style="text-align: center;">Admission</th>
+                            <th style="text-align: center;">Avg/Day(Admission)</th>
+                            <th style="text-align: center;">Discharge</th>
+                            <th style="text-align: center;">Avg/Day(Discharge)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                    <tfoot style="position: sticky; bottom: 0; z-index: 10; font-weight: bold; background-color: #e8f5e9;">
+                        <tr>
+                            <td colspan="3" style="text-align: right; padding: 10px;">GRAND TOTAL</td>
+                            <td id="parw_total_adm" style="text-align: center;">0</td>
+                            <td id="parw_avg_adm" style="text-align: center;">0</td>
+                            <td id="parw_total_dis" style="text-align: center;">0</td>
+                            <td id="parw_avg_dis" style="text-align: center;">0</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Death Report Window -->
+    <div id="patientDeathReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-bed-pulse"></i> Patient Death Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientDeathReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientDeathReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            
+            <!-- ToolBar -->
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px;">
+                <span>From date :</span>
+                <input type="date" id="pdth_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <span>To date :</span>
+                <input type="date" id="pdth_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchPatientDeathReport()"><i class="fa-solid fa-search"></i> Show</button>
+                
+                <select id="pdth_sort_by" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;" onchange="renderPatientDeathReport()">
+                    <option value="date">Sort By Date (Default)</option>
+                    <option value="dept">Short By Dept</option>
+                </select>
+
+                <button type="button" class="f-btn" onclick="printPatientDeathReport()"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('patientDeathReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                
+                <div style="margin-left: auto; font-weight: bold; background: white; padding: 4px 10px; border: 1px solid #ccc; border-radius: 4px;">
+                    No. of patient -> <span id="pdth_total_count">0</span>
+                </div>
+            </div>
+            
+            <!-- Data Grid -->
+            <div style="flex: 1; overflow: auto; background: white; min-height: 400px;">
+                <table class="grid-table" id="pdth_table" style="width: 100%; white-space: nowrap;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px; text-align: center;">S.No.</th>
+                            <th>UHID/C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th style="text-align: center;">Age/Sex</th>
+                            <th>Guardian</th>
+                            <th>Address</th>
+                            <th style="text-align: center;">Admit date/time</th>
+                            <th style="text-align: center;">Death date/time</th>
+                            <th>Ward</th>
+                            <th>Unit</th>
+                            <th>Dr. Name</th>
+                            <th>Diagnose</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Time Wise Admission Report Window -->
+    <div id="timeWiseAdmissionReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-clock"></i> Time Wise Admission</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('timeWiseAdmissionReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('timeWiseAdmissionReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="twa_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                <span>To Date :</span>
+                <input type="date" id="twa_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <select id="twa_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                    <option value="all">All Departments</option>
+                </select>
+                <button type="button" class="f-btn" onclick="fetchTimeWiseAdmissions()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn light" onclick="printReport('twa_printable_area')"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('timeWiseAdmissionReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                <span style="margin-left: auto; font-weight: bold;">No. -> <span id="twa_total_count">0</span></span>
+            </div>
+            
+            <div id="twa_printable_area" style="flex: 1; overflow: auto; background: white; min-height: 400px; padding: 10px;">
+                <table class="grid-table" id="twa_table" style="width: 100%; min-width: 1200px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px;">S.No.</th>
+                            <th>Date</th>
+                            <th>Time</th>
+                            <th>UHID/C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Pt.Name</th>
+                            <th>Age/Sex</th>
+                            <th>Guardian</th>
+                            <th>Department</th>
+                            <th>Consultant</th>
+                            <th>Ward</th>
+                            <th>Bed No</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Patient Month Rate Window -->
+    <div id="patientMonthRateWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-chart-line"></i> Patient Month Rate</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('patientMonthRateWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('patientMonthRateWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>Year :</span>
+                <input type="number" id="pmr_year" min="2000" max="2100" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px; width: 80px;">
+                
+                <select id="pmr_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                    <option value="all">All Departments</option>
+                </select>
+                <button type="button" class="f-btn" onclick="fetchPatientMonthRate()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn light" onclick="printReport('pmr_printable_area')"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('patientMonthRateWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <div id="pmr_printable_area" style="flex: 1; overflow: auto; background: white; min-height: 400px; padding: 10px;">
+                <table class="grid-table" id="pmr_table" style="width: 100%; min-width: 1000px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px;">S.No.</th>
+                            <th>Month</th>
+                            <th>Department</th>
+                            <th style="text-align: right;">Admissions</th>
+                            <th style="text-align: right;">Discharges</th>
+                            <th style="text-align: right;">Deaths</th>
+                            <th style="text-align: right;">Total Days Stayed</th>
+                            <th style="text-align: right;">Avg Daily Patients</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Department Census Report Window -->
+    <div id="departmentCensusReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-users-viewfinder"></i> Department Census Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('departmentCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('departmentCensusReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="dcr_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                <span>To Date :</span>
+                <input type="date" id="dcr_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <button type="button" class="f-btn" onclick="fetchDepartmentCensus()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn light" onclick="printReport('dcr_printable_area')"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('departmentCensusReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <div id="dcr_printable_area" style="flex: 1; overflow: auto; background: white; min-height: 400px; padding: 10px;">
+                <table class="grid-table" id="dcr_table" style="width: 100%; min-width: 1000px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px;">S.No.</th>
+                            <th>Department</th>
+                            <th style="text-align: right;">Opening</th>
+                            <th style="text-align: right;">Admission</th>
+                            <th style="text-align: right;">Transfer In</th>
+                            <th style="text-align: right;">Transfer Out</th>
+                            <th style="text-align: right;">Discharge</th>
+                            <th style="text-align: right;">Death</th>
+                            <th style="text-align: right;">Closing</th>
+                            <th style="text-align: right;">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ICD Report Window -->
+    <div id="icdReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-stethoscope"></i> ICD Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="icdr_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                <span>To Date :</span>
+                <input type="date" id="icdr_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <input type="text" id="icdr_code" placeholder="Enter ICD Code" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <select id="icdr_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                    <option value="all">All Departments</option>
+                </select>
+                <button type="button" class="f-btn" onclick="fetchIcdReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn light" onclick="printReport('icdr_printable_area')"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('icdReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                <span style="margin-left: auto; font-weight: bold;">No. -> <span id="icdr_total_count">0</span></span>
+            </div>
+            
+            <div id="icdr_printable_area" style="flex: 1; overflow: auto; background: white; min-height: 400px; padding: 10px;">
+                <table class="grid-table" id="icdr_table" style="width: 100%; min-width: 1200px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px;">S.No.</th>
+                            <th>UHID/C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Patient Name</th>
+                            <th>Admission Date</th>
+                            <th>Discharge Date</th>
+                            <th>Department</th>
+                            <th>Diagnosis</th>
+                            <th>ICD Code</th>
+                            <th>Consultant</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ICD Census Report Window -->
+    <div id="icdCensusReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-chart-pie"></i> ICD Census Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('icdCensusReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('icdCensusReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="icdc_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                <span>To Date :</span>
+                <input type="date" id="icdc_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <input type="text" id="icdc_code" placeholder="Enter ICD Code" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <select id="icdc_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                    <option value="all">All Departments</option>
+                </select>
+                <button type="button" class="f-btn" onclick="fetchIcdCensusReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn light" onclick="printReport('icdc_printable_area')"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('icdCensusReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+            </div>
+            
+            <div id="icdc_printable_area" style="flex: 1; overflow: auto; background: white; min-height: 400px; padding: 10px;">
+                <table class="grid-table" id="icdc_table" style="width: 100%; min-width: 1000px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px;">S.No.</th>
+                            <th>ICD Code</th>
+                            <th>Diagnosis</th>
+                            <th>Department</th>
+                            <th style="text-align: right;">Male</th>
+                            <th style="text-align: right;">Female</th>
+                            <th style="text-align: right;">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Diagnosis Wise Report Window -->
+    <div id="diagnosisWiseReportWindow" class="modal-overlay ipd-report-window" style="display: none;">
+        <div class="window-header">
+            <div class="window-title"><i class="fa-solid fa-notes-medical"></i> Diagnosis Wise Report</div>
+            <div class="window-controls"><button type="button" class="win-btn win-btn-min" onclick="HimsWindowManager.minimize('diagnosisWiseReportWindow')" title="Minimize">−</button><button type="button" class="win-btn win-btn-max" onclick="HimsWindowManager.toggleMaximize('diagnosisWiseReportWindow')" title="Maximize">□</button></div>
+        </div>
+        <div class="window-content" style="padding: 0; display: flex; flex-direction: column; max-height: 85vh;">
+            <div style="background: #e3f2fd; padding: 10px; border-bottom: 1px solid #bbdefb; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <span>From date :</span>
+                <input type="date" id="dwr_from_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                <span>To Date :</span>
+                <input type="date" id="dwr_to_date" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <input type="text" id="dwr_diagnosis" placeholder="Search Diagnosis" style="padding: 4px; border: 1px solid #ccc; border-radius: 4px;">
+                
+                <select id="dwr_department" style="padding: 5px; border: 1px solid #ccc; border-radius: 4px;">
+                    <option value="all">All Departments</option>
+                </select>
+                <button type="button" class="f-btn" onclick="fetchDiagnosisWiseReport()"><i class="fa-solid fa-search"></i> Show</button>
+                <button type="button" class="f-btn light" onclick="printReport('dwr_printable_area')"><i class="fa-solid fa-print"></i> Print</button>
+                <button type="button" class="f-btn light" onclick="closeWindow('diagnosisWiseReportWindow')"><i class="fa-solid fa-circle-xmark" style="color:red;"></i> Close</button>
+                <span style="margin-left: auto; font-weight: bold;">No. -> <span id="dwr_total_count">0</span></span>
+            </div>
+            
+            <div id="dwr_printable_area" style="flex: 1; overflow: auto; background: white; min-height: 400px; padding: 10px;">
+                <table class="grid-table" id="dwr_table" style="width: 100%; min-width: 1200px;">
+                    <thead style="position: sticky; top: 0; z-index: 10;">
+                        <tr>
+                            <th style="width: 50px;">S.No.</th>
+                            <th>UHID/C.R.No</th>
+                            <th>I.P. No</th>
+                            <th>Patient Name</th>
+                            <th>Age/Sex</th>
+                            <th>Admission Date</th>
+                            <th>Discharge Date</th>
+                            <th>Department</th>
+                            <th>Diagnosis</th>
+                            <th>ICD Code</th>
+                            <th>Consultant</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Dynamic Rows -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <!-- IPD Bulk Entry Window (Hidden by default, opened via Shift+A) -->
+    <div id="ipdBulkEntryWindow" style="display:none; background: #eef5fb; padding: 0; z-index: 1000; position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%;">
+        <div style="width: 100%; height: 100%; display: flex; flex-direction: column;">
+            <div class="window-header-modern" style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #e0e0e0; border-bottom: 1px solid #ccc;">
+                <div class="title"><span style="font-weight: bold; color: #333;"><i class="fa-solid fa-users-viewfinder"></i> IPD BULK ENTRY</span></div>
+                <div class="controls">
+                    <button type="button" onclick="closeIPDBulkEntryWindow()" style="padding: 3px 10px; background: #dc2626; color: white; border: 1px solid #b91c1c; border-radius: 3px; font-size: 11px; cursor: pointer; font-weight: bold;"><i class="fa-solid fa-times"></i> Close</button>
+                </div>
+            </div>
+            
+            <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 10px;">
+                <!-- Top Section: IPD Requirement Table -->
+                <div style="background: white; border: 1px solid #ccc; display: flex; flex-direction: column; overflow: hidden; max-height: 40%; margin-bottom: 10px;">
+                    <div style="background: #2563eb; color: white; padding: 5px 10px; font-weight: bold; font-size: 12px; flex-shrink: 0;">
+                        TOP PANEL - Department-wise IPD requirement
+                    </div>
+                    <div style="flex: 1; overflow-y: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 11px;" id="ipdBulkSummaryTable">
+                            <thead style="background: #e0e0e0; position: sticky; top: 0;">
+                                <tr>
+                                    <th style="padding: 5px; text-align: left; border: 1px solid #ccc; width: 45%;">Department</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 25%;">UNIT</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 15%;">Male</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 15%;">Female</th>
+                                    
+                                </tr>
+                            </thead>
+                            <tbody id="ipdBulkSummaryBody">
+                                <!-- Generated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                    <div style="padding: 5px; text-align: right; background: #f0f0f0; border-top: 1px solid #ccc;">
+                        <button onclick="generateIPDBulkRows()" style="padding: 5px 20px; background: #4ade80; color: white; border: 1px solid #22c55e; border-radius: 4px; font-weight: bold; cursor: pointer;"><i class="fa-solid fa-wand-magic-sparkles"></i> CREATE DATA</button>
+                    </div>
+                </div>
+
+                <!-- Bottom Section: Generated Patient Queue -->
+                <div style="flex: 1; background: white; border: 1px solid #ccc; display: flex; flex-direction: column; overflow: hidden;">
+                    <div style="background: #004080; color: white; padding: 5px 10px; font-weight: bold; font-size: 12px; flex-shrink: 0;">
+                        BOTTOM PANEL - Generated Patient Queue
+                    </div>
+                    <div style="flex: 1; overflow-y: auto; overflow-x: auto; width: 100%;">
+                        <table style="width: 100%; min-width: 1300px; table-layout: fixed; border-collapse: collapse; font-size: 11px;" id="ipdBulkPatientTable">
+                            <thead style="background: #e6e6e6; position: sticky; top: 0; z-index: 10;">
+                                <tr>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 40px;">S.No.</th>
+                                    <th style="padding: 5px; text-align: left; border: 1px solid #ccc; width: 200px;">Patient Name</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 40px;">Age</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 60px;">Sex</th>
+                                    <th style="padding: 5px; text-align: left; border: 1px solid #ccc; width: 180px;">Department & Unit</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 110px;">Diagnosis</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 130px;">Diagnosis Checkbox</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 110px;">Investigation</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 140px;">Investigation Checkbox</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 120px; position: sticky; right: 80px; background: #e6e6e6; z-index: 11;">Status</th>
+                                    <th style="padding: 5px; text-align: center; border: 1px solid #ccc; width: 80px; position: sticky; right: 0; background: #e6e6e6; z-index: 11;">Select All<br><input type="checkbox" id="ipdBulkBottomSelectAll" onchange="toggleIpdBulkBottomSelectAll(this)" checked style="cursor: pointer; vertical-align: middle;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="ipdBulkPatientBody">
+                                <!-- Generated by JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <!-- Bottom Progress & Action Bar (Compact Single Line) -->
+                <div class="ipd-compact-footer" style="display: flex; align-items: center; justify-content: space-between; background: #507fb8; margin-top: 8px; padding: 0 15px; border-radius: 4px; height: 50px; min-height: 48px; max-height: 52px; flex-shrink: 0; box-sizing: border-box; color: white; gap: 10px;">
+                    <!-- LEFT STATUS -->
+                    <div style="flex: 1; display: flex; align-items: center; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <span id="ipdBulkProgressText">Automation Ready | Processed: 0 / 0 | Remaining: 0</span>
+                    </div>
+                    
+                    <!-- CENTER ACTION BUTTONS -->
+                    <div style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-shrink: 0;">
+                        <button id="btnRunIpdBulk" onclick="startIPDAutomation()" style="padding: 6px 22px; background: #4ade80; border: 1px solid #22c55e; border-radius: 3px; font-weight: bold; cursor: pointer; color: #004080; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; line-height: 1;">
+                            <i class="fa-solid fa-play"></i> RUN
+                        </button>
+                        <button id="btnStopIpdBulk" onclick="stopIPDAutomation()" style="padding: 6px 22px; background: #f87171; border: 1px solid #ef4444; border-radius: 3px; font-weight: bold; cursor: pointer; color: white; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; line-height: 1;" disabled>
+                            <i class="fa-solid fa-stop"></i> STOP
+                        </button>
+                        <button id="btnResetIpdBulk" onclick="resetIpdQueue()" style="padding: 6px 18px; background: #e5e7eb; border: 1px solid #d1d5db; border-radius: 3px; font-weight: bold; cursor: pointer; color: #333; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; line-height: 1;">
+                            <i class="fa-solid fa-rotate-right"></i> RESET QUEUE
+                        </button>
+                    </div>
+                    
+                    <!-- RIGHT REGISTRATION STATUS -->
+                    <div style="flex: 1; display: flex; align-items: center; justify-content: flex-end; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                        <span id="ipdBulkCurrentPatientText">Next Registration ID: --</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    </div> <!-- Close Workspace -->
+
+    <!-- Status Bar -->
+    <div class="status-bar">
+        <div><i class="fa-solid fa-hospital-user"></i> IPD Module</div>
+        <div id="clock">00:00:00</div>
+    </div>
+
+    <script>
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+        window.escapeHtml = escapeHtml;
+    </script>
+    <script src="js/unit_mapping.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="js/hims_window_manager.js"></script>
+    <script src="js/hims_state_manager.js"></script>
+    <script src="js/global_location.js"></script>
+    <script src="js/global_date.js"></script>
+    <script src="js/ipd.js?v=ipd_sim_today_fix"></script>
+
+</body>
+
+</html>

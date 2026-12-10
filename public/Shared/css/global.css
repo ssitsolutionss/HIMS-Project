@@ -1,0 +1,287 @@
+/* ==========================================================================
+   HIMS GLOBAL TYPOGRAPHY CONFIGURATION — CAMBRIA
+   Font Stack: Cambria, Georgia, "Times New Roman", serif
+   ========================================================================== */
+
+:root {
+    --hims-font-family: Cambria, Georgia, "Times New Roman", serif;
+    --font-main: Cambria, Georgia, "Times New Roman", serif;
+    --font-doc: Cambria, Georgia, "Times New Roman", serif;
+    --font-family-base: Cambria, Georgia, "Times New Roman", serif;
+    --bs-body-font-family: Cambria, Georgia, "Times New Roman", serif;
+}
+
+/* Apply Cambria globally to root, html, and body */
+html, body {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Ensure all generic elements inherit the global font */
+body * {
+    font-family: inherit;
+}
+
+/* Form controls, inputs, textareas, selects, and buttons */
+input,
+select,
+textarea,
+button,
+optgroup,
+option,
+label,
+legend,
+fieldset,
+.form-control,
+.form-select,
+.proc-btn,
+.proc-search-btn,
+.win-btn,
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-success,
+.btn-danger,
+.btn-info,
+.badge,
+.tab-btn,
+.dropdown-menu,
+.dropdown-item {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Tables, headers, cells, and rows */
+table,
+thead,
+tbody,
+tfoot,
+tr,
+th,
+td,
+caption {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Headings and typographical containers */
+h1, h2, h3, h4, h5, h6,
+p, span, strong, em, b,
+a, small, blockquote, q, cite {
+    font-family: Cambria, Georgia, "Times New Roman", serif;
+}
+
+/* Navigation bars, menus, toolbars, and status bars */
+.top-menu,
+.menu-item,
+.sub-menu,
+.sub-menu-item,
+.status-bar,
+.navbar,
+.nav,
+.nav-link,
+.nav-item,
+.nav-tabs,
+.sidebar,
+.toolbar,
+.proc-banner,
+.proc-title-bar,
+.proc-sub-bar {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Desktop windows, modals, popups, and cards */
+.billing-window,
+.billing-window-content,
+.proc-window,
+.window,
+.modal,
+.modal-dialog,
+.modal-content,
+.modal-header,
+.modal-title,
+.modal-body,
+.modal-footer,
+.card,
+.card-header,
+.card-title,
+.card-body,
+.toast,
+.toast-body,
+.tooltip,
+.popover {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Flatpickr date pickers */
+.flatpickr-calendar,
+.flatpickr-month,
+.flatpickr-weekdays,
+.flatpickr-weekday,
+.flatpickr-days,
+.flatpickr-day,
+.flatpickr-time,
+.flatpickr-am-pm {
+    font-family: Cambria, Georgia, "Times New Roman", serif !important;
+}
+
+/* Preserve FontAwesome icons without glyph corruption */
+.fa,
+.fas,
+.far,
+.fab,
+.fa-solid,
+.fa-regular,
+.fa-brands,
+[class*="fa-"],
+[class*=" fa-"],
+.fa::before,
+.fas::before,
+.far::before,
+.fab::before,
+.fa-solid::before,
+.fa-regular::before,
+.fa-brands::before,
+[class*="fa-"]::before,
+[class*=" fa-"]::before {
+    font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands", "FontAwesome" !important;
+}
+
+/* Global Print Styles: ensure receipts, reports, vouchers use Cambria */
+@media print {
+    *, *::before, *::after,
+    html, body,
+    table, th, td,
+    input, select, textarea, button,
+    h1, h2, h3, h4, h5, h6,
+    p, span, div, strong, label {
+        font-family: Cambria, Georgia, "Times New Roman", serif !important;
+    }
+
+    .fa, .fas, .far, .fab, .fa-solid, .fa-regular, .fa-brands, [class*="fa-"],
+    .fa::before, .fas::before, .far::before, .fab::before, .fa-solid::before, .fa-regular::before, .fa-brands::before, [class*="fa-"]::before {
+        font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands", "FontAwesome" !important;
+    }
+
+    .hims-loc-filter-wrap {
+        display: none !important;
+    }
+}
+
+/* =========================================================
+   GLOBAL HIMS L1 / L2 LOCATION FILTER (ALL MODULE HEADERS)
+   ========================================================= */
+.hims-loc-filter-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid #94a3b8;
+    background: #ffffff;
+    color: #0f172a;
+    font-family: Cambria, Georgia, "Times New Roman", serif;
+    font-size: 12px;
+    line-height: 1.2;
+    flex-shrink: 0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.hims-loc-filter-wrap--topmenu {
+    margin-left: auto;
+    align-self: center;
+}
+
+.hims-loc-filter-wrap--dark {
+    background: rgba(15, 23, 42, 0.42);
+    border-color: rgba(255, 255, 255, 0.34);
+    color: #f8fafc;
+}
+
+.hims-loc-filter-wrap--loc1 {
+    border-color: #059669;
+}
+
+.hims-loc-filter-wrap--dark.hims-loc-filter-wrap--loc1 {
+    border-color: rgba(52, 211, 153, 0.72);
+}
+
+.hims-loc-filter-wrap--loc2 {
+    border-color: #d97706;
+    background: #fffbeb;
+    color: #92400e;
+}
+
+.hims-loc-filter-wrap--dark.hims-loc-filter-wrap--loc2 {
+    background: rgba(217, 119, 6, 0.34);
+    border-color: #fbbf24;
+    color: #fef3c7;
+}
+
+.hims-loc-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: #10b981;
+}
+
+.hims-loc-filter-wrap--loc2 .hims-loc-dot {
+    background: #f59e0b;
+}
+
+.hims-loc-filter-wrap--all .hims-loc-dot {
+    background: #3b82f6;
+}
+
+.hims-loc-filter-wrap--all {
+    border-color: #3b82f6;
+}
+
+.hims-loc-filter-wrap--dark.hims-loc-filter-wrap--all {
+    border-color: rgba(96, 165, 250, 0.78);
+}
+
+.hims-loc-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.35px;
+    opacity: 0.85;
+    text-transform: uppercase;
+    user-select: none;
+}
+
+.hims-loc-select {
+    font-family: Cambria, Georgia, "Times New Roman", serif;
+    font-size: 12px;
+    font-weight: 700;
+    color: inherit;
+    background: transparent;
+    border: none;
+    outline: none;
+    cursor: pointer;
+    padding: 1px 2px;
+    min-width: 96px;
+}
+
+.hims-loc-filter-wrap--dark .hims-loc-select {
+    color: #ffffff;
+}
+
+.hims-loc-select option {
+    color: #0f172a;
+    background: #ffffff;
+    font-weight: 600;
+}
+
+.hims-loc-select:disabled {
+    cursor: not-allowed;
+    opacity: 0.94;
+}
+
+.hims-loc-lock {
+    display: inline-flex;
+    align-items: center;
+    opacity: 0.82;
+    margin-left: 1px;
+    flex-shrink: 0;
+}
