@@ -3256,6 +3256,307 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // Procedure Refund Report
+    router.get('/reports/procedure-refund', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+
+            const rawRows = await d.all(`
+                SELECT
+                    pr.receipt_no AS rcpt_memo,
+                    COALESCE(NULLIF(TRIM(pr.uhid), ''), pr.registration_no, '') AS uhid_cr,
+                    COALESCE(pr.ipd_number, '') AS ip_no,
+                    COALESCE(pr.patient_name, '') AS patient_name,
+                    COALESCE((
+                        SELECT GROUP_CONCAT(d2.procedure_name, ', ')
+                        FROM billing_procedure_receipt_details d2
+                        WHERE d2.receipt_id = pr.id
+                    ), '') AS procedure_name,
+                    COALESCE(pr.refund_amount, 0) AS refund_amount,
+                    COALESCE(pr.discount_reason, '') AS narration,
+                    COALESCE(pr.created_by, '') AS user_name,
+                    pr.receipt_date AS refund_date,
+                    COALESCE(pr.receipt_time, '') AS refund_time
+                FROM billing_procedure_receipts pr
+                WHERE COALESCE(pr.refund_amount, 0) > 0
+                  AND date(pr.receipt_date) BETWEEN date(?) AND date(?)
+                ORDER BY pr.receipt_date DESC, pr.id DESC
+            `, [fromDate, toDate]);
+
+            const rows = (rawRows || []).map((r) => ({
+                rcpt_memo: r.rcpt_memo || '',
+                uhid_cr: r.uhid_cr || '',
+                ip_no: r.ip_no || '',
+                patient_name: r.patient_name || '',
+                procedure: r.procedure_name || '',
+                refund: Number(r.refund_amount || 0),
+                narration: r.narration || '',
+                user: r.user_name || '',
+                refund_date: r.refund_date || '',
+                time: r.refund_time || ''
+            }));
+
+            const totalRefund = rows.reduce((sum, r) => sum + Number(r.refund || 0), 0);
+
+            res.json({ success: true, fromDate, toDate, rows, totalRefund });
+        } catch (err) {
+            console.error('Procedure Refund Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Procedure Refund Detail Report
+    router.get('/reports/procedure-refund-detail', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+            const categoryFilter = String(req.query.category || '').trim();
+            const panelFilter = String(req.query.panel || '').trim();
+
+            const catRows = await d.all(`SELECT DISTINCT COALESCE(NULLIF(TRIM(patient_type), ''), 'General') AS cat FROM billing_procedure_receipts ORDER BY cat ASC`).catch(() => []);
+            const panelRows = await d.all(`SELECT DISTINCT COALESCE(NULLIF(TRIM(panel_name), ''), 'Cash') AS pnl FROM billing_procedure_receipts ORDER BY pnl ASC`).catch(() => []);
+
+            const where = [`COALESCE(pr.refund_amount, 0) > 0`, `date(pr.receipt_date) BETWEEN date(?) AND date(?)`];
+            const params = [fromDate, toDate];
+
+            if (categoryFilter && categoryFilter !== 'ALL') {
+                where.push(`LOWER(COALESCE(NULLIF(TRIM(pr.patient_type), ''), 'General')) = LOWER(?)`);
+                params.push(categoryFilter);
+            }
+            if (panelFilter && panelFilter !== 'ALL') {
+                where.push(`LOWER(COALESCE(NULLIF(TRIM(pr.panel_name), ''), 'Cash')) = LOWER(?)`);
+                params.push(panelFilter);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    pr.receipt_no AS rcpt_memo,
+                    pr.receipt_date AS rpt_date,
+                    COALESCE(NULLIF(TRIM(pr.uhid), ''), pr.registration_no, '') AS uhid_cr,
+                    COALESCE(pr.ipd_number, '') AS ip_no,
+                    COALESCE(NULLIF(TRIM(pr.patient_type), ''), 'General') AS patient_category,
+                    COALESCE(d2.procedure_name, '') AS procedure_name,
+                    COALESCE(pr.patient_from, 'OPD') AS pro_type,
+                    COALESCE(pr.unit_name, '') AS unit_name,
+                    COALESCE(d2.amount, pr.subtotal_amount, 0) AS charge,
+                    COALESCE(d2.discount_amount, pr.discount_amount, 0) AS dis_rs,
+                    COALESCE(d2.net_amount, pr.paid_amount, 0) AS pay_amt,
+                    COALESCE(pr.payment_mode, 'Cash') AS mode
+                FROM billing_procedure_receipts pr
+                LEFT JOIN billing_procedure_receipt_details d2 ON d2.receipt_id = pr.id
+                WHERE ${where.join(' AND ')}
+                ORDER BY pr.receipt_date DESC, pr.id DESC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                rcpt_memo: r.rcpt_memo || '',
+                date: r.rpt_date || '',
+                uhid_cr: r.uhid_cr || '',
+                ip_no: r.ip_no || '',
+                patient_category: r.patient_category || 'General',
+                procedure_name: r.procedure_name || '',
+                pro_type: r.pro_type || 'OPD',
+                unit: r.unit_name || '',
+                charge: Number(r.charge || 0),
+                dis_rs: Number(r.dis_rs || 0),
+                pay_amt: Number(r.pay_amt || 0),
+                mode: r.mode || 'Cash'
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.charge += r.charge;
+                acc.dis_rs += r.dis_rs;
+                acc.pay_amt += r.pay_amt;
+                return acc;
+            }, { charge: 0, dis_rs: 0, pay_amt: 0 });
+
+            res.json({
+                success: true,
+                fromDate,
+                toDate,
+                categories: (catRows || []).map((c) => c.cat).filter(Boolean),
+                panels: (panelRows || []).map((p) => p.pnl).filter(Boolean),
+                rows,
+                totals
+            });
+        } catch (err) {
+            console.error('Procedure Refund Detail Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Procedure Summary Report
+    router.get('/reports/procedure-summary', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+            const categoryFilter = String(req.query.category || '').trim();
+            const typeFilter = String(req.query.type || '').trim();
+
+            const catRows = await d.all(`SELECT DISTINCT COALESCE(NULLIF(TRIM(billing_category), ''), COALESCE(NULLIF(TRIM(department_name), ''), 'General')) AS cat FROM billing_procedure_receipts ORDER BY cat ASC`).catch(() => []);
+
+            const where = [`date(pr.receipt_date) BETWEEN date(?) AND date(?)`];
+            const params = [fromDate, toDate];
+
+            if (categoryFilter && categoryFilter !== 'ALL') {
+                where.push(`LOWER(COALESCE(NULLIF(TRIM(pr.billing_category), ''), COALESCE(NULLIF(TRIM(pr.department_name), ''), 'General'))) = LOWER(?)`);
+                params.push(categoryFilter);
+            }
+            if (typeFilter && typeFilter !== 'ALL') {
+                where.push(`UPPER(COALESCE(pr.patient_from, 'OPD')) = UPPER(?)`);
+                params.push(typeFilter);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    COALESCE(NULLIF(TRIM(pr.billing_category), ''), COALESCE(NULLIF(TRIM(pr.department_name), ''), 'General')) AS procedure_category,
+                    COALESCE(d2.procedure_name, 'Hospital Procedure') AS procedure_name,
+                    COALESCE(pr.unit_name, '') AS unit_name,
+                    SUM(COALESCE(d2.amount, pr.subtotal_amount, 0)) AS charge,
+                    SUM(COALESCE(d2.discount_amount, pr.discount_amount, 0)) AS dis_rs,
+                    SUM(COALESCE(d2.net_amount, pr.paid_amount, 0)) AS cash,
+                    SUM(COALESCE(pr.balance_amount, 0)) AS bal
+                FROM billing_procedure_receipts pr
+                LEFT JOIN billing_procedure_receipt_details d2 ON d2.receipt_id = pr.id
+                WHERE ${where.join(' AND ')}
+                GROUP BY procedure_category, procedure_name, unit_name
+                ORDER BY procedure_category ASC, procedure_name ASC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                procedure_category: r.procedure_category || 'General',
+                procedure_name: r.procedure_name || 'Hospital Procedure',
+                unit: r.unit_name || '',
+                charge: Number(r.charge || 0),
+                dis_rs: Number(r.dis_rs || 0),
+                cash: Number(r.cash || 0),
+                bal: Number(r.bal || 0)
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.charge += r.charge;
+                acc.dis_rs += r.dis_rs;
+                acc.cash += r.cash;
+                acc.bal += r.bal;
+                return acc;
+            }, { charge: 0, dis_rs: 0, cash: 0, bal: 0 });
+
+            res.json({
+                success: true,
+                fromDate,
+                toDate,
+                categories: (catRows || []).map((c) => c.cat).filter(Boolean),
+                rows,
+                totals
+            });
+        } catch (err) {
+            console.error('Procedure Summary Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Investigation Receipt Collection Report
+    router.get('/reports/investigation-collection', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const startDate = String(req.query.startDate || req.query.fromDate || today).trim();
+            const endDate = String(req.query.endDate || req.query.toDate || today).trim();
+            const userFilter = String(req.query.user || '').trim();
+            const statusFilter = String(req.query.status || '').trim();
+            const typeFilter = String(req.query.type || '').trim();
+
+            const userRows = await d.all(`SELECT username FROM users ORDER BY username ASC`).catch(() => []);
+
+            const where = [`date(ir.receipt_date) BETWEEN date(?) AND date(?)`];
+            const params = [startDate, endDate];
+
+            if (userFilter && userFilter !== 'All Users') {
+                where.push(`LOWER(COALESCE(ir.created_by, '')) = LOWER(?)`);
+                params.push(userFilter);
+            }
+            if (statusFilter && statusFilter !== 'ALL') {
+                if (statusFilter.toLowerCase() === 'paid') {
+                    where.push(`COALESCE(ir.balance_amount, 0) <= 0`);
+                } else if (statusFilter.toLowerCase() === 'unpaid') {
+                    where.push(`COALESCE(ir.balance_amount, 0) > 0`);
+                }
+            }
+            if (typeFilter && typeFilter !== 'ALL') {
+                where.push(`UPPER(COALESCE(ir.patient_from, 'OPD')) = UPPER(?)`);
+                params.push(typeFilter);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    ir.receipt_no,
+                    COALESCE(NULLIF(TRIM(ir.uhid), ''), ir.registration_no, '') AS uhid_cr,
+                    COALESCE(ir.ipd_number, '') AS ipd_no,
+                    COALESCE(ir.patient_name, '') AS pt_name,
+                    COALESCE(ir.department_name, '') AS dept,
+                    COALESCE(ir.patient_from, 'OPD') AS test_type,
+                    COALESCE(ir.subtotal_amount, 0) AS payable,
+                    COALESCE(ir.discount_amount, 0) AS discount,
+                    COALESCE(ir.net_amount, 0) AS final_amt,
+                    COALESCE(ir.paid_amount, 0) AS rcv_amt,
+                    COALESCE(ir.balance_amount, 0) AS balance,
+                    COALESCE(ir.discount_by, '') AS dis_by,
+                    COALESCE(ir.created_by, '') AS user_name,
+                    CASE WHEN COALESCE(ir.balance_amount, 0) > 0 THEN 'Unpaid' ELSE 'Paid' END AS p_sts,
+                    COALESCE(ir.payment_mode, 'Cash') AS mode
+                FROM billing_investigation_receipts ir
+                WHERE ${where.join(' AND ')}
+                ORDER BY ir.receipt_date DESC, ir.id DESC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                receipt_no: r.receipt_no || '',
+                uhid_cr: r.uhid_cr || '',
+                ipd_no: r.ipd_no || '',
+                pt_name: r.pt_name || '',
+                dept: r.dept || '',
+                test_type: r.test_type || 'OPD',
+                payable: Number(r.payable || 0),
+                discount: Number(r.discount || 0),
+                final_amt: Number(r.final_amt || 0),
+                rcv_amt: Number(r.rcv_amt || 0),
+                balance: Number(r.balance || 0),
+                dis_by: r.dis_by || '',
+                user: r.user_name || '',
+                status: r.p_sts || 'Paid',
+                mode: r.mode || 'Cash'
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.payable += r.payable;
+                acc.discount += r.discount;
+                acc.final_amt += r.final_amt;
+                acc.rcv_amt += r.rcv_amt;
+                acc.balance += r.balance;
+                return acc;
+            }, { payable: 0, discount: 0, final_amt: 0, rcv_amt: 0, balance: 0 });
+
+            res.json({
+                success: true,
+                startDate,
+                endDate,
+                users: (userRows || []).map((u) => u.username).filter(Boolean),
+                rows,
+                totals
+            });
+        } catch (err) {
+            console.error('Investigation Receipt Collection error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
     // Mount Final Bill, Advance Deposit, Search & Reports Engine
     const { registerFinalBillRoutes } = require('./final_bill_routes');
     registerFinalBillRoutes(router, {

@@ -219,6 +219,26 @@ function selectBillingReportItem(reportName, e) {
         return;
     }
 
+    if (reportName === 'Procedure Refund Report') {
+        openProcedureRefundWindow();
+        return;
+    }
+
+    if (reportName === 'Procedure Refund Detail Report' || reportName === 'Procedure Collection Detail Report') {
+        openProcedureRefundDetailWindow();
+        return;
+    }
+
+    if (reportName === 'Procedure Summary Report') {
+        openProcedureSummaryWindow();
+        return;
+    }
+
+    if (reportName === 'Investigation Receipt Collection') {
+        openInvestigationCollectionWindow();
+        return;
+    }
+
     if (typeof openBillingSearchWindow === 'function') {
         openBillingSearchWindow('reports');
     }
@@ -9463,6 +9483,1402 @@ function printProcedureCollection() {
 
 function closeProcedureCollectionWindow() {
     const win = document.getElementById('procedureCollectionWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 16. PROCEDURE REFUND REPORT VIEW
+// =========================================================================
+
+function openProcedureRefundWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('procedureRefundWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchProcedureRefund();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'procedureRefundWindow';
+    win.className = 'billing-window prf-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1180, Math.max(620, wsWidth - 40));
+    const initH = Math.min(660, Math.max(380, wsHeight - 36));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:580px; min-height:340px; z-index:260;`;
+
+    win.innerHTML = `
+        <style>
+            .prf-report-window .prf-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .prf-report-window .prf-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .prf-report-window .prf-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .prf-report-window .prf-toolbar input[type="date"] {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .prf-report-window .prf-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .prf-report-window .prf-btn:hover { background: #125aa3; }
+            .prf-report-window .prf-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .prf-report-window .prf-btn-close:hover { background: #a71d1d; }
+            .prf-report-window .prf-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 14px;
+                background: #fff;
+            }
+            .prf-report-window table.prf-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            .prf-report-window table.prf-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 8px;
+                text-align: left;
+                font-weight: 700;
+                white-space: nowrap;
+            }
+            .prf-report-window table.prf-table th.num,
+            .prf-report-window table.prf-table td.num {
+                text-align: right;
+            }
+            .prf-report-window table.prf-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 8px;
+                color: #222;
+            }
+            .prf-report-window table.prf-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .prf-report-window table.prf-table tfoot tr.prf-total-row td {
+                background: #fff3cd;
+                font-weight: 700;
+                color: #1a1a1a;
+                border-top: 2px solid #b5c8dc;
+            }
+            .prf-report-window .prf-footer {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-top: 1px solid #c6d6e8;
+            }
+        </style>
+        <div class="prf-header window-header">
+            <span><i class="fa-solid fa-rotate-left" style="margin-right:6px;"></i>Procedure Refund Report</span>
+            <button type="button" onclick="closeProcedureRefundWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="prf-toolbar">
+            <label for="prfFromDate">From Date :</label>
+            <input type="date" id="prfFromDate" value="${today}" />
+            <label for="prfToDate">To Date :</label>
+            <input type="date" id="prfToDate" value="${today}" />
+            <button type="button" class="prf-btn" onclick="fetchProcedureRefund()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <button type="button" class="prf-btn prf-btn-close" onclick="closeProcedureRefundWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="prf-body" id="prfPrintArea">
+            <table class="prf-table">
+                <thead>
+                    <tr>
+                        <th>RCPT/MEMO</th>
+                        <th>UHID/C.R</th>
+                        <th>IP No.</th>
+                        <th>Patient Name</th>
+                        <th>Procedure</th>
+                        <th class="num">Refund</th>
+                        <th>Narration</th>
+                        <th>User</th>
+                        <th>Refund Date</th>
+                        <th>Time</th>
+                    </tr>
+                </thead>
+                <tbody id="prfTableBody">
+                    <tr><td colspan="10" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+                <tfoot id="prfTableFoot"></tfoot>
+            </table>
+        </div>
+        <div class="prf-footer">
+            <button type="button" class="prf-btn" onclick="printProcedureRefund()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 360);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchProcedureRefund();
+}
+
+async function fetchProcedureRefund() {
+    const fromDate = document.getElementById('prfFromDate')?.value || '';
+    const toDate = document.getElementById('prfToDate')?.value || '';
+    const tbody = document.getElementById('prfTableBody');
+    const tfoot = document.getElementById('prfTableFoot');
+    if (!tbody || !tfoot) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+
+        const res = await fetch(`/api/billing/reports/procedure-refund?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Procedure Refund Report');
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:16px; color:#666;">No procedure refund records found.</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map((r) => `
+                <tr>
+                    <td>${r.rcpt_memo || ''}</td>
+                    <td>${r.uhid_cr || ''}</td>
+                    <td>${r.ip_no || ''}</td>
+                    <td>${r.patient_name || ''}</td>
+                    <td>${r.procedure || ''}</td>
+                    <td class="num">${Number(r.refund || 0).toFixed(2)}</td>
+                    <td>${r.narration || ''}</td>
+                    <td>${r.user || ''}</td>
+                    <td>${r.refund_date || ''}</td>
+                    <td>${r.time || ''}</td>
+                </tr>
+            `).join('');
+        }
+
+        const totalRefund = Number(data.totalRefund || 0);
+        tfoot.innerHTML = `
+            <tr class="prf-total-row">
+                <td colspan="4"></td>
+                <td>Total Refund :</td>
+                <td class="num">${totalRefund.toFixed(2)}</td>
+                <td colspan="4"></td>
+            </tr>
+        `;
+    } catch (err) {
+        console.error('Procedure Refund Report error:', err);
+        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+        tfoot.innerHTML = '';
+    }
+}
+
+function printProcedureRefund() {
+    const printArea = document.getElementById('prfPrintArea');
+    if (!printArea) return;
+    const fromDate = document.getElementById('prfFromDate')?.value || '';
+    const toDate = document.getElementById('prfToDate')?.value || '';
+    const w = window.open('', '_blank', 'width=980,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Procedure Refund Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+                th, td { border: 1px solid #999; padding: 6px 8px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+                .prf-total-row td { background: #fff3cd; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Procedure Refund Report</h2>
+            <p>From Date: ${fromDate} &nbsp;|&nbsp; To Date: ${toDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeProcedureRefundWindow() {
+    const win = document.getElementById('procedureRefundWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 17. PROCEDURE REFUND DETAIL REPORT VIEW
+// =========================================================================
+
+function openProcedureRefundDetailWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('procedureRefundDetailWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchProcedureRefundDetail();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'procedureRefundDetailWindow';
+    win.className = 'billing-window prfd-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1220, Math.max(640, wsWidth - 36));
+    const initH = Math.min(680, Math.max(400, wsHeight - 32));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:600px; min-height:340px; z-index:270;`;
+
+    win.innerHTML = `
+        <style>
+            .prfd-report-window .prfd-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .prfd-report-window .prfd-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .prfd-report-window .prfd-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .prfd-report-window .prfd-toolbar input[type="date"],
+            .prfd-report-window .prfd-toolbar select {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .prfd-report-window .prfd-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .prfd-report-window .prfd-btn:hover { background: #125aa3; }
+            .prfd-report-window .prfd-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .prfd-report-window .prfd-btn-close:hover { background: #a71d1d; }
+            .prfd-report-window .prfd-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 14px;
+                background: #fff;
+            }
+            .prfd-report-window table.prfd-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 11.5px;
+            }
+            .prfd-report-window table.prfd-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 7px;
+                text-align: left;
+                font-weight: 700;
+                white-space: nowrap;
+            }
+            .prfd-report-window table.prfd-table th.num,
+            .prfd-report-window table.prfd-table td.num {
+                text-align: right;
+            }
+            .prfd-report-window table.prfd-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 7px;
+                color: #222;
+            }
+            .prfd-report-window table.prfd-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .prfd-report-window table.prfd-table tfoot tr.prfd-total-row td {
+                background: #fff3cd;
+                font-weight: 700;
+                color: #1a1a1a;
+                border-top: 2px solid #b5c8dc;
+            }
+            .prfd-report-window .prfd-footer {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-top: 1px solid #c6d6e8;
+            }
+        </style>
+        <div class="prfd-header window-header">
+            <span><i class="fa-solid fa-file-invoice" style="margin-right:6px;"></i>Procedure Refund Detail Report</span>
+            <button type="button" onclick="closeProcedureRefundDetailWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="prfd-toolbar">
+            <label for="prfdFromDate">From Date :</label>
+            <input type="date" id="prfdFromDate" value="${today}" />
+            <label for="prfdToDate">To Date :</label>
+            <input type="date" id="prfdToDate" value="${today}" />
+            <button type="button" class="prfd-btn" onclick="fetchProcedureRefundDetail()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <label for="prfdCategory">Category</label>
+            <select id="prfdCategory" onchange="fetchProcedureRefundDetail()">
+                <option value="ALL">All Categories</option>
+            </select>
+            <label for="prfdPanel">Pannel</label>
+            <select id="prfdPanel" onchange="fetchProcedureRefundDetail()">
+                <option value="ALL">All Panels</option>
+            </select>
+            <button type="button" class="prfd-btn prfd-btn-close" onclick="closeProcedureRefundDetailWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="prfd-body" id="prfdPrintArea">
+            <table class="prfd-table">
+                <thead>
+                    <tr>
+                        <th>RCPT/MEMO</th>
+                        <th>Date</th>
+                        <th>UHID/C.R</th>
+                        <th>IP No.</th>
+                        <th>Patient Category</th>
+                        <th>Procedure Name</th>
+                        <th>Pro. Type</th>
+                        <th>Unit</th>
+                        <th class="num">Charge</th>
+                        <th class="num">Dis(Rs.)</th>
+                        <th class="num">Pay_Amt.</th>
+                        <th>Mode</th>
+                    </tr>
+                </thead>
+                <tbody id="prfdTableBody">
+                    <tr><td colspan="12" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+                <tfoot id="prfdTableFoot"></tfoot>
+            </table>
+        </div>
+        <div class="prfd-footer">
+            <button type="button" class="prfd-btn" onclick="printProcedureRefundDetail()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 370);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchProcedureRefundDetail();
+}
+
+async function fetchProcedureRefundDetail() {
+    const fromDate = document.getElementById('prfdFromDate')?.value || '';
+    const toDate = document.getElementById('prfdToDate')?.value || '';
+    const catSel = document.getElementById('prfdCategory');
+    const pnlSel = document.getElementById('prfdPanel');
+    const category = catSel?.value || 'ALL';
+    const panel = pnlSel?.value || 'ALL';
+    const tbody = document.getElementById('prfdTableBody');
+    const tfoot = document.getElementById('prfdTableFoot');
+    if (!tbody || !tfoot) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+        if (category) params.set('category', category);
+        if (panel) params.set('panel', panel);
+
+        const res = await fetch(`/api/billing/reports/procedure-refund-detail?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Procedure Refund Detail Report');
+        }
+
+        if (catSel && Array.isArray(data.categories) && catSel.options.length <= 1) {
+            data.categories.forEach((c) => {
+                const opt = document.createElement('option');
+                opt.value = c;
+                opt.textContent = c;
+                catSel.appendChild(opt);
+            });
+        }
+        if (pnlSel && Array.isArray(data.panels) && pnlSel.options.length <= 1) {
+            data.panels.forEach((p) => {
+                const opt = document.createElement('option');
+                opt.value = p;
+                opt.textContent = p;
+                pnlSel.appendChild(opt);
+            });
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="12" style="text-align:center; padding:16px; color:#666;">No procedure refund detail records found.</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map((r) => `
+                <tr>
+                    <td>${r.rcpt_memo || ''}</td>
+                    <td>${r.date || ''}</td>
+                    <td>${r.uhid_cr || ''}</td>
+                    <td>${r.ip_no || ''}</td>
+                    <td>${r.patient_category || ''}</td>
+                    <td>${r.procedure_name || ''}</td>
+                    <td>${r.pro_type || ''}</td>
+                    <td>${r.unit || ''}</td>
+                    <td class="num">${Number(r.charge || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.dis_rs || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.pay_amt || 0).toFixed(2)}</td>
+                    <td>${r.mode || ''}</td>
+                </tr>
+            `).join('');
+        }
+
+        const totals = data.totals || { charge: 0, dis_rs: 0, pay_amt: 0 };
+        tfoot.innerHTML = `
+            <tr class="prfd-total-row">
+                <td colspan="8">Total</td>
+                <td class="num">${Number(totals.charge || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.dis_rs || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.pay_amt || 0).toFixed(2)}</td>
+                <td></td>
+            </tr>
+        `;
+    } catch (err) {
+        console.error('Procedure Refund Detail Report error:', err);
+        tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+        tfoot.innerHTML = '';
+    }
+}
+
+function printProcedureRefundDetail() {
+    const printArea = document.getElementById('prfdPrintArea');
+    if (!printArea) return;
+    const fromDate = document.getElementById('prfdFromDate')?.value || '';
+    const toDate = document.getElementById('prfdToDate')?.value || '';
+    const w = window.open('', '_blank', 'width=1050,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Procedure Refund Detail Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 11px; }
+                th, td { border: 1px solid #999; padding: 5px 6px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+                .prfd-total-row td { background: #fff3cd; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Procedure Refund Detail Report</h2>
+            <p>From Date: ${fromDate} &nbsp;|&nbsp; To Date: ${toDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeProcedureRefundDetailWindow() {
+    const win = document.getElementById('procedureRefundDetailWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 18. PROCEDURE SUMMARY REPORT VIEW
+// =========================================================================
+
+function openProcedureSummaryWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('procedureSummaryWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchProcedureSummary();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'procedureSummaryWindow';
+    win.className = 'billing-window psr-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1160, Math.max(600, wsWidth - 40));
+    const initH = Math.min(660, Math.max(380, wsHeight - 36));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:580px; min-height:340px; z-index:280;`;
+
+    win.innerHTML = `
+        <style>
+            .psr-report-window .psr-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .psr-report-window .psr-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .psr-report-window .psr-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .psr-report-window .psr-toolbar input[type="date"],
+            .psr-report-window .psr-toolbar select {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .psr-report-window .psr-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .psr-report-window .psr-btn:hover { background: #125aa3; }
+            .psr-report-window .psr-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .psr-report-window .psr-btn-close:hover { background: #a71d1d; }
+            .psr-report-window .psr-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 14px;
+                background: #fff;
+            }
+            .psr-report-window table.psr-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            .psr-report-window table.psr-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 8px;
+                text-align: left;
+                font-weight: 700;
+                white-space: nowrap;
+            }
+            .psr-report-window table.psr-table th.num,
+            .psr-report-window table.psr-table td.num {
+                text-align: right;
+            }
+            .psr-report-window table.psr-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 8px;
+                color: #222;
+            }
+            .psr-report-window table.psr-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .psr-report-window table.psr-table tfoot tr.psr-total-row td {
+                background: #fff3cd;
+                font-weight: 700;
+                color: #1a1a1a;
+                border-top: 2px solid #b5c8dc;
+            }
+            .psr-report-window .psr-footer {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-top: 1px solid #c6d6e8;
+            }
+        </style>
+        <div class="psr-header window-header">
+            <span><i class="fa-solid fa-table-list" style="margin-right:6px;"></i>Procedure Summary Report</span>
+            <button type="button" onclick="closeProcedureSummaryWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="psr-toolbar">
+            <label for="psrFromDate">From Date :</label>
+            <input type="date" id="psrFromDate" value="${today}" />
+            <label for="psrToDate">To Date :</label>
+            <input type="date" id="psrToDate" value="${today}" />
+            <button type="button" class="psr-btn" onclick="fetchProcedureSummary()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <label for="psrCategory">Category</label>
+            <select id="psrCategory" onchange="fetchProcedureSummary()">
+                <option value="ALL">All Categories</option>
+            </select>
+            <label for="psrType">Type</label>
+            <select id="psrType" onchange="fetchProcedureSummary()">
+                <option value="ALL">All</option>
+                <option value="OPD">OPD</option>
+                <option value="IPD">IPD</option>
+            </select>
+            <button type="button" class="psr-btn psr-btn-close" onclick="closeProcedureSummaryWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="psr-body" id="psrPrintArea">
+            <table class="psr-table">
+                <thead>
+                    <tr>
+                        <th style="width:55px;">S.No</th>
+                        <th>Procedure Category</th>
+                        <th>Procedure Name</th>
+                        <th>Unit</th>
+                        <th class="num">Charge</th>
+                        <th class="num">Dis(Rs.)</th>
+                        <th class="num">Cash</th>
+                        <th class="num">Bal.</th>
+                    </tr>
+                </thead>
+                <tbody id="psrTableBody">
+                    <tr><td colspan="8" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+                <tfoot id="psrTableFoot"></tfoot>
+            </table>
+        </div>
+        <div class="psr-footer">
+            <button type="button" class="psr-btn" onclick="printProcedureSummary()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 380);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchProcedureSummary();
+}
+
+async function fetchProcedureSummary() {
+    const fromDate = document.getElementById('psrFromDate')?.value || '';
+    const toDate = document.getElementById('psrToDate')?.value || '';
+    const catSel = document.getElementById('psrCategory');
+    const category = catSel?.value || 'ALL';
+    const type = document.getElementById('psrType')?.value || 'ALL';
+    const tbody = document.getElementById('psrTableBody');
+    const tfoot = document.getElementById('psrTableFoot');
+    if (!tbody || !tfoot) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+        if (category) params.set('category', category);
+        if (type) params.set('type', type);
+
+        const res = await fetch(`/api/billing/reports/procedure-summary?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Procedure Summary Report');
+        }
+
+        if (catSel && Array.isArray(data.categories) && catSel.options.length <= 1) {
+            data.categories.forEach((c) => {
+                const opt = document.createElement('option');
+                opt.value = c;
+                opt.textContent = c;
+                catSel.appendChild(opt);
+            });
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:16px; color:#666;">No procedure summary records found.</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map((r, idx) => `
+                <tr>
+                    <td>${idx + 1}</td>
+                    <td>${r.procedure_category || ''}</td>
+                    <td>${r.procedure_name || ''}</td>
+                    <td>${r.unit || ''}</td>
+                    <td class="num">${Number(r.charge || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.dis_rs || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.cash || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.bal || 0).toFixed(2)}</td>
+                </tr>
+            `).join('');
+        }
+
+        const totals = data.totals || { charge: 0, dis_rs: 0, cash: 0, bal: 0 };
+        tfoot.innerHTML = `
+            <tr class="psr-total-row">
+                <td colspan="2"></td>
+                <td>Total Cash :</td>
+                <td></td>
+                <td class="num">${Number(totals.charge || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.dis_rs || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.cash || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.bal || 0).toFixed(2)}</td>
+            </tr>
+        `;
+    } catch (err) {
+        console.error('Procedure Summary Report error:', err);
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+        tfoot.innerHTML = '';
+    }
+}
+
+function printProcedureSummary() {
+    const printArea = document.getElementById('psrPrintArea');
+    if (!printArea) return;
+    const fromDate = document.getElementById('psrFromDate')?.value || '';
+    const toDate = document.getElementById('psrToDate')?.value || '';
+    const w = window.open('', '_blank', 'width=960,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Procedure Summary Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th, td { border: 1px solid #999; padding: 6px 8px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+                .psr-total-row td { background: #fff3cd; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Procedure Summary Report</h2>
+            <p>From Date: ${fromDate} &nbsp;|&nbsp; To Date: ${toDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeProcedureSummaryWindow() {
+    const win = document.getElementById('procedureSummaryWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 19. INVESTIGATION RECEIPT COLLECTION REPORT VIEW
+// =========================================================================
+
+function openInvestigationCollectionWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('investigationCollectionWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchInvestigationCollection();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'investigationCollectionWindow';
+    win.className = 'billing-window irc-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1240, Math.max(660, wsWidth - 32));
+    const initH = Math.min(680, Math.max(400, wsHeight - 32));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:620px; min-height:360px; z-index:290;`;
+
+    win.innerHTML = `
+        <style>
+            .irc-report-window .irc-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .irc-report-window .irc-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .irc-report-window .irc-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .irc-report-window .irc-toolbar input[type="date"],
+            .irc-report-window .irc-toolbar select {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .irc-report-window .irc-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .irc-report-window .irc-btn:hover { background: #125aa3; }
+            .irc-report-window .irc-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .irc-report-window .irc-btn-close:hover { background: #a71d1d; }
+            .irc-report-window .irc-count-badge {
+                font-weight: 700;
+                color: #154a7d;
+                background: #dce8f5;
+                padding: 4px 8px;
+                border-radius: 3px;
+                border: 1px solid #b5c8dc;
+            }
+            .irc-report-window .irc-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 14px;
+                background: #fff;
+            }
+            .irc-report-window table.irc-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 11.5px;
+            }
+            .irc-report-window table.irc-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 7px;
+                text-align: left;
+                font-weight: 700;
+                white-space: nowrap;
+            }
+            .irc-report-window table.irc-table th.num,
+            .irc-report-window table.irc-table td.num {
+                text-align: right;
+            }
+            .irc-report-window table.irc-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 7px;
+                color: #222;
+            }
+            .irc-report-window table.irc-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .irc-report-window table.irc-table tfoot tr.irc-total-row td {
+                background: #fff3cd;
+                font-weight: 700;
+                color: #1a1a1a;
+                border-top: 2px solid #b5c8dc;
+            }
+            .irc-report-window .irc-footer {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-top: 1px solid #c6d6e8;
+            }
+        </style>
+        <div class="irc-header window-header">
+            <span><i class="fa-solid fa-flask-vial" style="margin-right:6px;"></i>Investigation Receipt Collection</span>
+            <button type="button" onclick="closeInvestigationCollectionWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="irc-toolbar">
+            <label for="ircStartDate">Start Date :</label>
+            <input type="date" id="ircStartDate" value="${today}" />
+            <label for="ircEndDate">End Date :</label>
+            <input type="date" id="ircEndDate" value="${today}" />
+            <button type="button" class="irc-btn" onclick="fetchInvestigationCollection()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <label for="ircUserSelect">Select User</label>
+            <select id="ircUserSelect" onchange="fetchInvestigationCollection()">
+                <option value="All Users">All Users</option>
+            </select>
+            <label for="ircStatusSelect">Select Status</label>
+            <select id="ircStatusSelect" onchange="fetchInvestigationCollection()">
+                <option value="ALL">All</option>
+                <option value="Paid">Paid</option>
+                <option value="Unpaid">Unpaid</option>
+            </select>
+            <label for="ircTypeSelect">Type</label>
+            <select id="ircTypeSelect" onchange="fetchInvestigationCollection()">
+                <option value="ALL">All</option>
+                <option value="OPD">OPD</option>
+                <option value="IPD">IPD</option>
+            </select>
+            <button type="button" class="irc-btn irc-btn-close" onclick="closeInvestigationCollectionWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+            <span class="irc-count-badge" id="ircTotalCountBadge">Total no.-&gt;0</span>
+        </div>
+        <div class="irc-body" id="ircPrintArea">
+            <table class="irc-table">
+                <thead>
+                    <tr>
+                        <th style="width:45px;">S.No</th>
+                        <th>Receipt/Memo No.</th>
+                        <th>UHID/C.R.No</th>
+                        <th>IPD No.</th>
+                        <th>Pt. Name</th>
+                        <th>Dept</th>
+                        <th>Test type</th>
+                        <th class="num">Payable</th>
+                        <th class="num">Discount</th>
+                        <th class="num">Final Amt</th>
+                        <th class="num">Rcv_Amt</th>
+                        <th class="num">Balance</th>
+                        <th>Dis. By</th>
+                        <th>User</th>
+                        <th>Status</th>
+                        <th>Mode</th>
+                    </tr>
+                </thead>
+                <tbody id="ircTableBody">
+                    <tr><td colspan="16" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+                <tfoot id="ircTableFoot"></tfoot>
+            </table>
+        </div>
+        <div class="irc-footer">
+            <button type="button" class="irc-btn" onclick="printInvestigationCollection()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 390);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            const maxLeft = Math.max(0, window.innerWidth - 120);
+            const maxTop = Math.max(0, window.innerHeight - 60);
+            win.style.left = Math.min(maxLeft, Math.max(0, origLeft + (ev.clientX - startX))) + 'px';
+            win.style.top = Math.min(maxTop, Math.max(0, origTop + (ev.clientY - startY))) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchInvestigationCollection();
+}
+
+async function fetchInvestigationCollection() {
+    const startDate = document.getElementById('ircStartDate')?.value || '';
+    const endDate = document.getElementById('ircEndDate')?.value || '';
+    const userSel = document.getElementById('ircUserSelect');
+    const user = userSel?.value || 'All Users';
+    const status = document.getElementById('ircStatusSelect')?.value || 'ALL';
+    const type = document.getElementById('ircTypeSelect')?.value || 'ALL';
+    const tbody = document.getElementById('ircTableBody');
+    const tfoot = document.getElementById('ircTableFoot');
+    const badge = document.getElementById('ircTotalCountBadge');
+    if (!tbody || !tfoot) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (startDate) params.set('startDate', startDate);
+        if (endDate) params.set('endDate', endDate);
+        if (user) params.set('user', user);
+        if (status) params.set('status', status);
+        if (type) params.set('type', type);
+
+        const res = await fetch(`/api/billing/reports/investigation-collection?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Investigation Receipt Collection');
+        }
+
+        if (userSel && Array.isArray(data.users) && userSel.options.length <= 1) {
+            data.users.forEach((u) => {
+                const opt = document.createElement('option');
+                opt.value = u;
+                opt.textContent = u;
+                userSel.appendChild(opt);
+            });
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (badge) badge.textContent = `Total no.->${rows.length}`;
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="16" style="text-align:center; padding:16px; color:#666;">No investigation receipt records found.</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map((r, idx) => `
+                <tr>
+                    <td>${idx + 1}</td>
+                    <td>${r.receipt_no || ''}</td>
+                    <td>${r.uhid_cr || ''}</td>
+                    <td>${r.ipd_no || ''}</td>
+                    <td>${r.pt_name || ''}</td>
+                    <td>${r.dept || ''}</td>
+                    <td>${r.test_type || ''}</td>
+                    <td class="num">${Number(r.payable || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.discount || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.final_amt || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.rcv_amt || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.balance || 0).toFixed(2)}</td>
+                    <td>${r.dis_by || ''}</td>
+                    <td>${r.user || ''}</td>
+                    <td>${r.status || ''}</td>
+                    <td>${r.mode || ''}</td>
+                </tr>
+            `).join('');
+        }
+
+        const totals = data.totals || { payable: 0, discount: 0, final_amt: 0, rcv_amt: 0, balance: 0 };
+        tfoot.innerHTML = `
+            <tr class="irc-total-row">
+                <td colspan="7">Total Amt:</td>
+                <td class="num">${Number(totals.payable || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.discount || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.final_amt || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.rcv_amt || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.balance || 0).toFixed(2)}</td>
+                <td colspan="4"></td>
+            </tr>
+        `;
+    } catch (err) {
+        console.error('Investigation Receipt Collection error:', err);
+        if (badge) badge.textContent = 'Total no.->0';
+        tbody.innerHTML = `<tr><td colspan="16" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+        tfoot.innerHTML = '';
+    }
+}
+
+function printInvestigationCollection() {
+    const printArea = document.getElementById('ircPrintArea');
+    if (!printArea) return;
+    const startDate = document.getElementById('ircStartDate')?.value || '';
+    const endDate = document.getElementById('ircEndDate')?.value || '';
+    const w = window.open('', '_blank', 'width=1100,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Investigation Receipt Collection</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+                th, td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+                .irc-total-row td { background: #fff3cd; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Investigation Receipt Collection</h2>
+            <p>Start Date: ${startDate} &nbsp;|&nbsp; End Date: ${endDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeInvestigationCollectionWindow() {
+    const win = document.getElementById('investigationCollectionWindow');
     if (win) win.remove();
     const container = document.getElementById('billingWindowsContainer');
     const watermark = document.getElementById('billingWatermark');

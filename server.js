@@ -1037,18 +1037,227 @@ app.get('/api/bulk/eligible_revisits', async (req, res) => {
 });
 
 
+async function ensureDoctorMasterColumns() {
+    const cols = [
+        'unit TEXT',
+        'ipd_department TEXT',
+        'qualification TEXT',
+        'designation TEXT',
+        'reg_no TEXT',
+        'contact_no TEXT',
+        'opd_time_from TEXT',
+        'opd_time_to TEXT',
+        'doj TEXT',
+        'dor TEXT',
+        'super_speciality TEXT',
+        'available_days TEXT',
+        'unit_days TEXT'
+    ];
+    for (const c of cols) {
+        try { await db.run(`ALTER TABLE doctors ADD COLUMN ${c}`); } catch (_) {}
+    }
+}
+
 // Get doctors (optionally filtered by department)
 app.get('/api/doctors', async (req, res) => {
     try {
+        await ensureDoctorMasterColumns();
         const { department_id } = req.query;
-        let query = 'SELECT * FROM doctors';
+        let query = `
+            SELECT d.*, COALESCE(dep.name, '') AS department_name
+            FROM doctors d
+            LEFT JOIN departments dep ON dep.id = d.department_id
+        `;
         let params = [];
         if (department_id) {
-            query += ' WHERE department_id = ?';
+            query += ' WHERE d.department_id = ?';
             params.push(department_id);
         }
+        query += ' ORDER BY d.id DESC';
         const doctors = await db.all(query, params);
         res.json({ success: true, data: doctors });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/doctors', async (req, res) => {
+    try {
+        await ensureDoctorMasterColumns();
+        const b = req.body || {};
+        const name = String(b.name || b.doctor_name || '').trim();
+        if (!name) return res.status(400).json({ success: false, message: 'Doctor Name is required.' });
+
+        let deptId = b.department_id || null;
+        if (!deptId && b.department_name) {
+            const dep = await db.get('SELECT id FROM departments WHERE LOWER(name) = LOWER(?)', [String(b.department_name).trim()]);
+            if (dep) deptId = dep.id;
+        }
+
+        const result = await db.run(`
+            INSERT INTO doctors (
+                name, department_id, unit, ipd_department, qualification, designation,
+                reg_no, contact_no, opd_time_from, opd_time_to, doj, dor,
+                super_speciality, available_days, unit_days
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            name,
+            deptId,
+            b.unit || '',
+            b.ipd_department || '',
+            b.qualification || '',
+            b.designation || '',
+            b.reg_no || '',
+            b.contact_no || '',
+            b.opd_time_from || '',
+            b.opd_time_to || '',
+            b.doj || '',
+            b.dor || '',
+            b.super_speciality || '',
+            b.available_days || '',
+            b.unit_days || ''
+        ]);
+
+        res.json({ success: true, id: result.lastID });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/doctors/:id', async (req, res) => {
+    try {
+        await ensureDoctorMasterColumns();
+        const id = Number(req.params.id);
+        if (!id) return res.status(400).json({ success: false, message: 'Invalid doctor ID.' });
+        const b = req.body || {};
+        const name = String(b.name || b.doctor_name || '').trim();
+        if (!name) return res.status(400).json({ success: false, message: 'Doctor Name is required.' });
+
+        let deptId = b.department_id || null;
+        if (!deptId && b.department_name) {
+            const dep = await db.get('SELECT id FROM departments WHERE LOWER(name) = LOWER(?)', [String(b.department_name).trim()]);
+            if (dep) deptId = dep.id;
+        }
+
+        await db.run(`
+            UPDATE doctors SET
+                name = ?, department_id = ?, unit = ?, ipd_department = ?,
+                qualification = ?, designation = ?, reg_no = ?, contact_no = ?,
+                opd_time_from = ?, opd_time_to = ?, doj = ?, dor = ?,
+                super_speciality = ?, available_days = ?, unit_days = ?
+            WHERE id = ?
+        `, [
+            name,
+            deptId,
+            b.unit || '',
+            b.ipd_department || '',
+            b.qualification || '',
+            b.designation || '',
+            b.reg_no || '',
+            b.contact_no || '',
+            b.opd_time_from || '',
+            b.opd_time_to || '',
+            b.doj || '',
+            b.dor || '',
+            b.super_speciality || '',
+            b.available_days || '',
+            b.unit_days || '',
+            id
+        ]);
+
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.delete('/api/doctors/:id', async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!id) return res.status(400).json({ success: false, message: 'Invalid doctor ID.' });
+        await db.run('DELETE FROM doctors WHERE id = ?', [id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+async function ensureDoctorAttendanceTable() {
+    await db.run(`
+        CREATE TABLE IF NOT EXISTS doctor_attendance_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            doctor_id INTEGER NOT NULL,
+            attendance_date TEXT NOT NULL,
+            check_in_time TEXT,
+            check_out_time TEXT,
+            status TEXT DEFAULT 'Present',
+            remarks TEXT DEFAULT '',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+}
+
+app.get('/api/doctors/master-report', async (req, res) => {
+    try {
+        await ensureDoctorMasterColumns();
+        await ensureDoctorAttendanceTable();
+        const date = String(req.query.date || new Date().toISOString().split('T')[0]).trim();
+        const rows = await db.all(`
+            SELECT
+                d.id AS doctor_id,
+                COALESCE(dep.name, '') AS department,
+                COALESCE(d.unit, '') AS unit,
+                COALESCE(d.name, '') AS doctor_name,
+                COALESCE(d.qualification, '') AS qualification,
+                COALESCE(d.super_speciality, d.designation, '') AS specialization,
+                COALESCE(d.contact_no, '') AS contact_no,
+                TRIM(COALESCE(d.opd_time_from, '') || CASE WHEN COALESCE(d.opd_time_to, '') != '' THEN ' - ' || d.opd_time_to ELSE '' END) AS opd_time,
+                COALESCE(d.available_days, '') AS available_day,
+                ? AS attendance_date,
+                COALESCE(att.check_in_time, '') AS check_in_time,
+                COALESCE(att.check_out_time, '') AS check_out_time,
+                COALESCE(att.status, 'Not Marked') AS status,
+                COALESCE(att.remarks, '') AS remarks
+            FROM doctors d
+            LEFT JOIN departments dep ON dep.id = d.department_id
+            LEFT JOIN doctor_attendance_logs att ON att.doctor_id = d.id AND att.attendance_date = ?
+            ORDER BY d.id ASC
+        `, [date, date]);
+        res.json({ success: true, date, data: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/doctors/attendance', async (req, res) => {
+    try {
+        await ensureDoctorAttendanceTable();
+        const { doctor_id, attendance_date, action, remarks } = req.body || {};
+        const docId = Number(doctor_id);
+        const date = String(attendance_date || new Date().toISOString().split('T')[0]).trim();
+        if (!docId) return res.status(400).json({ success: false, message: 'doctor_id is required.' });
+
+        const nowTime = new Date().toLocaleTimeString('en-IN', { hour12: true, hour: '2-digit', minute: '2-digit' });
+        const existing = await db.get('SELECT * FROM doctor_attendance_logs WHERE doctor_id = ? AND attendance_date = ?', [docId, date]);
+
+        if (existing) {
+            const checkIn = action === 'in' ? nowTime : existing.check_in_time;
+            const checkOut = action === 'out' ? nowTime : existing.check_out_time;
+            const status = action === 'out' ? 'Checked Out' : 'Checked In';
+            await db.run(
+                'UPDATE doctor_attendance_logs SET check_in_time = ?, check_out_time = ?, status = ?, remarks = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [checkIn, checkOut, status, remarks !== undefined ? remarks : existing.remarks, existing.id]
+            );
+        } else {
+            const checkIn = action === 'in' ? nowTime : '';
+            const checkOut = action === 'out' ? nowTime : '';
+            const status = action === 'out' ? 'Checked Out' : 'Checked In';
+            await db.run(
+                'INSERT INTO doctor_attendance_logs (doctor_id, attendance_date, check_in_time, check_out_time, status, remarks) VALUES (?, ?, ?, ?, ?, ?)',
+                [docId, date, checkIn, checkOut, status, remarks || '']
+            );
+        }
+        res.json({ success: true });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }

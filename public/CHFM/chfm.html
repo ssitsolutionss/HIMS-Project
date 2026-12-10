@@ -23,35 +23,37 @@
         .chfm-titlebar-meta { font-size: 12px; font-weight: 500; opacity: 0.95; display: flex; gap: 16px; }
 
         .chfm-navbar {
-            background: #e2e8f0;
-            border-bottom: 1px solid #b5c5d8;
-            padding: 4px 10px;
+            background: #f4f6f9;
+            border-bottom: 1px solid #d5dce6;
+            padding: 2px 12px;
             display: flex;
             flex-wrap: wrap;
             align-items: center;
-            gap: 4px;
+            gap: 2px;
             position: relative;
             z-index: 100;
         }
         .chfm-dd { position: relative; display: inline-block; }
         .chfm-nav-btn {
-            background: #f8fafc;
-            border: 1px solid #cbd5e1;
+            background: transparent;
+            border: none;
             border-radius: 3px;
-            padding: 5px 10px;
-            font-size: 12px;
+            padding: 7px 12px;
+            font-size: 12.5px;
             font-weight: 600;
-            color: #1e3a5f;
+            color: #1e293b;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            transition: background 0.15s, border-color 0.15s;
+            transition: background 0.15s, color 0.15s;
         }
-        .chfm-nav-btn:hover { background: #dbeafe; border-color: #93c5fd; }
-        .chfm-nav-btn.active { background: #1976d2; color: #fff; border-color: #1565c0; }
-        .chfm-nav-btn.exit-btn { margin-left: auto; background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
-        .chfm-nav-btn.exit-btn:hover { background: #fecaca; }
+        .chfm-nav-btn i { color: #1b4978; }
+        .chfm-nav-btn:hover { background: #e2e8f0; color: #0f172a; }
+        .chfm-nav-btn.active { background: #dbeafe; color: #154a7d; }
+        .chfm-nav-btn.exit-btn { color: #dc2626; }
+        .chfm-nav-btn.exit-btn i { color: #dc2626; }
+        .chfm-nav-btn.exit-btn:hover { background: #fee2e2; color: #b91c1c; }
 
         .chfm-dd-menu {
             display: none;
@@ -178,7 +180,7 @@
 
     <div class="chfm-navbar" id="chfmNavbar">
         <div class="chfm-dd" id="ddDoctor">
-            <button type="button" class="chfm-nav-btn active" onclick="toggleChfmDropdown('ddDoctor', event)"><i class="fas fa-user-md"></i> Doctor Master <i class="fas fa-caret-down"></i></button>
+            <button type="button" class="chfm-nav-btn" onclick="toggleChfmDropdown('ddDoctor', event)"><i class="fas fa-user-md"></i> Doctor Master <i class="fas fa-caret-down"></i></button>
             <div class="chfm-dd-menu">
                 <a onclick="openChfmSub('doctor', 'Entry Master')">Entry Master</a>
                 <a onclick="openChfmSub('doctor', 'Master Report')">Master Report</a>
@@ -303,11 +305,11 @@ async function switchChfmModule(mod, btn, subTitle = '') {
     if (!ws) return;
 
     if (mod === 'doctor') {
-        const title = subTitle ? `Doctor Master — ${subTitle}` : 'Doctor Master';
-        ws.innerHTML = `<div class="chfm-card"><div class="chfm-card-header"><span>${title}</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div><div class="chfm-table-wrap"><table class="chfm-table"><thead><tr><th>S.No.</th><th>Doctor Name</th><th>Department</th><th>Qualification</th><th>Status</th></tr></thead><tbody id="chfmDoctorBody"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></div>`;
-        const data = await safeFetchJson('/api/doctors');
-        const list = Array.isArray(data) ? data : (data && Array.isArray(data.doctors) ? data.doctors : []);
-        document.getElementById('chfmDoctorBody').innerHTML = list.length ? list.map((d, i) => `<tr><td>${i + 1}</td><td>${d.name || d.doctor_name || ''}</td><td>${d.department_name || d.department || ''}</td><td>${d.qualification || d.specialization || '-'}</td><td>Active</td></tr>`).join('') : '<tr><td colspan="5">No doctors found.</td></tr>';
+        if (subTitle === 'Master Report') {
+            renderDoctorMasterReport(ws);
+        } else {
+            renderDoctorEntryMaster(ws, subTitle);
+        }
         return;
     }
 
@@ -475,6 +477,300 @@ function saveAddress(isUpdate) {
     renderAddressMaster(document.getElementById('chfmWorkspace'));
 }
 
+let chfmDoctorsCache = [];
+let chfmSelectedDoctorId = null;
+
+async function renderDoctorEntryMaster(ws, subTitle = '') {
+    const title = subTitle ? `Doctor's Master — ${subTitle}` : "Doctor's Master";
+    ws.innerHTML = `
+        <div id="chfmDoctorWin" style="position:fixed; background:#fff; border:1px solid #9db4cc; border-radius:4px; box-shadow:0 6px 22px rgba(0,0,0,0.18); display:flex; flex-direction:column; resize:both; overflow:hidden; min-width:640px; min-height:460px; z-index:200;">
+            <div class="chfm-card-header" id="chfmDocHeader" style="background:linear-gradient(180deg,#1b5e9c 0%,#144a7d 100%); color:#fff; cursor:move; user-select:none;">
+                <span><i class="fas fa-user-md" style="margin-right:8px;"></i>${title}</span>
+                <button type="button" onclick="clearChfmWorkspace()" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;font-weight:bold;">&times;</button>
+            </div>
+            <div style="overflow:auto; max-height:200px; padding:8px 12px; border-bottom:1px solid #cbd5e1;">
+                <table class="chfm-table">
+                    <thead>
+                        <tr>
+                            <th>Outdoor Department</th><th>Unit</th><th>Indoor Department</th><th>Doctor Name</th>
+                            <th>Qualification</th><th>Designation</th><th>Reg No.</th><th>Contact no.</th>
+                            <th>Joining Date</th><th>Super Speciality</th><th>Select</th>
+                        </tr>
+                    </thead>
+                    <tbody id="chfmDoctorBody"><tr><td colspan="11">Loading...</td></tr></tbody>
+                </table>
+            </div>
+            <div class="chfm-form-bar" style="background:#eef4fb;">
+                <label>Select Doctor Name</label>
+                <select id="docSelectDropdown" onchange="onSelectDoctorDropdown(this.value)" style="min-width:240px;">
+                    <option value="">To update/delete, select doctor name...</option>
+                </select>
+            </div>
+            <div style="padding:10px 14px; font-size:12px; overflow:auto; flex:1;">
+                <div style="font-weight:700; color:#154a7d; margin-bottom:8px;">To add new Doctor, fill following entries...</div>
+                <div style="display:grid; grid-template-columns:repeat(4, minmax(180px, 1fr)); gap:8px 12px;">
+                    <div><label style="display:block;font-weight:600;">Outdoor Department</label><select id="docOutDept" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;background:#fff;"><option value="">Select Department</option></select></div>
+                    <div><label style="display:block;font-weight:600;">Unit</label><select id="docUnit" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;background:#fff;"><option value="">Select Unit</option></select></div>
+                    <div><label style="display:block;font-weight:600;">Doctor Name *</label><input id="docName" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">Qualification</label><input id="docQual" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">Designation</label><input id="docDesig" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">IPD Department</label><select id="docIpdDept" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;background:#fff;"><option value="">Select IPD Department</option></select></div>
+                    <div><label style="display:block;font-weight:600;">Registration No.</label><input id="docRegNo" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">Contact No.</label><input id="docContact" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">OPD Time From (AM)</label><input id="docTimeFrom" placeholder="09:00 AM" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">OPD Time To (PM)</label><input id="docTimeTo" placeholder="02:00 PM" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">D.O.J</label><input id="docDoj" type="date" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">D.O.R</label><input id="docDor" type="date" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">Super Speciality</label><input id="docSuperSpec" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;" /></div>
+                    <div><label style="display:block;font-weight:600;">Available Day</label><select id="docAvailDay" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;background:#fff;"><option value="">Select Day</option><option value="Monday">Monday</option><option value="Tuesday">Tuesday</option><option value="Wednesday">Wednesday</option><option value="Thursday">Thursday</option><option value="Friday">Friday</option><option value="Saturday">Saturday</option><option value="Sunday">Sunday</option><option value="All Day">All Day</option><option value="Working Day">Working Day</option></select></div>
+                    <div><label style="display:block;font-weight:600;">Unit Day</label><select id="docUnitDay" style="width:100%;padding:4px 6px;border:1px solid #94a3b8;border-radius:3px;background:#fff;"><option value="">Select Day</option><option value="Monday">Monday</option><option value="Tuesday">Tuesday</option><option value="Wednesday">Wednesday</option><option value="Thursday">Thursday</option><option value="Friday">Friday</option><option value="Saturday">Saturday</option><option value="Sunday">Sunday</option><option value="All Day">All Day</option><option value="Working Day">Working Day</option></select></div>
+                </div>
+            </div>
+            <div style="padding:8px 14px; background:#e9f0f8; border-top:1px solid #c6d6e8; display:flex; gap:8px; justify-content:center;">
+                <button type="button" class="chfm-btn" onclick="saveChfmDoctor(false)">Save</button>
+                <button type="button" class="chfm-btn chfm-btn-sec" onclick="saveChfmDoctor(true)">Update</button>
+                <button type="button" class="chfm-btn chfm-btn-close" onclick="deleteChfmDoctor()">Delete</button>
+                <button type="button" class="chfm-btn chfm-btn-sec" onclick="clearChfmWorkspace()">Close</button>
+            </div>
+        </div>
+    `;
+    makeChfmWindowDraggable(document.getElementById('chfmDoctorWin'), document.getElementById('chfmDocHeader'));
+    await loadChfmDoctors();
+}
+
+function makeChfmWindowDraggable(winEl, headerEl) {
+    if (!winEl) return;
+    const wsEl = document.getElementById('chfmWorkspace');
+    const wsRect = wsEl ? wsEl.getBoundingClientRect() : { left: 0, top: 76, width: window.innerWidth, height: window.innerHeight - 106 };
+    const initW = Math.min(1180, Math.max(640, (wsRect.width || window.innerWidth) - 40));
+    const initH = Math.min(620, Math.max(460, (wsRect.height || (window.innerHeight - 110)) - 28));
+    const initLeft = Math.round(wsRect.left + Math.max(12, ((wsRect.width || window.innerWidth) - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(8, ((wsRect.height || (window.innerHeight - 110)) - initH) / 2));
+    winEl.style.width = initW + 'px';
+    winEl.style.height = initH + 'px';
+    winEl.style.left = initLeft + 'px';
+    winEl.style.top = initTop + 'px';
+
+    if (!headerEl) return;
+    let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    headerEl.addEventListener('mousedown', (ev) => {
+        if (ev.target.closest('button')) return;
+        isDragging = true;
+        startX = ev.clientX;
+        startY = ev.clientY;
+        origLeft = winEl.offsetLeft;
+        origTop = winEl.offsetTop;
+        ev.preventDefault();
+    });
+    document.addEventListener('mousemove', (ev) => {
+        if (!isDragging) return;
+        const maxLeft = Math.max(0, window.innerWidth - 120);
+        const maxTop = Math.max(0, window.innerHeight - 60);
+        winEl.style.left = Math.min(maxLeft, Math.max(0, origLeft + (ev.clientX - startX))) + 'px';
+        winEl.style.top = Math.min(maxTop, Math.max(0, origTop + (ev.clientY - startY))) + 'px';
+    });
+    document.addEventListener('mouseup', () => { isDragging = false; });
+}
+
+async function loadChfmDoctors() {
+    const res = await safeFetchJson('/api/doctors');
+    chfmDoctorsCache = (res && Array.isArray(res.data)) ? res.data : (Array.isArray(res) ? res : []);
+    const tbody = document.getElementById('chfmDoctorBody');
+    const sel = document.getElementById('docSelectDropdown');
+    if (tbody) {
+        tbody.innerHTML = chfmDoctorsCache.length ? chfmDoctorsCache.map((d) => `
+            <tr class="clickable" onclick="selectChfmDoctor(${d.id})">
+                <td>${d.department_name || ''}</td><td>${d.unit || ''}</td><td>${d.ipd_department || ''}</td>
+                <td>${d.name || ''}</td><td>${d.qualification || ''}</td><td>${d.designation || ''}</td>
+                <td>${d.reg_no || ''}</td><td>${d.contact_no || ''}</td><td>${d.doj || ''}</td>
+                <td>${d.super_speciality || ''}</td>
+                <td><button type="button" class="chfm-btn" style="padding:2px 8px;font-size:11px;" onclick="event.stopPropagation();selectChfmDoctor(${d.id})">Select</button></td>
+            </tr>
+        `).join('') : '<tr><td colspan="11" style="text-align:center;">No doctors found.</td></tr>';
+    }
+    if (sel) {
+        sel.innerHTML = '<option value="">To update/delete, select doctor name...</option>' +
+            chfmDoctorsCache.map((d) => `<option value="${d.id}">${d.name || ''}</option>`).join('');
+    }
+    await populateChfmDeptAndUnitDropdowns();
+}
+
+async function populateChfmDeptAndUnitDropdowns() {
+    const deptRes = await safeFetchJson('/api/departments');
+    const deptList = (deptRes && Array.isArray(deptRes.data)) ? deptRes.data : (Array.isArray(deptRes) ? deptRes : []);
+    const deptNames = Array.from(new Set([
+        ...deptList.map((d) => d.name || d.department_name).filter(Boolean),
+        ...chfmDoctorsCache.map((d) => d.department_name).filter(Boolean),
+        ...chfmDoctorsCache.map((d) => d.ipd_department).filter(Boolean)
+    ])).sort();
+
+    const outSel = document.getElementById('docOutDept');
+    const ipdSel = document.getElementById('docIpdDept');
+    if (outSel) {
+        const cur = outSel.value;
+        outSel.innerHTML = '<option value="">Select Department</option>' + deptNames.map((n) => `<option value="${n}">${n}</option>`).join('');
+        if (cur) setSelectValueSafe(outSel, cur);
+    }
+    if (ipdSel) {
+        const cur = ipdSel.value;
+        ipdSel.innerHTML = '<option value="">Select IPD Department</option>' + deptNames.map((n) => `<option value="${n}">${n}</option>`).join('');
+        if (cur) setSelectValueSafe(ipdSel, cur);
+    }
+
+    const unitSel = document.getElementById('docUnit');
+    if (unitSel) {
+        const cur = unitSel.value;
+        const unitSet = new Set(['Unit-1', 'Unit-2', 'Unit-3', 'Unit-4', 'Unit-5', 'Unit-6', ...chfmDoctorsCache.map((d) => d.unit).filter(Boolean)]);
+        unitSel.innerHTML = '<option value="">Select Unit</option>' + Array.from(unitSet).map((u) => `<option value="${u}">${u}</option>`).join('');
+        if (cur) setSelectValueSafe(unitSel, cur);
+    }
+}
+
+function setSelectValueSafe(sel, val) {
+    if (!sel) return;
+    const v = String(val || '').trim();
+    if (!v) { sel.value = ''; return; }
+    const exists = Array.from(sel.options).some((o) => o.value === v);
+    if (!exists) {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = v;
+        sel.appendChild(opt);
+    }
+    sel.value = v;
+}
+
+function onSelectDoctorDropdown(val) {
+    if (val) selectChfmDoctor(Number(val));
+}
+
+function selectChfmDoctor(id) {
+    const d = chfmDoctorsCache.find((x) => Number(x.id) === Number(id));
+    if (!d) return;
+    chfmSelectedDoctorId = d.id;
+    document.getElementById('docSelectDropdown').value = String(d.id);
+    setSelectValueSafe(document.getElementById('docOutDept'), d.department_name || '');
+    setSelectValueSafe(document.getElementById('docUnit'), d.unit || '');
+    document.getElementById('docName').value = d.name || '';
+    document.getElementById('docQual').value = d.qualification || '';
+    document.getElementById('docDesig').value = d.designation || '';
+    setSelectValueSafe(document.getElementById('docIpdDept'), d.ipd_department || '');
+    document.getElementById('docRegNo').value = d.reg_no || '';
+    document.getElementById('docContact').value = d.contact_no || '';
+    document.getElementById('docTimeFrom').value = d.opd_time_from || '';
+    document.getElementById('docTimeTo').value = d.opd_time_to || '';
+    document.getElementById('docDoj').value = d.doj || '';
+    document.getElementById('docDor').value = d.dor || '';
+    document.getElementById('docSuperSpec').value = d.super_speciality || '';
+    setSelectValueSafe(document.getElementById('docAvailDay'), d.available_days || '');
+    setSelectValueSafe(document.getElementById('docUnitDay'), d.unit_days || '');
+}
+
+async function saveChfmDoctor(isUpdate) {
+    const payload = {
+        department_name: document.getElementById('docOutDept').value.trim(),
+        unit: document.getElementById('docUnit').value.trim(),
+        name: document.getElementById('docName').value.trim(),
+        qualification: document.getElementById('docQual').value.trim(),
+        designation: document.getElementById('docDesig').value.trim(),
+        ipd_department: document.getElementById('docIpdDept').value.trim(),
+        reg_no: document.getElementById('docRegNo').value.trim(),
+        contact_no: document.getElementById('docContact').value.trim(),
+        opd_time_from: document.getElementById('docTimeFrom').value.trim(),
+        opd_time_to: document.getElementById('docTimeTo').value.trim(),
+        doj: document.getElementById('docDoj').value,
+        dor: document.getElementById('docDor').value,
+        super_speciality: document.getElementById('docSuperSpec').value.trim(),
+        available_days: document.getElementById('docAvailDay').value.trim(),
+        unit_days: document.getElementById('docUnitDay').value.trim()
+    };
+    if (!payload.name) { alert('Doctor Name is required.'); return; }
+    if (isUpdate && !chfmSelectedDoctorId) { alert('Please select a doctor to update.'); return; }
+    const url = isUpdate ? `/api/doctors/${chfmSelectedDoctorId}` : '/api/doctors';
+    const method = isUpdate ? 'PUT' : 'POST';
+    const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (!res.ok || !data.success) { alert(data.message || 'Failed to save doctor.'); return; }
+    chfmSelectedDoctorId = null;
+    resetChfmDoctorForm();
+    await loadChfmDoctors();
+}
+
+function resetChfmDoctorForm() {
+    ['docSelectDropdown','docOutDept','docUnit','docName','docQual','docDesig','docIpdDept','docRegNo','docContact','docTimeFrom','docTimeTo','docDoj','docDor','docSuperSpec','docAvailDay','docUnitDay'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+}
+
+async function deleteChfmDoctor() {
+    if (!chfmSelectedDoctorId) { alert('Please select a doctor to delete.'); return; }
+    if (!confirm('Are you sure you want to delete this doctor?')) return;
+    const res = await fetch(`/api/doctors/${chfmSelectedDoctorId}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (!res.ok || !data.success) { alert(data.message || 'Failed to delete doctor.'); return; }
+    chfmSelectedDoctorId = null;
+    resetChfmDoctorForm();
+    await loadChfmDoctors();
+}
+
+let chfmMasterReportRows = [];
+
+async function renderDoctorMasterReport(ws) {
+    ws.innerHTML = `
+        <div id="chfmMasterReportWin" style="position:fixed; background:#fff; border:1px solid #9db4cc; border-radius:4px; box-shadow:0 6px 22px rgba(0,0,0,0.18); display:flex; flex-direction:column; resize:both; overflow:hidden; min-width:640px; min-height:460px; z-index:200;">
+            <div class="chfm-card-header" id="chfmDmrHeader" style="background:linear-gradient(180deg,#1b5e9c 0%,#144a7d 100%); color:#fff; cursor:move; user-select:none;">
+                <span><i class="fas fa-clipboard-list" style="margin-right:8px;"></i>Doctor's Detail</span>
+                <button type="button" onclick="clearChfmWorkspace()" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;font-weight:bold;">&times;</button>
+            </div>
+            <div class="chfm-table-wrap">
+                <table class="chfm-table">
+                    <thead>
+                        <tr>
+                            <th>Department</th><th>Unit</th><th>Doctor name</th><th>Qualification</th>
+                            <th>Specialization</th><th>Contact no.</th><th>OPD time</th><th>Available day</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dmrTableBody"><tr><td colspan="8">Loading...</td></tr></tbody>
+                </table>
+            </div>
+            <div style="padding:8px 14px; background:#e9f0f8; border-top:1px solid #c6d6e8; display:flex; gap:10px; justify-content:center;">
+                <button type="button" class="chfm-btn" onclick="exportDoctorMasterReportCsv()"><i class="fas fa-file-export"></i> Export</button>
+                <button type="button" class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()"><i class="fas fa-xmark"></i> Close</button>
+            </div>
+        </div>
+    `;
+    makeChfmWindowDraggable(document.getElementById('chfmMasterReportWin'), document.getElementById('chfmDmrHeader'));
+    await loadDoctorMasterReport();
+}
+
+async function loadDoctorMasterReport() {
+    const res = await safeFetchJson('/api/doctors/master-report');
+    chfmMasterReportRows = (res && Array.isArray(res.data)) ? res.data : [];
+    const tbody = document.getElementById('dmrTableBody');
+    if (!tbody) return;
+    tbody.innerHTML = chfmMasterReportRows.length ? chfmMasterReportRows.map((r) => `
+        <tr>
+            <td>${r.department || ''}</td><td>${r.unit || ''}</td><td>${r.doctor_name || ''}</td>
+            <td>${r.qualification || ''}</td><td>${r.specialization || ''}</td><td>${r.contact_no || ''}</td>
+            <td>${r.opd_time || ''}</td><td>${r.available_day || ''}</td>
+        </tr>
+    `).join('') : '<tr><td colspan="8" style="text-align:center;">No doctor records found.</td></tr>';
+}
+
+function exportDoctorMasterReportCsv() {
+    const headers = ['Department', 'Unit', 'Doctor name', 'Qualification', 'Specialization', 'Contact no.', 'OPD time', 'Available day'];
+    const lines = [headers.join(',')].concat(chfmMasterReportRows.map((r) => [
+        r.department, r.unit, r.doctor_name, r.qualification, r.specialization, r.contact_no,
+        r.opd_time, r.available_day
+    ].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(',')));
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'doctor_master_report.csv';
+    a.click();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     try {
         const u = JSON.parse(localStorage.getItem('user') || '{}');
@@ -485,7 +781,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (_) {}
     updateStatusClock();
     setInterval(updateStatusClock, 30000);
-    switchChfmModule('doctor', document.querySelector('#ddDoctor .chfm-nav-btn'), 'Entry Master');
+    clearChfmWorkspace();
 });
 </script>
 </body>
