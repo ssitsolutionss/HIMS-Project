@@ -1263,6 +1263,387 @@ app.post('/api/doctors/attendance', async (req, res) => {
     }
 });
 
+async function ensureBedMasterTable() {
+    await db.run(`
+        CREATE TABLE IF NOT EXISTS chfm_beds (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            floor TEXT DEFAULT '',
+            department TEXT DEFAULT '',
+            ward TEXT DEFAULT '',
+            bed_no TEXT NOT NULL,
+            bed_charge REAL DEFAULT 0,
+            start_from TEXT DEFAULT '',
+            close_from TEXT DEFAULT '2900-01-01',
+            order_no TEXT DEFAULT '',
+            allocated TEXT DEFAULT '',
+            status TEXT DEFAULT 'Available',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+}
+
+app.get('/api/ipd/beds', async (req, res) => {
+    try {
+        await ensureBedMasterTable();
+        const rows = await db.all('SELECT * FROM chfm_beds ORDER BY id DESC');
+        res.json({ success: true, beds: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/ipd/beds', async (req, res) => {
+    try {
+        await ensureBedMasterTable();
+        const b = req.body || {};
+        const bedNo = String(b.bed_no || '').trim();
+        if (!bedNo) return res.status(400).json({ success: false, message: 'Bed No is required.' });
+        const r = await db.run(`
+            INSERT INTO chfm_beds (floor, department, ward, bed_no, bed_charge, start_from, close_from, order_no, allocated)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            b.floor || '', b.department || '', b.ward || '', bedNo,
+            Number(b.bed_charge || 0), b.start_from || '', b.close_from || '2900-01-01',
+            b.order_no || '', b.allocated || ''
+        ]);
+        res.json({ success: true, id: r.lastID });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/ipd/beds/:id', async (req, res) => {
+    try {
+        await ensureBedMasterTable();
+        const id = Number(req.params.id);
+        if (!id) return res.status(400).json({ success: false, message: 'Invalid bed ID.' });
+        const b = req.body || {};
+        const bedNo = String(b.bed_no || '').trim();
+        if (!bedNo) return res.status(400).json({ success: false, message: 'Bed No is required.' });
+        await db.run(`
+            UPDATE chfm_beds SET floor=?, department=?, ward=?, bed_no=?, bed_charge=?, start_from=?, close_from=?, order_no=?, allocated=?
+            WHERE id=?
+        `, [
+            b.floor || '', b.department || '', b.ward || '', bedNo,
+            Number(b.bed_charge || 0), b.start_from || '', b.close_from || '2900-01-01',
+            b.order_no || '', b.allocated || '', id
+        ]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.delete('/api/ipd/beds/:id', async (req, res) => {
+    try {
+        await ensureBedMasterTable();
+        const id = Number(req.params.id);
+        if (!id) return res.status(400).json({ success: false, message: 'Invalid bed ID.' });
+        await db.run('DELETE FROM chfm_beds WHERE id = ?', [id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+async function ensureBedChargeMasterTable() {
+    await db.run(`
+        CREATE TABLE IF NOT EXISTS chfm_bed_charges (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            charge_name TEXT NOT NULL,
+            ward_name TEXT DEFAULT '',
+            ward_charge REAL DEFAULT 0,
+            discount REAL DEFAULT 0,
+            final_amount REAL DEFAULT 0,
+            charge_type TEXT DEFAULT 'Day',
+            panel_name TEXT DEFAULT 'Cash',
+            start_date TEXT DEFAULT '',
+            close_date TEXT DEFAULT '2900-01-01',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+}
+
+app.get('/api/ipd/bed-charges', async (req, res) => {
+    try {
+        await ensureBedChargeMasterTable();
+        const rows = await db.all('SELECT * FROM chfm_bed_charges ORDER BY id DESC');
+        res.json({ success: true, data: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/ipd/bed-charges', async (req, res) => {
+    try {
+        await ensureBedChargeMasterTable();
+        const b = req.body || {};
+        const chargeName = String(b.charge_name || '').trim();
+        if (!chargeName) return res.status(400).json({ success: false, message: 'Charge Name is required.' });
+        const wc = Number(b.ward_charge || 0);
+        const disc = Number(b.discount || 0);
+        const fin = b.final_amount !== undefined ? Number(b.final_amount) : Math.max(0, wc - disc);
+        const r = await db.run(`
+            INSERT INTO chfm_bed_charges (charge_name, ward_name, ward_charge, discount, final_amount, charge_type, panel_name, start_date, close_date)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [chargeName, b.ward_name || '', wc, disc, fin, b.charge_type || 'Day', b.panel_name || 'Cash', b.start_date || '', b.close_date || '2900-01-01']);
+        res.json({ success: true, id: r.lastID });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/ipd/bed-charges/:id', async (req, res) => {
+    try {
+        await ensureBedChargeMasterTable();
+        const id = Number(req.params.id);
+        if (!id) return res.status(400).json({ success: false, message: 'Invalid ID.' });
+        const b = req.body || {};
+        const chargeName = String(b.charge_name || '').trim();
+        if (!chargeName) return res.status(400).json({ success: false, message: 'Charge Name is required.' });
+        const wc = Number(b.ward_charge || 0);
+        const disc = Number(b.discount || 0);
+        const fin = b.final_amount !== undefined ? Number(b.final_amount) : Math.max(0, wc - disc);
+        await db.run(`
+            UPDATE chfm_bed_charges SET charge_name=?, ward_name=?, ward_charge=?, discount=?, final_amount=?, charge_type=?, panel_name=?, start_date=?, close_date=?
+            WHERE id=?
+        `, [chargeName, b.ward_name || '', wc, disc, fin, b.charge_type || 'Day', b.panel_name || 'Cash', b.start_date || '', b.close_date || '2900-01-01', id]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+async function ensureAddressMasterTable() {
+    await db.run(`
+        CREATE TABLE IF NOT EXISTS address_master (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            address TEXT NOT NULL,
+            city TEXT NOT NULL,
+            state TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+    const cnt = await db.get('SELECT COUNT(*) AS c FROM address_master');
+    if (!cnt || cnt.c === 0) {
+        await db.run(`INSERT INTO address_master (address, city, state) VALUES ('Village Gadia, Bilkisganj', 'Sehore', 'Madhya Pradesh'), ('MP Nagar Zone II', 'Bhopal', 'Madhya Pradesh')`);
+    }
+}
+
+app.get('/api/address-master', async (req, res) => {
+    try {
+        await ensureAddressMasterTable();
+        const q = String(req.query.q || '').trim();
+        let rows;
+        if (q) {
+            const like = `%${q}%`;
+            rows = await db.all(
+                'SELECT * FROM address_master WHERE address LIKE ? OR city LIKE ? OR state LIKE ? ORDER BY id DESC',
+                [like, like, like]
+            );
+        } else {
+            rows = await db.all('SELECT * FROM address_master ORDER BY id DESC');
+        }
+        res.json({ success: true, data: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/address-master', async (req, res) => {
+    try {
+        await ensureAddressMasterTable();
+        const { address, city, state } = req.body || {};
+        if (!String(address || '').trim() || !String(city || '').trim()) {
+            return res.status(400).json({ success: false, message: 'Address and City are required.' });
+        }
+        const r = await db.run(
+            'INSERT INTO address_master (address, city, state) VALUES (?, ?, ?)',
+            [String(address).trim(), String(city).trim(), String(state || '').trim()]
+        );
+        res.json({ success: true, id: r.lastID });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/address-master/:id', async (req, res) => {
+    try {
+        await ensureAddressMasterTable();
+        const id = Number(req.params.id);
+        const { address, city, state } = req.body || {};
+        if (!id || !String(address || '').trim() || !String(city || '').trim()) {
+            return res.status(400).json({ success: false, message: 'Valid ID, Address, and City are required.' });
+        }
+        await db.run(
+            'UPDATE address_master SET address = ?, city = ?, state = ? WHERE id = ?',
+            [String(address).trim(), String(city).trim(), String(state || '').trim(), id]
+        );
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+async function ensureProcedureMasterTable() {
+    await db.run(`
+        CREATE TABLE IF NOT EXISTS chfm_procedures (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            procedure_department TEXT DEFAULT '',
+            procedure_name TEXT NOT NULL,
+            opd_charge REAL DEFAULT 0,
+            ipd_charge REAL DEFAULT 0,
+            pvt_charge REAL DEFAULT 0,
+            spvt_charge REAL DEFAULT 0,
+            dlx_charge REAL DEFAULT 0,
+            sdlx_charge REAL DEFAULT 0,
+            valid_from TEXT DEFAULT '',
+            valid_upto TEXT DEFAULT '2900-01-01',
+            panel_name TEXT DEFAULT 'MGU Hospital',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+}
+
+app.get('/api/chfm/procedures', async (req, res) => {
+    try {
+        await ensureProcedureMasterTable();
+        const rows = await db.all('SELECT * FROM chfm_procedures ORDER BY id DESC');
+        res.json({ success: true, data: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/chfm/procedures', async (req, res) => {
+    try {
+        await ensureProcedureMasterTable();
+        const b = req.body || {};
+        const name = String(b.procedure_name || '').trim();
+        if (!name) return res.status(400).json({ success: false, message: 'Procedure Name is required.' });
+        const r = await db.run(`
+            INSERT INTO chfm_procedures (
+                procedure_department, procedure_name, opd_charge, ipd_charge, pvt_charge,
+                spvt_charge, dlx_charge, sdlx_charge, valid_from, valid_upto, panel_name
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            b.procedure_department || '', name,
+            Number(b.opd_charge || 0), Number(b.ipd_charge || 0), Number(b.pvt_charge || 0),
+            Number(b.spvt_charge || 0), Number(b.dlx_charge || 0), Number(b.sdlx_charge || 0),
+            b.valid_from || '', b.valid_upto || '2900-01-01', b.panel_name || 'MGU Hospital'
+        ]);
+        res.json({ success: true, id: r.lastID });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/chfm/procedures/:id', async (req, res) => {
+    try {
+        await ensureProcedureMasterTable();
+        const id = Number(req.params.id);
+        const b = req.body || {};
+        const name = String(b.procedure_name || '').trim();
+        if (!id || !name) return res.status(400).json({ success: false, message: 'Valid ID and Procedure Name are required.' });
+        await db.run(`
+            UPDATE chfm_procedures SET
+                procedure_department=?, procedure_name=?, opd_charge=?, ipd_charge=?, pvt_charge=?,
+                spvt_charge=?, dlx_charge=?, sdlx_charge=?, valid_from=?, valid_upto=?, panel_name=?
+            WHERE id=?
+        `, [
+            b.procedure_department || '', name,
+            Number(b.opd_charge || 0), Number(b.ipd_charge || 0), Number(b.pvt_charge || 0),
+            Number(b.spvt_charge || 0), Number(b.dlx_charge || 0), Number(b.sdlx_charge || 0),
+            b.valid_from || '', b.valid_upto || '2900-01-01', b.panel_name || 'MGU Hospital', id
+        ]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+async function ensureLabMasterTable() {
+    await db.run(`
+        CREATE TABLE IF NOT EXISTS chfm_lab_tests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            department TEXT DEFAULT '',
+            sub_department TEXT DEFAULT '',
+            test_name TEXT NOT NULL,
+            test_subgroup TEXT DEFAULT '',
+            sno TEXT DEFAULT '',
+            opd_charge REAL DEFAULT 0,
+            ipd_charge REAL DEFAULT 0,
+            pvt_charge REAL DEFAULT 0,
+            spvt_charge REAL DEFAULT 0,
+            dlx_charge REAL DEFAULT 0,
+            sdlx_charge REAL DEFAULT 0,
+            valid_from TEXT DEFAULT '',
+            valid_upto TEXT DEFAULT '2900-01-01',
+            panel_name TEXT DEFAULT 'MGU Hospital',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+}
+
+app.get('/api/chfm/lab-tests', async (req, res) => {
+    try {
+        await ensureLabMasterTable();
+        const rows = await db.all('SELECT * FROM chfm_lab_tests ORDER BY id DESC');
+        res.json({ success: true, data: rows });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/chfm/lab-tests', async (req, res) => {
+    try {
+        await ensureLabMasterTable();
+        const b = req.body || {};
+        const name = String(b.test_name || '').trim();
+        if (!name) return res.status(400).json({ success: false, message: 'Test Name is required.' });
+        const r = await db.run(`
+            INSERT INTO chfm_lab_tests (
+                department, sub_department, test_name, test_subgroup, sno,
+                opd_charge, ipd_charge, pvt_charge, spvt_charge, dlx_charge, sdlx_charge,
+                valid_from, valid_upto, panel_name
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [
+            b.department || '', b.sub_department || '', name, b.test_subgroup || '', b.sno || '',
+            Number(b.opd_charge || 0), Number(b.ipd_charge || 0), Number(b.pvt_charge || 0),
+            Number(b.spvt_charge || 0), Number(b.dlx_charge || 0), Number(b.sdlx_charge || 0),
+            b.valid_from || '', b.valid_upto || '2900-01-01', b.panel_name || 'MGU Hospital'
+        ]);
+        res.json({ success: true, id: r.lastID });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.put('/api/chfm/lab-tests/:id', async (req, res) => {
+    try {
+        await ensureLabMasterTable();
+        const id = Number(req.params.id);
+        const b = req.body || {};
+        const name = String(b.test_name || '').trim();
+        if (!id || !name) return res.status(400).json({ success: false, message: 'Valid ID and Test Name are required.' });
+        await db.run(`
+            UPDATE chfm_lab_tests SET
+                department=?, sub_department=?, test_name=?, test_subgroup=?, sno=?,
+                opd_charge=?, ipd_charge=?, pvt_charge=?, spvt_charge=?, dlx_charge=?, sdlx_charge=?,
+                valid_from=?, valid_upto=?, panel_name=?
+            WHERE id=?
+        `, [
+            b.department || '', b.sub_department || '', name, b.test_subgroup || '', b.sno || '',
+            Number(b.opd_charge || 0), Number(b.ipd_charge || 0), Number(b.pvt_charge || 0),
+            Number(b.spvt_charge || 0), Number(b.dlx_charge || 0), Number(b.sdlx_charge || 0),
+            b.valid_from || '', b.valid_upto || '2900-01-01', b.panel_name || 'MGU Hospital', id
+        ]);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 // Search patients
 app.get('/api/patients/search', async (req, res) => {
     try {
