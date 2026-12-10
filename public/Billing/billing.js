@@ -105,6 +105,7 @@ function initProcedureDropdown() {
 function toggleProcedureDropdown(e) {
     if (e) e.stopPropagation();
     closeInvestigationDropdown();
+    if (typeof closeReportDropdown === 'function') closeReportDropdown();
     const menu = document.getElementById('procedureDropdownMenu');
     if (menu) {
         menu.classList.remove('force-hide');
@@ -141,6 +142,79 @@ function initInvestigationDropdown() {
         }
     });
 }
+
+// Report Menu Dropdown Handlers
+function initReportDropdown() {
+    const container = document.getElementById('menuBillingReport');
+    const menu = document.getElementById('reportDropdownMenu');
+    if (!container || !menu) return;
+
+    container.addEventListener('mouseenter', () => {
+        menu.classList.remove('force-hide');
+    });
+
+    container.addEventListener('mouseleave', () => {
+        menu.classList.remove('force-hide');
+        menu.classList.remove('show');
+    });
+
+    window.addEventListener('click', (e) => {
+        if (!e.target.closest('#menuBillingReport')) {
+            closeReportDropdown();
+        }
+    });
+}
+
+function toggleReportDropdown(e) {
+    if (e) e.stopPropagation();
+    closeProcedureDropdown();
+    closeInvestigationDropdown();
+    const menu = document.getElementById('reportDropdownMenu');
+    if (menu) {
+        menu.classList.remove('force-hide');
+        menu.classList.toggle('show');
+    }
+}
+
+function closeReportDropdown() {
+    const menu = document.getElementById('reportDropdownMenu');
+    if (menu) {
+        menu.classList.add('force-hide');
+        menu.classList.remove('show');
+    }
+}
+
+function selectBillingReportItem(reportName, e) {
+    if (e) e.stopPropagation();
+    closeReportDropdown();
+    window.selectedBillingReportMenu = reportName;
+
+    if (reportName === 'Outdoor Type Wise Collection') {
+        openOutdoorTypeWiseCollectionWindow();
+        return;
+    }
+
+    if (typeof openBillingSearchWindow === 'function') {
+        openBillingSearchWindow('reports');
+    }
+    setTimeout(() => {
+        const selectEl = document.querySelector('#bsPaneReports select');
+        if (selectEl) {
+            const target = String(reportName || '').toLowerCase();
+            const match = Array.from(selectEl.options).find(
+                (opt) => opt.text.toLowerCase().includes(target) || opt.value.toLowerCase() === target
+            );
+            if (match) {
+                selectEl.value = match.value;
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    }, 50);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    initReportDropdown();
+});
 
 function toggleInvestigationDropdown(e) {
     if (e) e.stopPropagation();
@@ -7456,3 +7530,271 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 window.addEventListener('beforeunload', saveBillingState);
 window.addEventListener('pagehide', saveBillingState);
+
+
+// =========================================================================
+// 10. OUTDOOR TYPE WISE COLLECTION REPORT VIEW
+// =========================================================================
+
+function openOutdoorTypeWiseCollectionWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('outdoorTypeWiseWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchOutdoorTypeWiseCollection();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'outdoorTypeWiseWindow';
+    win.className = 'billing-window-card otc-report-window';
+    win.style.cssText = 'display:flex; flex-direction:column; width:100%; height:100%; background:#f4f7fb; border:1px solid #b8c9dc; border-radius:4px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.08);';
+
+    win.innerHTML = `
+        <style>
+            .otc-report-window .otc-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .otc-report-window .otc-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 10px;
+                padding: 10px 14px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .otc-report-window .otc-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .otc-report-window .otc-toolbar input[type="date"] {
+                padding: 4px 8px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .otc-report-window .otc-btn {
+                padding: 5px 14px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .otc-report-window .otc-btn:hover { background: #125aa3; }
+            .otc-report-window .otc-btn-secondary {
+                background: #fff;
+                color: #1f3b5c;
+                border-color: #9db4cc;
+            }
+            .otc-report-window .otc-btn-secondary:hover { background: #eef3f9; }
+            .otc-report-window .otc-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .otc-report-window .otc-btn-close:hover { background: #a71d1d; }
+            .otc-report-window .otc-table-wrap {
+                flex: 1;
+                overflow: auto;
+                padding: 14px;
+                background: #fff;
+            }
+            .otc-report-window table.otc-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            .otc-report-window table.otc-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 7px 10px;
+                text-align: left;
+                font-weight: 700;
+            }
+            .otc-report-window table.otc-table th.num,
+            .otc-report-window table.otc-table td.num {
+                text-align: right;
+            }
+            .otc-report-window table.otc-table td {
+                border: 1px solid #d5e0ec;
+                padding: 6px 10px;
+                color: #222;
+            }
+            .otc-report-window table.otc-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .otc-report-window table.otc-table tfoot tr.otc-total-row td {
+                background: #fff3cd;
+                font-weight: 700;
+                color: #1a1a1a;
+                border-top: 2px solid #b5c8dc;
+            }
+        </style>
+        <div class="otc-header">
+            <span><i class="fa-solid fa-chart-pie" style="margin-right:6px;"></i>Outdoor Type Wise Collection</span>
+            <button type="button" onclick="closeOutdoorTypeWiseCollectionWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:14px;" title="Close">&times;</button>
+        </div>
+        <div class="otc-toolbar">
+            <label for="otcFromDate">From date :</label>
+            <input type="date" id="otcFromDate" value="${today}" />
+            <label for="otcToDate">To Date :</label>
+            <input type="date" id="otcToDate" value="${today}" />
+            <button type="button" class="otc-btn" onclick="fetchOutdoorTypeWiseCollection()">
+                <i class="fa-solid fa-magnifying-glass"></i> Find
+            </button>
+            <button type="button" class="otc-btn otc-btn-secondary" onclick="printOutdoorTypeWiseCollection()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+            <button type="button" class="otc-btn otc-btn-close" onclick="closeOutdoorTypeWiseCollectionWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="otc-table-wrap" id="otcPrintArea">
+            <table class="otc-table">
+                <thead>
+                    <tr>
+                        <th style="width:60px;">S.No.</th>
+                        <th>Patient Type</th>
+                        <th class="num">New patient</th>
+                        <th class="num">Reg. Charge</th>
+                        <th class="num">Old Patient</th>
+                        <th class="num">Reg. Charge</th>
+                        <th class="num">Total Patient</th>
+                        <th class="num">Total Charge</th>
+                    </tr>
+                </thead>
+                <tbody id="otcTableBody">
+                    <tr><td colspan="8" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+                <tfoot id="otcTableFoot"></tfoot>
+            </table>
+        </div>
+    `;
+
+    container.appendChild(win);
+    fetchOutdoorTypeWiseCollection();
+}
+
+async function fetchOutdoorTypeWiseCollection() {
+    const fromDate = document.getElementById('otcFromDate')?.value || '';
+    const toDate = document.getElementById('otcToDate')?.value || '';
+    const tbody = document.getElementById('otcTableBody');
+    const tfoot = document.getElementById('otcTableFoot');
+    if (!tbody || !tfoot) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+
+        const res = await fetch(`/api/billing/reports/outdoor-type-wise?${params.toString()}`);
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Outdoor Type Wise Collection');
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:16px; color:#666;">No records found for selected date range.</td></tr>';
+        } else {
+            tbody.innerHTML = rows.map((r, idx) => `
+                <tr>
+                    <td>${idx + 1}</td>
+                    <td>${r.patient_type || ''}</td>
+                    <td class="num">${Number(r.new_patient || 0)}</td>
+                    <td class="num">${Number(r.new_charge || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.old_patient || 0)}</td>
+                    <td class="num">${Number(r.old_charge || 0).toFixed(2)}</td>
+                    <td class="num">${Number(r.total_patient || 0)}</td>
+                    <td class="num">${Number(r.total_charge || 0).toFixed(2)}</td>
+                </tr>
+            `).join('');
+        }
+
+        const totals = data.totals || { new_patient: 0, new_charge: 0, old_patient: 0, old_charge: 0, total_patient: 0, total_charge: 0 };
+        tfoot.innerHTML = `
+            <tr class="otc-total-row">
+                <td></td>
+                <td>Total</td>
+                <td class="num">${Number(totals.new_patient || 0)}</td>
+                <td class="num">${Number(totals.new_charge || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.old_patient || 0)}</td>
+                <td class="num">${Number(totals.old_charge || 0).toFixed(2)}</td>
+                <td class="num">${Number(totals.total_patient || 0)}</td>
+                <td class="num">${Number(totals.total_charge || 0).toFixed(2)}</td>
+            </tr>
+        `;
+    } catch (err) {
+        console.error('Outdoor Type Wise Collection fetch error:', err);
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+        tfoot.innerHTML = '';
+    }
+}
+
+function printOutdoorTypeWiseCollection() {
+    const printArea = document.getElementById('otcPrintArea');
+    if (!printArea) return;
+    const fromDate = document.getElementById('otcFromDate')?.value || '';
+    const toDate = document.getElementById('otcToDate')?.value || '';
+    const w = window.open('', '_blank', 'width=900,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Outdoor Type Wise Collection</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th, td { border: 1px solid #999; padding: 6px 8px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+                .otc-total-row td { background: #fff3cd; font-weight: bold; }
+            </style>
+        </head>
+        <body>
+            <h2>Outdoor Type Wise Collection</h2>
+            <p>From Date: ${fromDate} &nbsp;|&nbsp; To Date: ${toDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeOutdoorTypeWiseCollectionWindow() {
+    const win = document.getElementById('outdoorTypeWiseWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}

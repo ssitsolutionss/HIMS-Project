@@ -2828,6 +2828,87 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // Outdoor Type Wise Collection Report
+    router.get('/reports/outdoor-type-wise', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+
+            const rawRows = await d.all(`
+                SELECT
+                    COALESCE(NULLIF(TRIM(p.patient_type), ''), '') AS patient_type,
+                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) IN ('new', 'n') THEN 1 ELSE 0 END) AS new_patient,
+                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) IN ('new', 'n') THEN COALESCE(v.fee_amount, 0) ELSE 0 END) AS new_charge,
+                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) NOT IN ('new', 'n') THEN 1 ELSE 0 END) AS old_patient,
+                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) NOT IN ('new', 'n') THEN COALESCE(v.fee_amount, 0) ELSE 0 END) AS old_charge
+                FROM opd_visits v
+                LEFT JOIN patients p ON p.uhid = v.uhid
+                WHERE date(v.visit_date) BETWEEN date(?) AND date(?)
+                GROUP BY COALESCE(NULLIF(TRIM(p.patient_type), ''), '')
+            `, [fromDate, toDate]);
+
+            const defaultTypes = ['Ayushman', 'Camp', 'Day Care', 'Emergency', 'General', 'Staff', 'Student'];
+            const byType = new Map();
+            defaultTypes.forEach((t) => {
+                byType.set(t.toLowerCase(), {
+                    patient_type: t,
+                    new_patient: 0,
+                    new_charge: 0,
+                    old_patient: 0,
+                    old_charge: 0,
+                    total_patient: 0,
+                    total_charge: 0
+                });
+            });
+
+            (rawRows || []).forEach((r) => {
+                const label = String(r.patient_type || '').trim();
+                const key = label.toLowerCase();
+                const newP = Number(r.new_patient || 0);
+                const newC = Number(r.new_charge || 0);
+                const oldP = Number(r.old_patient || 0);
+                const oldC = Number(r.old_charge || 0);
+                if (byType.has(key)) {
+                    const entry = byType.get(key);
+                    entry.new_patient += newP;
+                    entry.new_charge += newC;
+                    entry.old_patient += oldP;
+                    entry.old_charge += oldC;
+                    entry.total_patient += newP + oldP;
+                    entry.total_charge += newC + oldC;
+                } else {
+                    byType.set(key, {
+                        patient_type: label,
+                        new_patient: newP,
+                        new_charge: newC,
+                        old_patient: oldP,
+                        old_charge: oldC,
+                        total_patient: newP + oldP,
+                        total_charge: newC + oldC
+                    });
+                }
+            });
+
+            const rows = Array.from(byType.values());
+            const totals = rows.reduce((acc, r) => {
+                acc.new_patient += r.new_patient;
+                acc.new_charge += r.new_charge;
+                acc.old_patient += r.old_patient;
+                acc.old_charge += r.old_charge;
+                acc.total_patient += r.total_patient;
+                acc.total_charge += r.total_charge;
+                return acc;
+            }, { new_patient: 0, new_charge: 0, old_patient: 0, old_charge: 0, total_patient: 0, total_charge: 0 });
+
+            res.json({ success: true, fromDate, toDate, rows, totals });
+        } catch (err) {
+            console.error('Outdoor Type Wise Collection error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
     // Mount Final Bill, Advance Deposit, Search & Reports Engine
     const { registerFinalBillRoutes } = require('./final_bill_routes');
     registerFinalBillRoutes(router, {

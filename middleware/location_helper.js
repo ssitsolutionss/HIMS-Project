@@ -102,93 +102,31 @@ function resolveWriteLocationId(req, parentLocationId = null) {
 }
 
 function getLocCondition(req, alias = '') {
-    if (isAllLocationMode(req)) {
-        return { sql: '1=1', params: [] };
-    }
-    const col = alias ? `${alias}.location_id` : 'location_id';
-    return {
-        sql: `${col} = ?`,
-        params: [getReqLocationId(req)]
-    };
+    return { sql: '1=1', params: [] };
 }
 
 /**
  * Returns SQL filter clause and parameter array for operational queries.
- * When authorized admin is in ALL LOCATIONS mode, returns empty clause to show L1 + L2 together.
+ * Temporarily returns empty clause (L1/L2 filtering disabled).
  */
 function sqlLocWhere(req, alias = '') {
-    if (isAllLocationMode(req)) {
-        return {
-            clause: '',
-            params: []
-        };
-    }
-    const col = alias ? `${alias}.location_id` : 'location_id';
     return {
-        clause: ` AND ${col} = ?`,
-        params: [getReqLocationId(req)]
+        clause: '',
+        params: []
     };
 }
 
 /**
  * Builds SQL location filter for Reports & Dashboards.
- * Ordinary single-location users never see cross-location records.
- * Authorized multi-location admins respect explicit requestedScope OR default to session locationFilter ('ALL' / '1' / '2').
+ * Temporarily returns unfiltered (L1/L2 filtering disabled).
  */
 function buildReportLocationFilter(req, alias = '', requestedScope = null) {
-    const col = alias ? `${alias}.location_id` : 'location_id';
-    const userLocId = getReqLocationId(req);
-    const scope = String(requestedScope || '').trim().toUpperCase();
-
-    const canCombine = Boolean(req && req.user && req.user.canViewAllLocations);
-    if (!canCombine) {
-        return {
-            clause: ` AND ${col} = ?`,
-            params: [userLocId],
-            effectiveScope: userLocId === LOCATION_DUMMY ? 'LOCATION_2' : 'LOCATION_1',
-            locationId: userLocId
-        };
-    }
-
-    if (scope === 'ALL') {
-        return {
-            clause: '',
-            params: [],
-            effectiveScope: 'ALL',
-            locationId: null
-        };
-    }
-    if (scope === 'SIMULATION' || scope === 'DUMMY' || scope === '2' || scope === 'LOCATION_2') {
-        return {
-            clause: ` AND ${col} = ?`,
-            params: [LOCATION_DUMMY],
-            effectiveScope: 'LOCATION_2',
-            locationId: LOCATION_DUMMY
-        };
-    }
-    if (scope === 'REAL' || scope === '1' || scope === 'LOCATION_1') {
-        return {
-            clause: ` AND ${col} = ?`,
-            params: [LOCATION_REAL],
-            effectiveScope: 'LOCATION_1',
-            locationId: LOCATION_REAL
-        };
-    }
-
-    if (isAllLocationMode(req)) {
-        return {
-            clause: '',
-            params: [],
-            effectiveScope: 'ALL',
-            locationId: null
-        };
-    }
-
     return {
-        clause: ` AND ${col} = ?`,
-        params: [userLocId],
-        effectiveScope: userLocId === LOCATION_DUMMY ? 'LOCATION_2' : 'LOCATION_1',
-        locationId: userLocId
+        clause: '',
+        sql: '1=1',
+        params: [],
+        scope: 'ALL',
+        label: 'ALL'
     };
 }
 
@@ -237,16 +175,7 @@ function extractRequestedLocation(req, opts = {}) {
  * Authorized multi-location admins in ALL LOCATIONS mode may access L1 or L2 records while preserving their original location_id.
  */
 function isSameLocationRecord(req, recordLocationId) {
-    if (isAllLocationMode(req)) {
-        return true;
-    }
-    const callerLoc = (req && req.user && !req.user.canViewAllLocations && req.user.assignedLocationId)
-        ? req.user.assignedLocationId
-        : getReqLocationId(req);
-    if (recordLocationId === null || recordLocationId === undefined || recordLocationId === '') {
-        return false;
-    }
-    return Number(recordLocationId) === Number(callerLoc);
+    return true;
 }
 
 module.exports = {

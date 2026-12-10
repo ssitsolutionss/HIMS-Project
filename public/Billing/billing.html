@@ -1384,8 +1384,36 @@
             <i class="fa-solid fa-binoculars" style="color: #1565c0;"></i> Search
         </div>
         <span class="menu-separator">|</span>
-        <div class="menu-item" id="menuBillingReport" onclick="openBillingSearchWindow('reports')">
-            <i class="fa-solid fa-chart-pie" style="color: #1565c0;"></i> Report
+        <div class="menu-item dropdown-container" id="menuBillingReport" onclick="toggleReportDropdown(event)">
+            <i class="fa-solid fa-chart-pie" style="color: #1565c0;"></i> Report <i
+                class="fa-solid fa-caret-down" style="font-size:10px; margin-left:3px;"></i>
+            <div class="dropdown-content" id="reportDropdownMenu" style="max-height: 75vh; overflow-y: auto; min-width: 245px;">
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Outdoor Type Wise Collection', event)">Outdoor Type Wise Collection</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Outdoor User Collection Report', event)">Outdoor User Collection Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Indoor Advance Receipt Report', event)">Indoor Advance Receipt Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Indoor Advance Refund Report', event)">Indoor Advance Refund Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Indoor Type Wise Report', event)">Indoor Type Wise Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Procedure Collection Report', event)">Procedure Collection Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Procedure Collection Report-rcpt', event)">Procedure Collection Report-rcpt</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Procedure Collection Report-memo', event)">Procedure Collection Report-memo</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Procedure Refund Report', event)">Procedure Refund Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Procedure Collection Detail Report', event)">Procedure Collection Detail Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Procedure Summary Report', event)">Procedure Summary Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Investigation Receipt Collection', event)">Investigation Receipt Collection</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Investigation Receipt Collection-rcpt', event)">Investigation Receipt Collection-rcpt</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Investigation Receipt Collection-memo', event)">Investigation Receipt Collection-memo</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Investigation Refund Report', event)">Investigation Refund Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Investigation Summary Report', event)">Investigation Summary Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Receipt Summary', event)">Receipt Summary</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Indoor Final Bill Report', event)">Indoor Final Bill Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Indoor Bill Status Report', event)">Indoor Bill Status Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Admit Patient Bill Status', event)">Admit Patient Bill Status</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Total Cash Summary', event)">Total Cash Summary</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Hospital Cash Summary-HCS', event)">Hospital Cash Summary-HCS</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('User Summary Report', event)">User Summary Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Service Wise Report', event)">Service Wise Report</a>
+                <a href="javascript:void(0)" onclick="selectBillingReportItem('Unit Wise Summary', event)">Unit Wise Summary</a>
+            </div>
         </div>
         <span class="menu-separator">|</span>
         <div class="menu-item" id="menuBillingUtility" onclick="openBillingUtilityModal()">
