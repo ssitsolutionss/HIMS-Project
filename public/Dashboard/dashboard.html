@@ -503,6 +503,7 @@
             <a href="mail_helpdesk.html" data-module="Mail & Helpdesk" id="sidebarLinkMailHelpdesk" style="background: #eef6fc; border-left: 4px solid #8b5cf6;"><i class="fas fa-envelope-open-text" style="color: #8b5cf6;"></i> Mail & Helpdesk</a>
             <a href="lis.html" data-module="Laboratory"><i class="fas fa-flask"></i> LIS</a>
             <a href="ris.html" data-module="Radiology"><i class="fas fa-x-ray"></i> RIS</a>
+            <a href="javascript:void(0)" onclick="openChfmModal(event)" data-module="CHFM" id="sidebarLinkChfm" accesskey="c" style="text-decoration:none;"><i class="fas fa-hospital-user"></i> <span>CHFM</span></a>
         </div>
 
         <!-- Main Dashboard -->
@@ -1141,6 +1142,35 @@
             // Auto refresh every 30 seconds
             setInterval(fetchDashboardStats, 30000);
         });
+
+        function openChfmModal(e) {
+            if (e) e.preventDefault();
+            let modal = document.getElementById('chfmModalOverlay');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'chfmModalOverlay';
+                modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;z-index:9999;';
+                modal.innerHTML = `
+                    <div style="background:#fff;width:520px;max-width:92vw;border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,0.22);overflow:hidden;border:1px solid #b8c9dc;">
+                        <div style="background:linear-gradient(180deg,#1b5e9c 0%,#144a7d 100%);color:#fff;padding:10px 14px;font-weight:700;font-size:14px;display:flex;justify-content:space-between;align-items:center;">
+                            <span><i class="fas fa-hospital-user" style="margin-right:8px;"></i>CHFM — Community Health &amp; Family Medicine</span>
+                            <button type="button" onclick="document.getElementById('chfmModalOverlay').style.display='none'" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer;font-weight:bold;">&times;</button>
+                        </div>
+                        <div style="padding:18px 20px;font-size:13px;color:#2c3e50;line-height:1.5;">
+                            <p style="margin:0 0 12px 0;"><strong>CHFM Module</strong> is active in the navigation sidebar.</p>
+                            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                                <a href="opd.html" style="padding:7px 14px;background:#1976d2;color:#fff;text-decoration:none;border-radius:4px;font-weight:600;font-size:12px;">Open OPD</a>
+                                <a href="emr.html" style="padding:7px 14px;background:#0284c7;color:#fff;text-decoration:none;border-radius:4px;font-weight:600;font-size:12px;">Open E.M.R</a>
+                                <button type="button" onclick="document.getElementById('chfmModalOverlay').style.display='none'" style="padding:7px 14px;background:#e2e8f0;color:#1e293b;border:none;border-radius:4px;font-weight:600;font-size:12px;cursor:pointer;">Close</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+            } else {
+                modal.style.display = 'flex';
+            }
+        }
 
     </script>
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>

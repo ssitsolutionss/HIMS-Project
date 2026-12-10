@@ -2839,10 +2839,18 @@ function initBillingRoutes(app, getDb) {
             const rawRows = await d.all(`
                 SELECT
                     COALESCE(NULLIF(TRIM(p.patient_type), ''), '') AS patient_type,
-                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) IN ('new', 'n') THEN 1 ELSE 0 END) AS new_patient,
-                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) IN ('new', 'n') THEN COALESCE(v.fee_amount, 0) ELSE 0 END) AS new_charge,
-                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) NOT IN ('new', 'n') THEN 1 ELSE 0 END) AS old_patient,
-                    SUM(CASE WHEN LOWER(COALESCE(v.visit_type, 'new')) NOT IN ('new', 'n') THEN COALESCE(v.fee_amount, 0) ELSE 0 END) AS old_charge
+                    SUM(CASE WHEN date(v.visit_date) = (
+                        SELECT MIN(date(v2.visit_date)) FROM opd_visits v2 WHERE v2.uhid = v.uhid
+                    ) THEN 1 ELSE 0 END) AS new_patient,
+                    SUM(CASE WHEN date(v.visit_date) = (
+                        SELECT MIN(date(v2.visit_date)) FROM opd_visits v2 WHERE v2.uhid = v.uhid
+                    ) THEN COALESCE(v.registration_fee, 0) ELSE 0 END) AS new_charge,
+                    SUM(CASE WHEN date(v.visit_date) > (
+                        SELECT MIN(date(v2.visit_date)) FROM opd_visits v2 WHERE v2.uhid = v.uhid
+                    ) THEN 1 ELSE 0 END) AS old_patient,
+                    SUM(CASE WHEN date(v.visit_date) > (
+                        SELECT MIN(date(v2.visit_date)) FROM opd_visits v2 WHERE v2.uhid = v.uhid
+                    ) THEN COALESCE(v.registration_fee, 0) ELSE 0 END) AS old_charge
                 FROM opd_visits v
                 LEFT JOIN patients p ON p.uhid = v.uhid
                 WHERE date(v.visit_date) BETWEEN date(?) AND date(?)
@@ -2905,6 +2913,192 @@ function initBillingRoutes(app, getDb) {
             res.json({ success: true, fromDate, toDate, rows, totals });
         } catch (err) {
             console.error('Outdoor Type Wise Collection error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Outdoor User Collection Report
+    router.get('/reports/outdoor-user-collection', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+            const deptFilter = String(req.query.department || '').trim();
+            const userFilter = String(req.query.user || '').trim();
+
+            const deptRows = await d.all(`SELECT id, name FROM departments ORDER BY name ASC`).catch(() => []);
+            const userRows = await d.all(`SELECT id, username FROM users ORDER BY username ASC`).catch(() => []);
+
+            const where = [`date(v.visit_date) BETWEEN date(?) AND date(?)`];
+            const params = [fromDate, toDate];
+
+            if (deptFilter && deptFilter !== 'ALL') {
+                where.push(`(LOWER(COALESCE(dep.name, '')) = LOWER(?) OR CAST(v.department_id AS TEXT) = ?)`);
+                params.push(deptFilter, deptFilter);
+            }
+
+            const rows = await d.all(`
+                SELECT
+                    v.opd_number,
+                    v.uhid,
+                    v.visit_date,
+                    v.visit_time,
+                    COALESCE(p.patient_type, 'General') AS patient_type,
+                    COALESCE(p.patient_name, '') AS patient_name,
+                    p.age,
+                    p.gender,
+                    COALESCE(v.unit, '') AS unit,
+                    CASE WHEN date(v.visit_date) = (
+                        SELECT MIN(date(v2.visit_date)) FROM opd_visits v2 WHERE v2.uhid = v.uhid
+                    ) THEN 'N' ELSE 'O' END AS visit_no,
+                    COALESCE(v.registration_fee, 0) AS registration_fee,
+                    COALESCE(v.payment_mode, 'Cash') AS payment_mode,
+                    COALESCE(dep.name, '') AS department_name
+                FROM opd_visits v
+                LEFT JOIN patients p ON p.uhid = v.uhid
+                LEFT JOIN departments dep ON dep.id = v.department_id
+                WHERE ${where.join(' AND ')}
+                ORDER BY v.visit_date DESC, v.visit_time DESC, v.opd_number DESC
+            `, params);
+
+            const filteredRows = (rows || []).map((r) => ({
+                cr_no: r.opd_number || r.uhid || '',
+                visit_datetime: [r.visit_date || '', r.visit_time || ''].filter(Boolean).join(' '),
+                pt_type: r.patient_type || 'General',
+                patient_name: r.patient_name || '',
+                age_sex: [r.age !== null && r.age !== undefined ? r.age : '', r.gender ? String(r.gender).charAt(0).toUpperCase() : ''].filter(Boolean).join('/'),
+                unit: r.unit || r.department_name || '',
+                no: r.visit_no || 'N',
+                ch: Number(r.registration_fee || 0),
+                mode: r.payment_mode || 'Cash'
+            }));
+
+            const totalCharge = filteredRows.reduce((sum, r) => sum + Number(r.ch || 0), 0);
+
+            res.json({
+                success: true,
+                fromDate,
+                toDate,
+                userFilter: userFilter || 'All Users',
+                departments: (deptRows || []).map((x) => x.name).filter(Boolean),
+                users: (userRows || []).map((x) => x.username).filter(Boolean),
+                rows: filteredRows,
+                totalCharge
+            });
+        } catch (err) {
+            console.error('Outdoor User Collection Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Indoor Advance Receipt Report
+    router.get('/reports/indoor-advance-receipt', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+            const userFilter = String(req.query.user || '').trim();
+
+            const userRows = await d.all(`SELECT username FROM users ORDER BY username ASC`).catch(() => []);
+
+            const where = [`date(a.advance_date) BETWEEN date(?) AND date(?)`];
+            const params = [fromDate, toDate];
+
+            if (userFilter && userFilter !== 'All Users') {
+                where.push(`LOWER(COALESCE(a.created_by, '')) = LOWER(?)`);
+                params.push(userFilter);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    a.advance_no,
+                    a.advance_date,
+                    a.ipd_number,
+                    COALESCE(NULLIF(TRIM(a.patient_name), ''), p.patient_name, '') AS patient_name,
+                    COALESCE(p.guardian_name, '') AS guardian_name,
+                    COALESCE(a.remarks, '') AS procedure_name,
+                    COALESCE(a.amount, 0) AS advance_amount,
+                    COALESCE(a.created_by, '') AS user_name,
+                    COALESCE(a.payment_mode, 'Cash') AS payment_mode
+                FROM billing_patient_advances a
+                LEFT JOIN patients p ON p.uhid = a.uhid
+                WHERE ${where.join(' AND ')}
+                ORDER BY a.advance_date DESC, a.id DESC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                r_no: r.advance_no || '',
+                rpt_date: r.advance_date || '',
+                ip_no: r.ipd_number || '',
+                patient_name: r.patient_name || '',
+                guardian: r.guardian_name || '',
+                procedure: r.procedure_name || '',
+                advance: Number(r.advance_amount || 0),
+                user: r.user_name || '',
+                payment: r.payment_mode || 'Cash'
+            }));
+
+            const totalAdvance = rows.reduce((sum, r) => sum + Number(r.advance || 0), 0);
+
+            res.json({
+                success: true,
+                fromDate,
+                toDate,
+                users: (userRows || []).map((u) => u.username).filter(Boolean),
+                rows,
+                totalAdvance
+            });
+        } catch (err) {
+            console.error('Indoor Advance Receipt Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Indoor Advance Refund Report
+    router.get('/reports/indoor-advance-refund', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+
+            const rawRows = await d.all(`
+                SELECT
+                    a.advance_no,
+                    a.advance_date,
+                    a.ipd_number,
+                    COALESCE(NULLIF(TRIM(a.patient_name), ''), p.patient_name, '') AS patient_name,
+                    COALESCE(p.guardian_name, '') AS guardian_name,
+                    '' AS procedure_name,
+                    COALESCE(a.refunded_amount, 0) AS refund_amount,
+                    COALESCE(a.created_by, '') AS user_name,
+                    COALESCE(a.remarks, '') AS comments
+                FROM billing_patient_advances a
+                LEFT JOIN patients p ON p.uhid = a.uhid
+                WHERE COALESCE(a.refunded_amount, 0) > 0
+                  AND date(a.advance_date) BETWEEN date(?) AND date(?)
+                ORDER BY a.advance_date DESC, a.id DESC
+            `, [fromDate, toDate]);
+
+            const rows = (rawRows || []).map((r) => ({
+                r_no: r.advance_no || '',
+                rpt_date: r.advance_date || '',
+                ip_no: r.ipd_number || '',
+                patient_name: r.patient_name || '',
+                guardian: r.guardian_name || '',
+                procedure: r.procedure_name || '',
+                refund: Number(r.refund_amount || 0),
+                user: r.user_name || '',
+                comments: r.comments || ''
+            }));
+
+            const totalRefund = rows.reduce((sum, r) => sum + Number(r.refund || 0), 0);
+
+            res.json({ success: true, fromDate, toDate, rows, totalRefund });
+        } catch (err) {
+            console.error('Indoor Advance Refund Report error:', err);
             res.status(500).json({ success: false, error: err.message });
         }
     });

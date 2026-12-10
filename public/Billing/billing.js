@@ -194,6 +194,21 @@ function selectBillingReportItem(reportName, e) {
         return;
     }
 
+    if (reportName === 'Outdoor User Collection Report') {
+        openOutdoorUserCollectionWindow();
+        return;
+    }
+
+    if (reportName === 'Indoor Advance Receipt Report') {
+        openIndoorAdvanceReceiptWindow();
+        return;
+    }
+
+    if (reportName === 'Indoor Advance Refund Report') {
+        openIndoorAdvanceRefundWindow();
+        return;
+    }
+
     if (typeof openBillingSearchWindow === 'function') {
         openBillingSearchWindow('reports');
     }
@@ -605,7 +620,6 @@ async function createBillingWindow(type, options = {}) {
         await loadInvestigationMasters();
         populateInvestigationMasters(ctx);
         clearUpdateInvestigationForm(ctx, true);
-        searchInvestigationUpdateReceipts(ctx);
         const sq = ctx.get('invUpdSearchReceiptNo');
         if (sq) sq.focus();
     } else if (type === 'update') {
@@ -7554,8 +7568,16 @@ function openOutdoorTypeWiseCollectionWindow() {
 
     const win = document.createElement('div');
     win.id = 'outdoorTypeWiseWindow';
-    win.className = 'billing-window-card otc-report-window';
-    win.style.cssText = 'display:flex; flex-direction:column; width:100%; height:100%; background:#f4f7fb; border:1px solid #b8c9dc; border-radius:4px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.08);';
+    win.className = 'billing-window otc-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1140, Math.max(520, wsWidth - 48));
+    const initH = Math.min(640, Math.max(360, wsHeight - 40));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:520px; min-height:320px; z-index:200;`;
 
     win.innerHTML = `
         <style>
@@ -7653,9 +7675,9 @@ function openOutdoorTypeWiseCollectionWindow() {
                 border-top: 2px solid #b5c8dc;
             }
         </style>
-        <div class="otc-header">
+        <div class="otc-header window-header" style="cursor:move; user-select:none;">
             <span><i class="fa-solid fa-chart-pie" style="margin-right:6px;"></i>Outdoor Type Wise Collection</span>
-            <button type="button" onclick="closeOutdoorTypeWiseCollectionWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:14px;" title="Close">&times;</button>
+            <button type="button" onclick="closeOutdoorTypeWiseCollectionWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
         </div>
         <div class="otc-toolbar">
             <label for="otcFromDate">From date :</label>
@@ -7695,6 +7717,35 @@ function openOutdoorTypeWiseCollectionWindow() {
     `;
 
     container.appendChild(win);
+
+    // Enable header drag-to-move and focus z-index matching Investigation-New Receipt
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 300);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
     fetchOutdoorTypeWiseCollection();
 }
 
@@ -7711,7 +7762,13 @@ async function fetchOutdoorTypeWiseCollection() {
         if (toDate) params.set('toDate', toDate);
 
         const res = await fetch(`/api/billing/reports/outdoor-type-wise?${params.toString()}`);
-        const data = await res.json();
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
         if (!res.ok || !data.success) {
             throw new Error(data.error || 'Failed to load Outdoor Type Wise Collection');
         }
@@ -7791,6 +7848,930 @@ function printOutdoorTypeWiseCollection() {
 
 function closeOutdoorTypeWiseCollectionWindow() {
     const win = document.getElementById('outdoorTypeWiseWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 11. OUTDOOR USER COLLECTION REPORT VIEW
+// =========================================================================
+
+function openOutdoorUserCollectionWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('outdoorUserCollectionWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchOutdoorUserCollection();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'outdoorUserCollectionWindow';
+    win.className = 'billing-window ouc-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1160, Math.max(600, wsWidth - 40));
+    const initH = Math.min(660, Math.max(380, wsHeight - 36));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:580px; min-height:340px; z-index:210;`;
+
+    win.innerHTML = `
+        <style>
+            .ouc-report-window .ouc-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .ouc-report-window .ouc-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .ouc-report-window .ouc-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .ouc-report-window .ouc-toolbar input[type="date"],
+            .ouc-report-window .ouc-toolbar select {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .ouc-report-window .ouc-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .ouc-report-window .ouc-btn:hover { background: #125aa3; }
+            .ouc-report-window .ouc-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .ouc-report-window .ouc-btn-close:hover { background: #a71d1d; }
+            .ouc-report-window .ouc-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 16px;
+                background: #fff;
+            }
+            .ouc-report-window .ouc-hospital-hdr {
+                text-align: center;
+                margin-bottom: 10px;
+                border-bottom: 1px solid #c6d6e8;
+                padding-bottom: 8px;
+            }
+            .ouc-report-window .ouc-hospital-hdr h3 {
+                margin: 0;
+                font-size: 16px;
+                color: #153657;
+                letter-spacing: 0.4px;
+            }
+            .ouc-report-window .ouc-hospital-hdr p {
+                margin: 2px 0;
+                font-size: 11.5px;
+                color: #444;
+            }
+            .ouc-report-window .ouc-hospital-hdr .ouc-sub {
+                font-weight: 700;
+                font-size: 13px;
+                color: #1b5e9c;
+                margin-top: 4px;
+            }
+            .ouc-report-window table.ouc-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            .ouc-report-window table.ouc-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 8px;
+                text-align: left;
+                font-weight: 700;
+            }
+            .ouc-report-window table.ouc-table th.num,
+            .ouc-report-window table.ouc-table td.num {
+                text-align: right;
+            }
+            .ouc-report-window table.ouc-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 8px;
+                color: #222;
+            }
+            .ouc-report-window table.ouc-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+        </style>
+        <div class="ouc-header window-header">
+            <span><i class="fa-solid fa-users" style="margin-right:6px;"></i>Outdoor User Collection Report</span>
+            <button type="button" onclick="closeOutdoorUserCollectionWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="ouc-toolbar">
+            <label for="oucFromDate">From date :</label>
+            <input type="date" id="oucFromDate" value="${today}" />
+            <label for="oucToDate">To Date :</label>
+            <input type="date" id="oucToDate" value="${today}" />
+            <button type="button" class="ouc-btn" onclick="fetchOutdoorUserCollection()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <label for="oucDeptSelect">Select Dept.</label>
+            <select id="oucDeptSelect" onchange="fetchOutdoorUserCollection()">
+                <option value="ALL">All Departments</option>
+                <option value="Emergency Medicine">Emergency Medicine</option>
+                <option value="Casualty">Casualty</option>
+                <option value="General Medicine">General Medicine</option>
+                <option value="Dermatology">Dermatology</option>
+                <option value="Psychiatry">Psychiatry</option>
+                <option value="Paediatrics">Paediatrics</option>
+                <option value="General Surgery">General Surgery</option>
+                <option value="Orthopedics">Orthopedics</option>
+                <option value="Ophthalmology">Ophthalmology</option>
+                <option value="ENT">ENT</option>
+                <option value="Obste & Gynae">Obste &amp; Gynae</option>
+                <option value="Dentistry">Dentistry</option>
+                <option value="Respiratory Medicine">Respiratory Medicine</option>
+            </select>
+            <label for="oucUserSelect">Select User :</label>
+            <select id="oucUserSelect" onchange="fetchOutdoorUserCollection()">
+                <option value="All Users">All Users</option>
+            </select>
+            <button type="button" class="ouc-btn ouc-btn-close" onclick="closeOutdoorUserCollectionWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="ouc-body">
+            <div class="ouc-hospital-hdr">
+                <h3>MGU HOSPITAL</h3>
+                <p>MGU Hospital, Sehore, 56/3, Village Gadia, Bilkisganj, Sehore, (M.P)</p>
+                <p class="ouc-sub">Out Patient Registration Report</p>
+            </div>
+            <table class="ouc-table">
+                <thead>
+                    <tr>
+                        <th style="width:50px;">S.No</th>
+                        <th>C.R.No.</th>
+                        <th>Visit Date/Time</th>
+                        <th>Pt. Type</th>
+                        <th>Patient Name</th>
+                        <th>Age/Sex</th>
+                        <th>Unit</th>
+                        <th>N/O</th>
+                        <th class="num">Ch.</th>
+                        <th>Mode</th>
+                    </tr>
+                </thead>
+                <tbody id="oucTableBody">
+                    <tr><td colspan="10" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 310);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchOutdoorUserCollection();
+}
+
+async function fetchOutdoorUserCollection() {
+    const fromDate = document.getElementById('oucFromDate')?.value || '';
+    const toDate = document.getElementById('oucToDate')?.value || '';
+    const dept = document.getElementById('oucDeptSelect')?.value || 'ALL';
+    const userSel = document.getElementById('oucUserSelect');
+    const user = userSel?.value || 'All Users';
+    const tbody = document.getElementById('oucTableBody');
+    if (!tbody) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+        if (dept) params.set('department', dept);
+        if (user) params.set('user', user);
+
+        const res = await fetch(`/api/billing/reports/outdoor-user-collection?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Outdoor User Collection Report');
+        }
+
+        if (userSel && Array.isArray(data.users) && userSel.options.length <= 1) {
+            data.users.forEach((u) => {
+                const opt = document.createElement('option');
+                opt.value = u;
+                opt.textContent = u;
+                userSel.appendChild(opt);
+            });
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:16px; color:#666;">No records found for selected filters.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = rows.map((r, idx) => `
+            <tr>
+                <td>${idx + 1}</td>
+                <td>${r.cr_no || ''}</td>
+                <td>${r.visit_datetime || ''}</td>
+                <td>${r.pt_type || ''}</td>
+                <td>${r.patient_name || ''}</td>
+                <td>${r.age_sex || ''}</td>
+                <td>${r.unit || ''}</td>
+                <td>${r.no || ''}</td>
+                <td class="num">${Number(r.ch || 0).toFixed(2)}</td>
+                <td>${r.mode || ''}</td>
+            </tr>
+        `).join('');
+    } catch (err) {
+        console.error('Outdoor User Collection Report error:', err);
+        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+    }
+}
+
+function closeOutdoorUserCollectionWindow() {
+    const win = document.getElementById('outdoorUserCollectionWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 12. INDOOR ADVANCE RECEIPT REPORT VIEW
+// =========================================================================
+
+function openIndoorAdvanceReceiptWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('indoorAdvanceReceiptWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchIndoorAdvanceReceipt();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'indoorAdvanceReceiptWindow';
+    win.className = 'billing-window iar-report-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1160, Math.max(600, wsWidth - 40));
+    const initH = Math.min(660, Math.max(380, wsHeight - 36));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:580px; min-height:340px; z-index:220;`;
+
+    win.innerHTML = `
+        <style>
+            .iar-report-window .iar-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .iar-report-window .iar-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .iar-report-window .iar-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .iar-report-window .iar-toolbar input[type="date"],
+            .iar-report-window .iar-toolbar select {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .iar-report-window .iar-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .iar-report-window .iar-btn:hover { background: #125aa3; }
+            .iar-report-window .iar-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .iar-report-window .iar-btn-close:hover { background: #a71d1d; }
+            .iar-report-window .iar-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 14px;
+                background: #fff;
+            }
+            .iar-report-window table.iar-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            .iar-report-window table.iar-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 8px;
+                text-align: left;
+                font-weight: 700;
+            }
+            .iar-report-window table.iar-table th.num,
+            .iar-report-window table.iar-table td.num {
+                text-align: right;
+            }
+            .iar-report-window table.iar-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 8px;
+                color: #222;
+            }
+            .iar-report-window table.iar-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .iar-report-window .iar-footer {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-top: 1px solid #c6d6e8;
+            }
+        </style>
+        <div class="iar-header window-header">
+            <span><i class="fa-solid fa-file-invoice-dollar" style="margin-right:6px;"></i>Indoor Advance Receipt Report</span>
+            <button type="button" onclick="closeIndoorAdvanceReceiptWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="iar-toolbar">
+            <label for="iarFromDate">From date :</label>
+            <input type="date" id="iarFromDate" value="${today}" />
+            <label for="iarToDate">To Date :</label>
+            <input type="date" id="iarToDate" value="${today}" />
+            <button type="button" class="iar-btn" onclick="fetchIndoorAdvanceReceipt()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <label for="iarUserSelect">Select User</label>
+            <select id="iarUserSelect" onchange="fetchIndoorAdvanceReceipt()">
+                <option value="All Users">All Users</option>
+            </select>
+            <button type="button" class="iar-btn iar-btn-close" onclick="closeIndoorAdvanceReceiptWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="iar-body" id="iarPrintArea">
+            <table class="iar-table">
+                <thead>
+                    <tr>
+                        <th>R.No.</th>
+                        <th>Rpt. date</th>
+                        <th>I.P.No.</th>
+                        <th>Patient Name</th>
+                        <th>Guardian</th>
+                        <th>Procedure</th>
+                        <th class="num">Advance</th>
+                        <th>User</th>
+                        <th>Payment</th>
+                    </tr>
+                </thead>
+                <tbody id="iarTableBody">
+                    <tr><td colspan="9" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="iar-footer">
+            <button type="button" class="iar-btn" onclick="printIndoorAdvanceReceipt()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 320);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchIndoorAdvanceReceipt();
+}
+
+async function fetchIndoorAdvanceReceipt() {
+    const fromDate = document.getElementById('iarFromDate')?.value || '';
+    const toDate = document.getElementById('iarToDate')?.value || '';
+    const userSel = document.getElementById('iarUserSelect');
+    const user = userSel?.value || 'All Users';
+    const tbody = document.getElementById('iarTableBody');
+    if (!tbody) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+        if (user) params.set('user', user);
+
+        const res = await fetch(`/api/billing/reports/indoor-advance-receipt?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Indoor Advance Receipt Report');
+        }
+
+        if (userSel && Array.isArray(data.users) && userSel.options.length <= 1) {
+            data.users.forEach((u) => {
+                const opt = document.createElement('option');
+                opt.value = u;
+                opt.textContent = u;
+                userSel.appendChild(opt);
+            });
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:16px; color:#666;">No indoor advance receipt records found.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = rows.map((r) => `
+            <tr>
+                <td>${r.r_no || ''}</td>
+                <td>${r.rpt_date || ''}</td>
+                <td>${r.ip_no || ''}</td>
+                <td>${r.patient_name || ''}</td>
+                <td>${r.guardian || ''}</td>
+                <td>${r.procedure || ''}</td>
+                <td class="num">${Number(r.advance || 0).toFixed(2)}</td>
+                <td>${r.user || ''}</td>
+                <td>${r.payment || ''}</td>
+            </tr>
+        `).join('');
+    } catch (err) {
+        console.error('Indoor Advance Receipt Report error:', err);
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+    }
+}
+
+function printIndoorAdvanceReceipt() {
+    const printArea = document.getElementById('iarPrintArea');
+    if (!printArea) return;
+    const fromDate = document.getElementById('iarFromDate')?.value || '';
+    const toDate = document.getElementById('iarToDate')?.value || '';
+    const w = window.open('', '_blank', 'width=960,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Indoor Advance Receipt Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th, td { border: 1px solid #999; padding: 6px 8px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+            </style>
+        </head>
+        <body>
+            <h2>Indoor Advance Receipt Report</h2>
+            <p>From Date: ${fromDate} &nbsp;|&nbsp; To Date: ${toDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeIndoorAdvanceReceiptWindow() {
+    const win = document.getElementById('indoorAdvanceReceiptWindow');
+    if (win) win.remove();
+    const container = document.getElementById('billingWindowsContainer');
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark && (!container || container.children.length === 0)) {
+        watermark.style.display = 'flex';
+    }
+}
+
+
+// =========================================================================
+// 13. INDOOR ADVANCE REFUND REPORT VIEW
+// =========================================================================
+
+function openIndoorAdvanceRefundWindow() {
+    const container = document.getElementById('billingWindowsContainer');
+    if (!container) return;
+
+    const existing = document.getElementById('indoorAdvanceRefundWindow');
+    if (existing) {
+        existing.style.display = 'flex';
+        fetchIndoorAdvanceRefund();
+        return;
+    }
+
+    const watermark = document.getElementById('billingWatermark');
+    if (watermark) watermark.style.display = 'none';
+
+    const today = new Date().toISOString().split('T')[0];
+
+    const win = document.createElement('div');
+    win.id = 'indoorAdvanceRefundWindow';
+    win.className = 'billing-window iar-refund-window';
+    const wsEl = document.getElementById('billingMainWorkspace') || container;
+    const wsRect = wsEl.getBoundingClientRect ? wsEl.getBoundingClientRect() : { left: 0, top: 44, width: window.innerWidth, height: window.innerHeight - 80 };
+    const wsWidth = wsRect.width > 100 ? wsRect.width : window.innerWidth;
+    const wsHeight = wsRect.height > 100 ? wsRect.height : (window.innerHeight - 80);
+    const initW = Math.min(1160, Math.max(600, wsWidth - 40));
+    const initH = Math.min(660, Math.max(380, wsHeight - 36));
+    const initLeft = Math.round(wsRect.left + Math.max(12, (wsWidth - initW) / 2));
+    const initTop = Math.round(wsRect.top + Math.max(10, (wsHeight - initH) / 2));
+
+    win.style.cssText = `position:fixed; top:${initTop}px; left:${initLeft}px; width:${initW}px; height:${initH}px; transform:none; display:flex; flex-direction:column; background:#f4f7fb; border:1px solid #9db4cc; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px rgba(0,0,0,0.18); resize:both; min-width:580px; min-height:340px; z-index:230;`;
+
+    win.innerHTML = `
+        <style>
+            .iar-refund-window .iar-ref-header {
+                background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+                color: #fff;
+                padding: 7px 12px;
+                font-size: 13px;
+                font-weight: 700;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                cursor: move;
+                user-select: none;
+            }
+            .iar-refund-window .iar-ref-toolbar {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-bottom: 1px solid #c6d6e8;
+                font-size: 12px;
+            }
+            .iar-refund-window .iar-ref-toolbar label {
+                font-weight: 700;
+                color: #1f3b5c;
+            }
+            .iar-refund-window .iar-ref-toolbar input[type="date"] {
+                padding: 4px 7px;
+                border: 1px solid #9db4cc;
+                border-radius: 3px;
+                font-size: 12px;
+                background: #fff;
+            }
+            .iar-refund-window .iar-ref-btn {
+                padding: 5px 12px;
+                border: 1px solid #1565c0;
+                border-radius: 3px;
+                background: #1976d2;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .iar-refund-window .iar-ref-btn:hover { background: #125aa3; }
+            .iar-refund-window .iar-ref-btn-close {
+                background: #c62828;
+                border-color: #b71c1c;
+            }
+            .iar-refund-window .iar-ref-btn-close:hover { background: #a71d1d; }
+            .iar-refund-window .iar-ref-body {
+                flex: 1;
+                overflow: auto;
+                padding: 12px 14px;
+                background: #fff;
+            }
+            .iar-refund-window table.iar-ref-table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            .iar-refund-window table.iar-ref-table th {
+                background: #dce8f5;
+                color: #153657;
+                border: 1px solid #b5c8dc;
+                padding: 6px 8px;
+                text-align: left;
+                font-weight: 700;
+            }
+            .iar-refund-window table.iar-ref-table th.num,
+            .iar-refund-window table.iar-ref-table td.num {
+                text-align: right;
+            }
+            .iar-refund-window table.iar-ref-table td {
+                border: 1px solid #d5e0ec;
+                padding: 5px 8px;
+                color: #222;
+            }
+            .iar-refund-window table.iar-ref-table tbody tr:nth-child(even) {
+                background: #f9fbfd;
+            }
+            .iar-refund-window .iar-ref-footer {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                padding: 8px 12px;
+                background: #e9f0f8;
+                border-top: 1px solid #c6d6e8;
+            }
+        </style>
+        <div class="iar-ref-header window-header">
+            <span><i class="fa-solid fa-rotate-left" style="margin-right:6px;"></i>Indoor Advance Refund Report</span>
+            <button type="button" onclick="closeIndoorAdvanceRefundWindow()" style="background:none;border:none;color:#fff;cursor:pointer;font-size:15px;font-weight:bold;" title="Close">&times;</button>
+        </div>
+        <div class="iar-ref-toolbar">
+            <label for="iarRefFromDate">From date :</label>
+            <input type="date" id="iarRefFromDate" value="${today}" />
+            <label for="iarRefToDate">To Date :</label>
+            <input type="date" id="iarRefToDate" value="${today}" />
+            <button type="button" class="iar-ref-btn" onclick="fetchIndoorAdvanceRefund()">
+                <i class="fa-solid fa-magnifying-glass"></i> Show
+            </button>
+            <button type="button" class="iar-ref-btn iar-ref-btn-close" onclick="closeIndoorAdvanceRefundWindow()">
+                <i class="fa-solid fa-xmark"></i> Close
+            </button>
+        </div>
+        <div class="iar-ref-body" id="iarRefPrintArea">
+            <table class="iar-ref-table">
+                <thead>
+                    <tr>
+                        <th>R.No.</th>
+                        <th>Rpt. date</th>
+                        <th>I.P.No.</th>
+                        <th>Patient Name</th>
+                        <th>Guardian</th>
+                        <th>Procedure</th>
+                        <th class="num">Refund</th>
+                        <th>User</th>
+                        <th>Comments</th>
+                    </tr>
+                </thead>
+                <tbody id="iarRefTableBody">
+                    <tr><td colspan="9" style="text-align:center; padding:16px; color:#666;">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="iar-ref-footer">
+            <button type="button" class="iar-ref-btn" onclick="printIndoorAdvanceRefund()">
+                <i class="fa-solid fa-print"></i> Print
+            </button>
+        </div>
+    `;
+
+    container.appendChild(win);
+
+    const headerEl = win.querySelector('.window-header');
+    if (headerEl) {
+        let isDragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+        win.addEventListener('mousedown', () => {
+            if (typeof bringWindowToFront === 'function') {
+                bringWindowToFront(win);
+            } else {
+                win.style.zIndex = String(++windowTopZIndex || 330);
+            }
+        });
+        headerEl.addEventListener('mousedown', (ev) => {
+            if (ev.target.closest('button')) return;
+            isDragging = true;
+            startX = ev.clientX;
+            startY = ev.clientY;
+            origLeft = win.offsetLeft;
+            origTop = win.offsetTop;
+            ev.preventDefault();
+        });
+        document.addEventListener('mousemove', (ev) => {
+            if (!isDragging) return;
+            win.style.left = Math.max(0, origLeft + (ev.clientX - startX)) + 'px';
+            win.style.top = Math.max(0, origTop + (ev.clientY - startY)) + 'px';
+        });
+        document.addEventListener('mouseup', () => { isDragging = false; });
+    }
+
+    fetchIndoorAdvanceRefund();
+}
+
+async function fetchIndoorAdvanceRefund() {
+    const fromDate = document.getElementById('iarRefFromDate')?.value || '';
+    const toDate = document.getElementById('iarRefToDate')?.value || '';
+    const tbody = document.getElementById('iarRefTableBody');
+    if (!tbody) return;
+
+    try {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+
+        const res = await fetch(`/api/billing/reports/indoor-advance-refund?${params.toString()}`);
+        const rawText = await res.text();
+        let data;
+        try {
+            data = JSON.parse(rawText);
+        } catch (_) {
+            throw new Error('Report API returned non-JSON response. Please restart the server.');
+        }
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to load Indoor Advance Refund Report');
+        }
+
+        const rows = Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:16px; color:#666;">No indoor advance refund records found.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = rows.map((r) => `
+            <tr>
+                <td>${r.r_no || ''}</td>
+                <td>${r.rpt_date || ''}</td>
+                <td>${r.ip_no || ''}</td>
+                <td>${r.patient_name || ''}</td>
+                <td>${r.guardian || ''}</td>
+                <td>${r.procedure || ''}</td>
+                <td class="num">${Number(r.refund || 0).toFixed(2)}</td>
+                <td>${r.user || ''}</td>
+                <td>${r.comments || ''}</td>
+            </tr>
+        `).join('');
+    } catch (err) {
+        console.error('Indoor Advance Refund Report error:', err);
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:16px; color:#c62828;">${err.message}</td></tr>`;
+    }
+}
+
+function printIndoorAdvanceRefund() {
+    const printArea = document.getElementById('iarRefPrintArea');
+    if (!printArea) return;
+    const fromDate = document.getElementById('iarRefFromDate')?.value || '';
+    const toDate = document.getElementById('iarRefToDate')?.value || '';
+    const w = window.open('', '_blank', 'width=960,height=650');
+    if (!w) return;
+    w.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Indoor Advance Refund Report</title>
+            <style>
+                body { font-family: Arial, sans-serif; padding: 20px; color: #111; }
+                h2 { margin: 0 0 4px 0; font-size: 18px; }
+                p { margin: 0 0 14px 0; font-size: 12px; color: #444; }
+                table { width: 100%; border-collapse: collapse; font-size: 12px; }
+                th, td { border: 1px solid #999; padding: 6px 8px; text-align: left; }
+                th { background: #e6eef8; }
+                .num { text-align: right; }
+            </style>
+        </head>
+        <body>
+            <h2>Indoor Advance Refund Report</h2>
+            <p>From Date: ${fromDate} &nbsp;|&nbsp; To Date: ${toDate}</p>
+            ${printArea.innerHTML}
+        </body>
+        </html>
+    `);
+    w.document.close();
+    w.focus();
+    w.print();
+}
+
+function closeIndoorAdvanceRefundWindow() {
+    const win = document.getElementById('indoorAdvanceRefundWindow');
     if (win) win.remove();
     const container = document.getElementById('billingWindowsContainer');
     const watermark = document.getElementById('billingWatermark');
