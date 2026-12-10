@@ -796,7 +796,9 @@ async function initDB() {
         await safeAddColumn('ot_registrations', col);
     }
 
-    // Seed Demo Data
+    // Seed Demo Data only when departments table is empty
+    const deptCnt = await dbInstance.get('SELECT COUNT(*) AS c FROM departments');
+    if (!deptCnt || deptCnt.c === 0) {
     await dbInstance.exec(`
         INSERT OR IGNORE INTO departments (name) VALUES 
         ('General Medicine'), ('Orthopaedics'), ('Paediatrics'), 
@@ -846,6 +848,7 @@ async function initDB() {
         (9, 'Unit-1', 'Migraine with Aura', 'CT Brain Plain', 1500),
         (10, 'Unit-1', 'Polytrauma / Emergency Evaluation', 'Emergency Profile & X-Ray', 1000);
     `);
+    }
 
     // Initialize Pharmacy System Database
     try {

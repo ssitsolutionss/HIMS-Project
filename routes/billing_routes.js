@@ -3557,6 +3557,128 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // Investigation Receipt Refund Report
+    router.get('/reports/investigation-refund', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const startDate = String(req.query.startDate || req.query.fromDate || today).trim();
+            const endDate = String(req.query.endDate || req.query.toDate || today).trim();
+
+            const rawRows = await d.all(`
+                SELECT
+                    ir.receipt_no,
+                    COALESCE(NULLIF(TRIM(ir.uhid), ''), ir.registration_no, '') AS uhid_cr,
+                    COALESCE(ir.ipd_number, '') AS ipd_no,
+                    COALESCE(ir.patient_name, '') AS patient_name,
+                    ir.age,
+                    ir.gender,
+                    COALESCE(ir.department_name, '') AS department,
+                    COALESCE(ir.subtotal_amount, 0) AS amount,
+                    COALESCE(ir.discount_amount, 0) AS discount,
+                    COALESCE(ir.net_amount, 0) AS t_amount,
+                    COALESCE(ir.created_by, '') AS user_name,
+                    COALESCE(ir.cancellation_reason, ir.discount_remarks, '') AS comments
+                FROM billing_investigation_receipts ir
+                WHERE (LOWER(COALESCE(ir.status, '')) LIKE '%refund%' OR LOWER(COALESCE(ir.status, '')) = 'cancelled')
+                  AND date(ir.receipt_date) BETWEEN date(?) AND date(?)
+                ORDER BY ir.receipt_date DESC, ir.id DESC
+            `, [startDate, endDate]);
+
+            const rows = (rawRows || []).map((r) => ({
+                refund: Number(r.t_amount || 0),
+                receipt_no: r.receipt_no || '',
+                uhid_cr: r.uhid_cr || '',
+                ipd_no: r.ipd_no || '',
+                patient_name: r.patient_name || '',
+                age_sex: [r.age !== null && r.age !== undefined ? r.age : '', r.gender ? String(r.gender).charAt(0).toUpperCase() : ''].filter(Boolean).join('/'),
+                department: r.department || '',
+                amount: Number(r.amount || 0),
+                discount: Number(r.discount || 0),
+                t_amount: Number(r.t_amount || 0),
+                user: r.user_name || '',
+                comments: r.comments || ''
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.amount += r.amount;
+                acc.discount += r.discount;
+                acc.t_amount += r.t_amount;
+                return acc;
+            }, { amount: 0, discount: 0, t_amount: 0 });
+
+            res.json({ success: true, startDate, endDate, rows, totals });
+        } catch (err) {
+            console.error('Investigation Refund Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Investigation Summary Report
+    router.get('/reports/investigation-summary', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const startDate = String(req.query.startDate || req.query.fromDate || today).trim();
+            const endDate = String(req.query.endDate || req.query.toDate || today).trim();
+            const deptFilter = String(req.query.department || '').trim();
+
+            const deptRows = await d.all(`SELECT DISTINCT COALESCE(NULLIF(TRIM(department_name), ''), 'General') AS dept FROM billing_investigation_receipts ORDER BY dept ASC`).catch(() => []);
+
+            const where = [`date(ir.receipt_date) BETWEEN date(?) AND date(?)`];
+            const params = [startDate, endDate];
+
+            if (deptFilter && deptFilter !== 'ALL') {
+                where.push(`LOWER(COALESCE(NULLIF(TRIM(ir.department_name), ''), 'General')) = LOWER(?)`);
+                params.push(deptFilter);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    COALESCE(NULLIF(TRIM(ir.department_name), ''), 'General') AS department,
+                    COALESCE(d2.test_name, 'Investigation') AS investigation_name,
+                    SUM(COALESCE(d2.quantity, 1)) AS nos,
+                    SUM(COALESCE(d2.amount, ir.subtotal_amount, 0)) AS amount,
+                    SUM(COALESCE(d2.discount_amount, ir.discount_amount, 0)) AS discount,
+                    SUM(COALESCE(d2.net_amount, ir.net_amount, 0)) AS total_amount
+                FROM billing_investigation_receipts ir
+                LEFT JOIN billing_investigation_receipt_details d2 ON d2.receipt_id = ir.id
+                WHERE ${where.join(' AND ')}
+                GROUP BY department, investigation_name
+                ORDER BY department ASC, investigation_name ASC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                department: r.department || 'General',
+                investigation_name: r.investigation_name || 'Investigation',
+                nos: Number(r.nos || 0),
+                amount: Number(r.amount || 0),
+                discount: Number(r.discount || 0),
+                total_amount: Number(r.total_amount || 0)
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.nos += r.nos;
+                acc.amount += r.amount;
+                acc.discount += r.discount;
+                acc.total_amount += r.total_amount;
+                return acc;
+            }, { nos: 0, amount: 0, discount: 0, total_amount: 0 });
+
+            res.json({
+                success: true,
+                startDate,
+                endDate,
+                departments: (deptRows || []).map((x) => x.dept).filter(Boolean),
+                rows,
+                totals
+            });
+        } catch (err) {
+            console.error('Investigation Summary Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
     // Mount Final Bill, Advance Deposit, Search & Reports Engine
     const { registerFinalBillRoutes } = require('./final_bill_routes');
     registerFinalBillRoutes(router, {

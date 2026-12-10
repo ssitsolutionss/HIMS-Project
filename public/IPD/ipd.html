@@ -3159,6 +3159,82 @@
     <script src="js/global_location.js"></script>
     <script src="js/global_date.js"></script>
     <script src="js/ipd.js?v=ipd_sim_today_fix"></script>
+    <script>
+    (function () {
+        let ipdBedsCache = [];
+
+        async function loadIpdBedInventory() {
+            try {
+                const bedRes = await fetch('/api/ipd/beds').then(r => r.json()).catch(() => null);
+                ipdBedsCache = (bedRes && Array.isArray(bedRes.beds)) ? bedRes.beds : [];
+                const depts = Array.from(new Set(ipdBedsCache.map(b => String(b.department || '').trim()).filter(Boolean))).sort();
+
+                const deptListEl = document.getElementById('new_reg_dept_list');
+                if (deptListEl && depts.length) {
+                    deptListEl.innerHTML = '<h4>Department</h4>' + depts.map(d => `<div class="dept-item" style="cursor:pointer;" data-dept="${d}">${d}</div>`).join('');
+                    deptListEl.querySelectorAll('.dept-item').forEach(item => {
+                        item.addEventListener('click', () => {
+                            deptListEl.querySelectorAll('.dept-item').forEach(x => { x.style.background = ''; x.style.fontWeight = ''; });
+                            item.style.background = '#dbeafe';
+                            item.style.fontWeight = '700';
+                            renderIpdBedTable(item.dataset.dept);
+                        });
+                    });
+                }
+            } catch (err) {
+                console.error('IPD bed inventory load error:', err);
+            }
+        }
+
+        function renderIpdBedTable(deptName) {
+            const wrap = document.querySelector('#admissionWindow .bed-table');
+            const tbl = wrap ? wrap.querySelector('table') : null;
+            if (!tbl) return;
+            wrap.style.cssText = 'max-width:290px; width:100%; max-height:220px; overflow-y:auto; overflow-x:hidden; border:1px solid #cbd5e1; background:#fff;';
+            tbl.style.cssText = 'width:100%; border-collapse:collapse; font-size:11.5px;';
+            const filtered = deptName ? ipdBedsCache.filter(b => String(b.department || '').toLowerCase() === String(deptName).toLowerCase()) : ipdBedsCache;
+            const thStyle = 'position:sticky;top:0;z-index:2;background:#dce8f5;color:#153657;border-bottom:1px solid #9db4cc;padding:4px 6px;text-align:left;font-weight:700;';
+            const header = `<thead><tr><th style="${thStyle}">Ward:</th><th style="${thStyle}">Bed no</th><th style="${thStyle}">Allocated</th></tr></thead>`;
+            if (!filtered.length) {
+                tbl.innerHTML = header + '<tbody><tr><td colspan="3" style="text-align:center;color:#64748b;padding:8px;">No beds found</td></tr></tbody>';
+                return;
+            }
+            tbl.innerHTML = header + '<tbody>' + filtered.map(b => {
+                const isAlloc = String(b.allocated || '').toUpperCase() === 'YES' || String(b.status || '').toLowerCase() === 'occupied';
+                const allocText = isAlloc ? 'YES' : 'NO';
+                const color = isAlloc ? '#dc2626' : '#16a34a';
+                return `<tr class="ipd-bed-row" style="cursor:pointer;" data-ward="${b.ward || ''}" data-bed="${b.bed_no || ''}" data-alloc="${allocText}">
+                    <td style="padding:3px 6px;border-bottom:1px solid #eef2f6;">${b.ward || ''}</td>
+                    <td style="padding:3px 6px;border-bottom:1px solid #eef2f6;">${b.bed_no || ''}</td>
+                    <td style="padding:3px 6px;border-bottom:1px solid #eef2f6;font-weight:700;color:${color};">${allocText}</td>
+                </tr>`;
+            }).join('') + '</tbody>';
+
+            tbl.querySelectorAll('.ipd-bed-row').forEach(row => {
+                row.addEventListener('click', () => {
+                    if (row.dataset.alloc === 'YES') {
+                        alert('This bed is already allocated (YES). Please select an available (NO) bed.');
+                        return;
+                    }
+                    const w = row.dataset.ward;
+                    const b = row.dataset.bed;
+                    const uiW = document.getElementById('ui_ward_input');
+                    const admW = document.getElementById('admission_ward');
+                    const uiB = document.getElementById('ui_bed_input');
+                    const admB = document.getElementById('admission_bed_number');
+                    if (uiW) uiW.value = w;
+                    if (admW) admW.value = w;
+                    if (uiB) uiB.value = b;
+                    if (admB) admB.value = b;
+                    tbl.querySelectorAll('.ipd-bed-row').forEach(r => r.style.background = '');
+                    row.style.background = '#dcfce7';
+                });
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', loadIpdBedInventory);
+    })();
+    </script>
 
 </body>
 

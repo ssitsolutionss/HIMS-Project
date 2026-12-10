@@ -1911,6 +1911,114 @@
     <script src="js/global_date.js?v=compact_report_date"></script>
     <script src="js/unit_mapping.js?v=compact_report_date"></script>
     <script src="js/opd.js?v=bulk_inv_chk"></script>
+    <script>
+    (function () {
+        let addrCache = [];
+        let activeIdx = -1;
+        let activeBox = null;
+
+        async function loadAddrMaster(q) {
+            try {
+                const res = await fetch('/api/address-master?q=' + encodeURIComponent(q));
+                const data = await res.json();
+                addrCache = (data && Array.isArray(data.data)) ? data.data : [];
+            } catch (_) {
+                addrCache = [];
+            }
+        }
+
+        function setSelectOrAdd(sel, val) {
+            if (!sel || !val) return;
+            const v = String(val).trim();
+            const match = Array.from(sel.options).find(o => o.value.toLowerCase() === v.toLowerCase() || o.text.toLowerCase() === v.toLowerCase());
+            if (match) {
+                sel.value = match.value;
+            } else {
+                const opt = document.createElement('option');
+                opt.value = v;
+                opt.textContent = v;
+                sel.appendChild(opt);
+                sel.value = v;
+            }
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        function closeBox() {
+            if (activeBox) { activeBox.remove(); activeBox = null; }
+            activeIdx = -1;
+        }
+
+        function attachAddressTypeahead(input) {
+            if (!input || input.dataset.addrTypeahead) return;
+            input.dataset.addrTypeahead = '1';
+
+            input.addEventListener('input', async () => {
+                const q = input.value.trim();
+                if (q.length < 1) { closeBox(); return; }
+                await loadAddrMaster(q);
+                closeBox();
+                if (!addrCache.length) return;
+
+                const rect = input.getBoundingClientRect();
+                const box = document.createElement('div');
+                box.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.bottom + 2}px;min-width:${Math.max(260, rect.width)}px;max-height:190px;overflow-y:auto;background:#fff;border:1px solid #94a3b8;border-radius:3px;box-shadow:0 4px 12px rgba(0,0,0,0.16);z-index:99999;font-size:12px;`;
+                addrCache.forEach((item, idx) => {
+                    const row = document.createElement('div');
+                    row.textContent = `${item.address} — ${item.city}${item.state ? ', ' + item.state : ''}`;
+                    row.style.cssText = 'padding:6px 10px;cursor:pointer;border-bottom:1px solid #f1f5f9;';
+                    row.addEventListener('mousedown', (ev) => {
+                        ev.preventDefault();
+                        selectSuggestion(input, item);
+                    });
+                    box.appendChild(row);
+                });
+                document.body.appendChild(box);
+                activeBox = box;
+                activeIdx = -1;
+            });
+
+            input.addEventListener('keydown', (ev) => {
+                if (!activeBox) return;
+                const items = Array.from(activeBox.children);
+                if (!items.length) return;
+                if (ev.key === 'ArrowDown') {
+                    ev.preventDefault();
+                    activeIdx = (activeIdx + 1) % items.length;
+                } else if (ev.key === 'ArrowUp') {
+                    ev.preventDefault();
+                    activeIdx = (activeIdx - 1 + items.length) % items.length;
+                } else if (ev.key === 'Enter' && activeIdx >= 0) {
+                    ev.preventDefault();
+                    selectSuggestion(input, addrCache[activeIdx]);
+                    return;
+                } else if (ev.key === 'Escape') {
+                    closeBox();
+                    return;
+                } else {
+                    return;
+                }
+                items.forEach((el, i) => {
+                    el.style.background = i === activeIdx ? '#dbeafe' : '#fff';
+                });
+            });
+
+            input.addEventListener('blur', () => setTimeout(closeBox, 150));
+        }
+
+        function selectSuggestion(input, item) {
+            if (!item) return;
+            input.value = item.address || '';
+            const form = input.closest('form') || document;
+            setSelectOrAdd(form.querySelector('select[name="city"]'), item.city);
+            setSelectOrAdd(form.querySelector('select[name="state"]'), item.state);
+            closeBox();
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.querySelectorAll('input[name="address"]').forEach(attachAddressTypeahead);
+        });
+    })();
+    </script>
 
 </body>
 
