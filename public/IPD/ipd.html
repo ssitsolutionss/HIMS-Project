@@ -3170,16 +3170,21 @@
                 const depts = Array.from(new Set(ipdBedsCache.map(b => String(b.department || '').trim()).filter(Boolean))).sort();
 
                 const deptListEl = document.getElementById('new_reg_dept_list');
-                if (deptListEl && depts.length) {
-                    deptListEl.innerHTML = '<h4>Department</h4>' + depts.map(d => `<div class="dept-item" style="cursor:pointer;" data-dept="${d}">${d}</div>`).join('');
-                    deptListEl.querySelectorAll('.dept-item').forEach(item => {
-                        item.addEventListener('click', () => {
-                            deptListEl.querySelectorAll('.dept-item').forEach(x => { x.style.background = ''; x.style.fontWeight = ''; });
-                            item.style.background = '#dbeafe';
-                            item.style.fontWeight = '700';
-                            renderIpdBedTable(item.dataset.dept);
+                if (deptListEl) {
+                    if (depts.length) {
+                        deptListEl.innerHTML = '<h4>Department</h4>' + depts.map(d => `<div class="dept-item" style="cursor:pointer;" data-dept="${d}">${d}</div>`).join('');
+                        deptListEl.querySelectorAll('.dept-item').forEach(item => {
+                            item.addEventListener('click', () => {
+                                deptListEl.querySelectorAll('.dept-item').forEach(x => { x.style.background = ''; x.style.fontWeight = ''; });
+                                item.style.background = '#dbeafe';
+                                item.style.fontWeight = '700';
+                                renderIpdBedTable(item.dataset.dept);
+                            });
                         });
-                    });
+                    } else {
+                        deptListEl.innerHTML = '<h4>Department</h4><div style="padding:8px;color:#64748b;font-size:12px;">No beds configured.</div>';
+                        renderIpdBedTable('');
+                    }
                 }
             } catch (err) {
                 console.error('IPD bed inventory load error:', err);
