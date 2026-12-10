@@ -3103,6 +3103,159 @@ function initBillingRoutes(app, getDb) {
         }
     });
 
+    // Indoor Type Wise Report
+    router.get('/reports/indoor-type-wise', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+            const patientType = String(req.query.patientType || '').trim();
+
+            const where = [`date(a.admission_date) BETWEEN date(?) AND date(?)`];
+            const params = [fromDate, toDate];
+
+            if (patientType && patientType !== 'ALL') {
+                where.push(`LOWER(COALESCE(p.patient_type, 'General')) = LOWER(?)`);
+                params.push(patientType);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    a.admission_date AS adm_date,
+                    a.ipd_number AS ip_no,
+                    COALESCE(p.patient_name, '') AS patient_name,
+                    COALESCE((
+                        SELECT SUM(COALESCE(pr.net_amount, 0))
+                        FROM billing_procedure_receipts pr
+                        WHERE pr.ipd_number = a.ipd_number
+                           OR (pr.uhid = a.uhid AND UPPER(COALESCE(pr.patient_from, '')) = 'IPD')
+                    ), 0) AS procedure_charge,
+                    COALESCE((
+                        SELECT SUM(COALESCE(ir.net_amount, 0))
+                        FROM billing_investigation_receipts ir
+                        WHERE ir.ipd_number = a.ipd_number
+                           OR (ir.uhid = a.uhid AND UPPER(COALESCE(ir.patient_from, '')) = 'IPD')
+                    ), 0) AS investigation_charge
+                FROM ipd_admissions a
+                LEFT JOIN patients p ON p.uhid = a.uhid
+                WHERE ${where.join(' AND ')}
+                ORDER BY a.admission_date DESC, a.ipd_number DESC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                date: r.adm_date || '',
+                ip_no: r.ip_no || '',
+                patient_name: r.patient_name || '',
+                procedure_charge: Number(r.procedure_charge || 0),
+                investigation_charge: Number(r.investigation_charge || 0)
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.procedure_charge += r.procedure_charge;
+                acc.investigation_charge += r.investigation_charge;
+                return acc;
+            }, { procedure_charge: 0, investigation_charge: 0 });
+
+            res.json({ success: true, fromDate, toDate, rows, totals });
+        } catch (err) {
+            console.error('Indoor Type Wise Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
+    // Procedure Collection Report
+    router.get('/reports/procedure-collection', async (req, res) => {
+        try {
+            const d = db();
+            const today = getHospitalLocalDate ? getHospitalLocalDate() : new Date().toISOString().split('T')[0];
+            const fromDate = String(req.query.fromDate || today).trim();
+            const toDate = String(req.query.toDate || today).trim();
+            const userFilter = String(req.query.user || '').trim();
+            const statusFilter = String(req.query.status || '').trim();
+            const typeFilter = String(req.query.type || '').trim();
+
+            const userRows = await d.all(`SELECT username FROM users ORDER BY username ASC`).catch(() => []);
+
+            const where = [`date(pr.receipt_date) BETWEEN date(?) AND date(?)`];
+            const params = [fromDate, toDate];
+
+            if (userFilter && userFilter !== 'All Users') {
+                where.push(`LOWER(COALESCE(pr.created_by, '')) = LOWER(?)`);
+                params.push(userFilter);
+            }
+            if (statusFilter && statusFilter !== 'ALL') {
+                if (statusFilter.toLowerCase() === 'paid') {
+                    where.push(`COALESCE(pr.balance_amount, 0) <= 0`);
+                } else if (statusFilter.toLowerCase() === 'unpaid') {
+                    where.push(`COALESCE(pr.balance_amount, 0) > 0`);
+                }
+            }
+            if (typeFilter && typeFilter !== 'ALL') {
+                where.push(`UPPER(COALESCE(pr.patient_from, 'OPD')) = UPPER(?)`);
+                params.push(typeFilter);
+            }
+
+            const rawRows = await d.all(`
+                SELECT
+                    pr.receipt_date,
+                    COALESCE(NULLIF(TRIM(pr.uhid), ''), pr.registration_no, '') AS uhid_cr,
+                    COALESCE(pr.ipd_number, '') AS ip_no,
+                    COALESCE(pr.patient_name, '') AS patient_name,
+                    COALESCE(pr.subtotal_amount, 0) AS charge,
+                    COALESCE(pr.discount_amount, 0) AS discount_rs,
+                    COALESCE(pr.paid_amount, 0) AS rcv_a,
+                    COALESCE(pr.balance_amount, 0) AS bal,
+                    COALESCE(pr.discount_reason, '') AS narration,
+                    COALESCE(pr.created_by, '') AS user_name,
+                    COALESCE(pr.patient_from, 'OPD') AS ac_type,
+                    CASE WHEN COALESCE(pr.balance_amount, 0) > 0 THEN 'Unpaid' ELSE 'Paid' END AS p_sts,
+                    COALESCE(pr.payment_mode, 'Cash') AS p_mode,
+                    COALESCE(pr.panel_name, '') AS pannel
+                FROM billing_procedure_receipts pr
+                WHERE ${where.join(' AND ')}
+                ORDER BY pr.receipt_date DESC, pr.id DESC
+            `, params);
+
+            const rows = (rawRows || []).map((r) => ({
+                date: r.receipt_date || '',
+                uhid_cr: r.uhid_cr || '',
+                ip_no: r.ip_no || '',
+                patient_name: r.patient_name || '',
+                charge: Number(r.charge || 0),
+                dis_rs: Number(r.discount_rs || 0),
+                rcv_a: Number(r.rcv_a || 0),
+                bal: Number(r.bal || 0),
+                narration: r.narration || '',
+                user: r.user_name || '',
+                ac: r.ac_type || '',
+                p_sts: r.p_sts || 'Paid',
+                p_mode: r.p_mode || 'Cash',
+                pannel: r.pannel || ''
+            }));
+
+            const totals = rows.reduce((acc, r) => {
+                acc.charge += r.charge;
+                acc.dis_rs += r.dis_rs;
+                acc.rcv_a += r.rcv_a;
+                acc.bal += r.bal;
+                return acc;
+            }, { charge: 0, dis_rs: 0, rcv_a: 0, bal: 0 });
+
+            res.json({
+                success: true,
+                fromDate,
+                toDate,
+                users: (userRows || []).map((u) => u.username).filter(Boolean),
+                rows,
+                totals
+            });
+        } catch (err) {
+            console.error('Procedure Collection Report error:', err);
+            res.status(500).json({ success: false, error: err.message });
+        }
+    });
+
     // Mount Final Bill, Advance Deposit, Search & Reports Engine
     const { registerFinalBillRoutes } = require('./final_bill_routes');
     registerFinalBillRoutes(router, {

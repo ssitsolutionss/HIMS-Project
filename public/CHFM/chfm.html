@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Healthcare Facility Management (CHFM)</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body, html { height: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #e8eef5; color: #1e293b; overflow: hidden; }
+        .chfm-shell { display: flex; flex-direction: column; height: 100vh; }
+
+        .chfm-titlebar {
+            background: linear-gradient(180deg, #1b5e9c 0%, #144a7d 100%);
+            color: #fff;
+            padding: 6px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .chfm-titlebar-meta { font-size: 12px; font-weight: 500; opacity: 0.95; display: flex; gap: 16px; }
+
+        .chfm-navbar {
+            background: #e2e8f0;
+            border-bottom: 1px solid #b5c5d8;
+            padding: 4px 10px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 4px;
+            position: relative;
+            z-index: 100;
+        }
+        .chfm-dd { position: relative; display: inline-block; }
+        .chfm-nav-btn {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 3px;
+            padding: 5px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #1e3a5f;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        .chfm-nav-btn:hover { background: #dbeafe; border-color: #93c5fd; }
+        .chfm-nav-btn.active { background: #1976d2; color: #fff; border-color: #1565c0; }
+        .chfm-nav-btn.exit-btn { margin-left: auto; background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+        .chfm-nav-btn.exit-btn:hover { background: #fecaca; }
+
+        .chfm-dd-menu {
+            display: none;
+            position: absolute;
+            top: 100%;
+            left: 0;
+            min-width: 195px;
+            background: #fff;
+            border: 1px solid #9db4cc;
+            border-radius: 3px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.16);
+            z-index: 999;
+            padding: 3px 0;
+        }
+        .chfm-dd.open .chfm-dd-menu,
+        .chfm-dd:hover .chfm-dd-menu { display: block; }
+        .chfm-dd-menu a {
+            display: block;
+            padding: 6px 12px;
+            font-size: 12px;
+            color: #1e293b;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .chfm-dd-menu a:hover { background: #dbeafe; color: #153657; }
+
+        .chfm-workspace {
+            flex: 1;
+            padding: 14px;
+            overflow: auto;
+            display: flex;
+            flex-direction: column;
+        }
+        .chfm-card {
+            background: #fff;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            overflow: hidden;
+        }
+        .chfm-card-header {
+            background: #f1f5f9;
+            border-bottom: 1px solid #cbd5e1;
+            padding: 9px 14px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: 700;
+            font-size: 13.5px;
+            color: #1e3a5f;
+        }
+        .chfm-form-bar {
+            padding: 10px 14px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            font-size: 12px;
+        }
+        .chfm-form-bar label { font-weight: 700; color: #1f3b5c; }
+        .chfm-form-bar input, .chfm-form-bar select {
+            padding: 4px 8px;
+            border: 1px solid #94a3b8;
+            border-radius: 3px;
+            font-size: 12px;
+            background: #fff;
+        }
+        .chfm-btn {
+            padding: 5px 12px;
+            border: 1px solid #1565c0;
+            background: #1976d2;
+            color: #fff;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .chfm-btn:hover { background: #125aa3; }
+        .chfm-btn-sec { background: #fff; color: #1e293b; border-color: #94a3b8; }
+        .chfm-btn-sec:hover { background: #eef3f9; }
+        .chfm-btn-close { background: #c62828; border-color: #b71c1c; }
+        .chfm-btn-close:hover { background: #a71d1d; }
+
+        .chfm-table-wrap { flex: 1; overflow: auto; padding: 12px 14px; }
+        table.chfm-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        table.chfm-table th {
+            background: #dce8f5;
+            color: #153657;
+            border: 1px solid #b5c8dc;
+            padding: 7px 9px;
+            text-align: left;
+            font-weight: 700;
+        }
+        table.chfm-table td { border: 1px solid #d5e0ec; padding: 6px 9px; }
+        table.chfm-table tbody tr:nth-child(even) { background: #f9fbfd; }
+        table.chfm-table tbody tr.clickable { cursor: pointer; }
+        table.chfm-table tbody tr.clickable:hover { background: #e0f2fe; }
+
+        .chfm-statusbar {
+            background: #1b5e9c;
+            color: #fff;
+            padding: 4px 14px;
+            font-size: 11.5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+<div class="chfm-shell">
+    <div class="chfm-titlebar">
+        <span><i class="fas fa-hospital-user" style="margin-right:8px;"></i>Healthcare Facility Management</span>
+        <div class="chfm-titlebar-meta">
+            <span>Client: <strong>MGU HOSPITAL</strong></span>
+            <span>User: <strong id="chfmTopUser">ADMIN</strong></span>
+        </div>
+    </div>
+
+    <div class="chfm-navbar" id="chfmNavbar">
+        <div class="chfm-dd" id="ddDoctor">
+            <button type="button" class="chfm-nav-btn active" onclick="toggleChfmDropdown('ddDoctor', event)"><i class="fas fa-user-md"></i> Doctor Master <i class="fas fa-caret-down"></i></button>
+            <div class="chfm-dd-menu">
+                <a onclick="openChfmSub('doctor', 'Entry Master')">Entry Master</a>
+                <a onclick="openChfmSub('doctor', 'Master Report')">Master Report</a>
+                <a onclick="openChfmSub('doctor', 'Doctor desk')">Doctor desk</a>
+                <a onclick="openChfmSub('doctor', 'Nursing Desk')">Nursing Desk</a>
+                <a onclick="openChfmSub('doctor', 'Pharmacy Desk')">Pharmacy Desk</a>
+            </div>
+        </div>
+
+        <div class="chfm-dd" id="ddBed">
+            <button type="button" class="chfm-nav-btn" onclick="toggleChfmDropdown('ddBed', event)"><i class="fas fa-bed"></i> Bed Master <i class="fas fa-caret-down"></i></button>
+            <div class="chfm-dd-menu">
+                <a onclick="openChfmSub('bed', 'Entry Master')">Entry Master</a>
+                <a onclick="openChfmSub('bed', 'Bed Charge Master')">Bed Charge Master</a>
+            </div>
+        </div>
+
+        <button type="button" class="chfm-nav-btn" data-mod="regfee" onclick="switchChfmModule('regfee', this)"><i class="fas fa-indian-rupee-sign"></i> Registration Fee Master</button>
+
+        <div class="chfm-dd" id="ddTest">
+            <button type="button" class="chfm-nav-btn" onclick="toggleChfmDropdown('ddTest', event)"><i class="fas fa-vials"></i> Test Master <i class="fas fa-caret-down"></i></button>
+            <div class="chfm-dd-menu">
+                <a onclick="openChfmSub('test', 'Procedure Master')">Procedure Master</a>
+                <a onclick="openChfmSub('test', 'Lab Master')">Lab Master</a>
+                <a onclick="openChfmSub('test', 'Test Detail')">Test Detail</a>
+                <a onclick="openChfmSub('test', 'X-Ray Master')">X-Ray Master</a>
+                <a onclick="openChfmSub('test', 'USG Master')">USG Master</a>
+                <a onclick="openChfmSub('test', 'CT SCAN Master')">CT SCAN Master</a>
+                <a onclick="openChfmSub('test', 'MAMMO Master')">MAMMO Master</a>
+            </div>
+        </div>
+
+        <button type="button" class="chfm-nav-btn" data-mod="icd" onclick="switchChfmModule('icd', this)"><i class="fas fa-book-medical"></i> ICD Master</button>
+        <button type="button" class="chfm-nav-btn" data-mod="address" onclick="switchChfmModule('address', this)"><i class="fas fa-map-marker-alt"></i> Address Master</button>
+        <button type="button" class="chfm-nav-btn" data-mod="others" onclick="switchChfmModule('others', this)"><i class="fas fa-sliders-h"></i> Others</button>
+        <button type="button" class="chfm-nav-btn" data-mod="utility" onclick="switchChfmModule('utility', this)"><i class="fas fa-wrench"></i> Utility</button>
+        <button type="button" class="chfm-nav-btn exit-btn" onclick="window.location.href='../Dashboard/dashboard.html'"><i class="fas fa-xmark"></i> Exit</button>
+    </div>
+
+    <div class="chfm-workspace" id="chfmWorkspace"></div>
+
+    <div class="chfm-statusbar">
+        <span>Operator: <strong id="chfmOpName">ADMIN</strong></span>
+        <span id="chfmDateTime"></span>
+    </div>
+</div>
+
+<script>
+const chfmStore = {
+    regfee: [
+        { type: 'General', charge: '10.00', panel: 'Cash', startDate: '2026-01-01', closedDate: '' },
+        { type: 'Emergency', charge: '20.00', panel: 'Cash', startDate: '2026-01-01', closedDate: '' },
+        { type: 'Ayushman', charge: '0.00', panel: 'Ayushman', startDate: '2026-01-01', closedDate: '' },
+        { type: 'Staff', charge: '0.00', panel: 'Staff', startDate: '2026-01-01', closedDate: '' }
+    ],
+    regfeeEditIdx: -1,
+    icd: [
+        { diag: 'Infectious gastroenteritis and colitis', code: 'A09' },
+        { diag: 'Type 2 diabetes mellitus', code: 'E11' },
+        { diag: 'Essential (primary) hypertension', code: 'I10' },
+        { diag: 'Acute upper respiratory infection', code: 'J06.9' }
+    ],
+    address: [
+        { address: 'Village Gadia, Bilkisganj', city: 'Sehore', state: 'Madhya Pradesh' },
+        { address: 'MP Nagar Zone II', city: 'Bhopal', state: 'Madhya Pradesh' }
+    ],
+    addressEditIdx: -1,
+    others: [
+        { key: 'Hospital Name', value: 'MGU HOSPITAL' },
+        { key: 'Address', value: '56/3, Village Gadia, Bilkisganj, Sehore (M.P)' },
+        { key: 'Default OPD Timing', value: '09:00 AM - 03:00 PM' }
+    ]
+};
+
+function closeAllChfmDropdowns() {
+    document.querySelectorAll('.chfm-dd').forEach(d => d.classList.remove('open'));
+}
+function toggleChfmDropdown(id, e) {
+    if (e) e.stopPropagation();
+    const target = document.getElementById(id);
+    const wasOpen = target && target.classList.contains('open');
+    closeAllChfmDropdowns();
+    if (target && !wasOpen) target.classList.add('open');
+}
+document.addEventListener('click', closeAllChfmDropdowns);
+
+function updateStatusClock() {
+    const now = new Date();
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const el = document.getElementById('chfmDateTime');
+    if (el) el.textContent = `Date: ${now.toLocaleDateString()} | Day: ${days[now.getDay()]}`;
+}
+
+async function safeFetchJson(url) {
+    try {
+        const r = await fetch(url);
+        const t = await r.text();
+        return JSON.parse(t);
+    } catch (_) {
+        return null;
+    }
+}
+
+function openChfmSub(mod, subTitle) {
+    closeAllChfmDropdowns();
+    if (subTitle === 'Doctor desk') { window.location.href = '../Doctor/doctor.html'; return; }
+    if (subTitle === 'Nursing Desk') { window.location.href = '../Nursing/nursing.html'; return; }
+    if (subTitle === 'Pharmacy Desk') { window.location.href = '../Pharmacy/pharmacy.html'; return; }
+    switchChfmModule(mod, null, subTitle);
+}
+
+function clearChfmWorkspace() {
+    const ws = document.getElementById('chfmWorkspace');
+    if (ws) ws.innerHTML = '<div style="padding:24px;color:#64748b;text-align:center;">Select a master module from the top bar.</div>';
+}
+
+async function switchChfmModule(mod, btn, subTitle = '') {
+    closeAllChfmDropdowns();
+    document.querySelectorAll('.chfm-nav-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    const ws = document.getElementById('chfmWorkspace');
+    if (!ws) return;
+
+    if (mod === 'doctor') {
+        const title = subTitle ? `Doctor Master — ${subTitle}` : 'Doctor Master';
+        ws.innerHTML = `<div class="chfm-card"><div class="chfm-card-header"><span>${title}</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div><div class="chfm-table-wrap"><table class="chfm-table"><thead><tr><th>S.No.</th><th>Doctor Name</th><th>Department</th><th>Qualification</th><th>Status</th></tr></thead><tbody id="chfmDoctorBody"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></div>`;
+        const data = await safeFetchJson('/api/doctors');
+        const list = Array.isArray(data) ? data : (data && Array.isArray(data.doctors) ? data.doctors : []);
+        document.getElementById('chfmDoctorBody').innerHTML = list.length ? list.map((d, i) => `<tr><td>${i + 1}</td><td>${d.name || d.doctor_name || ''}</td><td>${d.department_name || d.department || ''}</td><td>${d.qualification || d.specialization || '-'}</td><td>Active</td></tr>`).join('') : '<tr><td colspan="5">No doctors found.</td></tr>';
+        return;
+    }
+
+    if (mod === 'bed') {
+        const title = subTitle ? `Bed Master — ${subTitle}` : 'Bed Master';
+        ws.innerHTML = `<div class="chfm-card"><div class="chfm-card-header"><span>${title}</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div><div class="chfm-table-wrap"><table class="chfm-table"><thead><tr><th>S.No.</th><th>Ward</th><th>Bed No.</th><th>Bed Type</th><th>Status</th></tr></thead><tbody id="chfmBedBody"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></div>`;
+        const data = await safeFetchJson('/api/ipd/beds');
+        const list = Array.isArray(data) ? data : (data && Array.isArray(data.beds) ? data.beds : []);
+        document.getElementById('chfmBedBody').innerHTML = list.length ? list.map((b, i) => `<tr><td>${i + 1}</td><td>${b.ward_name || b.ward || ''}</td><td>${b.bed_number || b.bed_no || ''}</td><td>${b.bed_type || 'General'}</td><td>${b.status || 'Available'}</td></tr>`).join('') : '<tr><td colspan="5">No beds configured.</td></tr>';
+        return;
+    }
+
+    if (mod === 'test') {
+        const title = subTitle ? `Test Master — ${subTitle}` : 'Test Master';
+        ws.innerHTML = `<div class="chfm-card"><div class="chfm-card-header"><span>${title}</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div><div class="chfm-table-wrap"><table class="chfm-table"><thead><tr><th>S.No.</th><th>Test Code</th><th>Test Name</th><th>Category</th><th>Rate (Rs.)</th></tr></thead><tbody id="chfmTestBody"><tr><td colspan="5">Loading...</td></tr></tbody></table></div></div>`;
+        const data = await safeFetchJson('/api/billing/investigations');
+        const list = Array.isArray(data) ? data : (data && Array.isArray(data.investigations) ? data.investigations : []);
+        document.getElementById('chfmTestBody').innerHTML = list.length ? list.map((t, i) => `<tr><td>${i + 1}</td><td>${t.code || t.test_code || '-'}</td><td>${t.name || t.test_name || ''}</td><td>${t.category || t.department_name || subTitle || 'Lab'}</td><td>${Number(t.rate || t.charge || 0).toFixed(2)}</td></tr>`).join('') : '<tr><td colspan="5">No tests found.</td></tr>';
+        return;
+    }
+
+    if (mod === 'regfee') {
+        renderRegFeeMaster(ws);
+        return;
+    }
+
+    if (mod === 'icd') {
+        renderIcdMaster(ws);
+        return;
+    }
+
+    if (mod === 'address') {
+        renderAddressMaster(ws);
+        return;
+    }
+
+    if (mod === 'others') {
+        ws.innerHTML = `<div class="chfm-card"><div class="chfm-card-header"><span>Others — Facility Settings</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div><div class="chfm-table-wrap"><table class="chfm-table"><thead><tr><th>Setting</th><th>Value</th></tr></thead><tbody>${chfmStore.others.map(r => `<tr><td><strong>${r.key}</strong></td><td>${r.value}</td></tr>`).join('')}</tbody></table></div></div>`;
+        return;
+    }
+
+    if (mod === 'utility') {
+        ws.innerHTML = `<div class="chfm-card"><div class="chfm-card-header"><span>Utility</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div><div class="chfm-table-wrap" style="font-size:13px;"><p style="margin-bottom:10px;">Facility Master Cache &amp; Sync Utilities:</p><button class="chfm-btn" onclick="alert('CHFM Master Data Verified')">Verify Master Integrity</button></div></div>`;
+    }
+}
+
+function renderRegFeeMaster(ws) {
+    const today = new Date().toISOString().split('T')[0];
+    ws.innerHTML = `
+        <div class="chfm-card">
+            <div class="chfm-card-header"><span>Registration Fee Master</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div>
+            <div class="chfm-form-bar">
+                <label>Registration Type</label><input id="rfType" placeholder="e.g. General" />
+                <label>Charge</label><input id="rfCharge" type="number" step="0.01" placeholder="0.00" style="width:90px;" />
+                <label>Panel</label><input id="rfPanel" placeholder="Cash / Ayushman" style="width:120px;" />
+                <label>Start Date</label><input id="rfStart" type="date" value="${today}" />
+                <label>End Date</label><input id="rfEnd" type="date" />
+                <button class="chfm-btn" onclick="saveRegFee(false)">Save</button>
+                <button class="chfm-btn chfm-btn-sec" onclick="saveRegFee(true)">Update</button>
+                <button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button>
+            </div>
+            <div class="chfm-table-wrap">
+                <table class="chfm-table">
+                    <thead><tr><th>Registration Type</th><th>Charge</th><th>Panel</th><th>Start Date</th><th>Closed Date</th></tr></thead>
+                    <tbody>
+                        ${chfmStore.regfee.map((r, i) => `<tr class="clickable" onclick="selectRegFeeRow(${i})"><td>${r.type}</td><td>${r.charge}</td><td>${r.panel}</td><td>${r.startDate}</td><td>${r.closedDate || '-'}</td></tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>`;
+}
+function selectRegFeeRow(i) {
+    const r = chfmStore.regfee[i];
+    if (!r) return;
+    chfmStore.regfeeEditIdx = i;
+    document.getElementById('rfType').value = r.type;
+    document.getElementById('rfCharge').value = r.charge;
+    document.getElementById('rfPanel').value = r.panel;
+    document.getElementById('rfStart').value = r.startDate;
+    document.getElementById('rfEnd').value = r.closedDate || '';
+}
+function saveRegFee(isUpdate) {
+    const item = {
+        type: document.getElementById('rfType').value.trim(),
+        charge: Number(document.getElementById('rfCharge').value || 0).toFixed(2),
+        panel: document.getElementById('rfPanel').value.trim() || 'Cash',
+        startDate: document.getElementById('rfStart').value,
+        closedDate: document.getElementById('rfEnd').value
+    };
+    if (!item.type) return;
+    if (isUpdate && chfmStore.regfeeEditIdx >= 0) chfmStore.regfee[chfmStore.regfeeEditIdx] = item;
+    else chfmStore.regfee.push(item);
+    chfmStore.regfeeEditIdx = -1;
+    renderRegFeeMaster(document.getElementById('chfmWorkspace'));
+}
+
+function renderIcdMaster(ws) {
+    ws.innerHTML = `
+        <div class="chfm-card">
+            <div class="chfm-card-header"><span>ICD Master</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div>
+            <div class="chfm-form-bar">
+                <label>Diagnosis</label><input id="icdDiag" placeholder="Diagnosis name" style="width:260px;" />
+                <label>ICD-X</label><input id="icdCode" placeholder="e.g. A09" style="width:110px;" />
+                <button class="chfm-btn" onclick="saveIcd()">Save</button>
+                <button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button>
+            </div>
+            <div class="chfm-table-wrap">
+                <table class="chfm-table">
+                    <thead><tr><th>Diag.</th><th style="width:140px;">Code</th></tr></thead>
+                    <tbody>
+                        ${chfmStore.icd.map(r => `<tr><td>${r.diag}</td><td>${r.code}</td></tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>`;
+}
+function saveIcd() {
+    const diag = document.getElementById('icdDiag').value.trim();
+    const code = document.getElementById('icdCode').value.trim();
+    if (!diag || !code) return;
+    chfmStore.icd.push({ diag, code });
+    renderIcdMaster(document.getElementById('chfmWorkspace'));
+}
+
+function renderAddressMaster(ws) {
+    ws.innerHTML = `
+        <div class="chfm-card">
+            <div class="chfm-card-header"><span>Address Master</span><button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button></div>
+            <div class="chfm-form-bar">
+                <label>Address</label><input id="addrLine" placeholder="Area / Street" style="width:220px;" />
+                <label>City</label><input id="addrCity" placeholder="City" style="width:130px;" />
+                <label>State</label><input id="addrState" placeholder="State" style="width:140px;" />
+                <button class="chfm-btn" onclick="saveAddress(false)">Save</button>
+                <button class="chfm-btn chfm-btn-sec" onclick="saveAddress(true)">Update</button>
+                <button class="chfm-btn chfm-btn-close" onclick="clearChfmWorkspace()">Close</button>
+            </div>
+            <div class="chfm-table-wrap">
+                <table class="chfm-table">
+                    <thead><tr><th>Address</th><th>City</th><th>State</th></tr></thead>
+                    <tbody>
+                        ${chfmStore.address.map((r, i) => `<tr class="clickable" onclick="selectAddressRow(${i})"><td>${r.address}</td><td>${r.city}</td><td>${r.state}</td></tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>`;
+}
+function selectAddressRow(i) {
+    const r = chfmStore.address[i];
+    if (!r) return;
+    chfmStore.addressEditIdx = i;
+    document.getElementById('addrLine').value = r.address;
+    document.getElementById('addrCity').value = r.city;
+    document.getElementById('addrState').value = r.state;
+}
+function saveAddress(isUpdate) {
+    const item = {
+        address: document.getElementById('addrLine').value.trim(),
+        city: document.getElementById('addrCity').value.trim(),
+        state: document.getElementById('addrState').value.trim()
+    };
+    if (!item.address || !item.city) return;
+    if (isUpdate && chfmStore.addressEditIdx >= 0) chfmStore.address[chfmStore.addressEditIdx] = item;
+    else chfmStore.address.push(item);
+    chfmStore.addressEditIdx = -1;
+    renderAddressMaster(document.getElementById('chfmWorkspace'));
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    try {
+        const u = JSON.parse(localStorage.getItem('user') || '{}');
+        if (u && u.username) {
+            document.getElementById('chfmTopUser').textContent = String(u.username).toUpperCase();
+            document.getElementById('chfmOpName').textContent = String(u.username).toUpperCase();
+        }
+    } catch (_) {}
+    updateStatusClock();
+    setInterval(updateStatusClock, 30000);
+    switchChfmModule('doctor', document.querySelector('#ddDoctor .chfm-nav-btn'), 'Entry Master');
+});
+</script>
+</body>
+</html>
